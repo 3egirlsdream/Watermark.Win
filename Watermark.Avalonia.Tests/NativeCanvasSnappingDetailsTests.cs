@@ -62,6 +62,9 @@ public sealed partial class NativeCanvasSnappingTests
         var end = start + new Vector(handle.Contains('w') ? -b.X * f.Canvas.ViewTransform.M11 + 3 : handle.Contains('e') ? (b.ParentWidth / 2 - b.X - b.Width) * f.Canvas.ViewTransform.M11 + 3 : 0,
             handle.Contains('n') ? -b.Y * f.Canvas.ViewTransform.M22 + 3 : handle.Contains('s') ? (b.ParentHeight / 2 - b.Y - b.Height) * f.Canvas.ViewTransform.M22 + 3 : 0);
         Send(f, pointer, start, InputElement.PointerPressedEvent); Send(f, pointer, end, InputElement.PointerMovedEvent);
+        Assert.True(PinkPixels(f) > 20);
+        Send(f, pointer, end, InputElement.PointerReleasedEvent);
+        Assert.Equal(0, PinkPixels(f));
         using var rendered = await f.Renderer.RenderAsync(f.Editor.Draft, new(f.Editor.CurrentRevision, WMTemplateChangePhase.Commit, WMTemplateChangeKind.Layout, ["NODE"], "Resize"));
         f.Canvas.Present(rendered!); var actual = ScreenRect(f, Bounds(f)); var original = ScreenRect(f, b);
         var canvasOrigin = new Point().Transform(f.Canvas.ViewTransform); var canvasCenter = new Point(b.ParentWidth / 2, b.ParentHeight / 2).Transform(f.Canvas.ViewTransform);
@@ -71,7 +74,6 @@ public sealed partial class NativeCanvasSnappingTests
         if (handle.Contains('n')) { Assert.Equal(canvasOrigin.Y, actual.Top, 4); Assert.Equal(original.Bottom, actual.Bottom, 4); }
         else if (handle.Contains('s')) { Assert.Equal(canvasCenter.Y, actual.Bottom, 4); Assert.Equal(original.Top, actual.Top, 4); }
         else Assert.Equal(original.Top, actual.Top, 4);
-        Assert.True(PinkPixels(f) > 20); Send(f, pointer, end, InputElement.PointerReleasedEvent); Assert.Equal(0, PinkPixels(f));
         Assert.Equal(2, f.Editor.HistoryCount); Assert.Equal(1, Node(f).Style.Transform.ScaleX); Assert.Equal(1, Node(f).Style.Transform.ScaleY);
     }
 

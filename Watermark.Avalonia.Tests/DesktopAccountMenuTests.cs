@@ -111,7 +111,7 @@ public sealed class DesktopAccountMenuTests
     }
 
     [AvaloniaFact]
-    public void SignedInCard_PointerPressDoesNotStartWindowDrag()
+    public async Task SignedInCard_PointerPressDoesNotStartWindowDrag()
     {
         var root = Path.Combine(Path.GetTempPath(), "watermark-account-popup", Guid.NewGuid().ToString("N"));
         var account = DispatchProxy.Create<IWMAccountService, AccountProxy>();
@@ -135,6 +135,8 @@ public sealed class DesktopAccountMenuTests
         finally
         {
             window.Close();
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            while (window.IsVisible) await Task.Delay(10, timeout.Token);
             if (Directory.Exists(root)) Directory.Delete(root, true);
         }
 

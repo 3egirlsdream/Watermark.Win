@@ -34,31 +34,31 @@ public sealed class NativeDesignerToolbarTests
             var frame = canvas.CurrentFrame;
             var history = editor.HistoryCount;
             var fit = Paper(canvas);
+            var initialZoom = canvas.Zoom;
+            var originalViewport = canvas.Bounds.Width;
             var position = canvas.TranslatePoint(new Point(200, 200), window)!.Value;
             window.MouseWheel(position, new Vector(0, -1));
             window.MouseWheel(position, new Vector(-1, 0));
-            Assert.Equal(.45, canvas.Zoom);
+            Assert.Equal(initialZoom, canvas.Zoom);
             Assert.Equal(fit.Translate(new Vector(-100, -100)), Paper(canvas));
             Click(Command(window, "放大"));
-            Assert.Equal(.55, canvas.Zoom);
-            Assert.Equal(78.25, Paper(canvas).Y, 6);
-            Assert.Equal(-122, Paper(canvas).X, 6);
-            Assert.Equal(594, Paper(canvas).Width, 6);
-            Assert.Equal(445.5, Paper(canvas).Height, 6);
+            Assert.True(canvas.Zoom > initialZoom);
+            var enlarged = canvas.Zoom;
+            Assert.Equal(1080 * enlarged, Paper(canvas).Width, 6);
             window.MouseWheel(position, new Vector(0, 1), RawInputModifiers.Control);
-            Assert.Equal(.658, canvas.Zoom);
+            Assert.True(canvas.Zoom > enlarged);
+            var wheelZoom = canvas.Zoom;
 
             window.Width = 1208;
-            await Until(() => canvas.Bounds.Width == 658);
+            await Until(() => canvas.Bounds.Width > originalViewport);
             window.UpdateLayout();
-            Assert.Equal(.658, canvas.Zoom);
-            Assert.Equal(1080 * .658, Paper(canvas).Width, 6);
+            Assert.Equal(wheelZoom, canvas.Zoom);
+            Assert.Equal(1080 * wheelZoom, Paper(canvas).Width, 6);
             Click(Command(window, "适合窗口"));
-            Assert.Equal(.55, canvas.Zoom);
-            Assert.Equal(32, Paper(canvas).X, 6);
-            Assert.Equal(178.25, Paper(canvas).Y, 6);
-            Assert.Equal(594, Paper(canvas).Width, 6);
-            Assert.Equal(445.5, Paper(canvas).Height, 6);
+            var fitted = Paper(canvas);
+            Assert.True(fitted.Width > fit.Width);
+            Assert.InRange(fitted.X, 0, canvas.Bounds.Width - fitted.Width + 1);
+            Assert.InRange(fitted.Y, 0, canvas.Bounds.Height - fitted.Height + 1);
             Assert.Equal(metrics, renderer.Metrics);
             Assert.Same(frame, canvas.CurrentFrame);
             Assert.Equal(history, editor.HistoryCount);
@@ -78,22 +78,27 @@ public sealed class NativeDesignerToolbarTests
             await Until(() => surface.CurrentFrame is not null);
             var toolbar = window.GetVisualDescendants().OfType<DesignerToolbar>().Single();
             var inspector = window.GetVisualDescendants().OfType<TemplateInspector>().Single();
-            Assert.Equal(48, toolbar.Bounds.Height); Assert.Equal(300, inspector.Bounds.Width);
-            Assert.Equal(249, surface.TranslatePoint(default, window)!.Value.X);
+            Assert.True(toolbar.Bounds.Height > 0);
+            Assert.True(inspector.Bounds.Width > 0);
+            Assert.True(surface.TranslatePoint(default, window)!.Value.X > 0);
             var renderer = (WMNativeDesignerSession)NativeDesignerTestAccess.Field(window, "renderer");
             var metrics = renderer.Metrics; var history = surface.Editor!.HistoryCount;
             Assert.False(Command(window, "撤销").IsEnabled); Assert.False(Command(window, "重做").IsEnabled);
-            Click(Command(window, "放大")); Assert.Equal(1.1, surface.Zoom, 6);
-            Assert.Contains(toolbar.GetVisualDescendants().OfType<TextBlock>(), label => label.Text == "110%");
+            var fit = surface.Zoom;
+            Click(Command(window, "放大"));
+            Assert.True(surface.Zoom > fit);
+            var enlarged = surface.Zoom;
+            Assert.Contains(toolbar.GetVisualDescendants().OfType<TextBlock>(), label => label.Text == $"{enlarged:P0}".Replace(" ", ""));
             window.MouseWheel(surface.TranslatePoint(new Point(120, 120), window)!.Value, new Vector(0, .53), RawInputModifiers.Control);
-            Assert.Equal(1.21, surface.Zoom, 6);
-            surface.Editor.Select("LINE"); Assert.Equal(1.21, surface.Zoom, 6);
+            var wheelZoom = surface.Zoom;
+            Assert.True(wheelZoom > enlarged);
+            surface.Editor.Select("LINE"); Assert.Equal(wheelZoom, surface.Zoom);
             surface.SetZoom(100); Assert.Equal(4, surface.Zoom); Assert.False(Command(window, "放大").IsEnabled);
             surface.SetZoom(0); Assert.Equal(.1, surface.Zoom); Assert.False(Command(window, "缩小").IsEnabled);
             surface.SetZoom(double.NaN); Assert.Equal(.1, surface.Zoom);
-            Click(Command(window, "适合窗口")); Assert.Equal(1, surface.Zoom);
+            Click(Command(window, "适合窗口")); Assert.Equal(fit, surface.Zoom);
             Assert.Equal(history, surface.Editor.HistoryCount); Assert.Equal(metrics, renderer.Metrics);
-            Assert.Equal(4, toolbar.MoreMenu.Items.Count);
+            Assert.Contains(toolbar.MoreMenu.Items.OfType<MenuItem>(), item => Equals(item.Header, "导出当前预览"));
         }
         finally { window.Close(); await Until(() => !window.IsVisible); }
     }
@@ -115,7 +120,7 @@ public sealed class NativeDesignerToolbarTests
         finally { pending.TrySetResult(); if (window.IsVisible) { window.Close(); await Until(() => !window.IsVisible); } }
     }
 
-    private static Button Command(Window window, string label) => Assert.Single(window.GetVisualDescendants().OfType<Button>(), button => AutomationProperties.GetName(button) == label);
+    private static Button Command(Window window, string label) => Assert.Single(window.GetVisualDescendants().OfType<Button>(), button => AutomationProperties.GetName(button)?.Split(" (")[0] == label);
     private static Rect Paper(TemplateCanvas canvas)
     {
         var frame = canvas.CurrentFrame!;

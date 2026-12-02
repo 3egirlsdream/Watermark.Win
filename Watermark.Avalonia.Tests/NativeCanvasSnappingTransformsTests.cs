@@ -33,7 +33,7 @@ public sealed partial class NativeCanvasSnappingTests
             Assert.Null(f.Canvas.Cursor);
         }
         Send(f, pointer, besideGrip, InputElement.PointerMovedEvent);
-        if (!touch) Assert.Null(f.Canvas.Cursor);
+        if (!touch) Assert.Equal(StandardCursorType.SizeAll.ToString(), f.Canvas.Cursor?.ToString());
         Send(f, pointer, besideGrip, InputElement.PointerPressedEvent);
         Send(f, pointer, besideGrip + travel, InputElement.PointerMovedEvent);
         Send(f, pointer, besideGrip + travel, InputElement.PointerReleasedEvent);

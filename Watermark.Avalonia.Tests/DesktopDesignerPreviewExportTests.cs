@@ -188,12 +188,28 @@ public sealed class DesktopDesignerPreviewExportTests
             throw new NotSupportedException();
     }
 
-    internal static async Task ExportToAsync(MainWindow window, string destination)
+    internal static async Task AssertCanonicalExportAsync(DesktopTemplateDesigner designer, WMCanvas draft)
     {
+        var destination = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".jpg");
+        try
+        {
+            var before = designer.DesignEngine.GetMetrics();
+            var canonical = await new WMTemplateRenderer(new WatermarkHelper()).RenderAsync(
+                new WMTemplateRenderRequest(draft, Format: SKEncodedImageFormat.Jpeg, Quality: Global.Quality));
+            await ExportToAsync(designer, destination);
+            Assert.Equal(canonical, await File.ReadAllBytesAsync(destination));
+            Assert.Equal(before, designer.DesignEngine.GetMetrics());
+        }
+        finally { File.Delete(destination); }
+    }
+
+    internal static async Task ExportToAsync(DesktopTemplateDesigner designer, string destination)
+    {
+        var window = Assert.IsAssignableFrom<Window>(TopLevel.GetTopLevel(designer));
         var storage = DispatchProxy.Create<IStorageProvider, Picker>();
         typeof(TopLevel).GetField("_storageProvider", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(window, storage);
         var picker = (Picker)storage;
-        var toolbar = (DesignerToolbar)NativeDesignerTestAccess.Field(window, "toolbar");
+        var toolbar = (DesignerToolbar)NativeDesignerTestAccess.Field(designer, "toolbar");
         Assert.Single(toolbar.MoreMenu.Items.OfType<MenuItem>(), item => Equals(item.Header, "导出当前预览"))
             .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         await picker.ExportOptions.Task.WaitAsync(TimeSpan.FromSeconds(15));

@@ -367,8 +367,9 @@ public sealed class NativeLayerTreeTests
             var outside = center + new Vector(0, -7);
             window.MouseMove(outside);
             window.MouseDown(outside, MouseButton.Left);
-            Assert.Null(tree.Cursor);
+            Assert.NotNull(tree.Cursor);
             window.MouseUp(outside, MouseButton.Left);
+            Assert.Null(tree.Cursor);
             Assert.Equal("SOURCE", editor.SelectedControlId);
             var original = Global.CanvasSerialize(editor.Draft);
             var metrics = renderer.Metrics;
@@ -527,7 +528,8 @@ public sealed class NativeLayerTreeTests
             menu = Assert.IsType<ContextMenu>(Row(tree, "TARGET").ContextMenu);
             Assert.True(menu.IsOpen);
             items = menu.Items.Cast<MenuItem>().ToArray();
-            Assert.Equal(new[] { "重命名", "复制", "添加文字到此容器", "添加图片到此容器", "添加线条到此容器", "删除" }, items.Select(item => item.Header));
+            foreach (var command in new[] { "重命名", "复制", "添加文字到此容器", "添加图片到此容器", "添加线条到此容器", "删除" })
+                Assert.Single(items, item => Equals(item.Header, command));
             menu.Close();
             Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
             Assert.Equal(history, editor.HistoryCount);
@@ -585,7 +587,7 @@ public sealed class NativeLayerTreeTests
             Click(Button(tree, "collapse-ROOT")); Assert.NotNull(Row(tree, "INNER-LINE"));
             editor.Select("INNER-LINE"); Assert.Equal(history, editor.HistoryCount); Assert.Equal(metrics, renderer.Metrics);
             editor.BeginTransaction("空事务"); editor.CommitTransaction();
-            Assert.Equal(editor.CanUndo, ByName(window, "撤销").IsEnabled);
+            Assert.Equal(editor.CanUndo, ByName(window, "撤销 (Ctrl+Z)").IsEnabled);
         }
         finally { await Close(window); }
     }
@@ -768,7 +770,7 @@ public sealed class NativeLayerTreeTests
             window.MouseDown(point, MouseButton.Left); window.MouseMove(point + new Vector(40, 0)); window.MouseUp(point + new Vector(40, 0), MouseButton.Left);
             Assert.False(editor.IsTransactionActive); Assert.Equal(history, editor.HistoryCount); Assert.Equal(metrics, renderer.Metrics);
             Assert.Equal(30, WMControlTree.Find(editor.Draft, "OUTSIDE")!.Style.Width.Value);
-            editor.BeginTransaction("未修改的参数"); Assert.False(ByName(window, "撤销").IsEnabled); editor.CommitTransaction(); Assert.True(ByName(window, "撤销").IsEnabled);
+            editor.BeginTransaction("未修改的参数"); Assert.False(ByName(window, "撤销 (Ctrl+Z)").IsEnabled); editor.CommitTransaction(); Assert.True(ByName(window, "撤销 (Ctrl+Z)").IsEnabled);
         }
         finally { await Close(window); }
     }
@@ -785,7 +787,7 @@ public sealed class NativeLayerTreeTests
             var point = Row(tree, "CHILD-LINE").TranslatePoint(new Point(90, 16), window)!.Value;
             window.MouseDown(point, MouseButton.Right); window.MouseUp(point, MouseButton.Right);
             var menu = Assert.IsType<ContextMenu>(Row(tree, "CHILD-LINE").ContextMenu);
-            var join = Assert.Single(menu.Items.OfType<MenuItem>(), item => item.Header as string == "加入自动布局"); join.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); menu.Close();
+            var join = Assert.Single(menu.Items.OfType<MenuItem>(), item => item.Header as string == "加入自动布局 (Flex)"); join.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); menu.Close();
             var joined = WMControlTree.Find(editor.Draft, "CHILD-LINE")!;
             Assert.Equal(WMPosition.Static, joined.Style.Position); Assert.Null(joined.Style.Left); Assert.Equal(1, joined.Style.Transform.ScaleX); Assert.Equal(history + 1, editor.HistoryCount);
             await Settled(window, renderer);

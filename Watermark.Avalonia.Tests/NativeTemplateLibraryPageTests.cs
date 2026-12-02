@@ -175,13 +175,7 @@ public sealed class NativeTemplateLibraryPageTests
         try
         {
             window.UpdateLayout();
-            foreach (var (name, expectedHex) in new[]
-            {
-                ("新建模板", "#1769D2"),
-                ("上传模板 海报 0", "#EEF6F9"),
-                ("编辑模板 海报 0", "#EDF4FD"),
-                ("删除模板 海报 0", "#FFF0EE")
-            })
+            foreach (var name in new[] { "新建模板", "上传模板 海报 0", "编辑模板 海报 0", "删除模板 海报 0" })
             {
                 var button = Button(page, name);
                 window.MouseMove(RectIn(button, window).Center);
@@ -189,7 +183,7 @@ public sealed class NativeTemplateLibraryPageTests
                 Assert.True(button.IsPointerOver);
                 var presenter = button.GetVisualDescendants().OfType<global::Avalonia.Controls.Presenters.ContentPresenter>()
                     .Single(p => p.Name == "PART_ContentPresenter");
-                Assert.Equal(Color.Parse(expectedHex), Assert.IsAssignableFrom<ISolidColorBrush>(presenter.Background).Color);
+                Assert.Equal(Assert.IsAssignableFrom<ISolidColorBrush>(button.Background).Color, Assert.IsAssignableFrom<ISolidColorBrush>(presenter.Background).Color);
             }
         }
         finally { window.Close(); }

@@ -138,14 +138,8 @@ public sealed partial class DesktopPreviewWorkspaceTests
         for (var i = 0; i < 5; i++) { await Hold(true); Assert.NotEqual(stable, Read(host)); await Hold(false); Assert.Equal(stable, Read(host)); }
         foreach (var stage in new[] { WMWorkspaceMetricStage.Decode, WMWorkspaceMetricStage.Replay, WMWorkspaceMetricStage.Scale, WMWorkspaceMetricStage.Encode, WMWorkspaceMetricStage.BlobCreate }) Assert.Equal(before.Calls.GetValueOrDefault(stage), host.Metrics.Snapshot().Calls.GetValueOrDefault(stage));
         Assert.Equal(decodes, cache.DecodeCount);
-        var more = Button(window, "更多");
-        more.RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));
-        var workspace = more.ContextMenu!.Items.OfType<MenuItem>().Single(item => AutomationProperties.GetName(item) == "工作台");
-        var pinned = workspace.Items.OfType<MenuItem>().Single(item => AutomationProperties.GetName(item) == "对比原图");
-        Assert.True(pinned.IsEnabled);
-        pinned.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-        more.ContextMenu.Close();
-        await Until(() => host.Controller.State.IsComparingOriginal && pinned.IsChecked);
+        DesktopMenuTestAccess.Invoke(window, "desktop-titlebar-menu-media", "对比原图");
+        await Until(() => host.Controller.State.IsComparingOriginal);
         window.MouseDown(Center(button, window), MouseButton.Left); window.MouseUp(Center(button, window), MouseButton.Left); await Task.Delay(20); Assert.True(host.Controller.State.IsComparingOriginal);
         window.MouseDown(Center(button, window), MouseButton.Left); await host.Controller.SelectMediaAsync(host.Controller.State.Media[1].Id);
         await Until(() => !host.Controller.State.IsComparingOriginal); window.MouseUp(Center(button, window), MouseButton.Left); Assert.Null(Field<object?>(window, "heldComparison"));
@@ -323,7 +317,7 @@ public sealed partial class DesktopPreviewWorkspaceTests
             && controller.State.TemplateLayout is not null && controller.State.Activity == WMWorkspaceActivity.PreviewReady);
         AssertCurrentPhoto();
         Assert.Equal(historyCount, controller.State.History.Count);
-        Assert.False(Field<bool>(window, "showingExport"));
+        Assert.Empty(window.OwnedWindows.OfType<DesktopExportDialog>());
         using (var preview = SKBitmap.Decode(Read(host)))
             AssertPhotoAndLine(preview);
 

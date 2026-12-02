@@ -12,7 +12,7 @@ public sealed class DesktopNewTemplateDialog:DesktopModalDialog<string>
         :base(owner,backgroundContent,form,400,"desktop-new-template","新建模板",false,form.Dispose,()=>form.PendingDisposal,form.RequestCancel,form.TryHandleBack)
     {
         Form = form;
-        CycleFocus(form.GetKeyboardOrder, revealPadding: 4);
+        CycleFocus(() => [DialogTitleBar!.CloseButton, .. form.GetKeyboardOrder()], revealPadding: 4);
         form.Created += Complete;
         form.Canceled += () => Complete(null);
     }

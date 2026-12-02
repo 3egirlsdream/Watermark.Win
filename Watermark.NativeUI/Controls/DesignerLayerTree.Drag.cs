@@ -83,10 +83,12 @@ public sealed partial class DesignerLayerTree
         return true;
     }
 
-    private void StartDrag(string id, Border grip, PointerPressedEventArgs e)
+    private bool focusRowOnRelease;
+
+    private void StartDrag(string id, Border grip, PointerPressedEventArgs e, bool focusRow = false)
     {
         if (!CanEdit || dragPointer is not null || Find(id) is not { IsLocked: false } || e.Pointer.Type != PointerType.Touch && !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed || GetFrame() is null) return;
-        EndDrag(); draggedId = id; dragPointer = e.Pointer; dragStart = lastPoint = e.GetPosition(this);
+        EndDrag(); focusRowOnRelease = focusRow; draggedId = id; dragPointer = e.Pointer; dragStart = lastPoint = e.GetPosition(this);
         if (UsesWindowsDesktopStyle && e.Pointer.Type != PointerType.Touch) SetWindowsLayerGripPressed(grip);
         e.Pointer.Capture(this);
         if (!MobileStyle && TopLevel.GetTopLevel(this) is { } host)
@@ -132,7 +134,7 @@ public sealed partial class DesignerLayerTree
             EndDrag();
             if (!wasDragging)
             {
-                if (!MobileStyle && !UsesWindowsDesktopStyle && id is not null && rows.TryGetValue(id, out var clicked))
+                if (!MobileStyle && (!UsesWindowsDesktopStyle || focusRowOnRelease) && id is not null && rows.TryGetValue(id, out var clicked))
                     clicked.View.Focus(NavigationMethod.Pointer);
             }
             else if (id is not null && drop is not null && CanEdit

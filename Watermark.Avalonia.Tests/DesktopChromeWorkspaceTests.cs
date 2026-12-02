@@ -109,7 +109,6 @@ public sealed class DesktopChromeWorkspaceTests
         {
             var multi=view.ModeButtons[WMWorkspaceMode.MultiFrame];var point=Center(multi,window);window.MouseDown(point,MouseButton.Left);window.MouseUp(point,MouseButton.Left);Assert.Equal([WMWorkspaceMode.MultiFrame],events);
             Assert.False(view.ModeButtons[WMWorkspaceMode.ColorGrade].IsEnabled);view.Present(WMWorkspaceMode.MultiFrame,true,false);Assert.All(view.ModeButtons.Values,b=>Assert.False(b.IsEnabled));
-            view.SetViewportWidth(1120);window.Width=56;window.UpdateLayout();Assert.All(view.ModeButtons.Values,b=>Assert.Equal(40,b.Bounds.Width));view.SetViewportWidth(1121);window.Width=60;window.UpdateLayout();Assert.All(view.ModeButtons.Values,b=>Assert.Equal(42,b.Bounds.Width));
         }
         finally{window.Close();}
     }

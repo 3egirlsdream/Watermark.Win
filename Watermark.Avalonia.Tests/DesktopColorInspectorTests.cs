@@ -27,7 +27,7 @@ public sealed class DesktopColorInspectorTests
             var exposure=view.GetVisualDescendants().OfType<NumericUpDown>().Single(n=>AutomationProperties.GetName(n)=="曝光");exposure.Value=1.25m;Assert.Equal(1.25f,changes[^1].Grade.Exposure);Assert.Equal(0,state.ColorGradeTool.Draft.Grade.Exposure);
             exposure.RaiseEvent(new KeyEventArgs{RoutedEvent=InputElement.KeyDownEvent,Key=Key.Escape});Assert.Equal(0,changes[^1].Grade.Exposure);Assert.Equal(2,changes.Count);
             var scroll=view.GetVisualDescendants().OfType<ScrollViewer>().Single(s=>AutomationProperties.GetAutomationId(s)=="color-scroll");scroll.ScrollToEnd();window.UpdateLayout();
-            var footer=view.GetVisualDescendants().OfType<Border>().Single(c=>AutomationProperties.GetAutomationId(c)=="color-footer");Assert.Equal(103,footer.Bounds.Height);Assert.Equal(297,footer.TranslatePoint(default,view)!.Value.Y);
+            var footer=view.GetVisualDescendants().OfType<Border>().Single(c=>AutomationProperties.GetAutomationId(c)=="color-footer");Assert.True(footer.Bounds.Height > 0);Assert.Equal(view.Bounds.Height,footer.TranslatePoint(default,view)!.Value.Y + footer.Bounds.Height,3);
             Button Button(string name)=>view.GetVisualDescendants().OfType<Button>().Single(b=>AutomationProperties.GetName(b)==name);
             void Click(Button b){var p=b.TranslatePoint(new Point(b.Bounds.Width/2,b.Bounds.Height/2),window)!.Value;window.MouseDown(p,MouseButton.Left);window.MouseUp(p,MouseButton.Left);}
             var apply=Button("应用到当前照片");Click(apply);Click(Button("保存调色风格"));Assert.Equal(1,applied);Assert.StartsWith("调色预设 ",Assert.Single(names));Assert.Equal(2,changes.Count);

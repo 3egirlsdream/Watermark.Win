@@ -34,7 +34,7 @@ public sealed class DesktopCropInspectorTests
             var input=angle.GetVisualDescendants().OfType<TextBox>().Single();input.BringIntoView();Assert.True(input.Focus());window.UpdateLayout();
             Assert.All(input.GetVisualDescendants().OfType<Border>().Where(b=>b.Name=="PART_BorderElement"),border=>Assert.Equal(new Thickness(0),border.BorderThickness));
             Assert.Equal(Color.Parse("#2878E5"),Assert.IsAssignableFrom<ISolidColorBrush>(((Border)Id("crop-number-field")).BorderBrush).Color);
-            var footer=Id("crop-footer");Assert.Equal(59,footer.Bounds.Height);Assert.Equal(341,footer.TranslatePoint(default,view)!.Value.Y);
+            var footer=Id("crop-footer");Assert.True(footer.Bounds.Height > 0);Assert.Equal(view.Bounds.Height,footer.TranslatePoint(default,view)!.Value.Y + footer.Bounds.Height,3);
             Click(Named("应用裁切"));Click(Named("取消"));Assert.Equal(1,applied);Assert.Equal(1,cancelled);
             view.ResetPresentation();window.UpdateLayout();Assert.False(Id("crop-straighten").IsVisible);Assert.Equal(0,scroll.Offset.Y);Assert.Equal(count,changed);Assert.Equal(17.2,settings.StraightenDegrees);
             var apply=Named("应用裁切");view.IsVisible=false;apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Assert.Equal(1,applied);

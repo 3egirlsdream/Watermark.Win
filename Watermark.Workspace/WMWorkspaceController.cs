@@ -3421,14 +3421,17 @@ public sealed partial class WMWorkspaceController
 
     public Task CancelActiveJobAsync()
     {
+        string? jobId;
         lock (gate)
         {
+            if (!state.ActiveJob.CanCancel && !state.CanCancel) return Task.CompletedTask;
+            jobId = state.ActiveJob.Id;
             if (state.ActiveJob.Kind == WMWorkspaceJobKind.Export && state.ExportTool.IsBusy
                 && activeExportCancellation is { } exportCancellation)
                 return state.ActiveJob.CanCancel ? exportCancellation.CancelAsync() : Task.CompletedTask;
         }
         CancelCurrentOperation();
-        UpdateCurrent(value => value with
+        UpdateCurrent(value => value.ActiveJob.Id != jobId || value.ActiveJob.Status == WMWorkspaceJobStatus.Completed ? value : value with
         {
             ActiveJob = value.ActiveJob with
             {

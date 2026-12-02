@@ -274,7 +274,7 @@ public sealed partial class NativePreferencesTests
         {
             Click(window, "前往支付宝付款"); membership.Query = _ => Task.FromResult(new WMMembershipResult(WMMembershipPaymentState.Cancelled, "订单取消", "ORDER")); clock.Tick();
             await WaitAsync(() => window.GetVisualDescendants().OfType<Button>().Any(button => AutomationProperties.GetName(button) == "重新创建订单" && button.IsEnabled)); Assert.True(clock.LastToken.IsCancellationRequested);
-            Click(window, "会员套餐 月度会员"); Assert.False(Button(window, "刷新状态").IsEnabled); Assert.True(Button(window, "前往支付宝付款").IsEnabled);
+            Click(window, "会员套餐 月度会员"); Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), button => button.IsEffectivelyVisible && AutomationProperties.GetName(button) == "刷新状态"); Assert.True(Button(window, "前往支付宝付款").IsEnabled);
             Assert.All(window.GetVisualDescendants().OfType<Button>(), button => Assert.Equal(VerticalAlignment.Center, button.VerticalContentAlignment));
         }
         finally { window.Close(); }
@@ -592,8 +592,7 @@ public sealed partial class NativePreferencesTests
         var settings = new Settings { Load = _ => settingsRead.Task };
         var services = new NativeApplicationServices(new Membership(), settings, new Cache(), new Updates(), new Resources(), new External());
         var photo = Convert.FromBase64String(PngData(SKColors.Coral).Split(',')[1]);
-        var window = new PhotoWorkspaceWindow(workingRoot: root, accounts: new Accounts(false), applicationServices: services,
-            photoPickerFactory: (_, _) => new StartupPhotoPicker(photo));
+        var window = new PhotoWorkspaceWindow(workingRoot: root, accounts: new Accounts(false), applicationServices: services);
         var host = (WMNativeWorkspaceHost)NativeDesignerTestAccess.Field(window, "host");
         var startupMethod = typeof(PhotoWorkspaceWindow).GetMethod("InitializeWorkbenchAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
         // Use the installed app's startup path with an isolated workspace and settings service.
@@ -610,7 +609,9 @@ public sealed partial class NativePreferencesTests
             Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), text =>
                 text.IsEffectivelyVisible && text.Text?.Contains("设置文件读取失败", StringComparison.Ordinal) == true);
 
-            Click(window, "导入图片");
+            var path = Path.Combine(root, "启动验收.png");
+            await File.WriteAllBytesAsync(path, photo);
+            await window.EditGalleryPhotosAsync([path]);
             await WaitAsync(() => host.Controller.State.Media.Count == 1 && host.Controller.State.PreviewUrl is not null);
             Assert.Equal(current.SessionId, host.Controller.State.SessionId);
             Assert.Equal("启动验收.png", Assert.Single(host.Controller.State.Media).DisplayName);
@@ -622,14 +623,6 @@ public sealed partial class NativePreferencesTests
             await WaitAsync(() => !window.IsVisible);
             if (Directory.Exists(root)) Directory.Delete(root, true);
         }
-    }
-
-    private sealed class StartupPhotoPicker(byte[] photo) : IWMPhotoPicker
-    {
-        public Task<IReadOnlyList<IWMPhotoImportSource>> PickMultipleAsync(CancellationToken cancellationToken = default,
-            WMPhotoPickerPresentation presentation = WMPhotoPickerPresentation.SystemPhotoPicker) =>
-            Task.FromResult<IReadOnlyList<IWMPhotoImportSource>>(
-                [new WMPhotoImportSource("启动验收.png", _ => Task.FromResult<Stream>(new MemoryStream(photo)), "image/png")]);
     }
 
     private static PreferencesControls Preferences(Settings? settings = null, Cache? cache = null, Updates? updates = null, External? external = null, Func<string, string, Task<bool>>? confirm = null) => new(new Accounts(), settings ?? new(), cache ?? new(), updates ?? new(), external ?? new(), confirm ?? ((_, _) => Task.FromResult(true)));

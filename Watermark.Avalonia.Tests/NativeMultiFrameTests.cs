@@ -248,45 +248,26 @@ public sealed class NativeMultiFrameTests(ITestOutputHelper output) : IDisposabl
         Assert.Equal(new[] { master.Id }, checkpoint.StableArtifactIds);
     }
 
-    [AvaloniaFact]
-    public async Task LateToolbarCancel_LeavesTheCompletedStackAndItsPreviewDisplayed()
+    [Fact]
+    public async Task LateCancel_LeavesTheCompletedStackAndItsPreviewDisplayed()
     {
-        var window = new PhotoWorkspaceWindow(workingRoot: Path.Combine(root, "late-toolbar-cancel"));
-        window.Show();
-        var field = typeof(PhotoWorkspaceWindow).GetField("host", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
-        var host = (WMNativeWorkspaceHost)field.GetValue(window)!;
-        try
-        {
-            if (!Available(host, WMImagingFeature.StarTrail)) return;
-            var controller = host.Controller;
-            await Until(() => controller.State.SessionId is not null && controller.State.Activity != WMWorkspaceActivity.Loading);
-            await controller.ImportMediaAsync([Source(Photo("toolbar-red.png", SKColors.Red)), Source(Photo("toolbar-blue.png", SKColors.Blue))]);
-            await controller.SetModeAsync(WMWorkspaceMode.MultiFrame);
-            await controller.ExecuteMultiFrameAsync();
-            var completed = controller.State;
-            Assert.Equal(WMWorkspaceJobStatus.Completed, completed.ActiveJob.Status);
-            Assert.False(completed.CanCancel);
-            Assert.NotNull(completed.PreviewUrl);
+        await using var host = new WMNativeWorkspaceHost(Path.Combine(root, "late-cancel"));
+        if (!Available(host, WMImagingFeature.StarTrail)) return;
+        await host.CreateAsync();
+        var controller = host.Controller;
+        await controller.ImportMediaAsync([Source(Photo("toolbar-red.png", SKColors.Red)), Source(Photo("toolbar-blue.png", SKColors.Blue))]);
+        await controller.SetModeAsync(WMWorkspaceMode.MultiFrame);
+        await controller.ExecuteMultiFrameAsync();
+        var completed = controller.State;
+        Assert.Equal(WMWorkspaceJobStatus.Completed, completed.ActiveJob.Status);
+        Assert.False(completed.CanCancel);
+        Assert.NotNull(completed.PreviewUrl);
 
-            var cancel = Assert.Single(window.GetVisualDescendants().OfType<Button>(), button => AutomationProperties.GetName(button) == "取消任务");
-            cancel.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Assert.Equal(completed.ActiveJob, controller.State.ActiveJob);
-            Assert.Equal(completed.PreviewUrl, controller.State.PreviewUrl);
-            Assert.Equal(completed.CurrentMedia!.Artifact.Id, controller.State.CurrentMedia!.Artifact.Id);
-            Assert.Equal(completed.HistoryCursor, controller.State.HistoryCursor);
-        }
-        finally
-        {
-            window.Close();
-            await Until(() => !window.IsVisible);
-        }
-
-        static async Task Until(Func<bool> condition)
-        {
-            var deadline = DateTime.UtcNow.AddSeconds(15);
-            while (!condition() && DateTime.UtcNow < deadline) await Task.Delay(10);
-            Assert.True(condition());
-        }
+        await controller.CancelActiveJobAsync();
+        Assert.Equal(completed.ActiveJob, controller.State.ActiveJob);
+        Assert.Equal(completed.PreviewUrl, controller.State.PreviewUrl);
+        Assert.Equal(completed.CurrentMedia!.Artifact.Id, controller.State.CurrentMedia!.Artifact.Id);
+        Assert.Equal(completed.HistoryCursor, controller.State.HistoryCursor);
     }
 
     private bool Available(WMNativeWorkspaceHost host, WMImagingFeature feature)

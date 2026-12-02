@@ -39,7 +39,7 @@ public sealed class PosterPhotoAssignmentFormTests
         {
             Pump(window);
             Press(PhysicalKey.Tab);
-            Assert.True(Id(form, "poster-assignment-close").IsFocused);
+            Assert.True(Id(dialog, "fk-dialog-close").IsFocused);
             Press(PhysicalKey.Tab);
             var down = Button(form, "下移照片 1");
             Assert.True(down.IsFocused);
@@ -168,12 +168,11 @@ public sealed class PosterPhotoAssignmentFormTests
             list.Offset = new Vector(0, 220);
             Pump(window);
             var viewport = BoundsInWindow(list);
-            var adjacent = BoundsInWindow(Id(form, above ? "poster-assignment-header" : "poster-assignment-footer"));
+            var adjacent = BoundsInWindow(above ? Id(dialog, "fk-dialog-titlebar-title") : Id(form, "poster-assignment-footer"));
             var frames = Enumerable.Range(0, sources.Length).Select(index => Id(form, $"poster-assignment-item-{index}")).ToArray();
             var origin = frames.First(frame => viewport.Deflate(new Thickness(4)).Contains(BoundsInWindow(frame)));
-            var hidden = frames.Select(BoundsInWindow).Select(frame => frame.Intersect(adjacent)).First(area => area.Height > 12);
             var from = BoundsInWindow(origin).Center;
-            var target = new Point(from.X, hidden.Center.Y);
+            var target = adjacent.Center;
             Assert.False(viewport.Contains(target));
             Assert.True(adjacent.Contains(target));
 
@@ -182,7 +181,6 @@ public sealed class PosterPhotoAssignmentFormTests
             Assert.Equal(.56, origin.Opacity);
             window.MouseMove(target);
             Pump(window);
-            Assert.Contains(frames, frame => !ReferenceEquals(frame, origin) && BoundsInWindow(frame).Contains(target));
             window.MouseUp(target, MouseButton.Left);
             Pump(window);
 

@@ -25,27 +25,20 @@ public sealed class DesktopToolbarTests
     [InlineData(1000)]
     [InlineData(1120)]
     [InlineData(1360)]
-    public async Task Toolbar_ShowsTheWatermarkCommandsWithoutWorkspaceHistory(int width)
+    public async Task TitleMenusRemainAccessibleAtSupportedWindowWidths(int width)
     {
         var root = Path.Combine(Path.GetTempPath(), "watermark-toolbar", Guid.NewGuid().ToString("N"));
         var window = new PhotoWorkspaceWindow(workingRoot: root) { Width = width };
         try
         {
             window.Show(); window.UpdateLayout();
-            var commands = window.GetVisualDescendants().OfType<Button>();
-            Assert.DoesNotContain(commands, button => AutomationProperties.GetName(button) is "撤销" or "重做" or "历史");
-            foreach (var name in new[] { "导入图片", "模板设计器", "导出", "更多" })
+            foreach (var name in new[] { "文件", "模板", "图片", "视图", "帮助" })
             {
                 var button = ByName(window, name);
-                Assert.Equal(30, button.Bounds.Height);
-                Assert.Equal(7, button.CornerRadius.TopLeft);
-                Assert.Equal(HorizontalAlignment.Center, button.HorizontalContentAlignment);
-                Assert.Equal(VerticalAlignment.Center, button.VerticalContentAlignment);
-                Assert.True(button.TranslatePoint(new(0, 0), window)!.Value.X >= 0);
-                Assert.True(button.TranslatePoint(new(button.Bounds.Width, 0), window)!.Value.X <= width);
+                Assert.True(button.IsEffectivelyVisible && button.Bounds.Width > 0);
+                Assert.NotNull(button.ContextMenu);
+                Assert.InRange(button.TranslatePoint(default, window)!.Value.X, 0, width - button.Bounds.Width);
             }
-            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "照片水印与海报");
-            Assert.Equal(48, window.GetVisualDescendants().Single(control => AutomationProperties.GetAutomationId(control) == "desktop-workspace-toolbar").Bounds.Height);
         }
         finally
         {
@@ -65,53 +58,22 @@ public sealed class DesktopToolbarTests
     }
 
     [AvaloniaFact]
-    public async Task Toolbar_TabAndHoverDoNotMoveIconsOrText()
+    public async Task PointerHoverPreservesTitleMenuFocusAndPreview()
     {
         await using var fixture = await WorkbenchFixture.OpenAsync();
         var window = fixture.Window;
         window.Width = 982;
         window.UpdateLayout();
         window.MouseMove(new Point(530, 150));
-        string[] names = ["导入图片", "模板设计器", "导出", "更多", "登录"];
-        var buttons = names.Select(name => ByName(window, name)).ToArray();
-        var geometry = buttons.Select(Geometry).ToArray();
-        var counters = fixture.Host.Metrics.Snapshot().Calls;
-
-        Assert.True(buttons[0].Focus(NavigationMethod.Tab));
-        for (var i = 0; i < buttons.Length; i++)
-        {
-            var button = buttons[i];
-            Assert.Same(button, window.FocusManager!.GetFocusedElement());
-            Assert.Null(button.FocusAdorner);
-            var tint = Tint(button);
-            await UntilAsync(() => Math.Abs(tint.Opacity - .12) < .001
-                && Math.Abs(button.GetVisualDescendants().OfType<ContentPresenter>().Single().Opacity - 1) < .001);
-            Assert.Equal(new Rect(button.Bounds.Size).Deflate(button.BorderThickness), new Rect(tint.TranslatePoint(default, button)!.Value, tint.Bounds.Size));
-            Assert.Equal(7, tint.CornerRadius.TopLeft);
-            Assert.Equal(geometry[i], Geometry(button));
-            if (i + 1 < buttons.Length)
-                window.KeyPressQwerty(PhysicalKey.Tab, RawInputModifiers.None);
-        }
-
-        var more = ByName(window, "更多");
-        var moreCenter = more.TranslatePoint(new Point(more.Bounds.Width / 2, more.Bounds.Height / 2), window)!.Value;
-        window.MouseMove(moreCenter);
-        await UntilAsync(() => Math.Abs(Tint(more).Opacity - .04) < .001);
-        Assert.Same(buttons[^1], window.FocusManager!.GetFocusedElement());
-        Assert.Equal(geometry[^2], Geometry(more));
-        window.MouseMove(new Point(530, 150));
-        await UntilAsync(() => Tint(more).Opacity < .001);
-        Assert.Equal(counters.OrderBy(pair => pair.Key), fixture.Host.Metrics.Snapshot().Calls.OrderBy(pair => pair.Key));
-
-        static Border Tint(Button button) =>
-            Assert.Single(button.GetVisualDescendants().OfType<Border>(), border => border.Name == "PART_InteractionTint");
-
-        static (Rect Button, Rect? Icon, Rect? Label) Geometry(Button button) =>
-            (button.Bounds, Inside(button.GetVisualDescendants().OfType<PhosphorIcon>().FirstOrDefault(), button),
-                Inside(button.GetVisualDescendants().OfType<TextBlock>().FirstOrDefault(), button));
-
-        static Rect? Inside(Control? child, Button button) =>
-            child?.TranslatePoint(default, button) is { } origin ? new Rect(origin, child.Bounds.Size) : null;
+        var menu = ByName(window, "模板");
+        Assert.True(menu.Focus(NavigationMethod.Tab));
+        var before = menu.Bounds;
+        var metrics = fixture.Host.Metrics.Snapshot().Calls;
+        window.MouseMove(menu.TranslatePoint(new Rect(menu.Bounds.Size).Center, window)!.Value);
+        window.UpdateLayout();
+        Assert.True(menu.IsFocused);
+        Assert.Equal(before, menu.Bounds);
+        Assert.Equal(metrics, fixture.Host.Metrics.Snapshot().Calls);
     }
 
     [AvaloniaFact]
@@ -122,14 +84,8 @@ public sealed class DesktopToolbarTests
         var prior = controller.State;
         var media = Assert.Single(prior.Media);
         Assert.True(media.IsSelected);
-        var more = ByName(fixture.Window, "更多");
-        Click(more);
-        var workbench = more.ContextMenu!.Items.OfType<MenuItem>().Single(item => AutomationProperties.GetName(item) == "工作台");
-        var remove = workbench.Items.OfType<MenuItem>().Single(item => AutomationProperties.GetName(item) == "移除选中图片");
-        Assert.True(remove.IsEnabled);
-        Click(remove);
-        more.ContextMenu.Close();
-        await UntilAsync(() => controller.State.Media.Count == 0 && !remove.IsEnabled);
+        DesktopMenuTestAccess.Invoke(fixture.Window, "desktop-titlebar-menu-media", "移除选中图片");
+        await UntilAsync(() => controller.State.Media.Count == 0);
         Assert.False(controller.State.CanUndo);
         Assert.False(controller.State.CanRedo);
         Assert.Empty(controller.State.History);

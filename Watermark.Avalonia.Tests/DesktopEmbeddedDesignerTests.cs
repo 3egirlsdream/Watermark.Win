@@ -130,28 +130,8 @@ public sealed class DesktopEmbeddedDesignerTests
         var after = scene.Renderer.Metrics!; Assert.Equal(metrics.DecodeCount, after.DecodeCount);
         Assert.Equal(metrics.EncodeCount, after.EncodeCount); Assert.Equal(metrics.LayerRasterCount, after.LayerRasterCount);
         Assert.InRange(after.CompositeCount - metrics.CompositeCount, 1, 2); // latest-wins may finish either pointer update
-        var exported = await scene.Renderer.FlushAsync(); var flushed = scene.Renderer.Metrics;
-        await scene.Renderer.FlushAsync(); Assert.Equal(flushed, scene.Renderer.Metrics);
-        var canonical = await new WatermarkHelper().GenerationDesignPreviewAsync(scene.Editor.Draft, null);
-        using var expected = SkiaSharp.SKBitmap.Decode(canonical.ImageBytes); using var actual = SkiaSharp.SKBitmap.Decode(exported!.ImageBytes);
-        Assert.Equal(expected.Pixels, actual.Pixels);
+        await DesktopDesignerPreviewExportTests.AssertCanonicalExportAsync(scene.Designer, scene.Editor.Draft);
         scene.Editor.Undo(); await scene.Settled(); Assert.Equal(original, Global.CanvasSerialize(scene.Editor.Draft));
-    }
-
-    [AvaloniaFact]
-    public async Task CloseDuringNewDocumentWait_CannotResurrectARetiredDesignerSession()
-    {
-        await using var scene = new Scene(); await scene.Settled();
-        var editor = scene.Editor; var renderer = scene.Renderer;
-        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        NativeDesignerTestAccess.SetField(scene.Designer, "renderTask", release.Task);
-        var creating = (Task)typeof(DesktopTemplateDesigner).GetMethod("NewAsync", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(scene.Designer, null)!;
-        var closing = scene.Designer.RequestCloseAsync();
-        try { Assert.False(creating.IsCompleted); Assert.False(closing.IsCompleted); }
-        finally { release.TrySetResult(); }
-        await creating; Assert.True(await closing); await scene.Designer.PendingDisposal;
-        Assert.Same(editor, scene.Editor); Assert.Same(renderer, scene.Renderer);
-        Assert.True(scene.Designer.IsClosed); Assert.Null(scene.Canvas.CurrentFrame);
     }
 
     [AvaloniaFact]

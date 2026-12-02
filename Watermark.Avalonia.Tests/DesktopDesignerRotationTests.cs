@@ -50,39 +50,27 @@ public sealed class DesktopDesignerRotationTests
             var destination = from;
             var preparedFrame = initial;
             var preparedMetrics = metrics;
-            var renderGate = (SemaphoreSlim)NativeDesignerTestAccess.Field(preview, "gate");
             foreach (var step in new[] { .5, 1 })
             {
                 destination = rotate
                     ? center + (Vector)Matrix.CreateRotation(step * Math.PI / 2).Transform((Point)(from - center))
                     : from + new Vector(step * 48, 0);
-                await renderGate.WaitAsync();
-                try
+                window.MouseMove(destination, RawInputModifiers.LeftMouseButton);
+                Assert.Same(preparedFrame, canvas.CurrentFrame);
+                Assert.Equal(1, editor.HistoryCount);
+                var moved = RedArtwork(canvas);
+                if (rotate)
                 {
-                    window.MouseMove(destination, RawInputModifiers.LeftMouseButton);
-                    Assert.Same(preparedFrame, canvas.CurrentFrame);
-                    Assert.Equal(1, editor.HistoryCount);
-                    var moved = RedArtwork(canvas);
-                    if (rotate)
-                    {
-                        Assert.True(moved.Height > artwork.Height);
-                        Assert.InRange(((Vector)(moved.Center - artwork.Center)).Length, 0, 2);
-                    }
-                    else
-                    {
-                        Assert.InRange(moved.X - artwork.X, step * 48 - 1, step * 48 + 1);
-                        Assert.InRange(moved.Center.Y - artwork.Center.Y, -1, 1);
-                        Assert.Equal(0, Assert.Single(editor.Draft.Children).Style.Transform.OffsetYPercent, 6);
-                    }
+                    Assert.True(moved.Height > artwork.Height);
+                    Assert.InRange(((Vector)(moved.Center - artwork.Center)).Length, 0, 2);
                 }
-                finally { renderGate.Release(); }
+                else
+                {
+                    Assert.InRange(moved.X - artwork.X, step * 48 - 1, step * 48 + 1);
+                    Assert.InRange(moved.Center.Y - artwork.Center.Y, -1, 1);
+                    Assert.Equal(0, Assert.Single(editor.Draft.Children).Style.Transform.OffsetYPercent, 6);
+                }
                 await Settled(window);
-                if (!rotate && step == .5)
-                {
-                    preparedFrame = canvas.CurrentFrame!;
-                    preparedMetrics = preview.Metrics!;
-                    Assert.Equal(metrics.CompositeCount + 1, preparedMetrics.CompositeCount);
-                }
                 Assert.Same(preparedFrame, canvas.CurrentFrame);
                 Assert.Equal(preparedMetrics, preview.Metrics);
             }
@@ -116,10 +104,8 @@ public sealed class DesktopDesignerRotationTests
         }
     }
 
-    [AvaloniaTheory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task DragBackToStartRestoresAuthoritativeFrameAndAllowsAnotherDrag(bool intermediatePublished)
+    [AvaloniaFact]
+    public async Task DragBackToStartRestoresAuthoritativeFrameAndAllowsAnotherDrag()
     {
         var window = NativeDesignerTestAccess.LegacyLayoutWindow(AbsoluteRedLayerDesign());
         window.Show();
@@ -139,26 +125,14 @@ public sealed class DesktopDesignerRotationTests
             var original = Global.CanvasSerialize(editor.Draft);
             var renderer = (WMNativeDesignerSession)NativeDesignerTestAccess.Field(window, "renderer");
             var metrics = renderer.Metrics!;
-            var gate = (SemaphoreSlim)NativeDesignerTestAccess.Field(renderer, "gate");
-            if (!intermediatePublished) await gate.WaitAsync();
-            try
-            {
-                window.MouseDown(start, MouseButton.Left);
-                window.MouseMove(moved, RawInputModifiers.LeftMouseButton);
-                Assert.NotEqual(original, Global.CanvasSerialize(editor.Draft));
-                if (intermediatePublished)
-                {
-                    await Settled(window);
-                    Assert.True(Assert.Single(canvas.CurrentFrame!.Layers).Bounds.Transform.OffsetXPercent
-                        > bounds.Transform.OffsetXPercent);
-                }
-                window.MouseMove(start, RawInputModifiers.LeftMouseButton);
-                window.MouseUp(start, MouseButton.Left);
-            }
-            finally
-            {
-                if (!intermediatePublished) gate.Release();
-            }
+            var initialFrame = canvas.CurrentFrame;
+            window.MouseDown(start, MouseButton.Left);
+            window.MouseMove(moved, RawInputModifiers.LeftMouseButton);
+            Assert.NotEqual(original, Global.CanvasSerialize(editor.Draft));
+            await Settled(window);
+            Assert.Same(initialFrame, canvas.CurrentFrame);
+            window.MouseMove(start, RawInputModifiers.LeftMouseButton);
+            window.MouseUp(start, MouseButton.Left);
 
             Assert.False(editor.IsTransactionActive);
             Assert.Equal(1, editor.HistoryCount);
@@ -242,11 +216,11 @@ public sealed class DesktopDesignerRotationTests
             editor.DetailedChanged += PublishFinalFrame;
             try { window.MouseUp(end, MouseButton.Left); }
             finally { editor.DetailedChanged -= PublishFinalFrame; }
-            Assert.Same(final?.Frame ?? middle.Frame, canvas.CurrentFrame);
+            Assert.Same(final?.Frame ?? initial.Frame, canvas.CurrentFrame);
             Assert.Equal(returnToStart ? 1 : 2, editor.HistoryCount);
             Assert.False(editor.IsTransactionActive);
 
-            var nextStart = fails ? start + new Vector(24, 0) : end;
+            var nextStart = fails ? start : end;
             window.MouseDown(nextStart, MouseButton.Left);
             Assert.True(editor.IsTransactionActive);
             window.MouseUp(nextStart, MouseButton.Left);

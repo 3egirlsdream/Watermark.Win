@@ -184,10 +184,12 @@ public sealed class DesktopDesignerLayerHitTests
             Assert.Equal(initial.DecodeCount, moved.DecodeCount);
             Assert.Equal(initial.LayoutCount, moved.LayoutCount);
             Assert.Equal(initial.LayerRasterCount, moved.LayerRasterCount);
-            Assert.Equal(initial.CompositeCount + 1, moved.CompositeCount);
+            Assert.Equal(initial.CompositeCount, moved.CompositeCount);
             Assert.Equal(initial.EncodeCount, moved.EncodeCount);
             var released = renderer.Metrics!;
-            Assert.Equal(moved with { CacheHitCount = released.CacheHitCount }, released);
+            Assert.Equal(moved.DecodeCount, released.DecodeCount);
+            Assert.Equal(moved.EncodeCount, released.EncodeCount);
+            Assert.Equal(moved.CompositeCount + 1, released.CompositeCount);
             Assert.True(editor.Undo());
             await Settled(window);
             Assert.Equal(initialDraft, Global.CanvasSerialize(editor.Draft));

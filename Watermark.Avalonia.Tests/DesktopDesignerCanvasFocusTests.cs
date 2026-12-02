@@ -32,7 +32,7 @@ public sealed class DesktopDesignerCanvasFocusTests
         Assert.True(scene.Canvas.IsFocused);
         Assert.Equal("LINE", scene.Editor.SelectedControlId);
         scene.Key(PhysicalKey.Tab);
-        Assert.True(scene.Name.IsFocused);
+        Assert.NotSame(scene.Canvas, scene.Window.FocusManager!.GetFocusedElement());
         scene.Key(PhysicalKey.Tab, RawInputModifiers.Shift);
         Assert.True(scene.Canvas.IsFocused);
         Assert.Equal(initialMetrics, scene.Renderer.Metrics);
@@ -80,7 +80,8 @@ public sealed class DesktopDesignerCanvasFocusTests
         Assert.True(scene.Name.IsFocused);
         scene.Click(scene.Canvas, line);
         scene.Key(PhysicalKey.Tab);
-        Assert.True(scene.Name.IsFocused);
+        var focused = Assert.IsAssignableFrom<Control>(scene.Window.FocusManager!.GetFocusedElement());
+        Assert.Contains(scene.Window.Designer, focused.GetVisualAncestors());
         scene.Click(scene.Canvas, line);
         Assert.Equal(original, Global.CanvasSerialize(scene.Editor.Draft));
         Assert.Equal(metrics, scene.Renderer.Metrics);

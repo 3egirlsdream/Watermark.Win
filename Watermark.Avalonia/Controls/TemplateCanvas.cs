@@ -47,6 +47,8 @@ public sealed partial class TemplateCanvas : Control, IDisposable
     private WMTemplateEditorState? gestureEditor;
     private string? pendingNestedHit;
     private (Point Position, KeyModifiers Modifiers)? lastDragMove;
+    private (double Width, double Height, double Ratio, bool KeepAspect, long Revision)? lastResize;
+    private Rect lastResizeBounds;
     private const double TapDistance = 6, MaximumReleaseTravel = 64;
     private const double DesktopMinimumResizeDip = 8;
     private readonly Dictionary<int, (IPointer Pointer, Point Position)> touches = [];
@@ -318,7 +320,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         gestureEditor = null; gestureBounds = null; handle = null;
         nestedSideResize = null;
         gestureInitialMargin = null;
-        pendingNestedHit = null; lastDragMove = null;
+        pendingNestedHit = null; lastDragMove = null; lastResize = null;
         pendingFlowDrop = null; pendingFlowBounds = null;
         liveGestureHud = null;
         if (UsesDesktopSelectionShadow && owner is not null) InvalidateVisual();
@@ -921,6 +923,14 @@ public sealed partial class TemplateCanvas : Control, IDisposable
             InvalidateVisual();
             return;
         }
+        var resolvedResize = handle is null or "rotate" ? default : ResolveResize(handle);
+        var resizeRequest = resolvedResize.Resize;
+        if (resizeRequest is not null && nestedSideResize is null &&
+            lastResize == (resizeRequest.Width, resizeRequest.Height, resizeRequest.ResizeRatio, resizeRequest.KeepAspectRatio, owner.CurrentRevision))
+        {
+            ShowSnapGuides(lastResizeBounds, feedback: true);
+            return;
+        }
         var beforeRevision = owner.CurrentRevision;
         applyingGesture = true;
         try { owner.Mutate(handle is null ? "移动图层" : handle == "rotate" ? "旋转图层" : "调整尺寸", () =>
@@ -942,7 +952,8 @@ public sealed partial class TemplateCanvas : Control, IDisposable
             }
             else
             {
-                var (resize, originAdjustment) = ResolveResize(handle);
+                var resize = resolvedResize.Resize!;
+                var originAdjustment = resolvedResize.OriginAdjustment;
                 // Resolve the layout from pointer-down dimensions and this gesture's measured edge corrections.
                 if (control is WMText resizedText) resizedText.FontSize = gestureFontSize;
                 double? textCornerInset = DesktopDesignerViewport && control is WMText && handle.Length == 2
@@ -1029,10 +1040,13 @@ public sealed partial class TemplateCanvas : Control, IDisposable
                     UpdateLayerResizePresentation(held, targetPreview);
                     resized = held.Selection.Bounds;
                 }
-                ShowSnapGuides(Rectangle(resized, World(resized, useOverlayBounds: resizePresentation is not null) * view), feedback: false);
+                lastResizeBounds = Rectangle(resized, World(resized, useOverlayBounds: resizePresentation is not null) * view);
+                ShowSnapGuides(lastResizeBounds, feedback: false);
             }
         }, handle is null or "rotate" ? WMTemplateChangeKind.Geometry : WMTemplateChangeKind.Layout, [b.ControlId]); }
         finally { applyingGesture = false; }
+        if (resizeRequest is not null && nestedSideResize is null)
+            lastResize = (resizeRequest.Width, resizeRequest.Height, resizeRequest.ResizeRatio, resizeRequest.KeepAspectRatio, owner.CurrentRevision);
         if (resizePresentation is { } presentation && owner.CurrentRevision != beforeRevision)
         {
             presentation.DraftRevision = owner.CurrentRevision;

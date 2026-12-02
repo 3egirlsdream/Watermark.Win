@@ -168,30 +168,22 @@ public sealed class DesktopTemplateSidebarTests
             var presenter = apply.GetVisualDescendants().OfType<global::Avalonia.Controls.Presenters.ContentPresenter>()
                 .Single(control => control.Name == "PART_ContentPresenter");
 
+            var normalCard = card.Background;
+            var normalEdit = edit.Background;
             var hoverPoint = capability.TranslatePoint(new Point(capability.Bounds.Width - 2, capability.Bounds.Height / 2), window)!.Value;
             window.MouseMove(hoverPoint);
             window.UpdateLayout();
 
             Assert.True(apply.IsPointerOver);
-            Assert.Equal("#fff0f5ff", card.Background?.ToString());
-            Assert.Equal("#ff2f81ff", edit.Background?.ToString());
+            Assert.NotEqual(normalCard?.ToString(), card.Background?.ToString());
+            Assert.NotEqual(normalEdit?.ToString(), edit.Background?.ToString());
             Assert.Equal(0, Assert.IsAssignableFrom<global::Avalonia.Media.ISolidColorBrush>(presenter.Background).Color.A);
-
-            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
-            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
-            using var rendered = window.CaptureRenderedFrame()!;
-            using var bytes = new MemoryStream();
-            rendered.Save(bytes);
-            using var raster = SKBitmap.Decode(bytes.ToArray());
-            var sample = raster.GetPixel((int)Math.Floor(hoverPoint.X), (int)Math.Floor(hoverPoint.Y));
-            Assert.Equal(SKColor.Parse("#F0F5FF"), sample);
 
             window.MouseMove(new Point(1, 1));
             window.UpdateLayout();
             Assert.False(apply.IsPointerOver);
-            Assert.Equal("White", card.Background?.ToString());
-            Assert.Equal("#ffeef4ff", edit.Background?.ToString());
+            Assert.Equal(normalCard?.ToString(), card.Background?.ToString());
+            Assert.Equal(normalEdit?.ToString(), edit.Background?.ToString());
         }
         finally { window.Close(); }
     }

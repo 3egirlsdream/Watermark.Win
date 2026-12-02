@@ -186,14 +186,19 @@ public sealed class DesktopTextContentDialogTests
         Assert.Equal(trigger.TranslatePoint(new Point(0, trigger.Bounds.Height + 5), scene.Window),
             body.TranslatePoint(default, scene.Window));
 
-        var row = body.GetVisualDescendants().OfType<Button>()
-            .Single(button => AutomationProperties.GetName(button) == "换行");
-        var center = row.TranslatePoint(new Rect(row.Bounds.Size).Center, body)!.Value;
-        Assert.True(Assert.IsType<RectangleGeometry>(body.Clip).Rect.Contains(center));
-        Click(row.TranslatePoint(new Rect(row.Bounds.Size).Center, scene.Window)!.Value);
+        var clip = Assert.IsType<RectangleGeometry>(body.Clip).Rect;
+        var choices = body.GetVisualDescendants().OfType<Button>().Select(button =>
+        {
+            var bounds = new Rect(button.TranslatePoint(default, body)!.Value, button.Bounds.Size);
+            return (Name: AutomationProperties.GetName(button), Visible: clip.Intersect(bounds));
+        }).Where(item => item.Visible.Width > 0 && item.Visible.Height > 0).ToArray();
+        Assert.NotEmpty(choices);
+        var selected = choices.Last();
+        Click(body.TranslatePoint(selected.Visible.Center, scene.Window)!.Value);
         Assert.False(choice.IsDropDownOpen);
         Assert.Null(body.Clip);
-        Assert.Equal("\n", form.Entries[0].SeparatorAfter);
+        var expected = selected.Name switch { "换行" => "\n", "紧密连接" => "", "自动空格" => " ", _ => throw new InvalidOperationException(selected.Name) };
+        Assert.Equal(expected, form.Entries[0].SeparatorAfter);
         Assert.True(scene.Dialog.IsOpen);
 
         void Click(Point point)

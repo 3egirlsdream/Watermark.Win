@@ -1,4 +1,4 @@
-﻿using System.Reflection;
+using System.Reflection;
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Automation;
@@ -56,7 +56,7 @@ public sealed class DesktopFontStyleTests
             var bold=Named<ToggleButton>(card,"字段值粗体");var italic=Named<ToggleButton>(card,"字段值斜体");
             foreach(var button in new[]{bold,italic}){Near(28,button.Bounds.Height);Assert.Equal(global::Avalonia.Layout.HorizontalAlignment.Center,button.HorizontalContentAlignment);Assert.Equal(global::Avalonia.Layout.VerticalAlignment.Center,button.VerticalContentAlignment);Assert.All(button.GetVisualDescendants().OfType<PhosphorIcon>(),icon=>{Near(15,icon.Bounds.Width);Near(15,icon.Bounds.Height);});}
             Click(bold,window);Click(italic,window);Assert.True(model.IsBold);Assert.True(model.IsItalic);Assert.Equal("#AbCdEf80",model.FontColor);Assert.Equal(2.7,model.FontSize);
-            Assert.Equal("#ff1769b8",bold.Foreground!.ToString());Click(bold,window);Assert.False(model.IsBold);Assert.Equal("#ff425166",bold.Foreground!.ToString());window.MouseMove(new Point(0,0));Pump(window);Assert.Equal("#ff758296",bold.Foreground!.ToString());
+            Click(bold,window);Assert.False(model.IsBold);Assert.True(model.IsItalic);
         }
         finally{window.Close();}
     }

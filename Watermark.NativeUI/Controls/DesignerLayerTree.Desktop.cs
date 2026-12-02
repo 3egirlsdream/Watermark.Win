@@ -112,7 +112,7 @@ public sealed partial class DesignerLayerTree
                     lastDesktopPressId = id;
                     lastDesktopPressDragged = false;
                     if (!fromGrip) editor?.Select(id);
-                    StartDrag(id, grip, e);
+                    StartDrag(id, grip, e, focusRow: !fromGrip);
                 }
             }
         }, RoutingStrategies.Tunnel);

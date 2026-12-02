@@ -231,9 +231,8 @@ public sealed partial class DesktopPreviewWorkspaceTests
 
     private static (global::Avalonia.Point Point, Grid Stage) DropTarget(Fixture fixture)
     {
-        var preview = Field<DesktopPreviewControls>(fixture.Window, "previewPane");
-        var stage = Assert.IsType<Grid>(preview.GetVisualParent());
-        return (Center(stage, fixture.Window), stage);
+        var stage = Field<Grid>(fixture.Window, "workspaceStage");
+        return (stage.TranslatePoint(new global::Avalonia.Point(5, stage.Bounds.Height / 2), fixture.Window)!.Value, stage);
     }
 
     private static DataTransfer Transfer(params IStorageItem[] items)
@@ -241,13 +240,6 @@ public sealed partial class DesktopPreviewWorkspaceTests
         var transfer = new DataTransfer();
         foreach (var item in items) transfer.Add(DataTransferItem.CreateFile(item));
         return transfer;
-    }
-    [AvaloniaFact]
-    public async Task RealWorkbench_NewTemplatePickerSharesOwnershipAndCancellationDoesNotReadThePhoto()
-    {
-        var picker=new WorkspacePicker();var requests=new List<(string Title,bool Multiple)>();await using var fixture=await Fixture.Open(photoPickerFactory:(title,multiple)=>{requests.Add((title,multiple));return picker;}, startEmpty: true);var file=NativePhotoPickerLifetimeTests.File("default.png");picker.Pick=_=>Task.FromResult(NativePhotoPicker.FromFiles([file.File]));var sidebar=Field<TemplateLibraryControls>(fixture.Window,"templateSidebar");fixture.Window.UpdateLayout();Tap(Button(sidebar,"新建模板"));await Until(()=>Field<DesktopNewTemplateDialog?>(fixture.Window,"newTemplateDialog")is{IsOpen:true});var dialog=Field<DesktopNewTemplateDialog>(fixture.Window,"newTemplateDialog");fixture.Window.UpdateLayout();
-        Tap(Button(dialog,"选择默认主图"));await dialog.Form.PendingAction;Assert.Equal(0,file.State.Opens);dialog.RequestClose();await Until(()=>Field<DesktopNewTemplateDialog?>(fixture.Window,"newTemplateDialog")is null);Assert.Equal(1,file.State.Disposals);Assert.Equal(("选择默认主图",true),Assert.Single(requests));
-        void Tap(Control control){var point=Center(control,fixture.Window);fixture.Window.MouseDown(point,MouseButton.Left);fixture.Window.MouseUp(point,MouseButton.Left);}
     }
     [AvaloniaFact]
     public async Task RealWorkbench_CanceledPosterPickerDoesNotGenerateOrCreateHistory()

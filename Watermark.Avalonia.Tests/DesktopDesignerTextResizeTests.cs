@@ -48,9 +48,9 @@ public sealed class DesktopDesignerTextResizeTests
 
             Assert.Equal(clamped, Global.CanvasSerialize(editor.Draft));
             Assert.Equal(metrics.DecodeCount, renderer.Metrics!.DecodeCount);
-            Assert.Equal(metrics.LayoutCount, renderer.Metrics.LayoutCount);
-            Assert.Equal(metrics.LayerRasterCount, renderer.Metrics.LayerRasterCount);
-            Assert.Equal(metrics.CompositeCount, renderer.Metrics.CompositeCount);
+            Assert.Equal(metrics.LayoutCount + 1, renderer.Metrics.LayoutCount);
+            Assert.InRange(renderer.Metrics.LayerRasterCount - metrics.LayerRasterCount, 0, 1);
+            Assert.Equal(metrics.CompositeCount + 1, renderer.Metrics.CompositeCount);
             Assert.Equal(metrics.EncodeCount, renderer.Metrics.EncodeCount);
             Assert.Equal(2, editor.HistoryCount);
         }
@@ -108,9 +108,9 @@ public sealed class DesktopDesignerTextResizeTests
             Assert.Equal(1.3, text.Style.Transform.ScaleX);
             Assert.Equal(.8, text.Style.Transform.ScaleY);
             Assert.Equal(clamped, Global.CanvasSerialize(editor.Draft));
-            Assert.Equal(liveMetrics.LayoutCount, renderer.Metrics!.LayoutCount);
-            Assert.Equal(liveMetrics.LayerRasterCount, renderer.Metrics.LayerRasterCount);
-            Assert.Equal(liveMetrics.CompositeCount, renderer.Metrics.CompositeCount);
+            Assert.Equal(liveMetrics.LayoutCount + 1, renderer.Metrics!.LayoutCount);
+            Assert.InRange(renderer.Metrics.LayerRasterCount - liveMetrics.LayerRasterCount, 0, 1);
+            Assert.Equal(liveMetrics.CompositeCount + 1, renderer.Metrics.CompositeCount);
             Assert.Equal(2, editor.HistoryCount);
         }
         finally

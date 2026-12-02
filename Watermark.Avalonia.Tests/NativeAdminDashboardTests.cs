@@ -165,13 +165,16 @@ public sealed partial class NativeAdminDashboardTests
         try
         {
             Pump(window);
-            var library = Assert.Single(window.GetVisualDescendants().OfType<Button>(), button => AutomationProperties.GetName(button) == "我的模板" && button.IsEffectivelyVisible);
-            library.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump(window);
-            var navigation = Assert.Single(window.GetVisualDescendants().OfType<Button>(), button => AutomationProperties.GetName(button) == "运营看板" && button.IsEffectivelyVisible);
-            navigation.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump(window); Assert.Single(service.Calls);
+            var manage = Assert.Single(window.GetVisualDescendants().OfType<Button>(), button => AutomationProperties.GetAutomationId(button) == "desktop-titlebar-menu-manage");
+            var navigation = Assert.Single(manage.ContextMenu!.Items.OfType<MenuItem>(), item => Equals(item.Header, "运营看板"));
+            DesktopMenuTestAccess.Invoke(window, "desktop-titlebar-menu-manage", "运营看板");
+            Pump(window);
+            Assert.Single(service.Calls);
             var page = Assert.Single(window.GetVisualDescendants().OfType<AdminDashboardControls>()); Assert.True(page.IsVisible);
-            var back = Assert.Single(window.GetVisualDescendants().OfType<Button>(), button => AutomationProperties.GetName(button) == "返回工作台" && button.IsEffectivelyVisible);
-            back.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Assert.True(service.Calls[0].Token.IsCancellationRequested); Assert.False(page.IsVisible);
+            DesktopMenuTestAccess.Invoke(window, "desktop-titlebar-menu-templates", "我的模板");
+            Pump(window);
+            Assert.True(service.Calls[0].Token.IsCancellationRequested);
+            Assert.False(page.IsVisible);
             service.Calls[0].Result.SetResult(Data()); await Task.Yield(); Pump(window); Assert.Null(page.Session.Data);
             service.Authorized = false; account.NotifyChanged(); Pump(window); Assert.False(navigation.IsVisible);
         }

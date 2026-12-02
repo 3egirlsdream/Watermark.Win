@@ -458,11 +458,13 @@ public sealed class NativeRecoveryTests : IDisposable
     private static async Task<DesktopConfirmDialog> RecoveryConfirmation(PhotoWorkspaceWindow window)
     {
         await WaitAsync(() => window.GetVisualDescendants().OfType<DesktopConfirmDialog>().Any(dialog => dialog.IsOpen));
+        window.UpdateLayout();
         return Assert.Single(window.GetVisualDescendants().OfType<DesktopConfirmDialog>());
     }
 
     private static void DismissRecoveryConfirmation(PhotoWorkspaceWindow window)
     {
+        window.UpdateLayout();
         foreach (var dialog in window.GetVisualDescendants().OfType<DesktopConfirmDialog>().Where(dialog => dialog.IsOpen).ToArray())
             Click(Button(dialog, "取消"));
     }

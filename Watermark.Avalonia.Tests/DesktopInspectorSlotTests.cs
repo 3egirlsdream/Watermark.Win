@@ -96,7 +96,8 @@ public sealed class DesktopInspectorSlotTests
         {
             await Settled();var surface=window.GetVisualDescendants().OfType<TemplateCanvas>().Single();var editor=surface.Editor!;editor.Select("NODE1");Pump(window);await Settled();var inspector=window.GetVisualDescendants().OfType<TemplateInspector>().Single();var renderer=(WMNativeDesignerSession)NativeDesignerTestAccess.Field(window, "renderer");var before=renderer.Metrics!;var original=Global.CanvasSerialize(editor.Draft);var history=editor.HistoryCount;
             Click(Row(inspector).Up,window);await Settled();var after=renderer.Metrics!;Assert.Equal(history+1,editor.HistoryCount);Assert.Equal(before.DecodeCount,after.DecodeCount);Assert.Equal(before.LayoutCount+1,after.LayoutCount);Assert.Equal(before.CompositeCount+1,after.CompositeCount);Assert.Equal(before.EncodeCount,after.EncodeCount);
-            var exported=await renderer.FlushAsync();var canonical=await new WatermarkHelper().GenerationDesignPreviewAsync(editor.Draft,null);using var actual=SkiaSharp.SKBitmap.Decode(exported!.ImageBytes);using var expected=SkiaSharp.SKBitmap.Decode(canonical.ImageBytes);Assert.Equal(expected.Pixels,actual.Pixels);var flushed=renderer.Metrics;await renderer.FlushAsync();Assert.Equal(flushed,renderer.Metrics);Assert.True(editor.Undo());await Settled();Assert.Equal(original,Global.CanvasSerialize(editor.Draft));
+            await DesktopDesignerPreviewExportTests.AssertCanonicalExportAsync(window.Designer, editor.Draft);
+            Assert.True(editor.Undo());await Settled();Assert.Equal(original,Global.CanvasSerialize(editor.Draft));
         }
         finally{window.GetVisualDescendants().OfType<TemplateCanvas>().Single().Editor!.MarkSaved();window.Close();}
     }

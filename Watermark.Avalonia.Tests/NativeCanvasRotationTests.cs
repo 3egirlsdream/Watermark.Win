@@ -78,7 +78,7 @@ public sealed class NativeCanvasRotationTests : IDisposable
         var direction = (Vector)(new Point(0, -1).Transform(matrix) - new Point().Transform(matrix));
         var center = top + direction / direction.Length * 40;
         using var pixels = Raster(f);
-        Assert.Equal(SKColor.Parse("#1769E0"), pixels.GetPixel((int)Math.Round(center.X), (int)Math.Round(center.Y)));
+        Assert.Equal(SKColor.Parse("#2563EB"), pixels.GetPixel((int)Math.Round(center.X), (int)Math.Round(center.Y)));
         var row = (int)Math.Round(center.Y); var left = (int)Math.Round(center.X);
         // Include partially covered antialiased outline pixels, while excluding
         // the white ring and the neutral shadow around the original blue grip.
@@ -96,7 +96,7 @@ public sealed class NativeCanvasRotationTests : IDisposable
         var matrix = LocalMatrix(b) * LocalMatrix(parent) * f.Canvas.ViewTransform;
         var top = new Point(b.Width / 2, 0).Transform(matrix); var direction = (Vector)(new Point(0, -1).Transform(matrix) - new Point().Transform(matrix));
         var center = top + direction / direction.Length * 40; using var pixels = Raster(f);
-        Assert.NotEqual(SKColor.Parse("#1769E0"), pixels.GetPixel((int)Math.Round(center.X), (int)Math.Round(center.Y)));
+        Assert.NotEqual(SKColor.Parse("#2563EB"), pixels.GetPixel((int)Math.Round(center.X), (int)Math.Round(center.Y)));
     }
 
     [AvaloniaFact]

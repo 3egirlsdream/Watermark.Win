@@ -238,11 +238,12 @@ public sealed class NativeTemplateLibraryTests : IDisposable
         window.Show();
         try
         {
-            DesktopMenuTestAccess.Invoke(window, "desktop-titlebar-menu-templates", "我的模板");
+            await WaitForAsync(() => NativeDesignerTestAccess.Field(window, "initialized") is true);
+            await window.EditGalleryPhotosAsync([Photo("subject.png", SKColors.White)]);
             var library = (WMNativeTemplateLibraryHost)NativeDesignerTestAccess.Field(window, "templateLibrary");
             var workspace = (WMNativeWorkspaceHost)NativeDesignerTestAccess.Field(window, "host");
-            await WaitForAsync(() => NativeDesignerTestAccess.Field(window, "initialized") is true && library.Library.Templates.Count == 2
-                && library.Library.Templates.All(item => item.Src.Length > 0));
+            var sidebar = (TemplateLibraryControls)NativeDesignerTestAccess.Field(window, "templateSidebar");
+            await WaitForAsync(() => library.Library.Templates.Count == 2 && library.Library.Templates.All(item => item.Src.Length > 0));
             var original = Find(document.ID);
             var other = Find(unaffected.ID);
             var before = library.Metrics.Snapshot();
@@ -250,9 +251,12 @@ public sealed class NativeTemplateLibraryTests : IDisposable
             await File.WriteAllBytesAsync(asset, blue);
             File.SetLastWriteTimeUtc(asset, stamp);
 
+            var oldPreview = workspace.Controller.State.PreviewUrl;
             Apply();
-            await WaitForAsync(() => workspace.Controller.State.PreviewUrl is not null);
-            using (var result = SKBitmap.Decode(Assert.Single(workspace.Controller.State.Media).Artifact.FilePath))
+            await WaitForAsync(() => workspace.Controller.State.TemplateId == document.ID && workspace.Controller.State.HasTransientEdits &&
+                workspace.Controller.State.Activity == WMWorkspaceActivity.PreviewReady && workspace.Controller.State.PreviewUrl != oldPreview);
+            using (var bytes = workspace.Surfaces.OpenRead(workspace.Controller.State.PreviewUrl!))
+            using (var result = SKBitmap.Decode(bytes))
                 Assert.Equal(SKColors.Blue, result.GetPixel(result.Width / 2, result.Height / 2));
             Assert.NotSame(original.Canvas, Find(document.ID).Canvas);
             await WaitForAsync(() => Find(document.ID).Src is { Length: > 0 } src && src != original.Src);
@@ -267,14 +271,14 @@ public sealed class NativeTemplateLibraryTests : IDisposable
             var after = library.Metrics.Snapshot();
             foreach (var stage in new[] { WMWorkspaceMetricStage.Replay, WMWorkspaceMetricStage.Encode, WMWorkspaceMetricStage.BlobCreate })
                 Assert.Equal(before.Calls.GetValueOrDefault(stage) + 1, after.Calls.GetValueOrDefault(stage));
-            await WaitForAsync(() => NativeDesignerTestAccess.Field(window, "posterRun") is Task { IsCompleted: true });
-            Apply();
-            await WaitForAsync(() => workspace.Controller.State.Media.Count == 2);
+            var samePackage = await library.Library.RefreshTemplateAsync(config);
+            Assert.Same(current.Canvas, samePackage!.Canvas);
+            Assert.Single(workspace.Controller.State.Media);
             Assert.Equal(current.Src, Find(document.ID).Src);
             Assert.Equal(after.Calls, library.Metrics.Snapshot().Calls);
 
             WMTemplateList Find(string id) => library.Library.Templates.Single(item => item.ID == id);
-            void Apply() => window.GetVisualDescendants().OfType<Button>()
+            void Apply() => sidebar.GetVisualDescendants().OfType<Button>()
                 .Single(button => AutomationProperties.GetName(button) == "应用模板 同路径素材")
                 .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         }

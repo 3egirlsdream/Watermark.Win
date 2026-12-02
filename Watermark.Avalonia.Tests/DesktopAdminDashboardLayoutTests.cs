@@ -25,8 +25,8 @@ public sealed partial class NativeAdminDashboardTests
         window.Show();
         try
         {
-            Click("我的模板");
-            Click("运营看板");
+            DesktopMenuTestAccess.Invoke(window, "desktop-titlebar-menu-manage", "运营看板");
+            Pump(window);
             var dashboard = window.GetVisualDescendants().OfType<AdminDashboardControls>().Single();
             Assert.Equal(1234, dashboard.Session.Data!.Summary.TotalUsers);
 
@@ -55,13 +55,6 @@ public sealed partial class NativeAdminDashboardTests
             if (directory.Exists) directory.Delete(true);
         }
 
-        void Click(string name)
-        {
-            Pump(window);
-            var button = Assert.Single(window.GetVisualDescendants().OfType<Button>(),
-                control => control.IsEffectivelyVisible && AutomationProperties.GetName(control) == name);
-            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Pump(window);
-        }
+
     }
 }

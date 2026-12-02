@@ -39,6 +39,7 @@ public sealed partial class DesktopPreviewWorkspaceTests
         });
         await host.OpenAsync(session.Id);
         await host.Controller.SelectMediaAsync(mediaId);
+        await Until(() => host.Controller.State.Activity == WMWorkspaceActivity.PreviewReady);
         var photo = host.Controller.State.CurrentMedia!;
         Assert.Equal("Actual camera", photo.Artifact.Exif["Make"]);
         var library = Field<WMNativeTemplateLibraryHost>(window, "templateLibrary");
@@ -49,7 +50,7 @@ public sealed partial class DesktopPreviewWorkspaceTests
         var tour = Field<DesktopTourOverlay>(window, "tourOverlay");
 
         // Trigger new template from sidebar "+" while a photo is already selected -> enters inline design + non-blocking coachmark.
-        Click(Button(Field<TemplateLibraryControls>(window, "templateSidebar"), "新建模板"));
+        DesktopMenuTestAccess.Invoke(window, "desktop-titlebar-menu-templates", "新建模板");
         await Until(() => canvas is { CurrentFrame: not null, IsEffectivelyVisible: true, IsHitTestVisible: true }
             && host.Controller.State.Activity == WMWorkspaceActivity.PreviewReady);
         await Until(() => tour.IsActive && tour.Mode == DesktopTourMode.Coachmark);
@@ -208,12 +209,9 @@ public sealed partial class DesktopPreviewWorkspaceTests
             var tour = Field<DesktopTourOverlay>(window, "tourOverlay");
             var canvas = Field<TemplateCanvas>(window, "appliedCanvas");
             var palette = Assert.Single(window.GetVisualDescendants().OfType<TemplateComponentPalette>());
-            await Until(() => sidebar.IsEffectivelyVisible);
             window.UpdateLayout();
-
             var beforeMetrics = host.Metrics.Snapshot();
-            var trigger = Button(sidebar, "新建模板");
-            Click(trigger);
+            DesktopMenuTestAccess.Invoke(window, "desktop-titlebar-menu-templates", "新建模板");
             await Until(() => tour.IsActive && tour.Mode == DesktopTourMode.Spotlight && tour.CurrentStepId == "import");
             Assert.Empty(window.OwnedWindows);
             Assert.Empty(window.GetVisualDescendants().OfType<DesktopTemplateDesigner>());
@@ -224,7 +222,7 @@ public sealed partial class DesktopPreviewWorkspaceTests
             Assert.Equal(beforeMetrics.Calls.OrderBy(p => p.Key), host.Metrics.Snapshot().Calls.OrderBy(p => p.Key));
 
             // Walk through all 4 steps: 导入图片 -> 选择图片 -> 编辑 -> 触发模板设计.
-            Click(trigger);
+            DesktopMenuTestAccess.Invoke(window, "desktop-titlebar-menu-templates", "新建模板");
             await Until(() => tour.IsActive && tour.CurrentStepId == "import");
 
             // Step 1: 导入图片

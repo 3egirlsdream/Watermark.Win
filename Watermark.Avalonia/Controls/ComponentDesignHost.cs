@@ -120,7 +120,18 @@ public sealed class ComponentDesignHost : IDisposable
     private void OnEditorChanged(WMTemplateChangeSet change)
     {
         if (disposed || editor is null || canvas is null) return;
-        if (change.IsSelectionOnly || change.Phase == WMTemplateChangePhase.Begin) return;
+        if (change.IsSelectionOnly)
+        {
+            var previous = change.Revision - 1;
+            if (!canvas.TryAdoptPresentedRevision(previous, change.Revision) &&
+                (adoptedBaseRevision ?? scheduledBaseRevision) == previous)
+                adoptedBaseRevision = change.Revision;
+            return;
+        }
+        if (change.Phase == WMTemplateChangePhase.Begin) return;
+
+        if (change.Phase == WMTemplateChangePhase.Cancel && scheduledBaseRevision is null &&
+            canvas.TryAdoptPresentedRevision(change.Revision, change.Revision)) return;
 
         // During interactive move/rotate/resize on a live layered scene, TemplateCanvas renders
         // live transforms and Flex reflow directly on Skia at 120fps with 0 rasterizations.

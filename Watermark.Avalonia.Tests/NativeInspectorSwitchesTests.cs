@@ -45,7 +45,7 @@ public sealed class NativeInspectorSwitchesTests
             var destination = Path.Combine(Path.GetTempPath(), $"wm-inspector-{Guid.NewGuid():N}.jpg");
             try
             {
-                await DesktopDesignerPreviewExportTests.ExportToAsync(window, destination);
+                await DesktopDesignerPreviewExportTests.ExportToAsync(window.Designer, destination);
                 var canonical = await new WMTemplateRenderer(new WatermarkHelper()).RenderAsync(
                     new WMTemplateRenderRequest(canvas.Editor.Draft, Format: SKEncodedImageFormat.Jpeg, Quality: Global.Quality));
                 Assert.Equal(canonical, await File.ReadAllBytesAsync(destination));

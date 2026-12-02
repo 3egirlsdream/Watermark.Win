@@ -14,7 +14,7 @@ using Watermark.Shared.Models;
 
 // A fresh FontManager per process makes cache-order regressions observable.
 AppBuilder.Configure<ProbeApp>().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).UseSkia().SetupWithoutStarting();
-var family = new FontFamily("MiSans, OPPO Sans, vivo Sans, PingFang SC, Helvetica Neue, Helvetica, Arial, sans-serif");
+var family = args.Length <= 1 ? StudioTheme.UiFont : new FontFamily("MiSans, OPPO Sans, vivo Sans, PingFang SC, Helvetica Neue, Helvetica, Arial, sans-serif");
 var firstWeight = args.Length == 0 ? 400 : int.Parse(args[0]);
 var warm = new TextBlock { Text = "字体缓存 Abc123", FontFamily = family, FontWeight = (FontWeight)firstWeight };
 warm.Measure(Size.Infinity);

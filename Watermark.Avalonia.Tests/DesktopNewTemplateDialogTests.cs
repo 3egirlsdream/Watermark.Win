@@ -31,7 +31,7 @@ public sealed class DesktopNewTemplateDialogTests
         var primary = scene.Id("new-template-switch");
 
         Press(PhysicalKey.Tab);
-        Assert.True(scene.Id("new-template-close").IsFocused);
+        Assert.True(scene.Id("fk-dialog-close").IsFocused);
         Press(PhysicalKey.Tab);
         Assert.True(scene.Id("new-template-name-input").IsFocused);
         Press(PhysicalKey.Tab);
@@ -78,7 +78,7 @@ public sealed class DesktopNewTemplateDialogTests
         Press(PhysicalKey.Tab);
         Assert.True(scene.Id("new-template-create").IsFocused);
         Press(PhysicalKey.Tab);
-        Assert.True(scene.Id("new-template-close").IsFocused);
+        Assert.True(scene.Id("fk-dialog-close").IsFocused);
         Press(PhysicalKey.Tab, RawInputModifiers.Shift);
         Assert.True(scene.Id("new-template-create").IsFocused);
         Press(PhysicalKey.Enter);
@@ -117,7 +117,7 @@ public sealed class DesktopNewTemplateDialogTests
     }
 
     [AvaloniaFact]
-    public async Task OutsideDismissal_RequiresLeftPressAndReleaseOutsideAndNeverInvokesBackground()
+    public async Task BackdropClicksKeepTheFormOpenAndNeverInvokeBackground()
     {
         await using var scene=new Scene();var outside=new Point(10,10);var inside=scene.Frame.TranslatePoint(new Point(15,15),scene.Window)!.Value;
         scene.Window.MouseDown(outside,MouseButton.Right);scene.Window.MouseUp(outside,MouseButton.Right);Assert.True(scene.Dialog.IsOpen);
@@ -125,8 +125,10 @@ public sealed class DesktopNewTemplateDialogTests
         scene.Window.MouseDown(outside,MouseButton.Left);scene.Window.MouseMove(inside);scene.Window.MouseUp(inside,MouseButton.Left);Assert.True(scene.Dialog.IsOpen);
         scene.Window.MouseDown(outside, MouseButton.Left);
         scene.Window.MouseUp(outside, MouseButton.Left);
-        Assert.Null(await scene.Dialog.Result.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.True(scene.Dialog.IsOpen);
         Assert.Equal(0, scene.BackgroundClicks);
+        scene.Dialog.RequestClose();
+        Assert.Null(await scene.Dialog.Result.WaitAsync(TimeSpan.FromSeconds(5)));
     }
 
     [AvaloniaFact]

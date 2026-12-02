@@ -248,158 +248,52 @@ public sealed class NativeAppliedInspectorTests : IDisposable
     }
 
     [AvaloniaFact]
-    public async Task FullInstanceEditor_ReusesTheWorkspaceBitmapAndOnlyRendersTheCommittedEdit()
-    {
-        await using var context=await OpenAsync(); var state=context.Host.Controller.State; var metrics=context.Host.Metrics.Snapshot();
-        var pixels=Field<NativePreviewBitmapCache>(context.Window,"previewPixels"); var decoded=pixels.DecodeCount;
-        NativeDesignerTestAccess.OpenWorkspaceInstanceDesigner(context.Window); await Until(()=>context.Window.GetVisualDescendants().OfType<DesktopTemplateDesigner>().Any()); var designer=Assert.Single(context.Window.GetVisualDescendants().OfType<DesktopTemplateDesigner>());
-        try
-        {
-            await Until(()=>Field<Task>(designer,"renderTask").IsCompleted && Field<TemplateCanvas>(designer,"canvas").CurrentFrame is not null);
-            var surface=Field<TemplateCanvas>(designer,"canvas"); Assert.Equal(context.Surface.CurrentFrame!.CanvasWidth,surface.CurrentFrame!.CanvasWidth);
-            Assert.Equal(context.Surface.CurrentFrame.CanvasHeight,surface.CurrentFrame.CanvasHeight); Assert.Equal(decoded,pixels.DecodeCount); AssertStages(metrics,context.Host.Metrics.Snapshot(),0);
-            Assert.Same(state,context.Host.Controller.State);
-            var initialFrame = surface.CurrentFrame;
-            var editor = Field<WMTemplateEditorState>(designer, "editor");
-            editor.Mutate("实例边距", () => editor.Draft.BorderThickness.Bottom = 17);
-            await Until(() => !ReferenceEquals(initialFrame, surface.CurrentFrame));
-            var ready = context.Host.Metrics.Snapshot();
-            AssertStages(metrics, ready, 0);
-            Assert.Equal(decoded, pixels.DecodeCount);
-            Assert.Same(state, context.Host.Controller.State);
-            Click(designer, "应用到工作台");
-            await Until(() => !designer.IsVisible);
-            AssertStages(ready, context.Host.Metrics.Snapshot(), 1);
-            Assert.False(context.Host.Controller.State.HasTransientEdits); Assert.Empty(context.Host.Controller.State.History);
-            Assert.Equal(17,Global.ReadConfig(context.Host.Controller.State.TemplateEdit!.CanvasJson!).BorderThickness.Bottom);
-        }
-        finally { if(designer.IsVisible){Field<WMTemplateEditorState>(designer,"editor").MarkSaved();await designer.RequestCloseAsync();} }
-    }
-
-    [AvaloniaTheory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task FullInstanceEditor_ReturnsToTheCurrentPreviewAfterRenameOrReplacement(bool replaceDraft)
+    public async Task InlineEditor_ReusesTheWorkspaceBitmapAndRendersOnlyOnCommit()
     {
         await using var context = await OpenAsync();
-        var initial = context.Host.Controller.State;
-        NativeDesignerTestAccess.OpenWorkspaceInstanceDesigner(context.Window);
-        await Until(() => context.Window.GetVisualDescendants().OfType<DesktopTemplateDesigner>().Any());
-        var designer = Assert.Single(context.Window.GetVisualDescendants().OfType<DesktopTemplateDesigner>());
-        var editor = Field<WMTemplateEditorState>(designer, "editor");
-        try
-        {
-            await Until(() => Field<Task>(designer, "renderTask").IsCompleted && Field<TemplateCanvas>(designer, "canvas").CurrentFrame is not null);
-            if (replaceDraft)
-            {
-                var newer = Global.ReadConfig(initial.TemplateEdit!.CanvasJson!);
-                newer.BorderThickness.Bottom = 23;
-                await context.Host.Controller.PreviewTemplateAsync(WMWorkspaceTemplateEdit.FromCanvas(newer), initial.ApplyScope);
-                await Until(() => context.Editor.Draft.BorderThickness.Bottom == 23);
-                var replacement = context.Host.Controller.State;
-                var rendered = context.Host.Metrics.Snapshot();
-
-                Click(designer, "应用到工作台");
-                await Until(() => designer.GetVisualDescendants().OfType<NativeToast>().Any(toast => toast.IsVisible));
-                Assert.True(designer.IsVisible);
-                Assert.Same(replacement, context.Host.Controller.State);
-                AssertStages(rendered, context.Host.Metrics.Snapshot(), 0);
-                Click(designer, "返回上一页");
-                await Until(() => !designer.IsVisible);
-                Assert.Same(replacement, context.Host.Controller.State);
-                Assert.Equal(initial.History.Count, replacement.History.Count);
-            }
-            else
-            {
-                var initialPixels = Preview(context.Host);
-                var rendered = context.Host.Metrics.Snapshot();
-                var name = ByName<TextBox>(designer, "名称");
-                name.Text = "实例改名";
-                name.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
-                Assert.Equal("实例改名", editor.Draft.Name);
-                AssertStages(rendered, context.Host.Metrics.Snapshot(), 0);
-
-                Click(designer, "应用到工作台");
-                await Until(() => !designer.IsVisible);
-                var applied = context.Host.Controller.State;
-                Assert.Empty(applied.History);
-                Assert.Equal("实例改名", Global.ReadConfig(applied.TemplateEdit!.CanvasJson!).Name);
-                Assert.Equal(initialPixels, Preview(context.Host));
-                AssertStages(rendered, context.Host.Metrics.Snapshot(), 1);
-            }
-        }
-        finally
-        {
-            if (designer.IsVisible)
-            {
-                editor.MarkSaved();
-                await designer.RequestCloseAsync();
-            }
-        }
-    }
-
-    [AvaloniaTheory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task FullInstanceEditor_PreviewsTheAppliedLogoAndRendersOnceOnApply(bool resize)
-    {
-        await using var context = await OpenAsync();
-        var initialState = context.Host.Controller.State;
-        NativeDesignerTestAccess.OpenWorkspaceInstanceDesigner(context.Window);
-        await Until(() => context.Window.GetVisualDescendants().OfType<DesktopTemplateDesigner>().Any());
-        var designer = Assert.Single(context.Window.GetVisualDescendants().OfType<DesktopTemplateDesigner>());
-        var editor = Field<WMTemplateEditorState>(designer, "editor");
-        var canvas = Field<TemplateCanvas>(designer, "canvas");
-        try
-        {
-            await Until(() => Field<Task>(designer, "renderTask").IsCompleted && canvas.CurrentFrame is not null);
-            editor.Select("LOGO");
-            canvas.SnappingEnabled = false;
-            canvas.SetZoom(.55);
-            context.Window.UpdateLayout();
-            var before = canvas.CurrentFrame!;
-            var logo = Assert.Single(before.Layers, layer => layer.NodeId == "LOGO").Bounds;
-            var local = new Point(logo.X + (resize ? 0 : logo.Width / 2), logo.Y + logo.Height / 2);
-            var start = canvas.TranslatePoint(local.Transform(canvas.ViewTransform), context.Window)!.Value;
-            var metrics = context.Host.Metrics.Snapshot();
-            context.Window.MouseDown(start, MouseButton.Left);
-            Assert.True(canvas.IsInteracting);
-            foreach (var offset in new[] { 12, 24 })
-            {
-                context.Window.MouseMove(start - new Vector(offset, 0), RawInputModifiers.LeftMouseButton);
-                await Field<Task>(designer, "renderTask").WaitAsync(TimeSpan.FromSeconds(15));
-                Assert.True(editor.IsTransactionActive);
-                Assert.True(canvas.IsInteracting);
-                Assert.Same(before, canvas.CurrentFrame);
-                AssertStages(metrics, context.Host.Metrics.Snapshot(), 0);
-            }
-
-            context.Window.MouseUp(start - new Vector(24, 0), MouseButton.Left);
-            await Field<Task>(designer, "renderTask").WaitAsync(TimeSpan.FromSeconds(15));
-            var finalLogo = Assert.Single(canvas.CurrentFrame!.Layers, layer => layer.NodeId == "LOGO").Bounds;
-            Assert.Equal(2, editor.HistoryCount);
-            if (resize) Assert.True(finalLogo.Width > logo.Width);
-            else Assert.True(finalLogo.Transform.OffsetXPercent < logo.Transform.OffsetXPercent);
-            AssertStages(metrics, context.Host.Metrics.Snapshot(), 0);
-            var settled = context.Host.Metrics.Snapshot();
-            Click(designer, "应用到工作台");
-            await Until(() => !designer.IsVisible);
-            Assert.Empty(context.Host.Controller.State.History);
-            AssertStages(settled, context.Host.Metrics.Snapshot(), 1);
-        }
-        finally
-        {
-            if (designer.IsVisible)
-            {
-                canvas.CancelGesture();
-                editor.MarkSaved();
-                await designer.RequestCloseAsync();
-            }
-        }
+        var controller = context.Host.Controller;
+        var metrics = context.Host.Metrics.Snapshot();
+        var pixels = Field<NativePreviewBitmapCache>(context.Window, "previewPixels");
+        var decoded = pixels.DecodeCount;
+        var before = context.Surface.CurrentFrame;
+        var editor = context.Editor;
+        editor.Mutate("实例边距", () => editor.Draft.BorderThickness.Bottom = 17);
+        await Until(() => !ReferenceEquals(before, context.Surface.CurrentFrame));
+        AssertStages(metrics, context.Host.Metrics.Snapshot(), 0);
+        Assert.Equal(decoded, pixels.DecodeCount);
+        Click(Field<DesktopAppliedTemplateFooter>(context.Window, "appliedFooter"), "应用模板");
+        await Until(() => !controller.State.HasTransientEdits);
+        await Until(() => controller.State.Activity == WMWorkspaceActivity.PreviewReady
+            && controller.State.TemplateEdit is { CanvasJson: { } json }
+            && Global.ReadConfig(json).BorderThickness.Bottom == 17);
+        AssertStages(metrics, context.Host.Metrics.Snapshot(), 1);
+        Assert.Empty(controller.State.History);
+        Assert.Equal(17, Global.ReadConfig(controller.State.TemplateEdit!.CanvasJson!).BorderThickness.Bottom);
     }
 
     [AvaloniaFact]
-    public async Task FullInstanceEditor_FindsPackagedAssetsInTheIndexedTemplateFolder()
+    public async Task ReplacingTheAppliedPreviewDisconnectsThePreviousEditor()
+    {
+        await using var context = await OpenAsync();
+        var controller = context.Host.Controller;
+        var original = controller.State;
+        var previous = context.Editor;
+        var replacement = Global.ReadConfig(original.TemplateEdit!.CanvasJson!);
+        replacement.BorderThickness.Bottom = 23;
+        await controller.PreviewTemplateAsync(WMWorkspaceTemplateEdit.FromCanvas(replacement), original.ApplyScope);
+        await Until(() => context.Session.Editor?.Draft.BorderThickness.Bottom == 23);
+        var state = controller.State;
+        var metrics = context.Host.Metrics.Snapshot();
+        previous.Mutate("过期编辑", () => previous.Draft.BorderThickness.Bottom = 7);
+        await context.Session.WaitForPreviewAsync();
+        Assert.NotSame(previous, context.Editor);
+        Assert.Equal(23, context.Editor.Draft.BorderThickness.Bottom);
+        Assert.Same(state, controller.State);
+        AssertStages(metrics, context.Host.Metrics.Snapshot(), 0);
+    }
+
+    [AvaloniaFact]
+    public async Task InlineEditor_FindsPackagedAssetsInTheIndexedTemplateFolder()
     {
         await using var context = await OpenAsync();
         var library = Field<WMNativeTemplateLibraryHost>(context.Window, "templateLibrary");
@@ -428,74 +322,59 @@ public sealed class NativeAppliedInspectorTests : IDisposable
         await Until(() => context.Session.Editor?.Draft.ID == document.ID && context.Surface.CurrentFrame is not null);
         var original = context.Host.Controller.State;
         var before = context.Host.Metrics.Snapshot();
-        NativeDesignerTestAccess.OpenWorkspaceInstanceDesigner(context.Window);
-        await Until(() => context.Window.GetVisualDescendants().OfType<DesktopTemplateDesigner>().Any());
-        var designer = Assert.Single(context.Window.GetVisualDescendants().OfType<DesktopTemplateDesigner>());
-        var editor = Field<WMTemplateEditorState>(designer, "editor");
-        try
-        {
-            await Until(() => Field<Task>(designer, "renderTask").IsCompleted && Field<TemplateCanvas>(designer, "canvas").CurrentFrame is not null);
-            editor.Select("LOGO");
-            NativeDesignerTestAccess.OpenFullProperties(designer);
-            var chooser = ByName<Button>(designer, "选择图片素材");
-            Assert.True(chooser.Focus(NavigationMethod.Tab));
-            Click(designer, "选择图片素材");
-            var panel = Assert.Single(designer.GetVisualDescendants().OfType<DesktopPosterAssetEditor>());
-            Click(panel, "模板素材");
-            await Until(() => !Field<bool>(panel, "loading"));
-            var card = ByName<Button>(panel, "选择素材 " + Path.GetFileNameWithoutExtension(assetName));
-            Assert.Same(original, context.Host.Controller.State);
-            AssertStages(before, context.Host.Metrics.Snapshot(), 0);
+        var editor = context.Editor;
+        var designer = context.Window;
+        var host = Field<ComponentDesignHost>(designer, "appliedDesignHost");
+        await context.SelectAsync("LOGO");
+        NativeDesignerTestAccess.OpenFullProperties(context.Inspector);
+        var chooser = ByName<Button>(context.Inspector, "选择图片素材");
+        Assert.True(chooser.Focus(NavigationMethod.Tab));
+        Click(context.Inspector, "选择图片素材");
+        var panel = Assert.Single(designer.GetVisualDescendants().OfType<DesktopPosterAssetEditor>());
+        Click(panel, "模板素材");
+        await Until(() => !Field<bool>(panel, "loading"));
+        var card = ByName<Button>(panel, "选择素材 " + Path.GetFileNameWithoutExtension(assetName));
+        Assert.Same(original, context.Host.Controller.State);
+        AssertStages(before, context.Host.Metrics.Snapshot(), 0);
+        var originalLogoPath = Assert.IsType<WMLogo>(WMControlTree.Find(editor.Draft, "LOGO")).Path;
+        card.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal(asset, Assert.IsType<WMLogo>(WMControlTree.Find(editor.Draft, "LOGO")).Path);
+        Click(panel, "取消替换素材");
+        await Until(() => !panel.IsAttachedToVisualTree());
+        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+        Assert.Equal(originalLogoPath, Assert.IsType<WMLogo>(WMControlTree.Find(editor.Draft, "LOGO")).Path);
+        Assert.Same(original, context.Host.Controller.State);
+        Assert.True(ByName<Button>(context.Inspector, "选择图片素材").IsFocused);
 
-            var originalLogoPath = Assert.IsType<WMLogo>(WMControlTree.Find(editor.Draft, "LOGO")).Path;
-            card.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Assert.Equal(asset, Assert.IsType<WMLogo>(WMControlTree.Find(editor.Draft, "LOGO")).Path);
-            Click(panel, "取消替换素材");
-            await Until(() => !chooser.IsAttachedToVisualTree());
-            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
-            Assert.Equal(originalLogoPath, Assert.IsType<WMLogo>(WMControlTree.Find(editor.Draft, "LOGO")).Path);
-            Assert.Same(original, context.Host.Controller.State);
-            Assert.True(ByName<Button>(designer, "选择图片素材").IsFocused);
+        context.Window.KeyPressQwerty(PhysicalKey.Space, RawInputModifiers.None);
+        context.Window.KeyReleaseQwerty(PhysicalKey.Space, RawInputModifiers.None);
+        panel = Assert.Single(designer.GetVisualDescendants().OfType<DesktopPosterAssetEditor>());
+        Click(panel, "模板素材");
+        await Until(() => !Field<bool>(panel, "loading"));
+        Click(panel, "选择素材 " + Path.GetFileNameWithoutExtension(assetName));
+        Click(panel, "下一步");
+        Click(panel, "完成");
+        await Until(() => !designer.GetVisualDescendants().OfType<DesktopPosterAssetEditor>().Any());
+        await host.WaitForIdleAsync();
+        Assert.Same(original, context.Host.Controller.State);
+        var rendered = context.Host.Metrics.Snapshot();
+        await context.Session.CommitAsync();
 
-            context.Window.KeyPressQwerty(PhysicalKey.Space, RawInputModifiers.None);
-            context.Window.KeyReleaseQwerty(PhysicalKey.Space, RawInputModifiers.None);
-            panel = Assert.Single(designer.GetVisualDescendants().OfType<DesktopPosterAssetEditor>());
-            Click(panel, "模板素材");
-            await Until(() => !Field<bool>(panel, "loading"));
-            Click(panel, "选择素材 " + Path.GetFileNameWithoutExtension(assetName));
-            Click(panel, "下一步");
-            Click(panel, "完成");
-            await Until(() => !designer.GetVisualDescendants().OfType<DesktopPosterAssetEditor>().Any() && Field<Task>(designer, "renderTask").IsCompleted);
-            Assert.Same(original, context.Host.Controller.State);
-            var rendered = context.Host.Metrics.Snapshot();
-            Click(designer, "应用到工作台");
-            await Until(() => !designer.IsVisible);
-
-            var applied = context.Host.Controller.State;
-            Assert.Equal(original.CurrentMediaId, applied.CurrentMediaId);
-            Assert.Empty(applied.History);
-            AssertStages(rendered, context.Host.Metrics.Snapshot(), 0);
-            var saved = Global.ReadConfig(applied.TemplateEdit!.CanvasJson!);
-            var savedLogo = Assert.IsType<WMLogo>(WMControlTree.Find(saved, "LOGO"));
-            Assert.Equal(await File.ReadAllBytesAsync(asset), await File.ReadAllBytesAsync(savedLogo.Path));
-            Assert.Equal(configBytes, await File.ReadAllBytesAsync(config));
-            Assert.False(File.Exists(library.ConfigPath(document.ID)));
-        }
-        finally
-        {
-            if (designer.IsVisible)
-            {
-                editor.MarkSaved();
-                await designer.RequestCloseAsync();
-            }
-        }
+        var applied = context.Host.Controller.State;
+        Assert.Equal(original.CurrentMediaId, applied.CurrentMediaId);
+        Assert.Empty(applied.History);
+        AssertStages(rendered, context.Host.Metrics.Snapshot(), 1);
+        var saved = Global.ReadConfig(applied.TemplateEdit!.CanvasJson!);
+        var savedLogo = Assert.IsType<WMLogo>(WMControlTree.Find(saved, "LOGO"));
+        Assert.Equal(await File.ReadAllBytesAsync(asset), await File.ReadAllBytesAsync(savedLogo.Path));
+        Assert.Equal(configBytes, await File.ReadAllBytesAsync(config));
+        Assert.False(File.Exists(library.ConfigPath(document.ID)));
     }
 
     [AvaloniaFact]
     public async Task InstanceEditor_UsesTheChosenPackageWhenLocalTemplatesShareAnId()
     {
         const string chosen = "chosen-folder";
-        const string otherCommand = "应用模板 A other package";
         const string chosenCommand = "应用模板 Z chosen package";
         string sessionId, selectedMediaId;
         byte[] committedPreview;
@@ -527,9 +406,7 @@ public sealed class NativeAppliedInspectorTests : IDisposable
             await Until(() => sidebar.GetVisualDescendants().OfType<Button>().Any(button => AutomationProperties.GetName(button) == chosenCommand));
             Click(sidebar, chosenCommand);
             await Until(() => context.Session.Editor?.Draft.Name == "Z chosen package" && context.Surface.CurrentFrame is not null);
-            Assert.Equal("#ff3b82f6", Card(chosenCommand).BorderBrush?.ToString());
-            Assert.Equal("#2964748b", Card(otherCommand).BorderBrush?.ToString());
-
+            Assert.Equal(chosen, controller.State.TemplateEdit!.LibraryFolder);
             var editor = context.Editor;
             editor.Mutate("改名", () => editor.Draft.Name = "Edited instance", WMTemplateChangeKind.Selection);
             await context.Session.WaitForPreviewAsync();
@@ -547,8 +424,7 @@ public sealed class NativeAppliedInspectorTests : IDisposable
             Assert.Equal(chosen, controller.State.TemplateEdit!.LibraryFolder);
             Assert.Equal(committedPreview, Preview(context.Host));
 
-            Border Card(string command) => ByName<Button>(sidebar, command).GetVisualAncestors().OfType<Border>()
-                .First(border => AutomationProperties.GetAutomationId(border) == "template-sidebar-card");
+
         }
 
         var reopened = new PhotoWorkspaceWindow(workingRoot: Path.Combine(root, "workbench"));
@@ -561,7 +437,8 @@ public sealed class NativeAppliedInspectorTests : IDisposable
             Assert.Equal(selectedMediaId, host.Controller.State.CurrentMediaId);
             Assert.Equal(chosen, host.Controller.State.TemplateEdit!.LibraryFolder);
             Assert.Equal(committedPreview, Preview(host));
-            Click(reopened, "调整水印");
+            if (Field<WMNativeAppliedTemplateSession>(reopened, "appliedSession").Editor is null)
+                Field<DesktopPreviewControls>(reopened, "previewPane").DesignTemplateButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             var session = Field<WMNativeAppliedTemplateSession>(reopened, "appliedSession");
             await Until(() => session.Editor?.Draft.Name == "Edited instance" && Field<TemplateCanvas>(reopened, "appliedCanvas").CurrentFrame is not null);
             await InspectAssetsAsync(reopened);
@@ -577,110 +454,23 @@ public sealed class NativeAppliedInspectorTests : IDisposable
 
         async Task InspectAssetsAsync(PhotoWorkspaceWindow window, bool apply = false, bool assetsExpected = true)
         {
-            await Until(() => Field<DesktopTemplateDesignerDialog?>(window, "designerDialog") is null);
-            NativeDesignerTestAccess.OpenWorkspaceInstanceDesigner(window);
-            await Until(() => window.GetVisualDescendants().OfType<DesktopTemplateDesigner>().Any());
-            var designer = Assert.Single(window.GetVisualDescendants().OfType<DesktopTemplateDesigner>());
-            var editor = Field<WMTemplateEditorState>(designer, "editor");
-            try
-            {
-                await Until(() => Field<Task>(designer, "renderTask").IsCompleted && Field<TemplateCanvas>(designer, "canvas").CurrentFrame is not null);
-                editor.Select("LOGO");
-                NativeDesignerTestAccess.OpenFullProperties(designer);
-                Click(designer, "选择图片素材");
-                var panel = Assert.Single(designer.GetVisualDescendants().OfType<DesktopPosterAssetEditor>());
-                Click(panel, "模板素材");
-                await Until(() => !Field<bool>(panel, "loading"));
-                var assetCommands = panel.GetVisualDescendants().OfType<Button>()
-                    .Select(button => AutomationProperties.GetName(button)).Where(name => name?.StartsWith("选择素材 ") == true).ToArray();
-                Assert.DoesNotContain("选择素材 other-image", assetCommands);
-                if (assetsExpected) Assert.Contains("选择素材 chosen-image", assetCommands);
-                else Assert.Empty(assetCommands);
-                if (apply)
-                {
-                    Click(panel, "取消替换素材");
-                    await Until(() => Field<Task>(designer, "renderTask").IsCompleted);
-                    Click(designer, "应用到工作台");
-                    await Until(() => !designer.IsVisible);
-                }
-            }
-            finally
-            {
-                if (designer.IsVisible)
-                {
-                    editor.MarkSaved();
-                    await designer.RequestCloseAsync();
-                }
-            }
+            var session = Field<WMNativeAppliedTemplateSession>(window, "appliedSession");
+            session.Editor!.Select("LOGO");
+            var inspector = Field<TemplateInspector>(window, "appliedInspector");
+            NativeDesignerTestAccess.OpenFullProperties(inspector);
+            Click(inspector, "选择图片素材");
+            var panel = Assert.Single(window.GetVisualDescendants().OfType<DesktopPosterAssetEditor>());
+            Click(panel, "模板素材");
+            await Until(() => !Field<bool>(panel, "loading"));
+            var commands = panel.GetVisualDescendants().OfType<Button>()
+                .Select(button => AutomationProperties.GetName(button)).Where(name => name?.StartsWith("选择素材 ") == true).ToArray();
+            Assert.DoesNotContain("选择素材 other-image", commands);
+            if (assetsExpected) Assert.Contains("选择素材 chosen-image", commands);
+            else Assert.Empty(commands);
+            Click(panel, "取消替换素材");
+            await Until(() => !panel.IsAttachedToVisualTree());
+            if (apply) await session.CommitAsync();
         }
-    }
-
-    [AvaloniaFact]
-    public async Task FullInstanceEditor_DoesNotAttachAnOlderDraftToAReplacementPreview()
-    {
-        await using var context = await OpenAsync();
-        var controller = context.Host.Controller;
-        var original = controller.State;
-        var oldEditor = context.Editor;
-        var footer = Field<DesktopAppliedTemplateFooter>(context.Window, "appliedFooter");
-        var button = ByName<Button>(footer, "保存为模板");
-        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        lock (Field<object>(context.Session, "gate")) Field<HashSet<Task>>(context.Session, "pending").Add(release.Task);
-        Assert.True(button.Focus(NavigationMethod.Tab));
-        NativeDesignerTestAccess.OpenWorkspaceInstanceDesigner(context.Window);
-        Assert.True(Field<bool>(context.Window, "openingDesigner"));
-
-        // Publish a new preview before the queued UI refresh can replace the original editor.
-        await Until(() => Field<int>(context.Window, "refreshQueued") == 0);
-        var queued = typeof(PhotoWorkspaceWindow).GetField("refreshQueued", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        queued.SetValue(context.Window, 1);
-        DesktopTemplateDesignerDialog? openedFromStaleRequest;
-        try
-        {
-            var replacement = Global.ReadConfig(original.TemplateEdit!.CanvasJson!);
-            replacement.Name = "同照片的新模板预览";
-            replacement.BorderThickness.Bottom = 23;
-            await controller.PreviewTemplateAsync(WMWorkspaceTemplateEdit.FromCanvas(replacement), original.ApplyScope);
-            Assert.Same(oldEditor, context.Editor);
-            var state = controller.State;
-            var metrics = context.Host.Metrics.Snapshot();
-
-            release.TrySetResult();
-            await Until(() => !Field<bool>(context.Window, "openingDesigner"));
-            openedFromStaleRequest = Field<DesktopTemplateDesignerDialog?>(context.Window, "designerDialog");
-            Assert.Same(state, controller.State);
-            AssertStages(metrics, context.Host.Metrics.Snapshot(), 0);
-        }
-        finally
-        {
-            release.TrySetResult();
-            queued.SetValue(context.Window, 0);
-            if (Field<DesktopTemplateDesignerDialog?>(context.Window, "designerDialog") is { IsOpen: true } unintended)
-            {
-                Field<WMTemplateEditorState>(unintended.Designer, "editor").MarkSaved();
-                await unintended.Designer.RequestCloseAsync();
-            }
-            typeof(PhotoWorkspaceWindow).GetMethod("Refresh", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(context.Window, null);
-        }
-
-        Assert.Null(openedFromStaleRequest);
-        Assert.Equal("同照片的新模板预览", context.Editor.Draft.Name);
-        var ready = controller.State;
-        var readyPixels = Preview(context.Host);
-        var readyMetrics = context.Host.Metrics.Snapshot();
-        Assert.True(button.Focus(NavigationMethod.Tab));
-        NativeDesignerTestAccess.OpenWorkspaceInstanceDesigner(context.Window);
-        await Until(() => Field<DesktopTemplateDesignerDialog?>(context.Window, "designerDialog") is { IsOpen: true });
-        var current = Field<DesktopTemplateDesignerDialog>(context.Window, "designerDialog").Designer;
-        await Until(() => Field<TemplateCanvas>(current, "canvas").CurrentFrame is not null);
-        Assert.Equal("同照片的新模板预览", Field<WMTemplateEditorState>(current, "editor").Draft.Name);
-
-        Click(current, "返回上一页");
-        await Until(() => !current.IsVisible && button.IsFocused);
-        Assert.Same(ready, controller.State);
-        Assert.Equal(original.History.Count, controller.State.History.Count);
-        Assert.Equal(readyPixels, Preview(context.Host));
-        AssertStages(readyMetrics, context.Host.Metrics.Snapshot(), 0);
     }
 
     [AvaloniaFact]

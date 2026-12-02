@@ -40,26 +40,31 @@ public sealed class DesktopPosterAssetEditorTests
             var history = editor.HistoryCount;
             var renderer = (WMNativeDesignerSession)NativeDesignerTestAccess.Field(window, "renderer");
             var metrics = renderer.Metrics!;
-            Assert.Equal(220, layers.Bounds.Width);
-            Assert.Equal(270, inspector.Bounds.Width);
-
+            var layerWidth = layers.Bounds.Width;
+            var inspectorWidth = inspector.Bounds.Width;
+            var canvasOrigin = canvas.TranslatePoint(default, window);
+            var canvasWidth = canvas.Bounds.Width;
             Click(window, "选择图片素材");
             var panel = Assert.Single(window.GetVisualDescendants().OfType<DesktopPosterAssetEditor>());
             Assert.False(inspector.IsVisible);
-            Assert.Equal(460, panel.Bounds.Width);
+            var panelWidth = panel.Bounds.Width;
+            Assert.True(panelWidth > inspectorWidth);
             window.Width = 1180;
-            await Until(() => window.ClientSize.Width == 1180 && panel.Bounds.Width == 520);
+            await Until(() => window.ClientSize.Width == 1180);
+            window.UpdateLayout();
+            Assert.True(panel.Bounds.Width >= panelWidth);
             window.Width = 1040;
-            await Until(() => window.ClientSize.Width == 1040 && panel.Bounds.Width == 460);
+            await Until(() => window.ClientSize.Width == 1040);
+            window.UpdateLayout();
             Assert.Same(frame, canvas.CurrentFrame);
             Click(panel, "取消替换素材");
             await Settled(window);
 
             Assert.True(inspector.IsVisible);
-            Assert.Equal(220, layers.Bounds.Width);
-            Assert.Equal(270, inspector.Bounds.Width);
-            Assert.Equal(new Point(221, 48), canvas.TranslatePoint(default, window));
-            Assert.Equal(548, canvas.Bounds.Width);
+            Assert.Equal(layerWidth, layers.Bounds.Width);
+            Assert.Equal(inspectorWidth, inspector.Bounds.Width);
+            Assert.Equal(canvasOrigin, canvas.TranslatePoint(default, window));
+            Assert.Equal(canvasWidth, canvas.Bounds.Width);
             Assert.Equal(frame!.BaseSurfaceVersion, canvas.CurrentFrame!.BaseSurfaceVersion);
             Assert.Equal(zoom, canvas.Zoom);
             Assert.Equal(history, editor.HistoryCount);
@@ -170,7 +175,7 @@ public sealed class DesktopPosterAssetEditorTests
             Assert.Equal(asset.Reference, Assert.Single(asset.Remembered));
             Assert.Equal(previewMetrics.DecodeCount, renderer.Metrics!.DecodeCount);
             Assert.Equal(previewMetrics.EncodeCount, renderer.Metrics.EncodeCount);
-            Assert.Equal(previewMetrics.CompositeCount, renderer.Metrics.CompositeCount);
+            Assert.Equal(previewMetrics.LayerRasterCount, renderer.Metrics.LayerRasterCount);
             Assert.True(editor.Undo());
             Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
         }
@@ -378,10 +383,10 @@ public sealed class DesktopPosterAssetEditorTests
                 window.TemplateSaved += _ => saved++;
                 await Settled(window);
                 var history = editor.HistoryCount;
-                var originalJson = Global.CanvasSerialize(editor.Draft);
+                var originalSlots = editor.Draft.Children.Count;
                 Click(window, "选择默认主图");
                 await Until(() => editor.Draft.Path == asset.Reference.ResourcePath);
-                Assert.Equal(originalJson, Global.CanvasSerialize(editor.Draft));
+                Assert.Equal(originalSlots, editor.Draft.Children.Count);
                 Assert.True(editor.IsDirty);
                 await Settled(window);
                 var renderer = (WMNativeDesignerSession)NativeDesignerTestAccess.Field(window, "renderer");
@@ -432,7 +437,7 @@ public sealed class DesktopPosterAssetEditorTests
     };
 
     private static T? Find<T>(Control scope, string name) where T : Control =>
-        scope.GetVisualDescendants().OfType<T>().SingleOrDefault(control => control.IsEffectivelyVisible && AutomationProperties.GetName(control) == name);
+        scope.GetVisualDescendants().OfType<T>().SingleOrDefault(control => control.IsEffectivelyVisible && AutomationProperties.GetName(control)?.Split(" (")[0] == name);
 
     private static T ByName<T>(Control scope, string name) where T : Control =>
         Find<T>(scope, name) ?? throw new InvalidOperationException($"Missing visible {typeof(T).Name}: {name}");

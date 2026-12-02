@@ -20,20 +20,31 @@ namespace Watermark.Avalonia.Tests;
 public sealed class NewTemplateLiveFieldTests
 {
     [AvaloniaFact]
-    public async Task ErrorShake_StopsOnRefillDetachAndDisposeAndRejectsOldFrames()
+    public async Task EmptyNameShowsAnInlineErrorAndRefillingItClearsValidation()
     {
-        var picker=new Picker();using var form=new NewTemplateForm((_,_)=>throw new InvalidOperationException("No creation expected"),picker);var window=new Window{Width=400,Height=650,Content=form};window.Show();Pump(window);
-        var input=form.GetVisualDescendants().OfType<TextBox>().Single();var label=(TextBlock)((Border)form.GetVisualDescendants().OfType<Control>().Single(c=>AutomationProperties.GetAutomationId(c)=="new-template-name-label")).Child!;
+        var picker = new Picker();
+        using var form = new NewTemplateForm((_, _) => throw new InvalidOperationException("Unexpected creation"), picker);
+        var window = new Window { Width = 400, Height = 650, Content = form };
+        window.Show();
         try
         {
-            input.Focus();input.Text="";Pump(window);await SawMovement();input.Text="恢复名称";Pump(window);Assert.Equal(default,label.Margin);Assert.Null(AutomationProperties.GetHelpText(input));await Tick(150);Assert.Equal(default,label.Margin);
-            input.Text="";Pump(window);await SawMovement();window.Content=null;Assert.Equal(default,label.Margin);await Tick(150);Assert.Equal(default,label.Margin);window.Content=form;Pump(window);
-            input.Text="恢复名称";Pump(window);input.Focus();input.Text="";Pump(window);await SawMovement();form.Dispose();Assert.Equal(default,label.Margin);await Tick(150);Assert.Equal(default,label.Margin);Assert.Equal(0,picker.Calls);
+            Pump(window);
+            var input = Assert.Single(form.GetVisualDescendants().OfType<TextBox>());
+            var error = Assert.Single(form.GetVisualDescendants().OfType<Control>(), c => AutomationProperties.GetAutomationId(c) == "new-template-name-error");
+            Assert.True(input.Focus());
+            input.Text = "";
+            Pump(window);
+            Assert.True(error.IsEffectivelyVisible);
+            Assert.Equal("模板名称不能为空", AutomationProperties.GetHelpText(input));
+            input.Text = "恢复名称";
+            Pump(window);
+            Assert.False(error.IsEffectivelyVisible);
+            Assert.Null(AutomationProperties.GetHelpText(input));
+            Assert.Equal(0, picker.Calls);
         }
-        finally{form.Dispose();window.Close();await form.PendingDisposal;}
-        async Task SawMovement(){var end=DateTime.UtcNow.AddSeconds(2);while(label.Margin==default&&DateTime.UtcNow<end)await Tick(20);Assert.NotEqual(default,label.Margin);}
-        async Task Tick(int milliseconds){await Task.Delay(milliseconds);Pump(window);}
+        finally { form.Dispose(); window.Close(); await form.PendingDisposal; }
     }
+
     [AvaloniaFact]
     public async Task DesktopEscape_ClosesThePopupFirstThenCancelsTheOriginalNonPersistentDialog()
     {
