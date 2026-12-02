@@ -13,9 +13,10 @@ public sealed record NativeApplicationServices(
     IWMResourceLibraryService Resources,
     IWMExternalActionService External)
 {
-    public static NativeApplicationServices Create(Window owner, IWMAccountService accounts, IWMWorkspaceSessionStore sessions)
+    public static NativeApplicationServices Create(Window owner, IWMAccountService accounts, IWMWorkspaceSessionStore sessions,
+        Func<TopLevel>? externalOwner = null)
     {
-        var api = new APIHelper(); var external = new NativeExternalActions(owner);
+        var api = new APIHelper(); var external = new NativeExternalActions(externalOwner ?? (() => owner));
         return new NativeApplicationServices(
             new WMMembershipService(new WMMembershipPaymentGateway(api), new DesktopAlipayLauncher(),
                 new WMPendingMembershipStore(), new WMSystemMembershipPaymentClock(), accounts, external),

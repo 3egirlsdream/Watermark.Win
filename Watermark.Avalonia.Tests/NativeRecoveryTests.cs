@@ -665,16 +665,17 @@ public sealed class NativeRecoveryTests : IDisposable
             var host = WorkbenchHost(window);
             Assert.Empty(host.Controller.State.Media);
             Click(Button(window, "导出"));
-            await WaitAsync(() => window.GetVisualDescendants().OfType<DesktopExportDialog>().Any(dialog => dialog.IsOpen));
-            window.UpdateLayout();
-            var primary = window.GetVisualDescendants().OfType<Button>()
+            await WaitAsync(() => window.OwnedWindows.OfType<DesktopExportDialog>().Any(dialog => dialog.IsVisible));
+            var dialog = Assert.Single(window.OwnedWindows.OfType<DesktopExportDialog>());
+            dialog.UpdateLayout();
+            var primary = dialog.GetVisualDescendants().OfType<Button>()
                 .Single(button => AutomationProperties.GetAutomationId(button) == "export-primary-button");
             Assert.False(primary.IsEnabled);
-            Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(),
+            Assert.DoesNotContain(dialog.GetVisualDescendants().OfType<Button>(),
                 button => AutomationProperties.GetAutomationId(button) == "export-close-button");
-            Click(window.GetVisualDescendants().OfType<Button>()
-                .Single(button => AutomationProperties.GetAutomationId(button) == "fk-dialog-close"));
-            await WaitAsync(() => !window.GetVisualDescendants().OfType<DesktopExportDialog>().Any());
+            Click(dialog.GetVisualDescendants().OfType<Button>()
+                .Single(button => AutomationProperties.GetAutomationId(button) == "desktop-window-close"));
+            await WaitAsync(() => !window.OwnedWindows.OfType<DesktopExportDialog>().Any());
         }
         finally { window.Close(); await WaitAsync(() => !window.IsVisible); }
     }

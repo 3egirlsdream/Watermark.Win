@@ -198,7 +198,8 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         adminDashboardPermission = adminPage.Session.IsAuthorized ? 1 : 0;
         adminPage.Notice += ShowToast; adminPage.ReturnRequested += () => { ShowLibrary(false); return Task.CompletedTask; };
         adminMenu = MoreCommand("运营看板", "squares-four", ShowAdminAsync);
-        application = applicationServices ?? NativeApplicationServices.Create(this, this.accounts, host.Sessions);
+        application = applicationServices ?? NativeApplicationServices.Create(this, this.accounts, host.Sessions,
+            () => exportDialog is { IsVisible: true } dialog ? dialog : this);
         preferencesPage = new PreferencesControls(this.accounts, application.Settings, application.Cache, application.Updates, application.External, ConfirmWarningOnUiAsync);
         preferencesPage.Notice += ShowToast; preferencesPage.OpenAccount += OpenAccountAsync; preferencesPage.OpenMembership += OpenMembershipAsync; preferencesPage.OpenResources += ShowResourcesAsync;
         resourcesPage = new ResourceLibraryControls(application.Resources, ConfirmWarningOnUiAsync);
@@ -521,9 +522,9 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
                 closeAfterRecovery = true;
                 return;
             }
-            if (exportDialog is { IsOpen: true } activeExport)
+            if (exportDialog is { IsVisible: true } activeExport)
             {
-                activeExport.KeepFocus();
+                activeExport.Activate();
                 return;
             }
             if (accountDialog is { IsOpen: true } activeAccount)
@@ -872,10 +873,10 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
     public async Task OpenExportDialogAsync(IDesktopExportAdapter? adapterOverride = null)
     {
         if (closed || closing || !initialized || recovering || host.Controller.State.Recovery is not null) return;
-        if (exportDialog is { IsOpen: true } existing)
+        if (exportDialog is { } existing)
         {
-            existing.KeepFocus();
-            await existing.Result;
+            if (existing.IsVisible) existing.Activate();
+            await existing.Presentation;
             return;
         }
         if (IsEditingLibraryTemplate && !await ConfirmCloseDirectTemplateEditorAsync()) return;
@@ -890,22 +891,14 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
 
         var leases = new Dictionary<string, (string Url, NativePreviewBitmapCache.Lease Lease)>(StringComparer.Ordinal);
         var adapter = adapterOverride ?? CreateWatermarkExportAdapter(leases);
-        var modalHost = ModalOverlayHost;
-        var toastOrder = toast.ZIndex;
-        toast.ZIndex = Math.Max(1, toast.ZIndex);
         try
         {
-            await DesktopExportDialog.ShowAsync(
-                this,
-                modalHost,
-                applicationContent,
-                adapter,
-                notify: ShowToast,
-                trackActive: active => exportDialog = active);
+            await using var dialog = exportDialog = new DesktopExportDialog(adapter);
+            await dialog.ShowForAsync(this);
         }
         finally
         {
-            toast.ZIndex = toastOrder;
+            exportDialog = null;
             foreach (var entry in leases.Values) entry.Lease.Dispose();
             leases.Clear();
             if (!closed && !closing) Refresh();
@@ -1276,7 +1269,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
     {
         if (e.Handled) return;
         if (closed || closing || libraryPage.IsVisible || editingApplied || appliedSession.IsBusy || appliedLayers.IsBusy
-            || exportDialog is { IsOpen: true }
+            || exportDialog is { IsVisible: true }
             || directTemplateExitDialog is { IsOpen: true } || posterAssignmentDialog is { IsOpen: true }
             || accountDialog is { IsOpen: true } || membershipDialog is { IsOpen: true } || templateUploadDialog is { IsOpen: true }
             || confirmationDialog is { IsOpen: true } || commonImageDialog is { IsOpen: true }) return;
@@ -1847,6 +1840,11 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
     private void ShowToast(string text, bool error = false)
     {
         if (closing || closed) return;
+        if (exportDialog is { IsVisible: true } dialog)
+        {
+            dialog.ShowToast(text, error);
+            return;
+        }
         toast.Show(text, error);
     }
 }

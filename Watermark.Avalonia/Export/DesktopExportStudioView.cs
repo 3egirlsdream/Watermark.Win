@@ -58,6 +58,7 @@ public sealed class DesktopExportStudioView : UserControl, IAsyncDisposable
     private string? queueRenderSignature;
     private bool syncing;
     private bool applyingPending;
+    private bool presentedBusy;
     private bool disposed;
     private int refreshQueued;
 
@@ -482,7 +483,6 @@ public sealed class DesktopExportStudioView : UserControl, IAsyncDisposable
 
     private void Present(DesktopExportSnapshot next)
     {
-        var wasBusy = IsBusy;
         var previousTitle = snapshot.WindowTitle;
         snapshot = next;
         var nowBusy = IsBusy;
@@ -492,8 +492,11 @@ public sealed class DesktopExportStudioView : UserControl, IAsyncDisposable
         {
             if (!string.Equals(previousTitle, next.WindowTitle, StringComparison.Ordinal))
                 TitleChanged?.Invoke(next.WindowTitle);
-            if (wasBusy != nowBusy)
+            if (presentedBusy != nowBusy)
+            {
+                presentedBusy = nowBusy;
                 BusyChanged?.Invoke(nowBusy);
+            }
 
             queueCountText.Text = next.Capabilities.SupportsBatchSelection
                 ? $"已选 {next.SelectedCount}/{next.Items.Count}"

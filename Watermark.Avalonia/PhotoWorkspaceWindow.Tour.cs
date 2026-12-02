@@ -190,7 +190,7 @@ public sealed partial class PhotoWorkspaceWindow
     private void SyncTourWithWorkspaceState()
     {
         if (!tourOverlay.IsActive) return;
-        if (closed || closing || libraryPage.IsVisible || exportDialog is { IsOpen: true } || IsEditingLibraryTemplate)
+        if (closed || closing || libraryPage.IsVisible || exportDialog is { IsVisible: true } || IsEditingLibraryTemplate)
         {
             DismissTour();
             return;

@@ -35,6 +35,9 @@ public abstract class DesktopChromeWindow : Window
     internal static readonly StyledProperty<bool> IsCaptionBlockedProperty =
         AvaloniaProperty.Register<DesktopChromeWindow, bool>(nameof(IsCaptionBlocked));
 
+    internal static readonly StyledProperty<bool> CanCloseProperty =
+        AvaloniaProperty.Register<DesktopChromeWindow, bool>(nameof(CanClose), true);
+
     private int captionBlockCount;
     private WindowState stateBeforeFullScreen = WindowState.Normal;
     private bool nativeChromeRefreshPending;
@@ -49,6 +52,7 @@ public abstract class DesktopChromeWindow : Window
     public bool FullHeightContent { get => GetValue(FullHeightContentProperty); set => SetValue(FullHeightContentProperty, value); }
     public Control? TitleBarContent { get => GetValue(TitleBarContentProperty); set => SetValue(TitleBarContentProperty, value); }
     internal bool IsCaptionBlocked => GetValue(IsCaptionBlockedProperty);
+    internal bool CanClose { get => GetValue(CanCloseProperty); set => SetValue(CanCloseProperty, value); }
     /// <summary>Full-window modal overlay host spanning both the title bar and content, seated below window traffic lights.</summary>
     internal Grid? WindowOverlayHost { get; private set; }
     /// <summary>Full-window toast layer seated above modal overlays and below window traffic lights.</summary>
@@ -331,9 +335,11 @@ public abstract class DesktopDialogWindow : DesktopChromeWindow
                     button.IsCancel && button.IsEffectivelyVisible && button.IsEffectivelyEnabled))
                 return;
             e.Handled = true;
-            Close();
+            HandleEscape();
         };
     }
+
+    protected virtual void HandleEscape() => Close();
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {

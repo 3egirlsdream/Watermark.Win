@@ -247,6 +247,7 @@ internal sealed class DesktopWindowTitleBar : UserControl
     {
         if (e.Property == Window.TitleProperty || e.Property == Window.WindowStateProperty
             || e.Property == Window.CanMinimizeProperty || e.Property == Window.CanMaximizeProperty
+            || e.Property == DesktopChromeWindow.CanCloseProperty
             || e.Property == Window.IsActiveProperty || e.Property == DesktopChromeWindow.IsCaptionBlockedProperty
             || e.Property == DesktopChromeWindow.ExtendContentToTopProperty)
             Refresh();
@@ -270,7 +271,7 @@ internal sealed class DesktopWindowTitleBar : UserControl
         divider.IsVisible = ShowDivider && (hasContent || (title.IsVisible && !string.IsNullOrWhiteSpace(title.Text)));
 
         var blocked = owner.IsCaptionBlocked;
-        closeButton.IsEnabled = true;
+        closeButton.IsEnabled = owner.CanClose;
         minimize.IsEnabled = owner.CanMinimize && owner.WindowState != WindowState.FullScreen;
         expand.IsEnabled = owner.CanMaximize;
 

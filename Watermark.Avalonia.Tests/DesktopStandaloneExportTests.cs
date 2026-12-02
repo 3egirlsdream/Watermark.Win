@@ -3,7 +3,10 @@ using System.Reflection;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
+using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using SkiaSharp;
@@ -81,15 +84,19 @@ public sealed class DesktopStandaloneExportTests
             await host.Controller.ImportMediaAsync([img1, img2]);
             await UntilAsync(() => host.Controller.State.Media.Count == 2 && host.Controller.State.PreviewUrl is not null);
 
-            var appContent = Field<Control>(window, "applicationContent");
-            Assert.True(appContent.IsHitTestVisible);
-
             Click(ByName<Button>(window, "导出"));
-            await UntilAsync(() => window.GetVisualDescendants().OfType<DesktopExportDialog>().Any(d => d.IsOpen));
-            window.UpdateLayout();
+            await UntilAsync(() => window.OwnedWindows.OfType<DesktopExportDialog>().Any(d => d.IsVisible));
 
-            var dialog = Assert.Single(window.GetVisualDescendants().OfType<DesktopExportDialog>());
-            Assert.False(appContent.IsHitTestVisible);
+            var dialog = Assert.Single(window.OwnedWindows.OfType<DesktopExportDialog>());
+            dialog.UpdateLayout();
+            Assert.IsAssignableFrom<DesktopDialogWindow>(dialog);
+            Assert.Equal(WindowStartupLocation.CenterOwner, dialog.WindowStartupLocation);
+            Assert.False(dialog.ShowInTaskbar);
+            Assert.Equal("导出水印图片", dialog.Title);
+            Assert.NotNull(ById<Control>(dialog, "desktop-window-title-bar"));
+            var repeatedOpen = window.OpenExportDialogAsync();
+            Assert.Same(dialog, Assert.Single(window.OwnedWindows.OfType<DesktopExportDialog>()));
+            Assert.False(repeatedOpen.IsCompleted);
             Assert.Equal("导出水印图片", dialog.View.CurrentTitle);
             Assert.NotNull(ById<ScrollViewer>(dialog, "export-queue-list"));
 
@@ -109,9 +116,9 @@ public sealed class DesktopStandaloneExportTests
 
             Assert.DoesNotContain(dialog.GetVisualDescendants().OfType<Button>(),
                 b => AutomationProperties.GetAutomationId(b) == "export-close-button");
-            Click(ById<Button>(dialog, "fk-dialog-close"));
-            await UntilAsync(() => !window.GetVisualDescendants().OfType<DesktopExportDialog>().Any());
-            Assert.True(appContent.IsHitTestVisible);
+            Click(ById<Button>(dialog, "desktop-window-close"));
+            await UntilAsync(() => !window.OwnedWindows.OfType<DesktopExportDialog>().Any());
+            await repeatedOpen.WaitAsync(TimeSpan.FromSeconds(10));
         }
         finally
         {
@@ -138,32 +145,32 @@ public sealed class DesktopStandaloneExportTests
             // 1. StarTrail scenario
             var starAdapter = new StarTrailDesktopExportAdapter(host, external, host.Controller.State.Media[0].Id, stackTitle: "星轨");
             var openStar = window.OpenExportDialogAsync(starAdapter);
-            await UntilAsync(() => window.GetVisualDescendants().OfType<DesktopExportDialog>().Any(d => d.IsOpen));
-            window.UpdateLayout();
-            var starDialog = Assert.Single(window.GetVisualDescendants().OfType<DesktopExportDialog>());
-            Assert.Equal("导出星轨图片", starDialog.View.CurrentTitle);
+            await UntilAsync(() => window.OwnedWindows.OfType<DesktopExportDialog>().Any(d => d.IsVisible));
+            var starDialog = Assert.Single(window.OwnedWindows.OfType<DesktopExportDialog>());
+            starDialog.UpdateLayout();
+            Assert.Equal("导出星轨图片", starDialog.Title);
             Assert.NotNull(ById<ScrollViewer>(starDialog, "export-queue-list"));
             Assert.True(ById<Border>(starDialog, "export-hint-banner").IsVisible);
             var starPrimary = ById<Button>(starDialog, "export-primary-button");
             Assert.Equal("导出星轨图片", AutomationProperties.GetName(starPrimary));
             Click(starPrimary);
             await UntilAsync(() => sink.Saved.Count == 1 && !starDialog.View.IsBusy);
-            Click(ById<Button>(starDialog, "fk-dialog-close"));
+            Click(ById<Button>(starDialog, "desktop-window-close"));
             await openStar.WaitAsync(TimeSpan.FromSeconds(10));
 
             // 2. ColorGrade scenario
             var gradeAdapter = new ColorGradeDesktopExportAdapter(host, external);
             var openGrade = window.OpenExportDialogAsync(gradeAdapter);
-            await UntilAsync(() => window.GetVisualDescendants().OfType<DesktopExportDialog>().Any(d => d.IsOpen));
-            window.UpdateLayout();
-            var gradeDialog = Assert.Single(window.GetVisualDescendants().OfType<DesktopExportDialog>());
-            Assert.Equal("导出调色图片", gradeDialog.View.CurrentTitle);
+            await UntilAsync(() => window.OwnedWindows.OfType<DesktopExportDialog>().Any(d => d.IsVisible));
+            var gradeDialog = Assert.Single(window.OwnedWindows.OfType<DesktopExportDialog>());
+            gradeDialog.UpdateLayout();
+            Assert.Equal("导出调色图片", gradeDialog.Title);
             Assert.NotNull(ById<ScrollViewer>(gradeDialog, "export-queue-list"));
             var gradePrimary = ById<Button>(gradeDialog, "export-primary-button");
             Assert.Equal("导出 1 张调色图片", AutomationProperties.GetName(gradePrimary));
             Click(gradePrimary);
             await UntilAsync(() => sink.Saved.Count == 2 && !gradeDialog.View.IsBusy);
-            Click(ById<Button>(gradeDialog, "fk-dialog-close"));
+            gradeDialog.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
             await openGrade.WaitAsync(TimeSpan.FromSeconds(10));
         }
         finally
@@ -199,10 +206,10 @@ public sealed class DesktopStandaloneExportTests
             await UntilAsync(() => host.Controller.State.HasTransientEdits && Field<WMNativeAppliedTemplateSession>(window, "appliedSession").Editor is not null);
 
             Click(ByName<Button>(window, "导出"));
-            await UntilAsync(() => window.GetVisualDescendants().OfType<DesktopExportDialog>().Any(d => d.IsOpen));
-            window.UpdateLayout();
+            await UntilAsync(() => window.OwnedWindows.OfType<DesktopExportDialog>().Any(d => d.IsVisible));
 
-            var dialog = Assert.Single(window.GetVisualDescendants().OfType<DesktopExportDialog>());
+            var dialog = Assert.Single(window.OwnedWindows.OfType<DesktopExportDialog>());
+            dialog.UpdateLayout();
             var banner = ById<Border>(dialog, "export-unapplied-banner");
             var applyBtn = ById<Button>(dialog, "export-apply-pending");
             var primaryBtn = ById<Button>(dialog, "export-primary-button");
@@ -217,8 +224,8 @@ public sealed class DesktopStandaloneExportTests
             await UntilAsync(() => sink.Saved.Count == 1 && !dialog.View.IsBusy);
             Assert.Single(sink.Saved);
 
-            Click(ById<Button>(dialog, "fk-dialog-close"));
-            await UntilAsync(() => !window.GetVisualDescendants().OfType<DesktopExportDialog>().Any());
+            Click(ById<Button>(dialog, "desktop-window-close"));
+            await UntilAsync(() => !window.OwnedWindows.OfType<DesktopExportDialog>().Any());
         }
         finally
         {
@@ -264,18 +271,19 @@ public sealed class DesktopStandaloneExportTests
             await UntilAsync(() => host.Controller.State.Media.Count == 2 && host.Controller.State.PreviewUrl is not null);
 
             Click(ByName<Button>(window, "导出"));
-            await UntilAsync(() => window.GetVisualDescendants().OfType<DesktopExportDialog>().Any(d => d.IsOpen));
-            window.UpdateLayout();
+            await UntilAsync(() => window.OwnedWindows.OfType<DesktopExportDialog>().Any(d => d.IsVisible));
 
-            var dialog = Assert.Single(window.GetVisualDescendants().OfType<DesktopExportDialog>());
-            var frame = ById<Border>(dialog, "desktop-export-dialog-frame");
+            var dialog = Assert.Single(window.OwnedWindows.OfType<DesktopExportDialog>());
+            dialog.UpdateLayout();
+            var frame = Assert.Single(dialog.GetVisualDescendants().OfType<Border>(), border => border.Name == "WindowFrame");
             var progressPanel = ById<Border>(dialog, "export-progress-panel");
             var progressBar = Assert.Single(progressPanel.GetVisualDescendants().OfType<ProgressBar>());
 
             // Footer must not duplicate the titlebar close button
             Assert.DoesNotContain(dialog.GetVisualDescendants().OfType<Button>(),
                 b => AutomationProperties.GetAutomationId(b) == "export-close-button");
-            Assert.NotNull(ById<Button>(dialog, "fk-dialog-close"));
+            var close = ById<Button>(dialog, "desktop-window-close");
+            Assert.True(close.IsEnabled);
 
             // Progress panel lives outside any ScrollViewer so it is never scrolled out of view
             Assert.DoesNotContain(progressPanel.GetVisualAncestors(), a => a is ScrollViewer);
@@ -285,7 +293,10 @@ public sealed class DesktopStandaloneExportTests
             // File 1 in progress: 0/2 exported -> 0%
             await firstEntered.Task.WaitAsync(TimeSpan.FromSeconds(15));
             await UntilAsync(() => progressPanel.IsVisible && progressBar.Value == 0);
-            window.UpdateLayout();
+            Assert.False(close.IsEnabled);
+            dialog.Close();
+            Assert.True(dialog.IsVisible);
+            dialog.UpdateLayout();
             var panelTopLeft = progressPanel.TranslatePoint(new Point(0, 0), frame);
             Assert.NotNull(panelTopLeft);
             Assert.True(panelTopLeft.Value.Y >= 0 && panelTopLeft.Value.Y + progressPanel.Bounds.Height <= frame.Bounds.Height + 1,
@@ -297,7 +308,7 @@ public sealed class DesktopStandaloneExportTests
             releaseFirst.TrySetResult();
             await secondEntered.Task.WaitAsync(TimeSpan.FromSeconds(15));
             await UntilAsync(() => Math.Abs(progressBar.Value - 0.5) < 0.001);
-            window.UpdateLayout();
+            dialog.UpdateLayout();
             Assert.Equal(50, host.Controller.State.ActiveJob.Progress);
             Assert.Contains(progressPanel.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "50%");
             Assert.Contains(progressPanel.GetVisualDescendants().OfType<TextBlock>(), t => t.Text?.Contains("1/2") == true);
@@ -309,11 +320,12 @@ public sealed class DesktopStandaloneExportTests
             Assert.Equal(100, host.Controller.State.ActiveJob.Progress);
             var openFolderBtn = ById<Button>(dialog, "export-open-folder-button");
             Assert.True(openFolderBtn.IsVisible);
-            window.UpdateLayout();
+            dialog.UpdateLayout();
+            Assert.True(close.IsEnabled);
             Assert.True(openFolderBtn.Bounds.Width < 200, $"Open folder button should remain compact, got width={openFolderBtn.Bounds.Width}.");
 
-            Click(ById<Button>(dialog, "fk-dialog-close"));
-            await UntilAsync(() => !window.GetVisualDescendants().OfType<DesktopExportDialog>().Any());
+            Click(ById<Button>(dialog, "desktop-window-close"));
+            await UntilAsync(() => !window.OwnedWindows.OfType<DesktopExportDialog>().Any());
         }
         finally
         {
@@ -404,9 +416,9 @@ public sealed class DesktopStandaloneExportTests
 
     private static async Task CloseAndCleanupAsync(PhotoWorkspaceWindow window, string root)
     {
-        if (Field<DesktopExportDialog?>(window, "exportDialog") is { IsOpen: true } openDialog)
+        if (Field<DesktopExportDialog?>(window, "exportDialog") is { IsVisible: true } openDialog)
         {
-            openDialog.RequestClose();
+            openDialog.Close();
             await Task.Delay(50);
         }
         window.Close();

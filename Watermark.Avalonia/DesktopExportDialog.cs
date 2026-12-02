@@ -1,64 +1,54 @@
-using Avalonia;
 using Avalonia.Controls;
 using Watermark.Avalonia.Controls;
 using Watermark.Avalonia.Export;
 
 namespace Watermark.Avalonia;
 
-/// <summary>
-/// Standalone modal export window that blocks its owner window and adapts to any
-/// feature scenario via <see cref="IDesktopExportAdapter"/> (Watermark, StarTrail, ColorGrade, etc.).
-/// </summary>
-public sealed class DesktopExportDialog : DesktopModalDialog<bool>
+public sealed class DesktopExportDialog : DesktopDialogWindow, IAsyncDisposable
 {
+    private readonly NativeToast toast = new();
+
     public DesktopExportStudioView View { get; }
+    internal Task Presentation { get; private set; } = Task.CompletedTask;
 
-    public DesktopExportDialog(Window owner, Control background, DesktopExportStudioView view)
-        : base(owner, background, view, 720, "desktop-export-dialog", view.CurrentTitle, false,
-            () => _ = view.DisposeAsync(), () => view.PendingDisposal, view.RequestClose)
+    public DesktopExportDialog(IDesktopExportAdapter adapter)
     {
-        View = view;
-        view.TitleChanged += SetDialogTitle;
-        view.BusyChanged += busy => SetDialogCanClose(!busy);
-        view.CloseRequested += () => Complete(true);
+        View = new DesktopExportStudioView(adapter);
+        Title = View.CurrentTitle;
+        Width = 740;
+        Height = 560;
+        ShowInTaskbar = false;
+        Content = new Grid { Children = { View, toast } };
+
+        CanClose = !View.IsBusy;
+        View.TitleChanged += title => Title = title;
+        View.BusyChanged += busy => CanClose = !busy;
+        View.CloseRequested += Close;
+        View.Notice += ShowToast;
+        Closing += (_, args) =>
+        {
+            if (args.CloseReason is WindowCloseReason.WindowClosing or WindowCloseReason.Undefined)
+                args.Cancel = View.IsBusy;
+        };
     }
 
-    protected override Size? FrameSizeForViewport(Size viewport) => new Size(
-        Math.Min(740, Math.Max(560, viewport.Width - 64)),
-        Math.Min(560, Math.Max(440, viewport.Height - 72)));
-
-    public void KeepFocus()
+    internal Task ShowForAsync(Window owner)
     {
-        if (IsOpen && !IsKeyboardFocusWithin) Frame.Focus();
+        if ((owner.Screens.ScreenFromWindow(owner) ?? owner.Screens.Primary) is { } screen)
+        {
+            MaxWidth = screen.WorkingArea.Width / screen.Scaling;
+            MaxHeight = screen.WorkingArea.Height / screen.Scaling;
+        }
+        return Presentation = ShowDialog(owner);
     }
 
-    /// <summary>
-    /// Reusable entry point so any feature window (Watermark, StarTrail, ColorGrade)
-    /// can present the shared blocking export modal with its own adapter.
-    /// </summary>
-    public static async Task ShowAsync(
-        DesktopChromeWindow owner,
-        Grid modalHost,
-        Control background,
-        IDesktopExportAdapter adapter,
-        Action<string, bool>? notify = null,
-        Action<DesktopExportDialog?>? trackActive = null)
+    internal void ShowToast(string message, bool error) => toast.Show(message, error);
+
+    protected override void HandleEscape() => View.RequestClose();
+
+    public ValueTask DisposeAsync()
     {
-        var view = new DesktopExportStudioView(adapter);
-        if (notify is not null) view.Notice += notify;
-        var dialog = new DesktopExportDialog(owner, background, view);
-        trackActive?.Invoke(dialog);
-        modalHost.Children.Add(dialog);
-        try
-        {
-            await dialog.Result;
-        }
-        finally
-        {
-            modalHost.Children.Remove(dialog);
-            if (notify is not null) view.Notice -= notify;
-            await dialog.DisposeAsync();
-            trackActive?.Invoke(null);
-        }
+        toast.Dispose();
+        return View.DisposeAsync();
     }
 }
