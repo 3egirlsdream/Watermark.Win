@@ -32,9 +32,9 @@ public sealed partial class DesktopTemplateDeletionTests
         Click(trigger);
         await UntilAsync(() => fixture.Confirmations().Length == 1);
         var modal = Assert.Single(fixture.Confirmations());
-        Assert.Equal(SystemDecorations.None, modal.SystemDecorations);
-        Assert.False(modal.ShowInTaskbar);
-        Assert.Equal(window.ClientSize, modal.ClientSize);
+        Assert.Same(window, TopLevel.GetTopLevel(modal));
+        Assert.Empty(window.OwnedWindows);
+        Assert.Equal(window.ClientSize, modal.Bounds.Size);
         var frame = modal.GetVisualDescendants().OfType<Border>()
             .Single(control => AutomationProperties.GetAutomationId(control) == "desktop-confirm-frame");
         Assert.Equal(new Size(420, 132), frame.Bounds.Size);
@@ -42,20 +42,20 @@ public sealed partial class DesktopTemplateDeletionTests
         Assert.Equal(window.ClientSize.Height / 2, frame.Bounds.Center.Y, 2);
         void Press(PhysicalKey key, RawInputModifiers modifiers = RawInputModifiers.None)
         {
-            modal.KeyPressQwerty(key, modifiers);
-            if (modal.IsVisible) modal.KeyReleaseQwerty(key, modifiers);
+            window.KeyPressQwerty(key, modifiers);
+            if (modal.IsOpen) window.KeyReleaseQwerty(key, modifiers);
             Dispatcher.UIThread.RunJobs();
         }
-        modal.MouseDown(new Point(10, 20), MouseButton.Left);
-        modal.MouseUp(new Point(10, 20), MouseButton.Left);
+        window.MouseDown(new Point(10, 20), MouseButton.Left);
+        window.MouseUp(new Point(10, 20), MouseButton.Left);
         Press(PhysicalKey.Escape);
         Assert.True(modal.IsVisible);
         window.Close();
         Assert.True(window.IsVisible);
         Press(PhysicalKey.Tab);
-        Assert.Same(Button(modal, "取消"), modal.FocusManager!.GetFocusedElement());
+        Assert.Same(Button(modal, "取消"), window.FocusManager!.GetFocusedElement());
         Press(PhysicalKey.Tab, RawInputModifiers.Shift);
-        Assert.Same(Button(modal, "确定"), modal.FocusManager.GetFocusedElement());
+        Assert.Same(Button(modal, "确定"), window.FocusManager.GetFocusedElement());
         Press(PhysicalKey.Tab);
         Press(PhysicalKey.Enter);
         await UntilAsync(() => !modal.IsVisible && trigger.IsFocused);
@@ -98,26 +98,23 @@ public sealed partial class DesktopTemplateDeletionTests
         var other = await File.ReadAllBytesAsync(fixture.Config("DELETE-B"));
 
         Click(Button(fixture.Page, "编辑模板 甲模板"));
-        await UntilAsync(() => fixture.Window.GetVisualDescendants().OfType<DesktopTemplateDesigner>()
-            .SelectMany(designer => designer.GetVisualDescendants().OfType<TemplateCanvas>())
-            .Any(canvas => canvas.Editor is not null && canvas.CurrentFrame is not null) || fixture.Toast.IsVisible);
-        var designer = Assert.Single(fixture.Window.GetVisualDescendants().OfType<DesktopTemplateDesigner>());
-        var editor = Assert.Single(designer.GetVisualDescendants().OfType<TemplateCanvas>()).Editor!;
+        await UntilAsync(() => fixture.Window.GetVisualDescendants().OfType<TemplateCanvas>()
+            .Any(canvas => canvas.IsEffectivelyVisible && canvas.Editor?.Draft.ID == source.ID && canvas.CurrentFrame is not null));
+        var editor = Assert.Single(fixture.Window.GetVisualDescendants().OfType<TemplateCanvas>(), canvas => canvas.IsEffectivelyVisible).Editor!;
         Assert.Equal(logoPath, Assert.IsType<WMLogo>(editor.Draft.Children.Single()).Path);
-        var name = Assert.Single(designer.GetVisualDescendants().OfType<TextBox>(), input => AutomationProperties.GetName(input) == "名称");
+        var name = Assert.Single(fixture.Window.GetVisualDescendants().OfType<TextBox>(), input => input.IsEffectivelyVisible && AutomationProperties.GetName(input) == "名称");
         Assert.True(name.Focus());
         name.Text = "归档模板已编辑";
-        var saved = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-        designer.TemplateSaved += id => saved.TrySetResult(id);
-        Click(Button(designer, "保存"));
-        Assert.Equal(source.ID, await saved.Task.WaitAsync(TimeSpan.FromSeconds(15)));
+        Click(Button(fixture.Window, "保存模板"));
+        await UntilAsync(() => fixture.Host.Library.Templates.Any(item => item.ID == source.ID && item.Canvas.Name == "归档模板已编辑") && !editor.IsDirty);
         Assert.False(File.Exists(fixture.Config(source.ID)));
         Assert.Equal(logoBytes, await File.ReadAllBytesAsync(logoPath));
         var bytes = await File.ReadAllBytesAsync(source.Path);
         var reopened = await WMTemplateDocument.LoadAsync(source.Path);
         Assert.Equal("归档模板已编辑", reopened.Name);
         Assert.Equal(logoPath, Assert.IsType<WMLogo>(reopened.Children.Single()).Path);
-        Assert.True(await designer.RequestCloseAsync());
+        Click(Button(fixture.Window, "退出模板编辑"));
+        fixture.OpenLibrary();
         await UntilAsync(() => fixture.Page.IsEffectivelyVisible && fixture.Host.Library.Templates.Any(item => item.Path == source.Path && item.Canvas.Name == reopened.Name && item.Src.Length > 0));
         await UntilAsync(() => fixture.Page.GetVisualDescendants().OfType<Button>().Any(button => button.IsEffectivelyVisible
             && AutomationProperties.GetName(button) == "删除模板 " + reopened.Name));
@@ -148,6 +145,9 @@ public sealed partial class DesktopTemplateDeletionTests
         var button = Button(fixture.Page, "删除模板 甲模板"); Click(button); Click(otherTemplate ? Button(fixture.Page, "删除模板 乙模板") : button);
         await UntilAsync(() => fixture.Confirmations().Length > 0);
         var confirmation = Assert.Single(fixture.Confirmations());
+        fixture.Window.Close();
+        Assert.True(fixture.Window.IsVisible);
+        Assert.True(confirmation.IsOpen);
         Assert.Contains(confirmation.GetVisualDescendants().OfType<TextBlock>(), text => text.Text?.Contains("甲模板") == true);
         Assert.False(button.IsEnabled); Assert.False(Button(fixture.Page, "上传模板 乙模板").IsEnabled); Assert.False(Button(fixture.Page, "刷新").IsEnabled);
         Assert.True(Button(fixture.Page, "编辑模板 乙模板").IsEnabled); Assert.True(Button(fixture.Page, "新建模板").IsEnabled);
@@ -188,9 +188,7 @@ public sealed partial class DesktopTemplateDeletionTests
         Assert.Equal(replacement, await File.ReadAllBytesAsync(fixture.Config("DELETE-A")));
         Assert.Equal(Color.Parse("#B34434"), Assert.IsAssignableFrom<ISolidColorBrush>(fixture.Toast.Background).Color);
         await fixture.Host.Library.UpdateFilesAsync(_ => { Directory.Delete(Path.GetDirectoryName(fixture.Config("DELETE-A"))!, true); return Task.CompletedTask; });
-        Click(Button(fixture.Window, "返回工作台"));
-        Click(Button(fixture.Window, "工作模式 预设"));
-        await UntilAsync(() => fixture.Sidebar.IsEffectivelyVisible);
+        await fixture.OpenTemplateSidebarAsync();
         Click(Button(fixture.Sidebar, "撤销删除"));
         await UntilAsync(() => File.Exists(fixture.Config("DELETE-A")) && fixture.Message == "模板已恢复");
         Assert.Equal(original, await File.ReadAllBytesAsync(fixture.Config("DELETE-A")));
@@ -225,9 +223,7 @@ public sealed partial class DesktopTemplateDeletionTests
         await File.WriteAllTextAsync(otherConfig, unrelated);
         Assert.Equal(otherConfig, fixture.Host.Library.FindPackage(original.ID, null)?.Path);
 
-        Click(Button(fixture.Window, "返回工作台"));
-        Click(Button(fixture.Window, "工作模式 预设"));
-        await UntilAsync(() => fixture.Sidebar.IsEffectivelyVisible);
+        await fixture.OpenTemplateSidebarAsync();
         Click(Button(fixture.Sidebar, "撤销删除"));
         await UntilAsync(() => File.Exists(original.Path) && fixture.Message == "模板已恢复");
         Assert.Equal(original.Path, fixture.Host.Library.FindPackage(original.ID, null)?.Path);
@@ -347,7 +343,7 @@ public sealed partial class DesktopTemplateDeletionTests
         public TemplateLibraryControls Page { get; }
         public TemplateLibraryControls Sidebar { get; }
         public NativeToast Toast { get; }
-        public string Message => (Toast.Child is TextBlock text ? text : Assert.IsType<Grid>(Toast.Child).Children.OfType<TextBlock>().Single()).Text ?? "";
+        public string Message => Toast.GetVisualDescendants().OfType<NativeCssTextBlock>().Single().Text ?? "";
         private Fixture(string root, PhotoWorkspaceWindow window)
         {
             this.root = root; Window = window;
@@ -376,12 +372,38 @@ public sealed partial class DesktopTemplateDeletionTests
             if (renameFirstFolder) Directory.Move(Path.Combine(templates, first.ID), Path.Combine(templates, "归档中的旧模板"));
             var window = new PhotoWorkspaceWindow(workingRoot: Path.Combine(root, "sessions"), libraryRoot: library);
             var fixture = new Fixture(root, window); window.Show();
+            fixture.OpenLibrary();
+            await UntilAsync(() => fixture.Page.IsEffectivelyVisible);
             await UntilAsync(() => fixture.Host.Library.Templates.Count == 2 && fixture.Host.Library.Templates.All(item => item.Src.Length > 0));
-            Click(Button(fixture.Sidebar, "我的模板")); await UntilAsync(() => fixture.Page.IsEffectivelyVisible);
             await UntilAsync(() => fixture.Page.GetVisualDescendants().OfType<Button>().Count(button => AutomationProperties.GetName(button)?.StartsWith("删除模板 ") == true) == 2);
             return fixture;
         }
-        public Window[] Confirmations() => Descendants(Window).Where(window => window.IsVisible && window.Title == "删除模板").ToArray();
+        public void OpenLibrary()
+        {
+            var templatesButton = Button(Window, "模板");
+            Click(templatesButton);
+            var command = Assert.Single(templatesButton.ContextMenu!.Items.OfType<MenuItem>(), item => (string?)item.Header == "我的模板");
+            command.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        }
+        public async Task OpenTemplateSidebarAsync()
+        {
+            Click(Button(Page, "编辑模板 乙模板"));
+            await UntilAsync(() => Window.GetVisualDescendants().OfType<Button>()
+                .Any(button => button.IsEffectivelyVisible && AutomationProperties.GetName(button) == "退出模板编辑"));
+            Click(Button(Window, "退出模板编辑"));
+            await UntilAsync(() =>
+            {
+                Window.UpdateLayout();
+                return Sidebar.IsEffectivelyVisible && Sidebar.GetVisualRoot() == Window;
+            });
+        }
+        public DesktopConfirmDialog[] Confirmations()
+        {
+            Window.UpdateLayout();
+            return Window.GetVisualDescendants().OfType<DesktopConfirmDialog>()
+                .Where(dialog => dialog.IsOpen && dialog.GetVisualDescendants().OfType<Border>()
+                    .Any(border => AutomationProperties.GetName(border) == "删除模板")).ToArray();
+        }
         private static IEnumerable<Window> Descendants(Window parent) => parent.OwnedWindows.SelectMany(window => new[] { window }.Concat(Descendants(window)));
         public void Answer(bool confirm)
         {
@@ -391,13 +413,15 @@ public sealed partial class DesktopTemplateDeletionTests
         public async Task DeleteAsync(string name)
         {
             var path = Host.Library.Templates.Single(item => item.Canvas.Name == name).Path;
-            var previousChild = Toast.Child; var previousVisible = Toast.IsVisible;
+            var previousAction = Toast.GetVisualDescendants().OfType<Button>()
+                .SingleOrDefault(button => AutomationProperties.GetName(button) == "撤销删除");
             Click(Button(Page, "删除模板 " + name)); await UntilAsync(() => Confirmations().Length > 0); Answer(true);
             await UntilAsync(() => Confirmations().Length == 0 && !File.Exists(path) && Toast.IsVisible && Message.Contains("回收区", StringComparison.Ordinal)
-                && (!previousVisible || !ReferenceEquals(previousChild, Toast.Child)));
+                && !ReferenceEquals(previousAction, ToastAction()));
         }
         public async ValueTask DisposeAsync()
         {
+            foreach (var dialog in Confirmations()) dialog.RequestClose();
             foreach (var dialog in Descendants(Window).Reverse().ToArray()) dialog.Close(false);
             Window.Close(); await UntilAsync(() => !Window.IsVisible);
             if (Directory.Exists(root)) Directory.Delete(root, true);

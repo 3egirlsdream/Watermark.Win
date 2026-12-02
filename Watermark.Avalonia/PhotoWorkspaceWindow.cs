@@ -1039,8 +1039,10 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         templateSidebar.SetMutationBusy(busy); templatePage.SetMutationBusy(busy);
     }
 
-    private Task<bool> ConfirmAsync(string title, string text, bool warning = false) => NativeDialogs.ConfirmAsync(
-        OwnedWindows.LastOrDefault(dialog => dialog is not MainWindow && dialog.IsVisible) ?? this, title, text, warning);
+    private Task<bool> ConfirmAsync(string title, string text, bool warning = false) =>
+        OwnedWindows.LastOrDefault(dialog => dialog is not MainWindow && dialog.IsVisible) is { } owner
+            ? NativeDialogs.ConfirmAsync(owner, title, text, warning)
+            : PresentConfirmationAsync(title, text, warning);
 
     private async Task<bool> PresentConfirmationAsync(string title, string text, bool warning)
     {
