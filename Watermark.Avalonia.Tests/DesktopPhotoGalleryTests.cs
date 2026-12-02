@@ -305,7 +305,7 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
     [AvaloniaFact]
     public async Task TrashQuickActionConfirmsSelectionAndOnlyForgetsRecycledOriginals()
     {
-        var files = new[] { "one.png", "two.png", "three.png" }.Select(name => Path.Combine(root, name)).ToArray();
+        var files = new[] { "one.png", "two.png", "three.png", "unchecked.png" }.Select(name => Path.Combine(root, name)).ToArray();
         using (var image = new SKBitmap(8, 8))
         using (var png = image.Encode(SKEncodedImageFormat.Png, 90))
             foreach (var path in files) File.WriteAllBytes(path, png.ToArray());
@@ -332,8 +332,10 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
             tabs.SelectedIndex = 0;
             await Until(() => strip.VisibleRows.Count == files.Length);
             window.UpdateLayout();
-            var tile = Tile(files[0]);
-            var delete = OpenDelete();
+            var quick = OpenQuickActions(files[0]);
+            var delete = Named<Button>(quick, "删除");
+            Assert.Contains("danger", delete.Classes);
+            Assert.DoesNotContain("danger", Named<Button>(quick, "移除").Classes);
             Assert.Equal($"将原始文件移到{GalleryFileActions.TrashName}", ToolTip.GetTip(delete));
             if (!OperatingSystem.IsWindows() && !OperatingSystem.IsMacOS()) { Assert.False(delete.IsEnabled); return; }
             Click(delete);
@@ -343,28 +345,42 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
             Assert.All(files, path => Assert.True(File.Exists(path)));
             Assert.Empty(Directory.EnumerateFiles(trash));
 
-            foreach (var path in files.Take(2))
+            foreach (var path in files.Take(3))
                 Tile(path).GetVisualDescendants().OfType<CheckBox>().Single().IsChecked = true;
-            Click(OpenDelete());
-            Click(Named<Button>(await Confirmation("2 个原始文件"), "确定"));
+            quick = OpenQuickActions(files[3]);
+            var deleteAll = Named<Button>(quick, "全部删除");
+            Assert.Contains("danger", deleteAll.Classes);
+            Assert.True(Named<Button>(quick, "全部移除").IsEnabled);
+            Click(deleteAll);
+            Click(Named<Button>(await Confirmation("3 个原始文件"), "确定"));
             await Until(() => strip.VisibleRows.Count == 2);
-            Assert.True(File.Exists(Path.Combine(trash, "one.png")));
-            Assert.False(File.Exists(files[0]));
-            Assert.All(files.Skip(1), path => Assert.True(File.Exists(path)));
+            foreach (var path in new[] { files[0], files[2] })
+            {
+                Assert.True(File.Exists(Path.Combine(trash, Path.GetFileName(path))));
+                Assert.False(File.Exists(path));
+            }
+            var remaining = new[] { files[1], files[3] };
+            Assert.All(remaining, path => Assert.True(File.Exists(path)));
             foreach (var saved in await catalog.ReadAsync())
             {
-                Assert.Equal(files.Skip(1), saved.Files);
-                Assert.Equal(files.Skip(1), saved.AddedOrder);
+                Assert.Equal(remaining, saved.Files);
+                Assert.Equal(remaining, saved.AddedOrder);
             }
+            foreach (var path in remaining) Tile(path).GetVisualDescendants().OfType<CheckBox>().Single().IsChecked = true;
+            Click(Named<Button>(OpenQuickActions(files[1]), "全部移除"));
+            await Until(() => strip.VisibleRows.Count == 0);
+            Assert.All(remaining, path => Assert.True(File.Exists(path)));
+            Assert.Equal(remaining, (await catalog.ReadAsync()).Single(g => g.Id == other.Id).Files);
 
             Control Tile(string path) => Named<Button>(strip, Path.GetFileName(path)).GetVisualAncestors().OfType<Control>()
                 .First(c => AutomationProperties.GetAutomationId(c) == "desktop-media-tile");
-            Button OpenDelete()
+            MenuItem OpenQuickActions(string path)
             {
+                var tile = Tile(path);
                 tile.RaiseEvent(new ContextRequestedEventArgs { RoutedEvent = Control.ContextRequestedEvent });
                 var quick = tile.ContextMenu!.ItemsView.OfType<MenuItem>().First();
                 quick.ApplyTemplate();
-                return Named<Button>(quick, "删除");
+                return quick;
             }
             async Task<DesktopConfirmDialog> Confirmation(string expected)
             {

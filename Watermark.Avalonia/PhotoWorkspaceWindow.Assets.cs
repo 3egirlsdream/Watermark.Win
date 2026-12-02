@@ -58,26 +58,44 @@ public sealed partial class PhotoWorkspaceWindow
         var removeWatermark = MoreCommand("移除水印", "x", () => SetAssetWatermarkAsync(expected, id, null));
         removeWatermark.IsEnabled = canChange && assigned is not null;
 
-        Task RemoveFromWorkspace() => CanRemove() ? host.Controller.RemoveMediaAsync([id]) : Task.CompletedTask;
-        var removeAsset = MoreCommand("移除素材", "trash", RemoveFromWorkspace);
-        removeAsset.IsEnabled = CanRemove();
+        var removalIds = RemovalTargets(id);
+        var removalSet = removalIds.ToHashSet(StringComparer.Ordinal);
+        var members = expected.Media.Where(m => removalSet.Contains(m.Id)).ToArray();
+        var removalPaths = members.Select(OriginalPath).ToArray();
+        var originals = members.ToLookup(OriginalPath, PhotoGalleryCatalog.Paths);
+        Task RemoveFromWorkspace() => CanRemove(removalSet) ? host.Controller.RemoveMediaAsync(removalIds) : Task.CompletedTask;
         var open = MoreCommand("打开图片", "image-square", () => IsWorkspaceContextCurrent(expected) ? SelectWorkspacePhotoAsync(id) : Task.CompletedTask);
         var media = expected.Media.First(m => m.Id == id);
         var comparePhotos = CreatePhotoComparisonCommand(media.IsSelected);
         var targets = expected.Media.Where(m => m.Id == id || media.IsSelected && m.IsSelected && mediaPane.InFilter(m.Id))
             .Select(m => (WorkspaceFile(m), (WMWorkspaceMedia?)m)).ToArray();
         var organize = OrganizationCommands(targets, () => IsWorkspaceContextCurrent(expected) && !ShowingGalleryFiles, id);
-        return OriginalPath(media) is { } path && File.Exists(path)
-            ? [FileQuickActions([path], "从当前工作台移除素材，保留原始文件", RemoveFromWorkspace,
-                () => IsWorkspaceContextCurrent(expected) && !ShowingGalleryFiles && PhotoGalleryCatalog.Paths.Equals(OriginalPath(media), path), removeAsset.IsEnabled),
-                new Separator(), comparePhotos, .. organize, new Separator(), open, setWatermark, removeWatermark, new Separator(), .. CreateFileCommands([path]), new Separator(), removeAsset]
-            : [comparePhotos, .. organize, new Separator(), open, setWatermark, removeWatermark, MoreCommand("详细信息", "info", () => ShowFileMetadataAsync(id)), removeAsset];
+        string[] contextPaths = OriginalPath(media) is { } path && File.Exists(path) ? [path] : [];
+        var commands = new List<Control>();
+        if (contextPaths.Length > 0 || removalIds.Length > 1)
+        {
+            commands.Add(FileQuickActions(contextPaths, removalPaths, "从当前工作台移除素材，保留原始文件", RemoveFromWorkspace,
+                original => IsWorkspaceContextCurrent(expected) && !ShowingGalleryFiles && members.Length == removalIds.Length
+                    && originals[original].Any(m => PhotoGalleryCatalog.Paths.Equals(OriginalPath(m), original)), CanRemove(removalSet)));
+            commands.Add(new Separator());
+        }
+        commands.AddRange([comparePhotos, .. organize, new Separator(), open, setWatermark, removeWatermark]);
+        if (contextPaths.Length > 0)
+            commands.AddRange([new Separator(), .. CreateFileCommands(contextPaths), new Separator()]);
+        else
+            commands.Add(MoreCommand("详细信息", "info", () => ShowFileMetadataAsync(id)));
+        var clicked = new HashSet<string>(StringComparer.Ordinal) { id };
+        var removeAsset = MoreCommand("移除素材", "trash", () => CanRemove(clicked) ? host.Controller.RemoveMediaAsync([id]) : Task.CompletedTask);
+        removeAsset.IsEnabled = CanRemove(clicked);
+        commands.Add(removeAsset);
+        return commands;
 
-        bool CanRemove()
+        bool CanRemove(HashSet<string> ids)
         {
             var state = host.Controller.State;
-            return IsWorkspaceContextCurrent(expected) && CanUseAssetCommands(state) && !HasUnappliedWatermark(state)
-                && !assetWatermarkChanges.Contains(key) && state.Media.Any(item => item.Id == id);
+            return IsWorkspaceContextCurrent(expected) && !ShowingGalleryFiles && CanUseAssetCommands(state) && !HasUnappliedWatermark(state)
+                && !ids.Any(target => assetWatermarkChanges.Contains((expected.SessionGeneration, target)))
+                && ids.IsSubsetOf(state.Media.Select(item => item.Id));
         }
     }
 

@@ -23,6 +23,36 @@ namespace Watermark.Avalonia.Tests;
 
 public sealed partial class DesktopPreviewWorkspaceTests
 {
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WorkspaceBatchActionsUseCheckedPhotos(bool localOriginals)
+    {
+        await using var fixture = await Fixture.Open(startEmpty: true);
+        var controller = fixture.Host.Controller;
+        var paths = new[] { "one.png", "two.png", "unchecked.png" }.Select(name => Path.Combine(fixture.Root, name)).ToArray();
+        using (var image = new SKBitmap(16, 8))
+        using (var bytes = image.Encode(SKEncodedImageFormat.Png, 90))
+            foreach (var path in paths) File.WriteAllBytes(path, bytes.ToArray());
+        await controller.ImportMediaAsync(paths.Select(path => (IWMPhotoImportSource)new WMPhotoImportSource(
+            Path.GetFileName(path), _ => Task.FromResult<Stream>(File.OpenRead(path)), localPath: localOriginals ? path : null)).ToArray());
+        await controller.SetAllMediaSelectionAsync(true, controller.SessionGeneration);
+        var uncheckedPhoto = controller.State.Media.Single(m => m.DisplayName == "unchecked.png");
+        await controller.ToggleMediaSelectionAsync(uncheckedPhoto.Id);
+        var strip = fixture.Window.GetVisualDescendants().OfType<DesktopMediaStrip>().Single();
+        await Until(() => strip.SelectedVisibleRows.Count() == 2);
+        var quick = (MenuItem)strip.CreateMediaCommands!(uncheckedPhoto.Id).First();
+        quick.ApplyTemplate();
+        var delete = Button(quick, "全部删除");
+        Assert.Equal(localOriginals && (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()), delete.IsEnabled);
+        var remove = Button(quick, "全部移除");
+        Assert.True(remove.IsEnabled);
+        remove.RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));
+        await Until(() => controller.State.Media.Count == 1);
+        Assert.Equal(uncheckedPhoto.Id, Assert.Single(controller.State.Media).Id);
+        Assert.All(paths, path => Assert.True(File.Exists(path)));
+    }
+
     [AvaloniaFact]
     public async Task PhotoComparisonReopensVirtualWorkspacePhotosFromCacheWithoutChangingSelection()
     {

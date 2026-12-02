@@ -24,15 +24,16 @@ public sealed partial class PhotoWorkspaceWindow
         }
         var paths = checkedPaths.Contains(path) ? new[] { path }.Concat(checkedPaths.Where(p => mediaPane.InFilter(p) && !PhotoGalleryCatalog.Paths.Equals(p, path))).ToArray() : [path];
         bool Current() => ShowingGalleryFiles && activeTab == tab && !closing && !closed;
-        Task RemoveFromGallery() => Current() ? RemoveGalleryFilesAsync(paths) : Task.CompletedTask;
+        var removalPaths = RemovalTargets(path);
+        Task RemoveFromGallery() => Current() ? RemoveGalleryFilesAsync(removalPaths) : Task.CompletedTask;
         var menu = new List<Control>
         {
-            FileQuickActions(paths, tab.Kind switch
+            FileQuickActions(paths, removalPaths, tab.Kind switch
             {
                 GalleryTabKind.Favorites => "取消收藏",
                 GalleryTabKind.Tag => $"移除「{tab.Name}」标签",
                 _ => "从当前图库移除，保留原始文件"
-            }, RemoveFromGallery, Current), new Separator(),
+            }, RemoveFromGallery, _ => Current()), new Separator(),
             CreatePhotoComparisonCommand(checkedPaths.Contains(path))
         };
         var targets = paths.Where(indexedGalleryFiles.ContainsKey).Select(p => (indexedGalleryFiles[p], (Watermark.Razor.Workspace.WMWorkspaceMedia?)null)).ToArray();
@@ -85,30 +86,38 @@ public sealed partial class PhotoWorkspaceWindow
         });
     }
 
-    private MenuItem FileQuickActions(string[] paths, string removeTip, Func<Task> remove, Func<bool> current, bool canRemove = true)
+    private string[] RemovalTargets(string contextId)
+    {
+        var selected = mediaPane.SelectedVisibleRows.Select(row => row.Id).ToArray();
+        return selected.Length > 1 ? selected : [contextId];
+    }
+
+    private MenuItem FileQuickActions(string[] paths, string?[] removalPaths, string removeTip, Func<Task> remove, Func<string, bool> current, bool canRemove = true)
     {
         bool CanTrash(string path) => (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS())
-            && current() && CanUseAssetCommands(host.Controller.State) && Path.IsPathFullyQualified(path);
-        var bar = new Grid { ColumnDefinitions = new("*,*,*,*"), ColumnSpacing = 4, MinWidth = 204 };
-        Add("复制", "复制文件到剪贴板", "copy", () => CopyOriginalFilesAsync(paths));
-        Add("移除", removeTip, "minus-square", remove, canRemove);
+            && current(path) && CanUseAssetCommands(host.Controller.State) && Path.IsPathFullyQualified(path);
+        var multiple = removalPaths.Length > 1;
+        var originals = removalPaths.OfType<string>().Distinct(PhotoGalleryCatalog.Paths).ToArray();
+        var bar = new Grid { ColumnDefinitions = new("*,*,*,*"), ColumnSpacing = 4, MinWidth = multiple ? 232 : 204 };
+        Add("复制", "复制文件到剪贴板", "copy", () => CopyOriginalFilesAsync(paths), paths.Length > 0);
+        Add(multiple ? "全部移除" : "移除", removeTip, "minus-square", remove, canRemove);
         Add("重命名", "重命名文件", "pencil", () => RenameOriginalAsync(paths[0]), paths.Length == 1);
-        Add("删除", $"将原始文件移到{GalleryFileActions.TrashName}", "trash", () => TrashOriginalsAsync(paths, CanTrash),
-            paths.All(CanTrash));
+        Add(multiple ? "全部删除" : "删除", $"将原始文件移到{GalleryFileActions.TrashName}", "trash",
+            () => TrashOriginalsAsync(originals, CanTrash), originals.Length > 0 && !removalPaths.Contains(null) && originals.All(CanTrash), "danger");
         return new MenuItem
         {
             Focusable = false, HorizontalAlignment = HorizontalAlignment.Stretch,
             Template = new FuncControlTemplate<MenuItem>((_, _) => new Border { Padding = new Thickness(4, 4, 4, 4), Child = bar })
         };
 
-        void Add(string title, string tip, string icon, Func<Task> run, bool enabled = true)
+        void Add(string title, string tip, string icon, Func<Task> run, bool enabled = true, string style = "ghost")
         {
             var glyph = new PhosphorIcon(icon) { Width = 16, Height = 16, HorizontalAlignment = HorizontalAlignment.Center };
             var caption = new TextBlock { Text = title, FontSize = 11, HorizontalAlignment = HorizontalAlignment.Center };
             var button = new Button
             {
                 Height = 46, MinHeight = 46, MinWidth = 0, Padding = new Thickness(4, 0),
-                CornerRadius = new CornerRadius(7), Classes = { "ghost" }, IsEnabled = enabled,
+                CornerRadius = new CornerRadius(7), Classes = { style }, IsEnabled = enabled,
                 HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center,
                 Content = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center, Children = { glyph, caption } }
             };
@@ -129,6 +138,7 @@ public sealed partial class PhotoWorkspaceWindow
 
         details.CommitNotes();
         var recycled = new HashSet<string>(PhotoGalleryCatalog.Paths);
+        var failures = new List<string>();
         try
         {
             foreach (var path in paths)
@@ -137,7 +147,8 @@ public sealed partial class PhotoWorkspaceWindow
                 try { await Task.Run(() => MoveOriginalToTrash(path)); }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
                 {
-                    throw new IOException($"「{Path.GetFileName(path)}」未能移到{target}。{e.Message}", e);
+                    failures.Add($"「{Path.GetFileName(path)}」未能移到{target}。{e.Message}");
+                    continue;
                 }
                 recycled.Add(path);
             }
@@ -146,6 +157,8 @@ public sealed partial class PhotoWorkspaceWindow
         {
             if (recycled.Count > 0) await ForgetRecycledOriginalsAsync(recycled);
         }
+        if (failures.Count > 0)
+            throw new IOException(paths.Length == 1 ? failures[0] : $"已移到{target} {recycled.Count} 个，失败 {failures.Count} 个。{failures[0]}");
     }
 
     private async Task ForgetRecycledOriginalsAsync(HashSet<string> recycled)
