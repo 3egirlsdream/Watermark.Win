@@ -685,13 +685,6 @@ int me_current_left_mouse_click_count(void) {
     }
 }
 
-extern "C" int WMTrashFile(const char *path) {
-    @autoreleasepool {
-        NSURL *url = [NSURL fileURLWithPath:[NSString stringWithUTF8String:path]];
-        return [[NSFileManager defaultManager] trashItemAtURL:url resultingItemURL:nullptr error:nullptr] ? 0 : -1;
-    }
-}
-
 extern "C" int WMChooseApplication(const char *path) {
     NSOpenPanel *picker = [NSOpenPanel openPanel];
     picker.directoryURL = [NSURL fileURLWithPath:@"/Applications"];

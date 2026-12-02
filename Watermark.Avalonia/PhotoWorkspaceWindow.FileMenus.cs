@@ -22,9 +22,10 @@ public sealed partial class PhotoWorkspaceWindow
         }
         var paths = checkedPaths.Contains(path) ? new[] { path }.Concat(checkedPaths.Where(p => !PhotoGalleryCatalog.Paths.Equals(p, path))).ToArray() : [path];
         bool Current() => ShowingGalleryFiles && activeGallery?.Id == gallery.Id && !closing && !closed;
+        Task RemoveFromGallery() => Current() ? RemoveGalleryFilesAsync(paths) : Task.CompletedTask;
         var menu = new List<Control>
         {
-            FileQuickActions(paths), new Separator(),
+            FileQuickActions(paths, "从当前图库移除，保留原始文件", RemoveFromGallery), new Separator(),
             MoreCommand("水印编辑", "frame-corners", () => Current() ? EditGalleryPhotosAsync(paths) : Task.CompletedTask)
         };
         var media = host.Controller.State.Media.FirstOrDefault(m => MatchesGalleryVersion(m) && PhotoGalleryCatalog.Paths.Equals(OriginalPath(m), path));
@@ -44,7 +45,7 @@ public sealed partial class PhotoWorkspaceWindow
             menu.Add(MoreCommand("查看图库来源…", "folders", () => Current() ? ManageGalleriesAsync(file) : Task.CompletedTask));
         menu.AddRange(CreateFileCommands(paths));
         menu.Add(new Separator());
-        menu.Add(MoreCommand("从图库移除", "minus-square", () => Current() ? RemoveGalleryFilesAsync(paths) : Task.CompletedTask));
+        menu.Add(MoreCommand("从图库移除", "minus-square", RemoveFromGallery));
         return menu;
     }
 
@@ -70,16 +71,13 @@ public sealed partial class PhotoWorkspaceWindow
         {
             if (Clipboard is { } clipboard) await clipboard.SetTextAsync(string.Join(Environment.NewLine, paths));
         });
-        if (OperatingSystem.IsMacOS() || OperatingSystem.IsWindows())
-            yield return MoreCommand(OperatingSystem.IsMacOS() ? "移到废纸篓…" : "移到回收站…", "trash", () => TrashOriginalsAsync(paths));
     }
 
-    private MenuItem FileQuickActions(string[] paths)
+    private MenuItem FileQuickActions(string[] paths, string removeTip, Func<Task> remove, bool canRemove = true)
     {
         var bar = new Grid { ColumnDefinitions = new("*,*,*"), MinWidth = 192 };
         Add("复制", "复制文件到剪贴板", "copy", () => CopyOriginalFilesAsync(paths));
-        Add("删除", OperatingSystem.IsMacOS() ? "将原始文件移到废纸篓" : "将原始文件移到回收站", "trash",
-            () => TrashOriginalsAsync(paths), OperatingSystem.IsMacOS() || OperatingSystem.IsWindows());
+        Add("删除", removeTip, "trash", remove, canRemove);
         Add("重命名", "重命名文件", "pencil", () => RenameOriginalAsync(paths[0]), paths.Length == 1);
         return new MenuItem
         {
@@ -201,29 +199,6 @@ public sealed partial class PhotoWorkspaceWindow
                         (File.GetAttributes(path) & GalleryFileLoader.SkippedAttributes) != 0)),
                     Excluded = g.Excluded.Except(copies, PhotoGalleryCatalog.Paths).ToArray()
                 });
-        }
-    }
-
-    private async Task TrashOriginalsAsync(string[] paths)
-    {
-        var target = OperatingSystem.IsMacOS() ? "废纸篓" : "回收站";
-        if (!await ConfirmAsync($"移到{target}", $"将 {paths.Length} 个原始文件移到{target}？", warning: true)) return;
-        var removed = new List<string>();
-        try { foreach (var path in paths) { await Task.Run(() => GalleryFileActions.Trash(path)); removed.Add(path); } }
-        finally
-        {
-            if (removed.Count > 0)
-            {
-                var options = await galleryCatalog.UpdateAsync(all => all.Select(g => g with
-                {
-                    Files = g.Files.Except(removed, PhotoGalleryCatalog.Paths).ToArray(),
-                    AddedOrder = g.AddedOrder?.Except(removed, PhotoGalleryCatalog.Paths).ToArray(),
-                    Excluded = g.Excluded.Except(removed, PhotoGalleryCatalog.Paths).ToArray()
-                }).ToArray());
-                UpdateBrowser(state => state.WithoutNotes(removed));
-                SetGalleryOptions(options, activeGallery?.Id);
-                await ReloadGalleryAsync();
-            }
         }
     }
 }

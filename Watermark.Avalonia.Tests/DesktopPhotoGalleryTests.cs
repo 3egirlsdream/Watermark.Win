@@ -95,7 +95,9 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
             using var png = sample.Encode(SKEncodedImageFormat.Png, 90);
             foreach (var path in paths) File.WriteAllBytes(path, png.ToArray());
         }
-        await catalog.UpdateAsync(_ => [PhotoGallery.Create("相机") with { Folders = [root], Files = [paths[0]] }]);
+        var camera = PhotoGallery.Create("相机") with { Folders = [root], Files = [paths[0]] };
+        var favorites = PhotoGallery.Create("收藏") with { Files = [paths[1]] };
+        await catalog.UpdateAsync(_ => [camera, favorites]);
         var window = new PhotoWorkspaceWindow(workingRoot: root) { Width = 1200, Height = 780 };
         window.Show();
         try
@@ -103,7 +105,7 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
             var strip = window.GetVisualDescendants().OfType<DesktopMediaStrip>().Single();
             var select = window.GetVisualDescendants().OfType<TabStrip>().Single(c => AutomationProperties.GetName(c) == "图库");
             var host = (WMNativeWorkspaceHost)typeof(PhotoWorkspaceWindow).GetField("host", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(window)!;
-            await Until(() => select.Items.Count == 1);
+            await Until(() => select.Items.Count == 2);
             window.UpdateLayout();
             Assert.Null(select.SelectedItem);
             var galleryCard = window.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetName(b) == "打开图库 相机");
@@ -125,16 +127,6 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
             Assert.InRange(strip.Bounds.Width, 180, 520);
             Assert.Equal(2, Tiles().Length);
             Assert.Equal(paths[0], Assert.Single(host.Controller.State.Media).OriginalReference);
-            if (OperatingSystem.IsMacOS() || OperatingSystem.IsWindows())
-            {
-                Click(Quick(paths[0], "删除"));
-                await Until(() => window.GetVisualDescendants().OfType<DesktopConfirmDialog>().Any());
-                window.UpdateLayout();
-                var confirmation = window.GetVisualDescendants().OfType<DesktopConfirmDialog>().Single();
-                Click(Named<Button>(confirmation, "取消"));
-                await Until(() => !confirmation.IsOpen);
-                Assert.True(File.Exists(paths[0]));
-            }
             var decodes = host.Metrics.Snapshot().Calls.GetValueOrDefault(WMWorkspaceMetricStage.Decode);
             var back = window.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetName(b) == "返回图库");
             back.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -147,7 +139,7 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
 
             back.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Until(() => select.IsEffectivelyVisible && Tiles().Length == 2);
-            Click(Quick(paths[0], "重命名"));
+            Click(Quick(OpenContextMenu(paths[0]), "重命名"));
             await Until(() => window.GetVisualDescendants().OfType<GalleryNameDialog>().Any());
             var dialog = window.GetVisualDescendants().OfType<GalleryNameDialog>().Single();
             dialog.GetVisualDescendants().OfType<TextBox>().Single().Text = "旅行 照片.png";
@@ -162,12 +154,28 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
             await Until(() => Tiles().Length == 3);
             Assert.True(File.Exists(Path.Combine(root, "旅行 照片 副本.png")));
 
-            Button Quick(string path, string name)
+            var original = File.ReadAllBytes(paths[1]);
+            var contextMenu = OpenContextMenu(paths[1]);
+            var commands = contextMenu.ItemsView.OfType<MenuItem>().ToArray();
+            Assert.DoesNotContain(commands, m => m.Header is "移到废纸篓…" or "移到回收站…");
+            Assert.Contains(commands, m => Equals(m.Header, "从图库移除"));
+            Click(Quick(contextMenu, "删除"));
+            await Until(() => Tiles().Length == 2 && Tiles().All(b => AutomationProperties.GetName(b) != "second.png"));
+            Assert.Equal(original, File.ReadAllBytes(paths[1]));
+            var restored = await catalog.ReadAsync();
+            Assert.Contains(paths[1], restored.Single(g => g.Id == camera.Id).Excluded);
+            Assert.Equal(paths[1], Assert.Single((await LastSnapshot(restored.Single(g => g.Id == favorites.Id))).Files).Path);
+
+            ContextMenu OpenContextMenu(string path)
             {
                 var open = Tiles().Single(b => AutomationProperties.GetName(b) == Path.GetFileName(path));
                 var tile = open.GetVisualAncestors().OfType<Control>().First(c => AutomationProperties.GetAutomationId(c) == "desktop-media-tile");
                 tile.RaiseEvent(new ContextRequestedEventArgs { RoutedEvent = Control.ContextRequestedEvent });
-                var quick = tile.ContextMenu!.ItemsView.OfType<MenuItem>().First();
+                return tile.ContextMenu!;
+            }
+            Button Quick(ContextMenu context, string name)
+            {
+                var quick = context.ItemsView.OfType<MenuItem>().First();
                 quick.ApplyTemplate();
                 var buttons = quick.GetVisualDescendants().OfType<Button>().ToArray();
                 Assert.Equal(new[] { "复制", "删除", "重命名" }, buttons.Select(AutomationProperties.GetName));

@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
-using Microsoft.VisualBasic.FileIO;
 
 namespace Watermark.Avalonia.Galleries;
 
@@ -86,18 +85,4 @@ internal static class GalleryFileActions
 
     [DllImport("libWatermarkMacChrome", EntryPoint = "WMChooseApplication")]
     private static extern int ChooseMacApplication([MarshalAs(UnmanagedType.LPUTF8Str)] string path);
-
-    public static void Trash(string path)
-    {
-        if (OperatingSystem.IsMacOS())
-        {
-            if (TrashMacFile(path) != 0) throw new IOException($"无法移到废纸篓：{Path.GetFileName(path)}");
-        }
-        else if (OperatingSystem.IsWindows())
-            FileSystem.DeleteFile(path, UIOption.OnlyErrorDialogs, RecycleOption.SendToRecycleBin, UICancelOption.ThrowException);
-        else throw new PlatformNotSupportedException();
-    }
-
-    [DllImport("libWatermarkMacChrome", EntryPoint = "WMTrashFile")]
-    private static extern int TrashMacFile([MarshalAs(UnmanagedType.LPUTF8Str)] string path);
 }

@@ -57,12 +57,13 @@ public sealed partial class PhotoWorkspaceWindow
         var removeWatermark = MoreCommand("移除水印", "x", () => SetAssetWatermarkAsync(expected, id, null));
         removeWatermark.IsEnabled = canChange && assigned is not null;
 
-        var removeAsset = MoreCommand("移除素材", "trash", () => CanRemove() ? host.Controller.RemoveMediaAsync([id]) : Task.CompletedTask);
+        Task RemoveFromWorkspace() => CanRemove() ? host.Controller.RemoveMediaAsync([id]) : Task.CompletedTask;
+        var removeAsset = MoreCommand("移除素材", "trash", RemoveFromWorkspace);
         removeAsset.IsEnabled = CanRemove();
         var open = MoreCommand("打开图片", "image-square", () => IsWorkspaceContextCurrent(expected) ? SelectWorkspacePhotoAsync(id) : Task.CompletedTask);
         var media = expected.Media.First(m => m.Id == id);
         return OriginalPath(media) is { } path && File.Exists(path)
-            ? [FileQuickActions([path]), new Separator(), open, setWatermark, removeWatermark, new Separator(), .. CreateFileCommands([path]), new Separator(), removeAsset]
+            ? [FileQuickActions([path], "从当前工作台移除素材，保留原始文件", RemoveFromWorkspace, removeAsset.IsEnabled), new Separator(), open, setWatermark, removeWatermark, new Separator(), .. CreateFileCommands([path]), new Separator(), removeAsset]
             : [open, setWatermark, removeWatermark, MoreCommand("详细信息", "info", () => ShowFileMetadataAsync(id)), removeAsset];
 
         bool CanRemove()

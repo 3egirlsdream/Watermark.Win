@@ -14,13 +14,6 @@ internal sealed record PhotoBrowserState(PhotoListOptions Ordering, bool InfoOpe
         return this with { Notes = notes };
     }
 
-    public PhotoBrowserState WithoutNotes(IEnumerable<string> paths)
-    {
-        var notes = new Dictionary<string, PhotoNotes>(Notes, PhotoGalleryCatalog.Paths);
-        foreach (var path in paths) notes.Remove(path);
-        return this with { Notes = notes };
-    }
-
     public PhotoBrowserState Normalize()
     {
         var options = Ordering ?? new PhotoListOptions();
