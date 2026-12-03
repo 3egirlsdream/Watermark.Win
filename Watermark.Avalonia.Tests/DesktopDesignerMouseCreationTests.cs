@@ -8,6 +8,7 @@ using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Platform;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using SkiaSharp;
@@ -655,6 +656,15 @@ public sealed class DesktopDesignerMouseCreationTests
         NativeApplicationPaths.Initialize();
         var targetFont = Path.Combine(Global.AppPath.FontFolder, Global.DefaultFont);
         if (File.Exists(targetFont)) return;
+        if (OperatingSystem.IsWindows())
+        {
+            var uri = new Uri($"avares://{typeof(App).Assembly.GetName().Name}/Assets/WindowsFonts/MiSans-Regular.ttf");
+            using var font = AssetLoader.Open(uri);
+            using var target = File.Create(targetFont);
+            font.CopyTo(target);
+            return;
+        }
+
         var sourceFont = Path.Combine(RepoRoot, "artifacts", "interactive-reference-fonts", "MiSans.ttf");
         if (File.Exists(sourceFont))
         {

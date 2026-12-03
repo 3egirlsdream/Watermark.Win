@@ -1066,7 +1066,14 @@ public sealed class NativeAppliedInspectorTests : IDisposable
             await host.Controller.ImportMediaAsync([new WMPhotoImportSource("source.png", _ => Task.FromResult<Stream>(File.OpenRead(path)))]);
             Click(window, "应用编辑器模板"); var session = Field<WMNativeAppliedTemplateSession>(window, "appliedSession");
             var surface = Field<TemplateCanvas>(window, "appliedCanvas");
-            await Until(() => session.Editor is not null && surface.CurrentFrame is not null && surface.IsHitTestVisible);
+            await Until(() => session.Editor is not null && surface.CurrentFrame is not null && surface.IsHitTestVisible
+                && host.Controller.State is
+                {
+                    Activity: WMWorkspaceActivity.PreviewReady,
+                    HasTransientEdits: true,
+                    PreviewUrl.Length: > 0,
+                    TemplateLayout: not null
+                });
             return new(window, host, session, Field<TemplateInspector>(window, "appliedInspector"), surface, document);
         }
         catch { window.Close(); await Until(() => !window.IsVisible); throw; }
