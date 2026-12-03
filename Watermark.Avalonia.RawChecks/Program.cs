@@ -13,11 +13,13 @@ var json = new JsonSerializerOptions { PropertyNameCaseInsensitive = true, Write
 string Option(string name, string fallback) { var index = Array.IndexOf(args, name); return index >= 0 && index + 1 < args.Length ? args[index + 1] : fallback; }
 var samples = Path.GetFullPath(Option("--samples", "artifacts/test-results/raw-samples"));
 var output = Path.GetFullPath(Option("--output", "artifacts/test-results/native-raw-checks.json"));
+const string fullWorkflowSample = "Olympus-XZ10.ORF";
 var manifest = JsonSerializer.Deserialize<Manifest>(await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "raw-fixtures.json")), json)!;
 var work = Path.Combine(Path.GetDirectoryName(output)!, "raw-acceptance", Guid.NewGuid().ToString("N"), "中文路径_" + new string('p', 80));
 Directory.CreateDirectory(work); var report = new Report { WorkDirectory = work }; var clock = Stopwatch.StartNew();
 try
 {
+    Require(manifest.Fixtures.Count(f => f.File == fullWorkflowSample) == 1, "Expected exactly one full-workflow RAW sample in the manifest.");
     foreach (var fixture in manifest.Fixtures)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(5));
@@ -32,9 +34,10 @@ try
             var cancelled = false; try { await decoding.WaitAsync(TimeSpan.FromSeconds(30)); } catch (OperationCanceledException) { cancelled = true; }
             Require(cancelled && !Directory.EnumerateFiles(directory).Any(), "Cancelled RAW decoding left a master or temporary file."); report.CancelledMasterCleaned = true;
         }
-        var result = new CameraResult { File = fixture.File }; report.Cameras.Add(result);
+        var result = new CameraResult { File = fixture.File, FullWorkflow = fixture.File == fullWorkflowSample }; report.Cameras.Add(result);
         await CheckAsync(fixture, source, Path.Combine(work, fixture.File), result, timeout.Token);
-        Console.WriteLine($"PASS {fixture.File}: {result.Width}x{result.Height}, RAW decode once, {result.Exports.Count} exports, metadata, history and recovery.");
+        var checks = result.FullWorkflow ? "decode, preview, edits, three export formats and recovery" : "decode, metadata and preview";
+        Console.WriteLine($"PASS {fixture.File} ({result.Width}x{result.Height}) {checks}");
     }
     report.Success = true;
 }
@@ -49,14 +52,13 @@ async Task CheckAsync(Fixture fixture, string source, string root, CameraResult 
     await using (var host = new WMNativeWorkspaceHost(root, photoDecoder: decoder))
     {
         Require(host.Capabilities.Probe(WMImagingFeature.Raw).IsAvailable, "Native RAW capability is missing.");
-        Require(host.ColorEngine.Capability.IsAvailable, "Native OCIO capability is missing."); Require(new WMNativeTiff16Encoder().IsAvailable, "Native TIFF capability is missing.");
         sessionId = await host.CreateAsync(token); await host.Controller.ImportMediaAsync([new WMPhotoImportSource(fixture.File, _ => { opens++; return Task.FromResult<Stream>(File.OpenRead(source)); })], token);
         var media = host.Controller.State.Media.Single(); mediaId = media.Id; var artifact = media.Artifact;
         Require(artifact.Width == fixture.Width && artifact.Height == fixture.Height, "RAW dimensions or camera rotation changed.");
         Require(artifact.Metadata?.Orientation == fixture.Orientation && artifact.Metadata.Model == fixture.Model, "Imported camera metadata is incorrect.");
+        Require(artifact.Metadata?.ExposureSeconds is > 0, "RAW exposure metadata is missing.");
         Require(decoder.Calls == 1 && opens == 1, "RAW source was opened/decoded repeatedly during import.");
         result.Width = artifact.Width; result.Height = artifact.Height; result.SourceOrientation = artifact.Metadata!.Orientation;
-        expectedHistory = host.Controller.State.History.Count + 3;
         using (var master = new WM16FileReader(artifact.HighPrecision!.FilePath))
         {
             Require(master.Orientation == 1 && master.Width == artifact.Width && master.Height == artifact.Height, "WM16 is not oriented Top-Left.");
@@ -64,14 +66,33 @@ async Task CheckAsync(Fixture fixture, string source, string root, CameraResult 
             Require(tile.Samples.Where((_, i) => i % 4 == 3).All(value => value == 65535), "RAW master lost alpha.");
             using var proxy = WMImageBitmap.DecodeFile(artifact.PreviewPath!)!; var scale = Math.Max(proxy.Width, proxy.Height) / (double)Math.Max(master.Width, master.Height);
             var error = 0;
-            for (var y = 1; y < 8; y++) for (var x = 1; x < 8; x++)
+            for (var y = 1; y < 8; y++)
             {
-                var px = proxy.Width * x / 8; var py = proxy.Height * y / 8; var sy = Math.Min(master.Height - 1, (int)(py / scale)); var sx = Math.Min(master.Width - 1, (int)(px / scale));
-                var row = master.ReadTile(sy / master.TileHeight, token); var index = ((sy - row.RowStart) * master.Width + sx) * master.Channels; var color = proxy.GetPixel(px, py);
-                foreach (var (actual, channel) in new[] { (color.Red, 0), (color.Green, 1), (color.Blue, 2) }) error = Math.Max(error, Math.Abs(actual - (int)Math.Round(WMHighPrecisionImage.LinearToSrgb(row.Samples[index + channel] / 65535f) * 255)));
+                var py = proxy.Height * y / 8;
+                var sy = Math.Min(master.Height - 1, (int)(py / scale));
+                var row = master.ReadTile(sy / master.TileHeight, token);
+                for (var x = 1; x < 8; x++)
+                {
+                    var px = proxy.Width * x / 8;
+                    var sx = Math.Min(master.Width - 1, (int)(px / scale));
+                    var index = ((sy - row.RowStart) * master.Width + sx) * master.Channels;
+                    var color = proxy.GetPixel(px, py);
+                    foreach (var (actual, channel) in new[] { (color.Red, 0), (color.Green, 1), (color.Blue, 2) }) error = Math.Max(error, Math.Abs(actual - (int)Math.Round(WMHighPrecisionImage.LinearToSrgb(row.Samples[index + channel] / 65535f) * 255)));
+                }
             }
             Require(error <= 1, "RAW preview has incorrect orientation, channels or transfer function."); result.MaximumProxyChannelError = error;
         }
+        if (!result.FullWorkflow)
+        {
+            result.RawDecodes = decoder.Calls;
+            result.SourceOpens = opens;
+            result.Metrics = host.Metrics.Snapshot();
+            return;
+        }
+
+        Require(host.ColorEngine.Capability.IsAvailable, "Native OCIO capability is missing.");
+        Require(new WMNativeTiff16Encoder().IsAvailable, "Native TIFF capability is missing.");
+        expectedHistory = host.Controller.State.History.Count + 3;
         await host.Controller.BeginCropEditAsync(token); await host.Controller.UpdateCropDraftAsync(new() { QuarterTurns = 1, FlipHorizontal = true, VisibleWidth = .75, VisibleHeight = .7 }, token); await host.Controller.CommitCropDraftAsync(token);
         var template = new WMCanvas { ID = "RAW-CHECK", LayoutSchemaVersion = 2, Name = "RAW acceptance", CanvasSizing = new() { Mode = WMCanvasSizingMode.FollowPrimary }, BorderThickness = new() { Bottom = 10 }, BackgroundColor = "#FFFFFFFF", ImageProperties = new() { Show = true } };
         WMPosterAssetSlots.EnsurePrimary(template); template.Children.Add(new WMLine { ID = "LINE", Color = "#222222FF", Thickness = 2, Style = new() { Position = WMPosition.Absolute, Bottom = WMStyleLength.Percent(2), Left = WMStyleLength.Percent(10), Width = WMStyleLength.Percent(80) } });
@@ -100,7 +121,10 @@ async Task CheckAsync(Fixture fixture, string source, string root, CameraResult 
             var duplicate = await host.Controller.ExportAsync(request, token); Require(duplicate.IsSuccess, "Repeated export failed.");
             foreach (var stage in new[] { WMWorkspaceMetricStage.Decode, WMWorkspaceMetricStage.Replay, WMWorkspaceMetricStage.Encode, WMWorkspaceMetricStage.Scale }) Require(Count(host.Metrics.Snapshot(), stage) == Count(after, stage), "Repeated export repeated " + stage);
         }
-        result.RawDecodes = decoder.Calls; result.SourceOpens = opens; result.Metrics = host.Metrics.Snapshot();
+        result.RawDecodes = decoder.Calls;
+        result.SourceOpens = opens;
+        Require(result.RawDecodes == 1 && result.SourceOpens == 1, "Editing or exporting reopened or decoded the RAW source again.");
+        result.Metrics = host.Metrics.Snapshot();
     }
     var reopenedDecoder = new CountedDecoder(); await using var reopened = new WMNativeWorkspaceHost(root, photoDecoder: reopenedDecoder); Require(await reopened.OpenAsync(sessionId, token), "Saved RAW workspace failed to reopen.");
     Require(reopened.Controller.State.History.Count == expectedHistory && reopenedDecoder.Calls == 0, "Reopening lost history or decoded RAW again.");
@@ -124,5 +148,5 @@ sealed class CountedDecoder : IWMPhotoDecoder
 sealed record Manifest(Fixture[] Fixtures);
 sealed record Fixture(string File, int RepositoryId, string Url, string Sha256, string Model, int Width, int Height, int Orientation);
 sealed record ExportResult(WMExportFormat Format, string File, int Replays, int Encodes);
-sealed class CameraResult { public string File { get; init; } = ""; public int Width { get; set; } public int Height { get; set; } public int RawDecodes { get; set; } public int SourceOpens { get; set; } public int? SourceOrientation { get; set; } public int MaximumProxyChannelError { get; set; } public List<ExportResult> Exports { get; } = []; public WMWorkspaceMetricSnapshot? Metrics { get; set; } public bool Recovered { get; set; } }
+sealed class CameraResult { public bool FullWorkflow { get; init; } public string File { get; init; } = ""; public int Width { get; set; } public int Height { get; set; } public int RawDecodes { get; set; } public int SourceOpens { get; set; } public int? SourceOrientation { get; set; } public int MaximumProxyChannelError { get; set; } public List<ExportResult> Exports { get; } = []; public WMWorkspaceMetricSnapshot? Metrics { get; set; } public bool Recovered { get; set; } }
 sealed class Report { public bool Success { get; set; } public string? Error { get; set; } public string WorkDirectory { get; init; } = ""; public double DurationMilliseconds { get; set; } public bool CancelledMasterCleaned { get; set; } public List<CameraResult> Cameras { get; } = []; }

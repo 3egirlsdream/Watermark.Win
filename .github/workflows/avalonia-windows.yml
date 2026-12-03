@@ -94,7 +94,23 @@ jobs:
       - name: Test Windows desktop and shared code on .NET 10
         if: matrix.role == 'regression'
         shell: pwsh
-        run: ./scripts/test-avalonia-windows.ps1 -Configuration Release -NoRestore
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # The mutation tests exercise the TRX reader. Every run still validates its real reports.
+          $testValidator = $true
+          if ($env:BASE_SHA -and $env:BASE_SHA -notmatch '^0+$') {
+            $reportInputs = @(
+              'scripts/Get-AvaloniaTestResults.ps1', 'scripts/Test-AvaloniaResultValidation.ps1',
+              'scripts/test-avalonia.ps1', 'scripts/test-avalonia-windows.ps1',
+              '.github/workflows/avalonia-windows.yml', '.github/workflows/avalonia-macos.yml',
+              'Watermark.Avalonia.slnx', '*.Tests.csproj', '*.runsettings', 'Directory.*.props',
+              'Directory.Build.targets', 'global.json', 'Watermark.Shared'
+            )
+            $changedInputs = @(git diff --name-only $env:BASE_SHA HEAD -- @reportInputs)
+            $testValidator = $LASTEXITCODE -ne 0 -or $changedInputs.Count -gt 0
+          }
+          ./scripts/test-avalonia-windows.ps1 -Configuration Release -NoRestore -TestResultValidator:$testValidator
       - name: Verify desktop native packaging contracts
         if: matrix.role == 'regression'
         shell: pwsh

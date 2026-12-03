@@ -94,13 +94,13 @@ jobs:
           architecture: ${{ matrix.architecture }}
       - name: Test Avalonia and shared code on .NET 10
         shell: pwsh
-        run: ./scripts/test-avalonia.ps1 -Configuration Release
+        run: ./scripts/test-avalonia.ps1 -Configuration Release -ExcludeMobileAccountLogic:('${{ matrix.architecture }}' -eq 'x64')
       - name: Download the verified CC0 camera samples
         uses: actions/download-artifact@v4
         with:
           name: avalonia-raw-fixtures
           path: artifacts/test-results/raw-samples
-      - name: Validate four real RAW camera workflows
+      - name: Validate four RAW formats and the Olympus editing workflow
         run: dotnet run --project Watermark.Avalonia.RawChecks -c Release -- --output artifacts/test-results/native-raw-checks.json
       - name: Publish matching native desktop host
         run: dotnet publish Watermark.Avalonia/Watermark.Avalonia.csproj -c Release -r ${{ matrix.rid }} --self-contained false -o artifacts/test-results/avalonia-publish -m:1

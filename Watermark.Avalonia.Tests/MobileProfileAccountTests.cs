@@ -48,6 +48,7 @@ public sealed partial class MobileProfileAccountTests
         page.SetMode(NativeAccountMode.Login);page.SetMode(mode);Assert.True(await f.Shell.BackAsync());await page.PendingDisposal;Assert.Same(f.Profile,f.Shell.CurrentPage);
     }
 
+    [Trait("Category", "MobileAccountLogic")]
     [AvaloniaTheory]
     [InlineData(NativeAccountMode.Login)]
     [InlineData(NativeAccountMode.Register)]
@@ -64,6 +65,7 @@ public sealed partial class MobileProfileAccountTests
         else{await page.PendingDisposal;Assert.Same(f.Profile,f.Shell.CurrentPage);}
     }
 
+    [Trait("Category", "MobileAccountLogic")]
     [AvaloniaFact]
     public async Task AccountFieldValidation_RemainsInlineAndConsentLinksUseExistingDestinations()
     {
@@ -73,6 +75,7 @@ public sealed partial class MobileProfileAccountTests
         Click(page,"用户协议");await page.PendingAction;Click(page,"隐私协议");await page.PendingAction;Assert.Equal(new[]{"http://thankful.top/protocol","https://thankful.top/private"},f.External.Opened);
     }
 
+    [Trait("Category", "MobileAccountLogic")]
     [AvaloniaFact]
     public async Task BusyAccount_BlocksBackAndModeChanges_RejectsLateUiAndClearsPasswordsImmediately()
     {
@@ -81,6 +84,7 @@ public sealed partial class MobileProfileAccountTests
         page.Dispose();Assert.Equal("",Field(page,"密码").Text);Assert.False(page.PendingDisposal.IsCompleted);Assert.True(f.Accounts.Token.IsCancellationRequested);pending.SetResult(new(true,"登录完成"));await request;await page.PendingDisposal;Assert.Equal(0,notices);Assert.Equal(1,f.Shell.NavigationDepth);
     }
 
+    [Trait("Category", "MobileAccountLogic")]
     [AvaloniaFact]
     public async Task VerificationCountdown_UsesElapsedTimeAcrossModesAndDoesNotDuplicateRequests()
     {
@@ -89,6 +93,7 @@ public sealed partial class MobileProfileAccountTests
         page.SetMode(NativeAccountMode.Register);Assert.Equal(60,page.CountdownSeconds);clock.Now=clock.Now.AddSeconds(61);page.RefreshCountdown();Assert.True(Button(page,"发送验证码").IsEnabled);await page.SendCodeAsync();Assert.Equal(2,f.Accounts.CodeCalls);
     }
 
+    [Trait("Category", "MobileAccountLogic")]
     [AvaloniaFact]
     public async Task DeleteAccount_RequiresCheckboxAndSecondConfirmation_AndDisposeDismissesItsPrompt()
     {
@@ -157,6 +162,7 @@ public sealed partial class MobileProfileAccountTests
         var save=Button(page,"保存处理设置");var saving=page.SaveAsync();Assert.False(await f.Shell.BackAsync());Assert.False(save.IsEnabled);Assert.Equal("正在保存…",AutomationProperties.GetName(save));page.Dispose();pending.SetResult(new(true,7,8,true));await saving;await page.PendingDisposal;Assert.Equal(3,number.Value);
     }
 
+    [Trait("Category", "MobileAccountLogic")]
     [AvaloniaFact]
     public async Task SwitchAccountAndPrivacyRevocation_UseServicesAndReturnToCorrectRoot()
     {

@@ -114,6 +114,10 @@ Mac 包沿用 `Litograph.app`、主程序 `Litograph`、显示名「轻影」、
 
 应用发布要求两端打包成功，并通过同一提交的 Windows 回归和 macOS Intel、Apple Silicon 回归。Windows 打包与回归独立运行，安装器单独发布要求编译成功并通过同一提交的 Windows 回归。发布 job 用 GitHub OIDC 身份向原有后台 `POST /api/Deploy/UploadToken` 申请每个文件的临时凭证，按返回的 `uploadUrl` 直传七牛并校验 CDN 内容哈希。凭证限定对象键和文件大小。带版本的文件只允许新增，官网的两个固定下载地址允许更新。后台 `CloudSync/SaveVersion` 按平台记录客户端标识、版本、后台返回的 `downloadUrl` 和完整更新说明，写入后用 `GetVersion` 回读。若发布中断，从该次运行选择 **Re-run failed jobs**，复用原始签名产物。
 
+macOS 的两种架构都验证四种相机 RAW 原片的解码、方向、EXIF 和高精度预览。带旋转标记的 Olympus ORF 还验证编辑、三种格式导出与会话重开。移动账号请求、校验与倒计时用例由 Apple Silicon 执行，键盘焦点、布局和原生图像用例继续覆盖两种架构。
+
+每次桌面回归都会校验实际生成的 TRX 报告。报告读取脚本、测试项目或相关工作流有变更时，Windows CI 还会构造缺失、重复及跳过等异常报告，检查校验器能否识别。手动运行 Windows 工作流也会执行这组自测。
+
 **GitHub Actions 凭据**
 
 - `SUBMODULE_SSH_KEY`、`SUBMODULE_KNOWN_HOSTS` 用于检出私有共享库。七牛 AK/SK 保存在后台，发布 job 只需要 `id-token: write`。

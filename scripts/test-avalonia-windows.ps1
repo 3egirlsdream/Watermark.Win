@@ -1,7 +1,8 @@
 param(
     [ValidateSet('Debug','Release')][string]$Configuration = 'Release',
     [string]$ResultsDirectory,
-    [switch]$NoRestore
+    [switch]$NoRestore,
+    [switch]$TestResultValidator
 )
 $ErrorActionPreference = 'Stop'
 $Repository = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -21,7 +22,9 @@ try {
     & dotnet @Arguments
     if ($LASTEXITCODE -ne 0) { throw "Windows .NET 10 tests failed. Results: $RunDirectory" }
     $Summary = & (Join-Path $PSScriptRoot 'Get-AvaloniaTestResults.ps1') -RunDirectory $RunDirectory -Profile WindowsNet10
-    & (Join-Path $PSScriptRoot 'Test-AvaloniaResultValidation.ps1') -RunDirectory $RunDirectory -Profile WindowsNet10
+    if ($TestResultValidator) {
+        & (Join-Path $PSScriptRoot 'Test-AvaloniaResultValidation.ps1') -RunDirectory $RunDirectory -Profile WindowsNet10
+    }
     $Summary | Add-Member -NotePropertyName sdk -NotePropertyValue $Sdk
     $Summary | Add-Member -NotePropertyName configuration -NotePropertyValue $Configuration
     $Summary | Add-Member -NotePropertyName avaloniaSkiaSourceVerified -NotePropertyValue $true

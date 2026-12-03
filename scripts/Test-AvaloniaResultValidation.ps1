@@ -34,16 +34,21 @@ try {
     Assert-Rejected 'duplicate' { param($Directory) Copy-Item -LiteralPath (Get-ChildItem -LiteralPath $Directory -Filter '*.trx' | Select-Object -First 1).FullName -Destination (Join-Path $Directory 'duplicate.trx') } 'Unexpected or duplicate test assembly/framework'
     Assert-Rejected 'missing-definitions' { param($Directory) Change-First $Directory { param($Document) $Node = $Document.TestRun.TestDefinitions.UnitTest[0]; $Node.ParentNode.RemoveChild($Node) | Out-Null } } 'Missing test definitions'
     Assert-Rejected 'wrong-framework' { param($Directory) Change-First $Directory { param($Document) $Document.TestRun.TestDefinitions.UnitTest[0].TestMethod.codeBase = 'unknown.dll' } } 'Unexpected or duplicate test assembly/framework'
-    if ($Profile -eq 'WindowsNet10') { Assert-Rejected 'mobile-case' {
-        param($Directory)
-        foreach ($File in Get-ChildItem -LiteralPath $Directory -Filter '*.trx') {
-            [xml]$Document = [IO.File]::ReadAllText($File.FullName)
-            if ($Document.TestRun.TestDefinitions.UnitTest[0].TestMethod.codeBase -match 'Watermark.Avalonia.Tests.dll$') {
-                $Document.TestRun.TestDefinitions.UnitTest[0].TestMethod.className = 'Watermark.Avalonia.Tests.MobileForbidden'
-                $Document.Save($File.FullName)
+    if ($Profile -eq 'WindowsNet10') {
+        Assert-Rejected 'mobile-case' {
+            param($Directory)
+            foreach ($File in Get-ChildItem -LiteralPath $Directory -Filter '*.trx') {
+                [xml]$Document = [IO.File]::ReadAllText($File.FullName)
+                if ($Document.TestRun.TestDefinitions.UnitTest[0].TestMethod.codeBase -match 'Watermark.Avalonia.Tests.dll$') {
+                    $Document.TestRun.TestDefinitions.UnitTest[0].TestMethod.className = 'Watermark.Avalonia.Tests.MobileForbidden'
+                    $Document.Save($File.FullName)
+                }
             }
-        }
-    } 'Unexpected mobile-specific native case' }
+        } 'Unexpected mobile-specific native case'
+        # The same report is valid under the full macOS profile.
+        & $Verifier -RunDirectory (Join-Path $Root 'mobile-case') -Profile Full | Out-Null
+        $Checks++
+    }
     Write-Host "Avalonia result validation: $Checks checks passed for $Profile (required groups, zero failures/skips, unique definitions, framework and scope)."
 }
 finally {

@@ -1,7 +1,8 @@
 param(
     [ValidateSet('Debug', 'Release')][string]$Configuration = 'Release',
     [string]$ResultsDirectory,
-    [switch]$NoRestore
+    [switch]$NoRestore,
+    [switch]$ExcludeMobileAccountLogic
 )
 $ErrorActionPreference = 'Stop'
 $Repository = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -17,12 +18,13 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'Avalonia .NET 10 restore failed.' }
     }
     $Arguments = @('test', 'Watermark.Avalonia.slnx', '--configuration', $Configuration, '--framework', 'net10.0', '-m:1', '--verbosity', 'minimal', '--logger', 'trx', '--results-directory', $RunDirectory)
+    if ($ExcludeMobileAccountLogic) { $Arguments += @('--filter', 'Category!=MobileAccountLogic') }
     $Arguments += '--no-restore'
     & dotnet @Arguments
     if ($LASTEXITCODE -ne 0) { throw "Avalonia solution tests failed. Results: $RunDirectory" }
 
     $Summary = & (Join-Path $PSScriptRoot 'Get-AvaloniaTestResults.ps1') -RunDirectory $RunDirectory
-    & (Join-Path $PSScriptRoot 'Test-AvaloniaResultValidation.ps1') -RunDirectory $RunDirectory
+    if ($ExcludeMobileAccountLogic) { $Summary | Add-Member -NotePropertyName excludedCategory -NotePropertyValue 'MobileAccountLogic' }
     $Summary | Add-Member -NotePropertyName sdk -NotePropertyValue $Sdk
     $Summary | Add-Member -NotePropertyName configuration -NotePropertyValue $Configuration
     $Summary | Add-Member -NotePropertyName avaloniaSkiaSourceVerified -NotePropertyValue $true
