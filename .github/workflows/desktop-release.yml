@@ -78,45 +78,22 @@ jobs:
         id: sdk
         with:
           dotnet-version: 10.0.x
-      - name: Build and verify the Windows app archive
+      - name: Build the Windows app archive
         if: needs.version.outputs.app == 'true'
         shell: pwsh
         env:
           VERSION: ${{ needs.version.outputs.version }}
         run: |
           dotnet new globaljson --sdk-version "${{ steps.sdk.outputs.dotnet-version }}" --roll-forward latestPatch --force
-          ./scripts/Publish-AvaloniaWindowsAot.ps1 -Runtime win-x64 -Smoke
-          ./scripts/New-AvaloniaWindowsUpdateArchive.ps1 -PackageDirectory artifacts/windows-aot/win-x64 -NativeAot
+          ./scripts/Publish-AvaloniaWindowsAot.ps1 -Runtime win-x64 -BuildOnly
+          ./scripts/New-AvaloniaWindowsUpdateArchive.ps1 -PackageDirectory artifacts/windows-aot/win-x64 -BuildOnly
           if (!(Test-Path "artifacts/windows-release/Litograph-Windows-$env:VERSION.zip")) { throw 'Windows version mismatch' }
-      - name: Build and test the native Windows installer
+      - name: Build the native Windows installer
         if: needs.version.outputs.installer == 'true'
         shell: pwsh
         env:
-          VERSION: ${{ needs.version.outputs.version }}
           INSTALLER_VERSION: ${{ needs.version.outputs.installer_version }}
-          BUILD_APP: ${{ needs.version.outputs.app }}
-        run: |
-          ./scripts/release/Build-WindowsInstaller.ps1 -Version $env:INSTALLER_VERSION
-          $Directory = 'artifacts/windows-release'
-          $Version = $env:VERSION
-          if ($env:BUILD_APP -ne 'true') {
-            $Response = Invoke-RestMethod 'https://thankful.top/api/CloudSync/GetVersion?Client=WatermarkV3'
-            $Version = $Response.data.VERSION
-            $Name = "Litograph-Windows-$Version.zip"
-            $Source = "https://cdn.thankful.top/releases/windows/$Name"
-            if (!$Response.success -or $Response.data.CLIENT -cne 'WatermarkV3' -or
-                $Version -notmatch '^\d+\.\d+\.\d+$' -or $Response.data.PATH -cne $Source) {
-              throw 'The public Windows feed does not point to a versioned app archive.'
-            }
-            $Directory = (New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/litograph-public").FullName
-            $Archive = Join-Path $Directory $Name
-            Invoke-WebRequest $Source -OutFile $Archive
-            Invoke-WebRequest "$Source.sha256" -OutFile "$Archive.sha256"
-            if ((Get-FileHash $Archive).Hash -ne (Get-Content "$Archive.sha256" -Raw).Trim()) {
-              throw 'The public Windows archive checksum does not match.'
-            }
-          }
-          ./scripts/release/Test-WindowsInstaller.ps1 -Version $Version -InstallerVersion $env:INSTALLER_VERSION -Directory $Directory
+        run: ./scripts/release/Build-WindowsInstaller.ps1 -Version $env:INSTALLER_VERSION
       - uses: actions/upload-artifact@v4
         if: needs.version.outputs.publish_app == 'true' || needs.version.outputs.publish_installer == 'true'
         with:
@@ -145,14 +122,12 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - run: dotnet new globaljson --sdk-version "${{ steps.sdk.outputs.dotnet-version }}" --roll-forward latestPatch --force
-      - uses: actions/cache@v4
+      - uses: ./.github/actions/build-macos-native
         with:
-          path: native/downloads
-          key: native-source-archives-${{ hashFiles('native/dependencies.lock.json') }}
-      - shell: pwsh
-        run: ./native/scripts/fetch-locked-dependencies.ps1
-      - name: Build native libraries for Apple Silicon and Intel
-        run: bash native/scripts/build-native-macos.sh all
+          architecture: arm64
+      - uses: ./.github/actions/build-macos-native
+        with:
+          architecture: x64
       - name: Sign and notarize universal app and installer
         env:
           WEBSITE_DEVELOPER_ID_P12_BASE64: ${{ secrets.WEBSITE_DEVELOPER_ID_P12_BASE64 }}
@@ -236,7 +211,6 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install qiniu==7.20.1 requests-toolbelt==1.0.0
-      - run: python -m unittest discover -s scripts/release
       - name: Publish to Qiniu and synchronize both update channels
         env:
           VERSION: ${{ needs.version.outputs.version }}

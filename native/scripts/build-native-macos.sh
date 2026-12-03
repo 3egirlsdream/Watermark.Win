@@ -14,23 +14,11 @@ CLANG="$(xcrun --sdk macosx --find clang)"
 CLANGXX="$(xcrun --sdk macosx --find clang++)"
 HOST_ARCH="$(uname -m)"
 
-build_slice() (
-  local arch="$1" apple_arch host target stage build tiff_build wrapper_build binary
-  apple_arch="$arch"; [[ "$arch" == x64 ]] && apple_arch=x86_64
-  host="$apple_arch-apple-darwin"; [[ "$arch" == arm64 ]] && host=aarch64-apple-darwin
-  target="$apple_arch-apple-macos11.0"
-  WMI_OCIO_PLATFORM="osx-$arch"
-  WMI_CMAKE_PLATFORM_ARGS=(-DCMAKE_C_COMPILER="$CLANG" -DCMAKE_CXX_COMPILER="$CLANGXX"
-    -DCMAKE_OSX_ARCHITECTURES="$apple_arch" -DCMAKE_OSX_SYSROOT="$SDKROOT"
-    -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 -DCMAKE_POSITION_INDEPENDENT_CODE=ON
-    -DCMAKE_CXX_FLAGS=-DOCIO_HEADLESS_ENABLED)
+build_dependencies() {
+  local build="$ROOT/native/build/libraw/osx-$arch" tiff_build="$ROOT/native/build/libtiff/osx-$arch"
   source "$ROOT/native/scripts/lib/build-ocio-static.sh"
-  stage="$ROOT/native/stage/libraw/osx-$arch"
-  build="$ROOT/native/build/libraw/osx-$arch"
-  tiff_build="$ROOT/native/build/libtiff/osx-$arch"
-  wrapper_build="$ROOT/native/build/wrapper/osx-$arch"
   wmi_remove_generated_tree "$stage"; wmi_remove_generated_tree "$build"
-  wmi_remove_generated_tree "$tiff_build"; wmi_remove_generated_tree "$wrapper_build"
+  wmi_remove_generated_tree "$tiff_build"
   mkdir -p "$stage" "$build"
   (
     cd "$build"
@@ -52,6 +40,27 @@ build_slice() (
     -Dtiff-contrib=OFF -Dtiff-docs=OFF -Djpeg=OFF -Djbig=OFF -Dlzma=OFF -Dzstd=OFF \
     -Dwebp=OFF -Dlerc=OFF -Dlibdeflate=OFF -Dzlib=ON
   cmake --build "$tiff_build" --parallel "$JOBS"; cmake --install "$tiff_build"
+}
+
+build_slice() (
+  local arch="$1" apple_arch host target stage wrapper_build binary
+  apple_arch="$arch"; [[ "$arch" == x64 ]] && apple_arch=x86_64
+  host="$apple_arch-apple-darwin"; [[ "$arch" == arm64 ]] && host=aarch64-apple-darwin
+  target="$apple_arch-apple-macos11.0"
+  WMI_OCIO_PLATFORM="osx-$arch"
+  WMI_CMAKE_PLATFORM_ARGS=(-DCMAKE_C_COMPILER="$CLANG" -DCMAKE_CXX_COMPILER="$CLANGXX"
+    -DCMAKE_OSX_ARCHITECTURES="$apple_arch" -DCMAKE_OSX_SYSROOT="$SDKROOT"
+    -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 -DCMAKE_POSITION_INDEPENDENT_CODE=ON
+    -DCMAKE_CXX_FLAGS=-DOCIO_HEADLESS_ENABLED)
+  WMI_OCIO_STAGE="$ROOT/native/stage/ocio/$WMI_OCIO_PLATFORM"
+  stage="$ROOT/native/stage/libraw/osx-$arch"
+  wrapper_build="$ROOT/native/build/wrapper/osx-$arch"
+  if [[ "${WMI_MACOS_DEPENDENCIES_RESTORED:-false}" == true ]]; then
+    echo "Using cached compiled dependencies for osx-$arch"
+  else
+    build_dependencies
+  fi
+  rm -rf "$wrapper_build"
   cmake -S "$ROOT/native/Watermark.Imaging.Native" -B "$wrapper_build" "${WMI_CMAKE_PLATFORM_ARGS[@]}" \
     -DCMAKE_BUILD_TYPE=Release -DWMI_LIBRARY_TYPE=SHARED -DBUILD_TESTING=ON \
     -DWMI_ENABLE_LIBRAW=ON -DWMI_ENABLE_TIFF=ON -DWMI_ENABLE_OCIO=ON \

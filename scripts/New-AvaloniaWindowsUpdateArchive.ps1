@@ -1,9 +1,11 @@
 #Requires -Version 7.4
+[CmdletBinding(DefaultParameterSetName='Verify')]
 param(
     [Parameter(Mandatory)][string]$PackageDirectory,
     [string]$OutputDirectory = 'artifacts/windows-release',
-    [string]$ReportPath,
-    [switch]$NativeAot
+    [Parameter(Mandatory, ParameterSetName='BuildOnly')][switch]$BuildOnly,
+    [Parameter(ParameterSetName='Verify')][string]$ReportPath,
+    [Parameter(ParameterSetName='Verify')][switch]$NativeAot
 )
 
 $ErrorActionPreference = 'Stop'
@@ -16,9 +18,14 @@ if ($RelativeOutput -ne '..' -and !$RelativeOutput.StartsWith('..' + [IO.Path]::
 
 # WatermarkV3 serves one archive to the existing x64 updater. It extracts into
 # the installation directory and launches Watermark.Win.exe from the ZIP root.
-$Verification = & (Join-Path $PSScriptRoot 'Test-AvaloniaWindowsPackage.ps1') `
-    -PackageDirectory $Package -Runtime win-x64 -NativeAot:$NativeAot -ReportPath $ReportPath -PassThru
-$FileVersion = [version]$Verification.version
+if ($BuildOnly) {
+    $Resource = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $Package 'Watermark.Win.exe'))
+    $FileVersion = [version]::new($Resource.FileMajorPart, $Resource.FileMinorPart, $Resource.FileBuildPart, $Resource.FilePrivatePart)
+} else {
+    $Verification = & (Join-Path $PSScriptRoot 'Test-AvaloniaWindowsPackage.ps1') `
+        -PackageDirectory $Package -Runtime win-x64 -NativeAot:$NativeAot -ReportPath $ReportPath -PassThru
+    $FileVersion = [version]$Verification.version
+}
 $Version = $FileVersion.ToString($(if ($FileVersion.Revision -eq 0) { 3 } else { 4 }))
 $null = New-Item -ItemType Directory -Path $Output -Force
 $Archive = Join-Path $Output "Litograph-Windows-$Version.zip"

@@ -89,16 +89,9 @@ jobs:
           set -euo pipefail
           test "$(uname -m)" = "${{ matrix.machine }}"
           dotnet new globaljson --sdk-version "${{ steps.dotnet.outputs.dotnet-version }}" --roll-forward latestPatch --force
-      - name: Cache locked source archives
-        uses: actions/cache@v4
+      - uses: ./.github/actions/build-macos-native
         with:
-          path: native/downloads
-          key: native-source-archives-${{ hashFiles('native/dependencies.lock.json') }}
-      - name: Fetch and verify locked source archives explicitly
-        shell: pwsh
-        run: ./native/scripts/fetch-locked-dependencies.ps1
-      - name: Build matching native desktop dylib and execute CTest
-        run: bash native/scripts/build-native-macos.sh ${{ matrix.architecture }}
+          architecture: ${{ matrix.architecture }}
       - name: Test Avalonia and shared code on .NET 10
         shell: pwsh
         run: ./scripts/test-avalonia.ps1 -Configuration Release

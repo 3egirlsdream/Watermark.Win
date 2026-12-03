@@ -1,0 +1,57 @@
+name: Build macOS native library
+description: Cache the installed third-party libraries and build the imaging wrapper for one architecture.
+inputs:
+  architecture:
+    description: Target architecture (arm64 or x64)
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Identify native build inputs
+      id: inputs
+      shell: bash
+      run: |
+        set -euo pipefail
+        # Some installed CMake targets embed the absolute prefix.
+        fingerprint=$({
+          pwd -P
+          xcodebuild -version
+          xcrun --sdk macosx --show-sdk-path
+          xcrun --sdk macosx --show-sdk-build-version
+          xcrun clang --version
+          cmake --version
+          git rev-parse HEAD:native/third_party
+        } | shasum -a 256 | awk '{print $1}')
+        echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
+    - name: Restore compiled native dependencies
+      id: compiled
+      uses: actions/cache/restore@v4
+      with:
+        path: |
+          native/stage/libraw/osx-${{ inputs.architecture }}
+          native/stage/ocio/osx-${{ inputs.architecture }}
+        key: macos-native-deps-${{ runner.arch }}-${{ inputs.architecture }}-${{ steps.inputs.outputs.fingerprint }}-${{ hashFiles('native/dependencies.lock.json', 'native/cmake/**', 'native/scripts/build-native-macos.sh', 'native/scripts/lib/build-ocio-static.sh') }}
+    - name: Cache pinned sources on a compiled cache miss
+      if: steps.compiled.outputs.cache-hit != 'true'
+      uses: actions/cache@v4
+      with:
+        path: native/downloads
+        key: native-source-archives-${{ hashFiles('native/dependencies.lock.json') }}
+    - name: Fetch verified sources
+      if: steps.compiled.outputs.cache-hit != 'true'
+      shell: pwsh
+      run: ./native/scripts/fetch-locked-dependencies.ps1
+    - name: Build imaging library and run native tests on the matching CPU
+      shell: bash
+      env:
+        ARCHITECTURE: ${{ inputs.architecture }}
+        WMI_MACOS_DEPENDENCIES_RESTORED: ${{ steps.compiled.outputs.cache-hit }}
+      run: bash native/scripts/build-native-macos.sh "$ARCHITECTURE"
+    - name: Save newly compiled dependencies
+      if: steps.compiled.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: |
+          native/stage/libraw/osx-${{ inputs.architecture }}
+          native/stage/ocio/osx-${{ inputs.architecture }}
+        key: ${{ steps.compiled.outputs.cache-primary-key }}

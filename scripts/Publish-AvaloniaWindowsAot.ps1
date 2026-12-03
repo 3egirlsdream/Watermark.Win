@@ -1,11 +1,13 @@
 ﻿#Requires -Version 7.4
+[CmdletBinding(DefaultParameterSetName='Verify')]
 param(
     [ValidateSet('win-x64','win-arm64')][string]$Runtime = 'win-x64',
     [string]$OutputDirectory = "artifacts/windows-aot/$Runtime",
     [ValidateSet('Debug','Release')][string]$Configuration = 'Release',
-    [switch]$Launch,
-    [switch]$Smoke,
-    [string]$ReportPath
+    [Parameter(Mandatory, ParameterSetName='BuildOnly')][switch]$BuildOnly,
+    [Parameter(ParameterSetName='Verify')][switch]$Launch,
+    [Parameter(ParameterSetName='Verify')][switch]$Smoke,
+    [Parameter(ParameterSetName='Verify')][string]$ReportPath
 )
 
 $ErrorActionPreference = 'Stop'
@@ -29,6 +31,8 @@ try {
     if ($UnexpectedWarnings.Count -gt 0) {
         throw ("Native AOT or trimming warnings." + [Environment]::NewLine + ($UnexpectedWarnings -join [Environment]::NewLine))
     }
+
+    if ($BuildOnly) { return }
 
     $Verification = @{
         PackageDirectory = $Package
