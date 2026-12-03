@@ -7,6 +7,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Watermark.Avalonia.Controls;
+using Watermark.Avalonia.Platforms.MacOS;
 using Watermark.Razor.Workspace;
 using Watermark.Shared.Models;
 
@@ -34,8 +35,85 @@ public sealed partial class PhotoWorkspaceWindow
     private readonly Func<string, CancellationToken, Task<Bitmap?>>? commonImageLoader;
     private readonly HashSet<DesktopCommonImageDialog> commonImageDialogs = [];
     private DesktopCommonImageDialog? commonImageDialog;
+    private DesktopAboutDialog? aboutDialog;
 
-    internal void OpenPreferencesFromMenu() => _ = RunAsync(ShowPreferencesAsync);
+    internal void OpenPreferencesFromMenu() => RunFromMenu(ShowPreferencesAsync);
+    internal void ShowAboutFromMenu()
+    {
+        if (closed || closing) return;
+        RestoreAndActivateFromMenu();
+        if (aboutDialog is { IsOpen: true } existing) { existing.KeepFocus(); return; }
+        if (IsCaptionBlocked) return;
+        _ = RunAsync(ShowAboutAsync);
+    }
+
+    internal void RestoreAndActivateFromMenu()
+    {
+        if (closed || closing) return;
+        if (!IsVisible) Show();
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Activate();
+    }
+
+    internal MacMainMenuActions CreateMacMenuActions(Action bringAllToFront) => new(
+        CreateGallery: () => RunFromMenu(CreateGalleryAsync),
+        ManageGalleries: () => RunFromMenu(() => ManageGalleriesAsync()),
+        ImportPhotos: () => RunFromMenu(ImportAsync),
+        ExportPhotos: () => RunFromMenu(() => OpenExportDialogAsync()),
+        CloseWindow: () => RunSyncFromMenu(Close),
+        NewTemplate: () => RunFromMenu(StartNewTemplateFlowAsync),
+        ImportTemplate: () => RunFromMenu(ImportTemplateAsync),
+        ShowMyTemplates: () => RunSyncFromMenu(() => ShowLibrary(true)),
+        ShowTemplateMarket: () => RunFromMenu(ShowMarketAsync),
+        ShowFavoriteTemplates: () => RunFromMenu(ShowMarketFavoritesAsync),
+        ShowResourceLibrary: () => RunFromMenu(ShowResourcesAsync),
+        ShowPhotoMetadata: () => RunFromMenu(() => galleryMode
+            ? currentPath is { } path ? ShowFileMetadataAsync(path) : Task.CompletedTask
+            : ShowPhotoMetadataAsync()),
+        SelectAllMedia: () => RunFromMenu(() => SetAllMediaSelectionAsync(true)),
+        ClearMediaSelection: () => RunFromMenu(() => SetAllMediaSelectionAsync(false)),
+        ToggleMediaPane: () => RunSyncFromMenu(ToggleMediaPane),
+        ResetWorkspaceLayout: () => RunSyncFromMenu(ResetWorkspaceLayout),
+        ReturnToMainWorkspace: () => RunSyncFromMenu(() => { if (libraryPage.IsVisible) ShowLibrary(false); }),
+        ToggleFullScreen: () => RunSyncFromMenu(ToggleFullScreen),
+        MinimizeWindow: () =>
+        {
+            if (!closed && !closing && CanMinimize)
+                WindowState = WindowState.Minimized;
+        },
+        ZoomWindow: () => RunSyncFromMenu(ToggleMaximize),
+        ShowMainWindow: RestoreAndActivateFromMenu,
+        BringAllToFront: () =>
+        {
+            RestoreAndActivateFromMenu();
+            bringAllToFront();
+        },
+        ShowDiagnostics: () => RunFromMenu(ShowDiagnosticsAsync),
+        OpenWebsite: () => RunFromMenu(application.External.OpenWebsiteAsync),
+        OpenFeedback: () => RunFromMenu(() => application.External.OpenUrlAsync("https://github.com/3egirlsdream/Watermark.Win/issues")),
+        ShowAndroidApp: () => RunFromMenu(ShowAndroidQrAsync),
+        CopyCommunityGroup: () => RunFromMenu(async () =>
+        {
+            if (Clipboard is { } clipboard)
+            {
+                await clipboard.SetTextAsync("836325187");
+                ShowToast("已复制交流群号：836325187");
+            }
+        }));
+
+    private void RunFromMenu(Func<Task> action)
+    {
+        if (closed || closing || IsCaptionBlocked) return;
+        RestoreAndActivateFromMenu();
+        _ = RunAsync(action);
+    }
+
+    private void RunSyncFromMenu(Action action)
+    {
+        if (closed || closing || IsCaptionBlocked) return;
+        RestoreAndActivateFromMenu();
+        action();
+    }
 
     private MenuItem MoreCommand(string label, string icon, Func<Task>? command = null, KeyGesture? gesture = null)
     {
@@ -448,6 +526,29 @@ public sealed partial class PhotoWorkspaceWindow
             {
                 commonImageDialogs.Remove(dialog);
                 if (ReferenceEquals(commonImageDialog, dialog)) commonImageDialog = null;
+            }
+        }
+    }
+
+    private async Task ShowAboutAsync()
+    {
+        if (aboutDialog is { IsOpen: true } existing) { existing.KeepFocus(); return; }
+        CloseTitleBarMenus();
+        FocusDefaultTitleBarAction();
+        previewPane.EndComparison();
+        var version = typeof(App).Assembly.GetName().Version?.ToString(3) ?? "1.0.0";
+        var modalHost = ModalOverlayHost;
+        var dialog = new DesktopAboutDialog(this, applicationContent, version);
+        aboutDialog = dialog;
+        modalHost.Children.Add(dialog);
+        try { await dialog.Result; }
+        finally
+        {
+            modalHost.Children.Remove(dialog);
+            try { await dialog.DisposeAsync(); }
+            finally
+            {
+                if (ReferenceEquals(aboutDialog, dialog)) aboutDialog = null;
             }
         }
     }

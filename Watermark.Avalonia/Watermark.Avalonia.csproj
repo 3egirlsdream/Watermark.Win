@@ -17,6 +17,10 @@
     <DefineConstants>$(DefineConstants);WATERMARK_WINDOWS_UI_FONT</DefineConstants>
     <WatermarkWindowsDesktop>true</WatermarkWindowsDesktop>
   </PropertyGroup>
+  <!-- Match the macOS app bundle executable name so local runs and published payloads use Litograph. -->
+  <PropertyGroup Condition="$(RuntimeIdentifier.StartsWith('osx-')) Or ('$(RuntimeIdentifier)' == '' And $([MSBuild]::IsOSPlatform('osx')))">
+    <AssemblyName>Litograph</AssemblyName>
+  </PropertyGroup>
   <PropertyGroup Condition="'$(MacDistributionChannel)' == 'AppStore'">
     <DefineConstants>$(DefineConstants);WM_MAC_APP_STORE</DefineConstants>
   </PropertyGroup>

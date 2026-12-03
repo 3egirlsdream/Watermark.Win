@@ -6,10 +6,12 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Platform;
 using Avalonia.Styling;
 using Avalonia.VisualTree;
 using SkiaSharp;
 using Watermark.Avalonia.Controls;
+using Watermark.Avalonia.Platforms.MacOS;
 using Watermark.Razor.Workspace;
 using Watermark.Shared.Models;
 using Xunit;
@@ -465,6 +467,89 @@ public sealed class FKFinderMacMigrationTests
             Assert.True(typeof(PosterPhotoAssignmentWindow).IsSubclassOf(typeof(DesktopDialogWindow)));
             Assert.True(typeof(TemplateUploadWindow).IsSubclassOf(typeof(DesktopDialogWindow)));
             Assert.True(typeof(NativeImageWindow).IsSubclassOf(typeof(DesktopDialogWindow)));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public void DesktopApplicationDefinesDisplayNameAndResolvesMacIconUnderCurrentAssemblyName()
+    {
+        var app = new App();
+        app.Initialize();
+
+        Assert.Equal("Litograph", app.Name);
+        var assemblyName = typeof(App).Assembly.GetName().Name;
+        if (OperatingSystem.IsMacOS())
+            Assert.Equal("Litograph", assemblyName);
+        else if (OperatingSystem.IsWindows())
+            Assert.Equal("Watermark.Win", assemblyName);
+
+        using var icon = AssetLoader.Open(new Uri($"avares://{assemblyName}/Assets/app-macos.icns"));
+        Assert.True(icon.Length > 0);
+    }
+
+    [AvaloniaFact]
+    public async Task MacNativeApplicationAndMainMenuProvideAppStoreCompliantItemsWithoutFrameworkDefaults()
+    {
+        var invoked = new List<string>();
+        var appMenu = ApplicationMenu.Create(new MacApplicationMenuActions(
+            ShowAbout: () => invoked.Add("about"),
+            OpenPreferences: () => invoked.Add("preferences"),
+            HideApplication: () => invoked.Add("hide"),
+            HideOtherApplications: () => invoked.Add("hide-others"),
+            ShowAllApplications: () => invoked.Add("show-all"),
+            QuitApplication: () => invoked.Add("quit")));
+
+        static string[] Headers(NativeMenu menu) => menu.Items
+            .OfType<NativeMenuItem>()
+            .Where(i => i is not NativeMenuItemSeparator)
+            .Select(i => i.Header ?? "")
+            .ToArray();
+
+        var appHeaders = Headers(appMenu);
+        Assert.Equal(["关于 Litograph", "偏好设置…", "隐藏 Litograph", "隐藏其他", "全部显示", "退出 Litograph"], appHeaders);
+        Assert.DoesNotContain(appHeaders, h => h.Contains("Avalonia", StringComparison.OrdinalIgnoreCase));
+
+        static MacMainMenuActions EmptyMainActions() => new(
+            () => { }, () => { }, () => { }, () => { }, () => { },
+            () => { }, () => { }, () => { }, () => { }, () => { }, () => { },
+            () => { }, () => { }, () => { },
+            () => { }, () => { }, () => { }, () => { },
+            () => { }, () => { }, () => { }, () => { },
+            () => { }, () => { }, () => { }, () => { }, () => { });
+
+        var storeMenu = ApplicationMenu.CreateMainMenu(EmptyMainActions(), isStoreBuild: true);
+        var topHeaders = Headers(storeMenu);
+        Assert.Equal(["文件", "模板", "图片", "视图", "窗口", "帮助"], topHeaders);
+        var storeHelp = Headers(storeMenu.Items.OfType<NativeMenuItem>().Single(i => i.Header == "帮助").Menu!);
+        Assert.Equal(["官方网站", "提交反馈", "诊断与日志"], storeHelp);
+        Assert.DoesNotContain("安卓版", storeHelp);
+
+        var windowMenu = Headers(storeMenu.Items.OfType<NativeMenuItem>().Single(i => i.Header == "窗口").Menu!);
+        Assert.Equal(["最小化", "缩放", "显示主窗口", "前置全部窗口"], windowMenu);
+
+        var directMenu = ApplicationMenu.CreateMainMenu(EmptyMainActions(), isStoreBuild: false);
+        var directHelp = Headers(directMenu.Items.OfType<NativeMenuItem>().Single(i => i.Header == "帮助").Menu!);
+        Assert.Contains("安卓版", directHelp);
+
+        var backdrop = new Grid();
+        var host = new Grid { Children = { backdrop } };
+        var window = new Window { Width = 640, Height = 480, Content = host };
+        window.Show();
+        try
+        {
+            await using var about = new DesktopAboutDialog(window, backdrop, "2.0.1");
+            host.Children.Add(about);
+            window.UpdateLayout();
+
+            var version = Assert.Single(about.GetVisualDescendants().OfType<TextBlock>(),
+                t => AutomationProperties.GetAutomationId(t) == "desktop-about-version");
+            Assert.Equal("版本 2.0.1", version.Text);
+            var close = Assert.Single(about.GetVisualDescendants().OfType<Button>(),
+                b => AutomationProperties.GetAutomationId(b) == "desktop-about-close");
+            close.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Assert.True(await about.Result.WaitAsync(TimeSpan.FromSeconds(3)));
+            host.Children.Remove(about);
         }
         finally { window.Close(); }
     }

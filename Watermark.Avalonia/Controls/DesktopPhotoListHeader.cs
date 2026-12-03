@@ -11,7 +11,7 @@ namespace Watermark.Avalonia.Controls;
 /// <summary>FKFinder-style file column controls sharing the virtual list's measured widths.</summary>
 internal sealed class DesktopPhotoListHeader : Border
 {
-    private const double HeaderHeight = 30;
+    private const double HeaderHeight = 34;
     private readonly DesktopAssetFileList files;
     private readonly Grid cells = new() { Height = HeaderHeight - 1 };
     private readonly CheckBox selectAll = new()
@@ -40,7 +40,7 @@ internal sealed class DesktopPhotoListHeader : Border
     {
         this.files = files;
         Height = HeaderHeight;
-        Background = StudioTheme.PanelSurface;
+        Background = StudioTheme.CardSurface;
         BorderBrush = StudioTheme.Border;
         BorderThickness = new Thickness(0, 0, 0, 1);
         ClipToBounds = true;
@@ -61,19 +61,24 @@ internal sealed class DesktopPhotoListHeader : Border
         {
             cells.ColumnDefinitions.Add(new ColumnDefinition(0, GridUnitType.Pixel));
             var index = (int)column;
-            var sortIcon = sortIcons[index] = new ContentControl { Width = 12, Height = 12, VerticalAlignment = VerticalAlignment.Center };
+            var sortIcon = sortIcons[index] = new ContentControl
+            {
+                Width = 12, Height = 12, Margin = new Thickness(4, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false,
+                Classes = { "photo-list-sort-icon" }
+            };
             var sortGrid = new Grid
             {
-                ColumnDefinitions = new("Auto,Auto"), Children = { Caption(Label(column)), sortIcon }
+                ColumnDefinitions = new("*,Auto"),
+                HorizontalAlignment = HorizontalAlignment.Left,
+                Children = { Caption(Label(column)), sortIcon }
             };
             Grid.SetColumn(sortIcon, 1);
-            sortIcon.Margin = new Thickness(4, 0, 0, 0);
-            sortIcon.Width = 16;
             var sort = sortButtons[index] = new Button
             {
-                Content = sortGrid, Height = 26, MinWidth = 0, MinHeight = 0, Classes = { "ghost" },
+                Content = sortGrid, Height = 26, MinWidth = 0, MinHeight = 0, Classes = { "photo-list-header-sort" },
                 HorizontalContentAlignment = HorizontalAlignment.Left,
-                Padding = new Thickness(column == PhotoListColumn.Name ? PhotoListColumnLayout.NameInset : 8, 0, 2, 0),
+                Padding = new Thickness(column == PhotoListColumn.Name ? PhotoListColumnLayout.NameInset : 8, 0, 6, 0),
                 VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Stretch
             };
             sort.Click += (_, _) => SortRequested?.Invoke(Sort(column));
@@ -151,9 +156,9 @@ internal sealed class DesktopPhotoListHeader : Border
         {
             var index = (int)column;
             var active = files.Options.Sort == Sort(column);
-            sortIcons[index].Content = Icon(active ? files.Options.Descending ? "arrow-down" : "arrow-up" : "caret-up-down",
-                12, active ? StudioTheme.Accent : StudioTheme.InkMuted);
-            sortIcons[index].Opacity = active ? 1 : .55;
+            sortButtons[index].Classes.Set("active", active);
+            sortIcons[index].Content = Icon(active ? files.Options.Descending ? "caret-down" : "caret-up" : "caret-up-down",
+                12, active ? StudioTheme.Accent : StudioTheme.InkSubtle);
             SetTip(sortButtons[index], active
                 ? $"{Label(column)} · {(files.Options.Descending ? "降序" : "升序")}，点击切换"
                 : $"按{Label(column)}升序排列");
@@ -164,10 +169,11 @@ internal sealed class DesktopPhotoListHeader : Border
     {
         var handle = new Border
         {
-            Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.SizeWestEast),
+            Classes = { "photo-list-column-resize" },
             Child = new Border
             {
-                Width = 1, Height = 15, Background = StudioTheme.BorderStrong, IsHitTestVisible = false,
+                Classes = { "photo-list-column-divider" },
+                IsHitTestVisible = false,
                 HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
             }
         };
@@ -184,6 +190,7 @@ internal sealed class DesktopPhotoListHeader : Border
             else
             {
                 resizing = new(column, handle, e.Pointer, e.GetPosition(this).X, files.EffectiveColumns, files.ColumnLayout);
+                handle.Classes.Set("dragging", true);
                 e.Pointer.Capture(handle);
             }
             e.Handled = true;
@@ -199,6 +206,7 @@ internal sealed class DesktopPhotoListHeader : Border
         {
             if (resizing is not { } drag || drag.Pointer != e.Pointer || e.InitialPressMouseButton != MouseButton.Left) return;
             PreviewResize(drag, e.GetPosition(this).X);
+            drag.Handle.Classes.Set("dragging", false);
             resizing = null;
             e.Pointer.Capture(null);
             if (files.ColumnLayout != drag.Original) LayoutCommitted?.Invoke(files.ColumnLayout);
@@ -219,6 +227,7 @@ internal sealed class DesktopPhotoListHeader : Border
     private void CancelResize()
     {
         if (resizing is not { } drag) return;
+        drag.Handle.Classes.Set("dragging", false);
         resizing = null;
         files.SetColumnLayout(drag.Original);
         if (drag.Pointer.Captured == drag.Handle) drag.Pointer.Capture(null);
@@ -233,7 +242,7 @@ internal sealed class DesktopPhotoListHeader : Border
 
     private static TextBlock Caption(string text) => new()
     {
-        Text = text, FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = StudioTheme.InkMuted,
+        Text = text, FontFamily = StudioTheme.UiFont, FontSize = 12,
         VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis
     };
 

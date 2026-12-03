@@ -12,7 +12,7 @@ public sealed partial class App
     [SupportedOSPlatform("macos")]
     private static unsafe void SetMacApplicationIcon()
     {
-        using var source = AssetLoader.Open(new Uri("avares://Watermark.Avalonia/Assets/app-macos.icns"));
+        using var source = AssetLoader.Open(new Uri($"avares://{typeof(App).Assembly.GetName().Name}/Assets/app-macos.icns"));
         using var buffer = new MemoryStream();
         source.CopyTo(buffer);
 
@@ -44,6 +44,26 @@ public sealed partial class App
         {
             CFRelease(data);
         }
+    }
+
+    [SupportedOSPlatform("macos")]
+    internal static void HideMacApplication() => SendApplicationAction("hide:");
+
+    [SupportedOSPlatform("macos")]
+    internal static void HideOtherMacApplications() => SendApplicationAction("hideOtherApplications:");
+
+    [SupportedOSPlatform("macos")]
+    internal static void UnhideAllMacApplications() => SendApplicationAction("unhideAllApplications:");
+
+    [SupportedOSPlatform("macos")]
+    internal static void ArrangeMacWindowsInFront() => SendApplicationAction("arrangeInFront:");
+
+    [SupportedOSPlatform("macos")]
+    private static void SendApplicationAction(string selector)
+    {
+        var application = Send(objc_getClass("NSApplication"), sel_registerName("sharedApplication"));
+        if (application != 0)
+            SendVoid(application, sel_registerName(selector), 0);
     }
 
     [DllImport(CoreFoundationLibrary)]

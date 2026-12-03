@@ -3,7 +3,7 @@
 <plist version="1.0"><dict>
   <key>CFBundleIdentifier</key><string>com.top.thankful.watermark.andorid</string>
   <key>CFBundleName</key><string>Litograph</string>
-  <key>CFBundleDisplayName</key><string>轻影</string>
+  <key>CFBundleDisplayName</key><string>Litograph</string>
   <key>CFBundleExecutable</key><string>Litograph</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>

@@ -33,7 +33,10 @@ internal static class Program
 
     public static AppBuilder BuildAvaloniaApp()
     {
-        var builder = AppBuilder.Configure<App>().UsePlatformDetect().LogToTrace();
+        var builder = AppBuilder.Configure<App>()
+            .UsePlatformDetect()
+            .With(new MacOSPlatformOptions { DisableDefaultApplicationMenuItems = true })
+            .LogToTrace();
 #if WATERMARK_WINDOWS_UI_FONT
         if (OperatingSystem.IsWindows())
             WindowsUiFonts.Configure(builder);

@@ -12,8 +12,9 @@ internal sealed partial class DesktopAssetFileList
     private readonly Canvas selectionLayer = new() { IsHitTestVisible = false, IsVisible = false, ZIndex = 10 };
     private readonly Border selectionBox = new()
     {
-        Background = new SolidColorBrush(StudioTheme.AccentColor, .18),
-        BorderBrush = StudioTheme.Accent, BorderThickness = new Thickness(1)
+        Background = new SolidColorBrush(StudioTheme.AccentColor, .14),
+        BorderBrush = StudioTheme.Accent, BorderThickness = new Thickness(1),
+        CornerRadius = new CornerRadius(4)
     };
     private IPointer? selectionPointer;
     private Point selectionOrigin;

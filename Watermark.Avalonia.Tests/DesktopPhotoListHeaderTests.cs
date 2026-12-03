@@ -49,13 +49,17 @@ public sealed class DesktopPhotoListHeaderTests
             var bounds = size.Bounds;
             Click(window, size);
             Assert.Equal(PhotoSort.Size, strip.Options.Sort);
+            Assert.Contains("active", size.Classes);
             Assert.Equal(["a", "b", "c"], strip.VisibleRows.Select(row => row.Id));
             Click(window, size);
             Assert.Equal(["c", "b", "a"], strip.VisibleRows.Select(row => row.Id));
             Assert.Equal(bounds, size.Bounds);
 
-            Click(window, Find<Button>(strip, "desktop-media-column-sort-Type"));
+            var typeButton = Find<Button>(strip, "desktop-media-column-sort-Type");
+            Click(window, typeButton);
             Assert.Equal(PhotoSort.Type, strip.Options.Sort);
+            Assert.Contains("active", typeButton.Classes);
+            Assert.DoesNotContain("active", size.Classes);
             Assert.Equal(["b", "c", "a"], strip.VisibleRows.Select(row => row.Id));
             var header = Find<Border>(strip, "desktop-media-column-header");
             var controls = header.GetVisualDescendants().Select(AutomationProperties.GetAutomationId).ToArray();
@@ -111,6 +115,7 @@ public sealed class DesktopPhotoListHeaderTests
             window.MouseDown(start, MouseButton.Left);
             window.MouseMove(start + new Vector(105, 0), RawInputModifiers.LeftMouseButton);
             window.UpdateLayout();
+            Assert.Contains("dragging", grip.Classes);
             Assert.Null(committed);
             Assert.Equal(x + 105, Left(modified), 0.5);
             Assert.Equal(typeWidth - 105, type.Bounds.Width, 0.5);
@@ -120,6 +125,7 @@ public sealed class DesktopPhotoListHeaderTests
             window.MouseMove(end, RawInputModifiers.LeftMouseButton);
             window.MouseUp(end, MouseButton.Left);
             window.UpdateLayout();
+            Assert.DoesNotContain("dragging", grip.Classes);
             Assert.NotNull(committed?.Name);
             Assert.InRange(Left(modified) - x, 105, 150);
             AssertFitsViewport();

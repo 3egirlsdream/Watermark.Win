@@ -26,9 +26,12 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
     private static readonly IBrush SelectedFill = StudioTheme.AccentSoft;
     private static readonly IBrush SelectedHoverFill = StudioTheme.AccentSoftHover;
     private static readonly IBrush AlternateRowFill = StudioTheme.AlternateRowSurface;
-    private static readonly Pen DefaultOutline = new(StudioTheme.Border, 1);
-    private static readonly Pen HoverOutline = new(StudioTheme.BorderStrong, 1);
-    private static readonly Pen CurrentOutline = new(StudioTheme.Accent, 2);
+    private static readonly IBrush PhotoHairlineBorder = new SolidColorBrush(Color.FromArgb(24, 15, 23, 42));
+    private static readonly IBrush PhotoHoverBorder = new SolidColorBrush(Color.FromArgb(92, 36, 99, 212));
+    private static readonly IBrush PhotoSelectedTint = new SolidColorBrush(Color.FromArgb(20, 36, 99, 212));
+    private static readonly IBrush PhotoInnerHighlight = new SolidColorBrush(Color.FromArgb(140, 255, 255, 255));
+    private static readonly BoxShadows PhotoHoverShadow = BoxShadows.Parse("0 3 10 -2 #1F0F172A, 0 1 3 0 #140F172A");
+    private static readonly BoxShadows PhotoSelectedShadow = BoxShadows.Parse("0 3 12 -2 #362463D4, 0 1 4 0 #1E2463D4");
     private static readonly Pen FocusOutline = new(StudioTheme.AccentPressed, 2);
 
     private readonly Dictionary<string, Tile> realized = new(StringComparer.Ordinal);
@@ -732,7 +735,8 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
 
             if (isListView)
             {
-                var fill = isCurrent
+                var selected = isSelected?.Invoke(id) ?? item.IsSelected;
+                var fill = isCurrent || selected
                     ? (isHovered ? SelectedHoverFill : SelectedFill)
                     : isHovered ? HoverFill
                     : index % 2 == 1 ? AlternateRowFill : null;
@@ -740,19 +744,10 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
                 if (fill is not null || pen is not null)
                     context.DrawRectangle(fill, pen, new RoundedRect(bounds.Deflate(0.5), 8));
             }
-            else
+            else if (isFocused)
             {
-                var radius = Appearance.Density == PhotoGridDensity.UltraCompact ? 5 : 7;
-                var selected = isSelected?.Invoke(id) ?? item.IsSelected;
-                var fill = isCurrent
-                    ? (isHovered ? SelectedHoverFill : SelectedFill)
-                    : isHovered ? HoverFill : null;
-                var pen = isFocused ? FocusOutline
-                    : isCurrent || selected ? CurrentOutline
-                    : isHovered ? HoverOutline
-                    : Appearance.Density == PhotoGridDensity.UltraCompact ? null : DefaultOutline;
-                if (fill is not null || pen is not null)
-                    context.DrawRectangle(fill, pen, new RoundedRect(bounds.Deflate(1), radius));
+                var radius = Appearance.Density == PhotoGridDensity.UltraCompact ? 6 : 9;
+                context.DrawRectangle(null, FocusOutline, new RoundedRect(bounds.Deflate(0.5), radius));
             }
         }
     }
@@ -845,12 +840,16 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
         private readonly Grid? photoArt;
         private readonly Border? photoFrame;
         private readonly Border? formatBadge;
+        private readonly Border? hairlineRing;
+        private readonly Border? selectionTint;
         private readonly Border? selectionRing;
         private readonly Border? selectionInnerRing;
         private readonly Border? captionShade;
         private readonly PhotoCaptionGlass? glass;
         private readonly TextBlock? formatLabel;
         private readonly DesktopAssetFileList owner;
+        private bool isPhotoSelected;
+        private bool isPhotoCurrent;
         private static readonly IBrush NameGradient = new LinearGradientBrush
         {
             StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
@@ -980,7 +979,7 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
                 var layers = new Grid { Children = { Thumbnail, icon } };
                 var frame = photoFrame = new Border
                 {
-                    Background = StudioTheme.SubtleSurface, CornerRadius = new CornerRadius(5),
+                    Background = StudioTheme.SubtleSurface, CornerRadius = new CornerRadius(8),
                     ClipToBounds = true, Child = layers
                 };
                 formatLabel = new TextBlock { FontSize = 9.5, FontWeight = FontWeight.SemiBold, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center };
@@ -990,13 +989,20 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
                 var badge = formatBadge = new Border
                 {
                     HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
-                    Margin = new Thickness(6), Padding = new Thickness(5, 1.5), CornerRadius = new CornerRadius(4),
+                    Margin = new Thickness(7), Padding = new Thickness(5.5, 2), CornerRadius = new CornerRadius(5),
                     Background = new SolidColorBrush(Color.FromArgb(156, 15, 18, 24)),
                     BorderBrush = new SolidColorBrush(Color.FromArgb(38, 255, 255, 255)),
                     BorderThickness = new Thickness(0.5),
                     IsHitTestVisible = false,
                     Child = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { formatLabel, sourceLabel } }
                 };
+                selectionTint = new Border
+                {
+                    Background = PhotoSelectedTint,
+                    IsHitTestVisible = false,
+                    IsVisible = false
+                };
+                layers.Children.Add(selectionTint);
                 layers.Children.Add(badge);
                 glass = new PhotoCaptionGlass(Thumbnail);
                 glass.SetResizing(list.sizing || !list.viewportSettled.IsCompleted);
@@ -1006,18 +1012,26 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
                     Child = glass
                 };
                 layers.Children.Add(captionShade);
+                hairlineRing = new Border
+                {
+                    BorderThickness = new Thickness(1),
+                    BorderBrush = PhotoHairlineBorder,
+                    CornerRadius = new CornerRadius(8),
+                    IsHitTestVisible = false
+                };
+                layers.Children.Add(hairlineRing);
                 selectionInnerRing = new Border
                 {
                     BorderThickness = new Thickness(1),
-                    BorderBrush = new SolidColorBrush(Color.FromArgb(145, 255, 255, 255)),
-                    CornerRadius = new CornerRadius(4),
+                    BorderBrush = PhotoInnerHighlight,
+                    CornerRadius = new CornerRadius(6),
                     IsHitTestVisible = false
                 };
                 selectionRing = new Border
                 {
                     BorderThickness = new Thickness(2),
                     BorderBrush = StudioTheme.Accent,
-                    CornerRadius = new CornerRadius(5),
+                    CornerRadius = new CornerRadius(8),
                     IsHitTestVisible = false,
                     IsVisible = false,
                     Child = selectionInnerRing
@@ -1033,16 +1047,16 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
                 StylePhoto(list.Appearance);
                 AutomationProperties.SetAutomationId(frame, "desktop-media-thumb");
 
-                var watermarkIcon = new PhosphorIcon("frame-corners") { Width = 12, Height = 12, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+                var watermarkIcon = new PhosphorIcon("frame-corners") { Width = 11, Height = 11, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
                 TextElement.SetForeground(watermarkIcon, Brushes.White);
                 watermark = new Border
                 {
                     Background = StudioTheme.Accent,
-                    BorderBrush = new SolidColorBrush(Color.FromArgb(110, 255, 255, 255)),
-                    BorderThickness = new Thickness(0.75),
-                    CornerRadius = new CornerRadius(5),
+                    BorderBrush = new SolidColorBrush(Color.FromArgb(220, 255, 255, 255)),
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(9),
                     BoxShadow = StudioTheme.ThumbnailShadow,
-                    Width = 20, Height = 20, Margin = new Thickness(0, 6, 30, 0),
+                    Width = 18, Height = 18, Margin = new Thickness(0, 8, 32, 0),
                     HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
                     IsHitTestVisible = false, IsVisible = false,
                     Child = watermarkIcon
@@ -1061,7 +1075,11 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
                 Children.Add(Check);
                 PropertyChanged += (_, e) =>
                 {
-                    if (e.Property == IsPointerOverProperty || e.Property == IsKeyboardFocusWithinProperty) UpdateCheck();
+                    if (e.Property == IsPointerOverProperty || e.Property == IsKeyboardFocusWithinProperty)
+                    {
+                        UpdateCheck();
+                        UpdatePhotoVisualState();
+                    }
                 };
             }
 
@@ -1102,22 +1120,23 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
         public void StylePhoto(PhotoGridAppearance style)
         {
             if (photoArt is null || galleryCaption is null || captionShade is null) return;
-            var radius = style.Density == PhotoGridDensity.UltraCompact ? 4 : 6;
+            var radius = style.Density == PhotoGridDensity.UltraCompact ? 5 : 8;
             if (photoFrame is not null) photoFrame.CornerRadius = new CornerRadius(radius);
+            if (hairlineRing is not null) hairlineRing.CornerRadius = new CornerRadius(radius);
             if (selectionRing is not null) selectionRing.CornerRadius = new CornerRadius(radius);
-            if (selectionInnerRing is not null) selectionInnerRing.CornerRadius = new CornerRadius(Math.Max(0, radius - 1.5));
+            if (selectionInnerRing is not null) selectionInnerRing.CornerRadius = new CornerRadius(Math.Max(0, radius - 2));
             photoArt.Margin = new Thickness(1);
             galleryCaption.FontSize = style.NameOutside
                 ? (style.Size <= 96 ? 11 : 12)
                 : (style.Size <= 96 ? 10.5 : style.Size <= 140 ? 11.5 : 12.5);
             Grid.SetRow(galleryCaption, style.NameOutside ? 1 : 0);
             galleryCaption.Height = style.NameOutside ? 22 : double.NaN;
-            galleryCaption.Padding = style.NameOutside ? new Thickness(3, 4, 3, 0) : new Thickness(7, 0, 7, style.Size <= 96 ? 3.5 : 4.5);
-            galleryCaption.Foreground = style.NameOutside ? StudioTheme.InkPrimary : Brushes.White;
+            galleryCaption.Padding = style.NameOutside ? new Thickness(3, 4, 3, 0) : new Thickness(8, 0, 8, style.Size <= 96 ? 4 : 5);
             captionShade.IsVisible = !style.NameOutside;
             captionShade.Height = style.GlassCaption ? (style.Size <= 96 ? 22 : 26) : 34;
             captionShade.Background = style.GlassCaption ? Brushes.Transparent : NameGradient;
             glass!.IsVisible = style.GlassCaption && !style.NameOutside;
+            UpdatePhotoVisualState();
         }
 
         private void UpdateCheck()
@@ -1125,16 +1144,46 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
             if (photoArt is not null) Check.Opacity = IsPointerOver || IsKeyboardFocusWithin || Check.IsChecked == true ? 1 : 0;
         }
 
+        private void UpdatePhotoVisualState()
+        {
+            if (photoFrame is null) return;
+            var highlighted = isPhotoSelected || isPhotoCurrent;
+            if (selectionTint is not null) selectionTint.IsVisible = isPhotoSelected;
+            if (selectionRing is not null) selectionRing.IsVisible = highlighted;
+            if (hairlineRing is not null)
+            {
+                hairlineRing.IsVisible = !highlighted && (IsPointerOver || owner.Appearance.Density != PhotoGridDensity.UltraCompact);
+                hairlineRing.BorderBrush = IsPointerOver ? PhotoHoverBorder : PhotoHairlineBorder;
+                hairlineRing.BorderThickness = new Thickness(IsPointerOver ? 1.5 : 1);
+            }
+            photoFrame.BoxShadow = highlighted ? PhotoSelectedShadow : IsPointerOver ? PhotoHoverShadow : default;
+            if (galleryCaption is not null)
+            {
+                if (owner.Appearance.NameOutside)
+                {
+                    galleryCaption.Foreground = highlighted ? StudioTheme.Accent : StudioTheme.InkPrimary;
+                    galleryCaption.FontWeight = highlighted ? FontWeight.SemiBold : FontWeight.Medium;
+                }
+                else
+                {
+                    galleryCaption.Foreground = Brushes.White;
+                    galleryCaption.FontWeight = FontWeight.Medium;
+                }
+            }
+        }
+
         private CheckBox CreateSelectionCheckBox(DesktopAssetFileList list, bool listMode)
         {
             var check = new CheckBox
             {
                 Width = 22, Height = 22, MinWidth = 0, MinHeight = 0, Padding = default, FocusAdorner = null,
-                Template = SelectionTemplate(), Classes = { "desktop-media-selection" },
+                Template = listMode ? SelectionTemplate() : PhotoSelectionTemplate(),
+                Classes = { "desktop-media-selection" },
                 HorizontalAlignment = listMode ? HorizontalAlignment.Center : HorizontalAlignment.Right,
                 VerticalAlignment = listMode ? VerticalAlignment.Center : VerticalAlignment.Top,
-                Margin = listMode ? default : new Thickness(5)
+                Margin = listMode ? default : new Thickness(6)
             };
+            if (!listMode) check.Classes.Add("desktop-photo-check");
             AutomationProperties.SetAutomationId(check, "desktop-media-check");
             check.IsCheckedChanged += (_, _) =>
             {
@@ -1253,9 +1302,11 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
             updating = true;
             Check.IsChecked = selected;
             updating = false;
+            isPhotoSelected = selected;
+            isPhotoCurrent = current;
             UpdateCheck();
             Open.Classes.Set("current", current);
-            if (selectionRing is not null) selectionRing.IsVisible = current || selected;
+            UpdatePhotoVisualState();
             if (ReferenceEquals(presentedRow, item) && presentedWatermark == hasWatermark) return;
             presentedRow = item;
             presentedWatermark = hasWatermark;
@@ -1346,6 +1397,32 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
         mixed.Bind(IsVisibleProperty, parent.GetObservable(ToggleButton.IsCheckedProperty, selected => selected is null));
         var frame = new Border { Child = icon, Background = Brushes.Transparent };
         var outline = new DesktopAccountFocusOutline { TargetCornerRadius = StudioTheme.RadiusSm, SnapToDevicePixels = true, IsHitTestVisible = false };
+        return new Grid { Children = { frame, outline } };
+    });
+
+    private static readonly IBrush PhotoCheckUncheckedFill = new SolidColorBrush(Color.FromArgb(115, 18, 22, 30));
+    private static readonly IBrush PhotoCheckUncheckedBorder = new SolidColorBrush(Color.FromArgb(230, 255, 255, 255));
+    private static readonly BoxShadows PhotoCheckShadow = BoxShadows.Parse("0 1 4 0 #400F172A");
+
+    private static FuncControlTemplate<CheckBox> PhotoSelectionTemplate() => new((parent, _) =>
+    {
+        var badge = new Border
+        {
+            Width = 18, Height = 18, CornerRadius = new CornerRadius(9), BorderThickness = new Thickness(1.5),
+            BoxShadow = PhotoCheckShadow,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
+        };
+        var mark = new PhosphorIcon("check") { Width = 10, Height = 10, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        TextElement.SetForeground(mark, Brushes.White);
+        var icon = new Grid { Width = 18, Height = 18, Children = { badge, mark } };
+        AutomationProperties.SetAutomationId(icon, "desktop-media-checkbox-square");
+        badge.Bind(Border.BackgroundProperty, parent.GetObservable(ToggleButton.IsCheckedProperty, selected =>
+            selected != false ? StudioTheme.Accent : PhotoCheckUncheckedFill));
+        badge.Bind(Border.BorderBrushProperty, parent.GetObservable(ToggleButton.IsCheckedProperty, selected =>
+            selected != false ? Brushes.White : PhotoCheckUncheckedBorder));
+        mark.Bind(IsVisibleProperty, parent.GetObservable(ToggleButton.IsCheckedProperty, selected => selected == true));
+        var frame = new Border { Child = icon, Background = Brushes.Transparent };
+        var outline = new DesktopAccountFocusOutline { TargetCornerRadius = new CornerRadius(11), SnapToDevicePixels = true, IsHitTestVisible = false };
         return new Grid { Children = { frame, outline } };
     });
 }

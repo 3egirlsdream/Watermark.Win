@@ -31,14 +31,16 @@ public sealed partial class App : Application
             {
                 workbench.Title = "轻影 Litograph";
                 workbench.WindowStartupLocation = WindowStartupLocation.CenterScreen;
-                NativeMenu.SetMenu(this, ApplicationMenu.Create(
-                    showMainWindow: () =>
-                    {
-                        if (!workbench.IsVisible) workbench.Show();
-                        if (workbench.WindowState == WindowState.Minimized) workbench.WindowState = WindowState.Normal;
-                        workbench.Activate();
-                    },
-                    openPreferences: () => workbench.OpenPreferencesFromMenu()));
+                NativeMenu.SetMenu(this, ApplicationMenu.Create(new MacApplicationMenuActions(
+                    ShowAbout: workbench.ShowAboutFromMenu,
+                    OpenPreferences: workbench.OpenPreferencesFromMenu,
+                    HideApplication: HideMacApplication,
+                    HideOtherApplications: HideOtherMacApplications,
+                    ShowAllApplications: UnhideAllMacApplications,
+                    QuitApplication: () => desktop.Shutdown())));
+                NativeMenu.SetMenu(workbench, ApplicationMenu.CreateMainMenu(
+                    workbench.CreateMacMenuActions(ArrangeMacWindowsInFront),
+                    NativeDesktopUpdateHost.IsStoreBuild));
             }
             desktop.MainWindow = workbench;
         }

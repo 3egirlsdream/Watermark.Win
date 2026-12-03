@@ -197,6 +197,13 @@
     <Style Selector="CheckBox:disabled, RadioButton:disabled, ToggleSwitch:disabled">
         <Setter Property="Opacity" Value="{DynamicResource InteractionDisabledOpacity}"/>
     </Style>
+    <Style Selector="CheckBox.desktop-photo-check">
+        <Setter Property="Transitions">
+            <Transitions>
+                <DoubleTransition Property="Opacity" Duration="0:0:0.12" Easing="CubicEaseOut"/>
+            </Transitions>
+        </Setter>
+    </Style>
 
     <!-- TabItem -->
     <Style Selector="TabItem">
@@ -308,6 +315,82 @@
         <Setter Property="BorderBrush" Value="{DynamicResource WorkspaceDividerBrush}"/>
         <Setter Property="BorderThickness" Value="0,0,0,1"/>
         <Setter Property="Padding" Value="12,0"/>
+    </Style>
+    <Style Selector="Button.photo-list-header-sort">
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextSubtleBrush}"/>
+        <Setter Property="FontSize" Value="{DynamicResource FontSizeLabel}"/>
+        <Setter Property="FontWeight" Value="{StaticResource FontWeightMedium}"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="CornerRadius" Value="6"/>
+        <Setter Property="FocusAdorner" Value="{x:Null}"/>
+        <Setter Property="Theme" Value="{StaticResource SurfaceButtonTheme}"/>
+        <Setter Property="Transitions">
+            <Transitions>
+                <BrushTransition Property="Background" Duration="0:0:0.12" Easing="CubicEaseOut"/>
+                <BrushTransition Property="Foreground" Duration="0:0:0.12" Easing="CubicEaseOut"/>
+            </Transitions>
+        </Setter>
+    </Style>
+    <Style Selector="Button.photo-list-header-sort:pointerover">
+        <Setter Property="Background" Value="{DynamicResource InteractionHoverBrush}"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+    </Style>
+    <Style Selector="Button.photo-list-header-sort:pressed">
+        <Setter Property="Background" Value="{DynamicResource ColorBgActive}"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+    </Style>
+    <Style Selector="Button.photo-list-header-sort.active">
+        <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+        <Setter Property="FontWeight" Value="{StaticResource FontWeightSemibold}"/>
+    </Style>
+    <Style Selector="Button.photo-list-header-sort ContentControl.photo-list-sort-icon">
+        <Setter Property="Opacity" Value="0"/>
+        <Setter Property="Transitions">
+            <Transitions>
+                <DoubleTransition Property="Opacity" Duration="0:0:0.12" Easing="CubicEaseOut"/>
+            </Transitions>
+        </Setter>
+    </Style>
+    <Style Selector="Button.photo-list-header-sort:pointerover ContentControl.photo-list-sort-icon">
+        <Setter Property="Opacity" Value="0.65"/>
+    </Style>
+    <Style Selector="Button.photo-list-header-sort.active ContentControl.photo-list-sort-icon,
+                     Button.photo-list-header-sort.active:pointerover ContentControl.photo-list-sort-icon">
+        <Setter Property="Opacity" Value="1"/>
+    </Style>
+    <Style Selector="Border.photo-list-column-resize">
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="Cursor" Value="SizeWestEast"/>
+    </Style>
+    <Style Selector="Border.photo-list-column-resize > Border.photo-list-column-divider">
+        <Setter Property="Width" Value="1"/>
+        <Setter Property="Height" Value="14"/>
+        <Setter Property="CornerRadius" Value="0.5"/>
+        <Setter Property="Background" Value="{DynamicResource WorkspaceDividerBrush}"/>
+        <Setter Property="Opacity" Value="1"/>
+        <Setter Property="Transitions">
+            <Transitions>
+                <DoubleTransition Property="Width" Duration="0:0:0.12" Easing="CubicEaseOut"/>
+                <DoubleTransition Property="Height" Duration="0:0:0.12" Easing="CubicEaseOut"/>
+                <DoubleTransition Property="Opacity" Duration="0:0:0.12" Easing="CubicEaseOut"/>
+                <BrushTransition Property="Background" Duration="0:0:0.12" Easing="CubicEaseOut"/>
+            </Transitions>
+        </Setter>
+    </Style>
+    <Style Selector="Border.photo-list-column-resize:pointerover > Border.photo-list-column-divider">
+        <Setter Property="Width" Value="2"/>
+        <Setter Property="Height" Value="18"/>
+        <Setter Property="CornerRadius" Value="1"/>
+        <Setter Property="Background" Value="{DynamicResource AccentBrush}"/>
+        <Setter Property="Opacity" Value="0.72"/>
+    </Style>
+    <Style Selector="Border.photo-list-column-resize.dragging > Border.photo-list-column-divider">
+        <Setter Property="Width" Value="2"/>
+        <Setter Property="Height" Value="20"/>
+        <Setter Property="CornerRadius" Value="1"/>
+        <Setter Property="Background" Value="{DynamicResource AccentBrush}"/>
+        <Setter Property="Opacity" Value="1"/>
     </Style>
     <Style Selector="Border.status-bar">
         <Setter Property="Height" Value="32"/>

@@ -14,7 +14,7 @@ int main(int argc, char **argv) {
         NSBundle *bundle = NSBundle.mainBundle;
         NSString *runtime = [bundle.resourcePath stringByAppendingPathComponent:rid];
         NSString *fxr = [runtime stringByAppendingPathComponent:@"libhostfxr.dylib"];
-        NSString *assembly = [runtime stringByAppendingPathComponent:@"Watermark.Avalonia.dll"];
+        NSString *assembly = [runtime stringByAppendingPathComponent:@"Litograph.dll"];
         void *library = dlopen(fxr.fileSystemRepresentation, RTLD_NOW | RTLD_LOCAL);
         if (!library) { fprintf(stderr, "%s\n", dlerror()); return 1; }
         typedef int (*host_main)(int, const char **, const char *, const char *, const char *);
