@@ -58,7 +58,7 @@ jobs:
     uses: ./.github/workflows/desktop-tests.yml
     secrets: inherit
     with:
-      runner: macos-15
+      runner: macos-26
       rid: osx-arm64
       sdk: ${{ needs.build-arm64.outputs.sdk }}
 
@@ -81,7 +81,7 @@ jobs:
   sign:
     if: inputs.sideload
     needs: [build-arm64, build-x64]
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@v6
