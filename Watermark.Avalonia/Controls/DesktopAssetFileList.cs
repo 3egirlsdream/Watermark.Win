@@ -63,7 +63,6 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
     internal PhotoGridAppearance Appearance { get; private set; } = PhotoGridAppearance.SidebarDefault;
 
     private double offset;
-    private double horizontalOffset;
     private Tile? hovered;
     private ContextMenu? openMenu;
     private bool isListView;
@@ -114,18 +113,8 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
     }
 
     internal PhotoListOptions Options { get; private set; } = new();
-    internal PhotoListColumnFilters ColumnFilters { get; private set; } = new();
-    internal bool HasActiveFilters => Filter != PhotoFilter.All || (isListView && ColumnFilters.IsActive);
     internal PhotoListWidths EffectiveColumns { get; private set; }
     internal PhotoListColumnLayout ColumnLayout { get; private set; } = new();
-
-    internal void SetColumnFilters(PhotoListColumnFilters value)
-    {
-        if (ColumnFilters == value) return;
-        var wasFiltered = ColumnFilters.IsActive;
-        ColumnFilters = value;
-        if (isListView && (wasFiltered || value.IsActive)) UpdateItems(keepAnchor: false);
-    }
 
     internal void SetColumnLayout(PhotoListColumnLayout layout)
     {
@@ -141,7 +130,6 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
         if (EffectiveColumns == effective) return;
         EffectiveColumns = effective;
         foreach (var tile in realized.Values) tile.SetColumnWidths(effective);
-        horizontalOffset = Math.Clamp(horizontalOffset, 0, HorizontalOverflow);
         InvalidateMeasure();
         backdropLayer.InvalidateVisual();
         if (notify) RaiseScrollInvalidated(EventArgs.Empty);
@@ -173,15 +161,13 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
             if (isListView == value) return;
             EndBoxSelection();
             isListView = value;
-            horizontalOffset = 0;
             if (!value && Appearance.Compact) groups.SetRatios(items, thumbnailRatios);
             CloseMenus();
             ClearRealizedTiles();
             offset = 0;
             StopMorph();
             UpdateColumnWidths();
-            if (ColumnFilters.IsActive) UpdateItems(keepAnchor: false);
-            else ArrangeRows();
+            ArrangeRows();
             refreshThumbnails = true;
             InvalidateMeasure();
             backdropLayer.InvalidateVisual();
@@ -230,11 +216,7 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
         var oldIndex = VisibleRange().First;
         var anchor = keepAnchor && oldIndex < items.Count ? items[oldIndex].Id : null;
         var remainder = anchor is null ? 0 : -TileBounds(oldIndex).Y;
-        var today = DateTime.Today;
-        var columnFiltered = isListView && ColumnFilters.IsActive;
-        var matches = HasActiveFilters
-            ? original.Where(row => Filter.Matches(row) && (!columnFiltered || ColumnFilters.Matches(row, today))).ToArray()
-            : original;
+        var matches = Filter == PhotoFilter.All ? original : original.Where(Filter.Matches).ToArray();
         items = PhotoListOrdering.Order(matches, Options);
         indices = new Dictionary<string, int>(items.Count, StringComparer.Ordinal);
         for (var index = 0; index < items.Count; index++) indices.Add(items[index].Id, index);
@@ -272,25 +254,18 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
     public bool CanVerticallyScroll { get; set; }
     public bool IsLogicalScrollEnabled => true;
     public Size Viewport => viewport;
-    private double HorizontalOverflow => isListView
-        ? Math.Max(0, EffectiveColumns.Total + PhotoListColumnLayout.SelectionWidth + PhotoListColumnLayout.MenuWidth - viewport.Width)
-        : 0;
-    public Size Extent => new(viewport.Width + HorizontalOverflow, groups.Height);
-    public Size ScrollSize => new(24, Math.Max(1, groups.Stride));
-    public Size PageScrollSize => new(viewport.Width, Math.Max(groups.Stride, viewport.Height - groups.Stride));
+    public Size Extent => new(viewport.Width, groups.Height);
+    public Size ScrollSize => new(0, Math.Max(1, groups.Stride));
+    public Size PageScrollSize => new(0, Math.Max(groups.Stride, viewport.Height - groups.Stride));
     public event EventHandler? ScrollInvalidated;
     public void RaiseScrollInvalidated(EventArgs e) => ScrollInvalidated?.Invoke(this, e);
 
     public Vector Offset
     {
-        get => new(horizontalOffset, offset);
+        get => new(0, offset);
         set
         {
-            var x = double.IsFinite(value.X) ? Math.Clamp(value.X, 0, HorizontalOverflow) : 0;
-            var horizontalChanged = Math.Abs(horizontalOffset - x) >= .001;
-            var verticalChanged = SetOffset(value.Y);
-            if (!horizontalChanged && !verticalChanged) return;
-            horizontalOffset = x;
+            if (!SetOffset(value.Y)) return;
             StopMorph();
             if (RealizationRange() == realizedRange) InvalidateArrange();
             else InvalidateMeasure();
@@ -334,8 +309,8 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
         var previous = offset;
         var top = TileBounds(index).Y + offset;
         var itemHeight = groups.Bounds(index).Height;
-        if (top < offset) Offset = new Vector(horizontalOffset, top);
-        else if (top + itemHeight > offset + viewport.Height) Offset = new Vector(horizontalOffset, top + itemHeight - viewport.Height);
+        if (top < offset) Offset = new Vector(0, top);
+        else if (top + itemHeight > offset + viewport.Height) Offset = new Vector(0, top + itemHeight - viewport.Height);
         return previous != offset;
     }
 
@@ -349,11 +324,7 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
     }
 
     private void ArrangeRows() => groups.Arrange(viewport.Width, Appearance, isListView);
-    private Rect TileBounds(int index)
-    {
-        var bounds = groups.Bounds(index);
-        return new Rect(bounds.X - horizontalOffset, bounds.Y - offset, bounds.Width + HorizontalOverflow, bounds.Height);
-    }
+    private Rect TileBounds(int index) => groups.Bounds(index).Translate(new Vector(0, -offset));
     private (int First, int End) VisibleRange() => groups.Range(offset, offset + viewport.Height);
 
     private (int First, double Y) Anchor()
@@ -513,7 +484,6 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
         StopMorph();
         Reflow(anchor);
         UpdateColumnWidths(notify: false);
-        horizontalOffset = Math.Clamp(horizontalOffset, 0, HorizontalOverflow);
         RaiseScrollInvalidated(EventArgs.Empty);
     }
 
@@ -533,7 +503,8 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
 
     protected override Size ArrangeOverride(Size finalSize)
     {
-        if (viewport != finalSize)
+        var viewportChanged = viewport != finalSize;
+        if (viewportChanged)
         {
             SetViewport(finalSize);
             RealizeTiles();
@@ -546,6 +517,7 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
         {
             var target = TileBounds(tile.Index);
             var layout = TileLayoutSize(tile, target.Size);
+            if (viewportChanged && isListView) tile.Measure(layout);
             tile.Arrange(new Rect(target.Position, layout));
             var actual = MovingBounds(tile.MediaId, target);
             if (actual.Size == layout && actual.Position == target.Position)
@@ -1260,8 +1232,10 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
         public void SetColumnWidths(PhotoListWidths widths)
         {
             if (listRowContent is null || fileColumns is null) return;
-            listRowContent.ColumnDefinitions[1].Width = new GridLength(Math.Max(0, widths.Name - PhotoListColumnLayout.NameInset));
-            // The trailing gutter absorbs spare room so layout rounding keeps these columns aligned with the header.
+            var thumbnailSlot = Math.Min(widths.Name, PhotoListColumnLayout.NameInset);
+            listRowContent.ColumnDefinitions[0].Width = new GridLength(thumbnailSlot);
+            listRowContent.ColumnDefinitions[1].Width = new GridLength(widths.Name - thumbnailSlot);
+            // The trailing star absorbs layout rounding so the metadata cells stay aligned with the header.
             listRowContent.ColumnDefinitions[2].Width = new GridLength(widths.Modified + widths.Size + widths.Type);
             fileColumns.SetWidths(widths);
         }

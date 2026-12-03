@@ -38,7 +38,6 @@ public sealed partial class PhotoWorkspaceWindow
             _ = RunAsync(EnrichGalleryAsync);
         };
         mediaPane.ColumnLayoutChanged += layout => UpdatePhotoListPreferences(value => value with { Layout = layout });
-        mediaPane.ColumnFiltersChanged += filters => UpdatePhotoListPreferences(value => value with { Filters = filters.IsActive ? filters : null });
         mediaPane.AvailableTags = () => browser.TagLibrary;
         mediaPane.FilterPanelOpened += () => _ = RunAsync(() => EnrichGalleryAsync(force: true));
         mediaPane.FilterChanged += () =>

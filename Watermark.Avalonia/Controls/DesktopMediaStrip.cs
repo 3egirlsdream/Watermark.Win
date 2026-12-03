@@ -59,9 +59,7 @@ public sealed partial class DesktopMediaStrip : UserControl
     public PhotoListOptions Options => files.Options;
     private readonly Button importButton;
     private readonly Grid viewport;
-    private readonly Button clearColumnFilters;
     public event Action<PhotoListColumnLayout>? ColumnLayoutChanged;
-    public event Action<PhotoListColumnFilters>? ColumnFiltersChanged;
 
     public bool ShowGalleryColumns
     {
@@ -77,8 +75,7 @@ public sealed partial class DesktopMediaStrip : UserControl
     public PhotoFilter Filter => files.Filter;
     public IReadOnlyList<DesktopAssetRow> VisibleRows => files.VisibleRows;
     public IEnumerable<DesktopAssetRow> SelectedVisibleRows => files.VisibleRows.Where(files.RowSelected);
-    public bool HasActiveFilters => files.HasActiveFilters;
-    public bool InFilter(string id) => !HasActiveFilters || files.ContainsVisibleId(id);
+    public bool InFilter(string id) => Filter == PhotoFilter.All || files.ContainsVisibleId(id);
     public Func<IEnumerable<string>>? AvailableTags { get; set; }
     public event Action? FilterChanged;
     public event Action? FilterPanelOpened;
@@ -159,16 +156,6 @@ public sealed partial class DesktopMediaStrip : UserControl
             else ClearSelectionRequested?.Invoke();
         };
         listColumnHeader.LayoutCommitted += layout => ColumnLayoutChanged?.Invoke(layout);
-        listColumnHeader.FiltersChanged += filter =>
-        {
-            if (filter == files.ColumnFilters) return;
-            files.SetColumnFilters(filter);
-            ColumnFiltersChanged?.Invoke(filter);
-            listColumnHeader.UpdateFilters();
-            RefreshCounts();
-            FilterChanged?.Invoke();
-        };
-        clearColumnFilters = listColumnHeader.ClearFiltersButton();
 
         // FKFinder empty state
         var emptyIcon = new PhosphorIcon("images", "light")
@@ -204,7 +191,8 @@ public sealed partial class DesktopMediaStrip : UserControl
             Margin = new Thickness(20),
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
-            Children = { emptyMedallion, emptyTitle, emptyHint, clearColumnFilters }
+            IsHitTestVisible = false,
+            Children = { emptyMedallion, emptyTitle, emptyHint }
         };
 
         Scroller = new ScrollViewer
@@ -272,25 +260,18 @@ public sealed partial class DesktopMediaStrip : UserControl
 
     private void SetListView(bool listView)
     {
-        var changed = listView != files.IsListView;
-        if (changed)
+        if (listView != files.IsListView)
         {
             CommitAppearance();
             listColumnHeader.ResetInteraction();
         }
         if (listView) photoViewPopup.IsOpen = false;
         files.IsListView = listView;
-        Scroller.HorizontalScrollBarVisibility = listView ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
         var pad = Bounds.Width < 390 ? 12 : 16;
         UpdateStatusLayout(Bounds.Width - pad);
         UpdateThumbnailResolution();
         listColumnHeader.IsVisible = listView;
         UpdateViewModeVisuals();
-        if (changed)
-        {
-            RefreshCounts();
-            if (files.ColumnFilters.IsActive) FilterChanged?.Invoke();
-        }
     }
 
     private void UpdateViewModeVisuals()
@@ -351,11 +332,9 @@ public sealed partial class DesktopMediaStrip : UserControl
         sourceEmptyHint = hint;
     }
 
-    private void RefreshCounts() => UpdateCounts(files.SourceRows.Count(files.RowSelected), files.SourceRows.Count);
-
     private void UpdateCounts(int selection, int total)
     {
-        var filtered = HasActiveFilters;
+        var filtered = Filter != PhotoFilter.All;
         var visible = files.VisibleRows.Count;
         if (filtered) selection = files.VisibleRows.Count(files.RowSelected);
         var summary = filtered ? $"{visible} / {total} 张" : selection == 0 ? $"共 {total} 张" : $"{total} 张";
@@ -363,14 +342,11 @@ public sealed partial class DesktopMediaStrip : UserControl
         ToolTip.SetTip(count, count.Text);
         selectAll.IsEnabled = selection < visible;
         listColumnHeader.UpdateSelection(selection, visible);
-        listColumnHeader.RefreshFilterPopup();
         clearSelection.IsEnabled = selection > 0;
         removeSelected.IsEnabled = !ExternalReadOnly && selection > 0;
         var noMatches = filtered && total > 0 && visible == 0;
         emptyTitle.Text = noMatches ? "没有符合条件的图片" : sourceEmptyTitle;
-        var columnFiltered = IsListView && files.ColumnFilters.IsActive;
-        emptyHint.Text = noMatches ? columnFiltered ? "调整列头筛选条件，或清除列筛选。" : "打开底部筛选面板，调整或清除条件。" : sourceEmptyHint;
-        clearColumnFilters.IsVisible = noMatches && columnFiltered;
+        emptyHint.Text = noMatches ? "打开底部筛选面板，调整或清除条件。" : sourceEmptyHint;
         emptyState.IsVisible = visible == 0;
     }
 
@@ -456,10 +432,7 @@ public sealed partial class DesktopMediaStrip : UserControl
     {
         listColumnHeader.ResetInteraction();
         files.SetColumnLayout(preferences.Layout ?? new());
-        files.SetColumnFilters(preferences.Filters ?? new());
         SetOptions(preferences.Ordering ?? defaultOrdering);
-        listColumnHeader.UpdateFilters();
-        RefreshCounts();
     }
 
     public void SetInfoVisible(bool visible)

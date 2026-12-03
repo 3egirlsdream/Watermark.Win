@@ -1,17 +1,6 @@
 namespace Watermark.Avalonia.Controls;
 
-public enum PhotoListColumn { Name, Modified, Size, Type }
-
-[Flags]
-public enum PhotoListColumnMask
-{
-    None = 0,
-    Name = 1 << (int)PhotoListColumn.Name,
-    Modified = 1 << (int)PhotoListColumn.Modified,
-    Size = 1 << (int)PhotoListColumn.Size,
-    Type = 1 << (int)PhotoListColumn.Type,
-    Metadata = Modified | Size | Type
-}
+internal enum PhotoListColumn { Name, Modified, Size, Type }
 
 internal readonly record struct PhotoListWidths(double Name, double Modified, double Size, double Type)
 {
@@ -24,87 +13,68 @@ internal readonly record struct PhotoListWidths(double Name, double Modified, do
         PhotoListColumn.Size => Size,
         _ => Type
     };
-
-    public PhotoListWidths With(PhotoListColumn column, double width) => column switch
-    {
-        PhotoListColumn.Name => this with { Name = width },
-        PhotoListColumn.Modified => this with { Modified = width },
-        PhotoListColumn.Size => this with { Size = width },
-        _ => this with { Type = width }
-    };
 }
 
-/// <summary>Adapts FKFinder's default fitting and explicit column widths to the photo list.</summary>
-public sealed record PhotoListColumnLayout(
-    double? Name = null, double? Modified = null, double? Size = null, double? Type = null,
-    PhotoListColumnMask? Hidden = null)
+/// <summary>Preferred widths for the adjustable columns. The last visible column fills the viewport.</summary>
+public sealed record PhotoListColumnLayout(double? Name = null, double? Modified = null, double? Size = null)
 {
     internal const double SelectionWidth = 30;
-    internal const double MenuWidth = 28;
     internal const double NameInset = 36;
     internal static readonly PhotoListColumn[] Columns = Enum.GetValues<PhotoListColumn>();
-    private static readonly PhotoListColumn[] ShrinkOrder = [PhotoListColumn.Name, PhotoListColumn.Type, PhotoListColumn.Size, PhotoListColumn.Modified];
-    private static readonly PhotoListWidths Defaults = new(420, 170, 110, 230);
     private static readonly PhotoListWidths Minimums = new(138, 116, 80, 104);
-    private static readonly PhotoListWidths Maximums = new(8192, 360, 300, 360);
 
-    public bool IsVisible(PhotoListColumn column, bool showMetadataByDefault = true) =>
-        (HiddenColumns(showMetadataByDefault) & Mask(column)) == 0;
-
-    public PhotoListColumnLayout SetVisible(PhotoListColumn column, bool visible, bool showMetadataByDefault = true)
-    {
-        var mask = Mask(column) & PhotoListColumnMask.Metadata;
-        var hidden = HiddenColumns(showMetadataByDefault);
-        return this with { Hidden = visible ? hidden & ~mask : hidden | mask };
-    }
-
-    public PhotoListColumnLayout Resize(PhotoListColumn column, double? width) => column switch
+    internal PhotoListColumnLayout Resize(PhotoListColumn column, double? width) => column switch
     {
         PhotoListColumn.Name => this with { Name = width },
         PhotoListColumn.Modified => this with { Modified = width },
         PhotoListColumn.Size => this with { Size = width },
-        _ => this with { Type = width }
+        _ => this
     };
 
-    public static double ClampWidth(PhotoListColumn column, double width) =>
-        double.IsFinite(width) ? Math.Clamp(width, Minimums[column], Maximums[column]) : Defaults[column];
-
-    internal PhotoListWidths Fit(double viewport, bool showMetadataByDefault)
+    internal static double ClampDragWidth(PhotoListColumn column, PhotoListWidths widths, double width)
     {
-        var hidden = HiddenColumns(showMetadataByDefault);
-        var available = Math.Max(0, viewport - SelectionWidth - MenuWidth);
-        var effective = Defaults;
-        foreach (var column in Columns)
-            if ((hidden & Mask(column)) != 0) effective = effective.With(column, 0);
-
-        var overflow = effective.Total - available;
-        if (overflow <= 0)
-            effective = effective with { Name = effective.Name - overflow };
-        else
-            foreach (var column in ShrinkOrder)
-            {
-                if (effective[column] == 0 || overflow <= 0) continue;
-                var reduction = Math.Min(overflow, effective[column] - Minimums[column]);
-                effective = effective.With(column, effective[column] - reduction);
-                overflow -= reduction;
-            }
-
-        // An explicit width overrides the fitted default so neighbouring widths stay stable during a drag.
-        foreach (var column in Columns)
-            if (effective[column] > 0 && ManualWidth(column) is { } width)
-                effective = effective.With(column, ClampWidth(column, width));
-        return effective;
+        // On narrow viewports the proportional minimums already fill the available width.
+        var minimum = Math.Min(widths[column], Minimums[column]);
+        var maximum = widths[column] + Math.Max(0, widths.Type - Minimums.Type);
+        return Math.Clamp(width, minimum, maximum);
     }
 
-    private PhotoListColumnMask HiddenColumns(bool showMetadataByDefault) =>
-        (Hidden ?? (showMetadataByDefault ? PhotoListColumnMask.None : PhotoListColumnMask.Metadata)) & PhotoListColumnMask.Metadata;
-
-    private double? ManualWidth(PhotoListColumn column) => column switch
+    internal PhotoListWidths Fit(double viewport, bool showMetadata)
     {
-        PhotoListColumn.Name => Name, PhotoListColumn.Modified => Modified, PhotoListColumn.Size => Size, _ => Type
-    };
+        var available = Math.Max(0, viewport - SelectionWidth);
+        if (!showMetadata) return new(available, 0, 0, 0);
 
-    private static PhotoListColumnMask Mask(PhotoListColumn column) => (PhotoListColumnMask)(1 << (int)column);
+        if (available <= Minimums.Total)
+        {
+            var scale = available / Minimums.Total;
+            return new(Minimums.Name * scale, Minimums.Modified * scale, Minimums.Size * scale, Minimums.Type * scale);
+        }
+
+        const double defaultModified = 170;
+        const double defaultSize = 110;
+        const double defaultType = 230;
+        var defaultName = Math.Max(Minimums.Name, available - defaultModified - defaultSize - defaultType);
+        var name = PreferredWidth(Name, defaultName, Minimums.Name);
+        var modified = PreferredWidth(Modified, defaultModified, Minimums.Modified);
+        var size = PreferredWidth(Size, defaultSize, Minimums.Size);
+
+        // Old saved widths and window resizes must fit before the last column takes the remainder.
+        var overflow = Math.Max(0, name + modified + size + Minimums.Type - available);
+        Shrink(ref name, Minimums.Name, ref overflow);
+        Shrink(ref size, Minimums.Size, ref overflow);
+        Shrink(ref modified, Minimums.Modified, ref overflow);
+        return new(name, modified, size, Math.Max(0, available - name - modified - size));
+
+        double PreferredWidth(double? width, double fallback, double minimum) =>
+            width is { } saved && double.IsFinite(saved) ? Math.Clamp(saved, minimum, available) : fallback;
+
+        static void Shrink(ref double width, double minimum, ref double overflow)
+        {
+            var reduction = Math.Min(overflow, width - minimum);
+            width -= reduction;
+            overflow -= reduction;
+        }
+    }
 }
 
-public sealed record PhotoListColumnPreferences(PhotoListColumnLayout? Layout = null, PhotoListColumnFilters? Filters = null, PhotoListOptions? Ordering = null);
+public sealed record PhotoListColumnPreferences(PhotoListColumnLayout? Layout = null, PhotoListOptions? Ordering = null);

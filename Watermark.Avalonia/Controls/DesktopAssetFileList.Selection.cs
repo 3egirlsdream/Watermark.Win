@@ -28,7 +28,7 @@ internal sealed partial class DesktopAssetFileList
             if (BoxSelected is null || items.Count == 0 || e.Pointer.Type != PointerType.Mouse ||
                 e.GetCurrentPoint(this).Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed ||
                 e.Source is Visual visual && visual.GetSelfAndVisualAncestors().OfType<CheckBox>().Any()) return;
-            selectionOrigin = e.GetPosition(this) + new Vector(horizontalOffset, offset);
+            selectionOrigin = e.GetPosition(this) + new Vector(0, offset);
             selectionPointer = e.Pointer;
         }, RoutingStrategies.Tunnel);
         AddHandler(PointerMovedEvent, (_, e) =>
@@ -42,7 +42,7 @@ internal sealed partial class DesktopAssetFileList
                 e.Pointer.Capture(this);
                 selectionLayer.IsVisible = true;
             }
-            Canvas.SetLeft(selectionBox, rect.X - horizontalOffset);
+            Canvas.SetLeft(selectionBox, rect.X);
             Canvas.SetTop(selectionBox, rect.Y - offset);
             selectionBox.Width = rect.Width;
             selectionBox.Height = rect.Height;
@@ -57,7 +57,7 @@ internal sealed partial class DesktopAssetFileList
                 var (first, end) = groups.Range(rect.Y, rect.Bottom);
                 var selected = new List<string>();
                 for (var index = first; index < end; index++)
-                    if (TileBounds(index).Translate(new Vector(horizontalOffset, offset)).Intersects(rect)) selected.Add(items[index].Id);
+                    if (groups.Bounds(index).Intersects(rect)) selected.Add(items[index].Id);
                 EndBoxSelection();
                 e.Handled = true;
                 BoxSelected?.Invoke(selected.ToArray());
@@ -70,7 +70,7 @@ internal sealed partial class DesktopAssetFileList
     private Rect SelectionRect(PointerEventArgs e)
     {
         var p = e.GetPosition(this);
-        var end = new Point(Math.Clamp(p.X, 0, viewport.Width) + horizontalOffset, Math.Clamp(p.Y, 0, viewport.Height) + offset);
+        var end = new Point(Math.Clamp(p.X, 0, viewport.Width), Math.Clamp(p.Y, 0, viewport.Height) + offset);
         // A horizontal or vertical sweep still intersects a row of photos.
         return new Rect(Math.Min(end.X, selectionOrigin.X), Math.Min(end.Y, selectionOrigin.Y),
             Math.Max(1, Math.Abs(end.X - selectionOrigin.X)), Math.Max(1, Math.Abs(end.Y - selectionOrigin.Y)));

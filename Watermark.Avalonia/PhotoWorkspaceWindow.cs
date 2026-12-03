@@ -1074,7 +1074,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
 
     private Task SetAllMediaSelectionAsync(bool selected)
     {
-        if (!ShowingGalleryFiles && !mediaPane.HasActiveFilters)
+        if (!ShowingGalleryFiles && mediaPane.Filter == PhotoFilter.All)
         {
             var state = host.Controller.State;
             return CanUseMediaCommands(state) ? host.Controller.SetAllMediaSelectionAsync(selected, state.SessionGeneration) : Task.CompletedTask;

@@ -2,59 +2,39 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
-using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
-using Avalonia.VisualTree;
 
 namespace Watermark.Avalonia.Controls;
 
-/// <summary>FKFinder-style file column controls sharing the virtual list's measured widths and scroll offset.</summary>
+/// <summary>FKFinder-style file column controls sharing the virtual list's measured widths.</summary>
 internal sealed class DesktopPhotoListHeader : Border
 {
     private const double HeaderHeight = 30;
     private readonly DesktopAssetFileList files;
     private readonly Grid cells = new() { Height = HeaderHeight - 1 };
-    private readonly Grid content;
     private readonly CheckBox selectAll = new()
     {
         Width = 22, Height = 22, MinWidth = 0, MinHeight = 0, Padding = default, FocusAdorner = null, IsThreeState = true,
         Template = DesktopAssetFileList.SelectionTemplate(), Classes = { "desktop-media-selection" },
         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
     };
-    private readonly Button columnMenu;
     private readonly Grid[] columnCells = new Grid[4];
+    private readonly Border[] resizeHandles = new Border[3];
     private readonly Button[] sortButtons = new Button[4];
-    private readonly Button[] filterButtons = new Button[4];
     private readonly ContentControl[] sortIcons = new ContentControl[4];
-    private readonly ContentControl[] filterIcons = new ContentControl[4];
-    private readonly Popup popup = new()
-    {
-        Placement = PlacementMode.BottomEdgeAlignedRight, IsLightDismissEnabled = true,
-        ShouldUseOverlayLayer = true, OverlayDismissEventPassThrough = true,
-        WindowManagerAddShadowHint = false
-    };
-    private readonly StackPanel popupBody = new() { Spacing = 4 };
-    private readonly StackPanel filterChoices = new();
-    private readonly StackPanel filterPanel = new() { Spacing = 4 };
-    private readonly TextBlock filterCount = Caption("");
-    private readonly Button clearFilter = HeaderButton(0, "清除");
-    private readonly TextBox nameQuery = new() { Watermark = "查找文件名" };
-    private PhotoListColumn? openFilter;
-    private bool updatingPopup;
     private bool? selectionState;
     private bool syncingSelection;
     private PhotoListWidths appliedWidths;
     private ResizeGesture? resizing;
 
     private sealed record ResizeGesture(PhotoListColumn Column, Border Handle, IPointer Pointer,
-        double StartX, double StartWidth, PhotoListColumnLayout Original);
+        double StartX, PhotoListWidths StartWidths, PhotoListColumnLayout Original);
 
     internal event Action<PhotoSort>? SortRequested;
     internal event Action<bool>? SelectionRequested;
     internal event Action<PhotoListColumnLayout>? LayoutCommitted;
-    internal event Action<PhotoListColumnFilters>? FiltersChanged;
 
     public DesktopPhotoListHeader(DesktopAssetFileList files)
     {
@@ -89,93 +69,64 @@ internal sealed class DesktopPhotoListHeader : Border
             Grid.SetColumn(sortIcon, 1);
             sortIcon.Margin = new Thickness(4, 0, 0, 0);
             sortIcon.Width = 16;
-            var sort = sortButtons[index] = HeaderButton(0, sortGrid);
-            sort.HorizontalContentAlignment = HorizontalAlignment.Left;
-            sort.Padding = new Thickness(column == PhotoListColumn.Name ? PhotoListColumnLayout.NameInset : 8, 0, 2, 0);
+            var sort = sortButtons[index] = new Button
+            {
+                Content = sortGrid, Height = 26, MinWidth = 0, MinHeight = 0, Classes = { "ghost" },
+                HorizontalContentAlignment = HorizontalAlignment.Left,
+                Padding = new Thickness(column == PhotoListColumn.Name ? PhotoListColumnLayout.NameInset : 8, 0, 2, 0),
+                VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Stretch
+            };
             sort.Click += (_, _) => SortRequested?.Invoke(Sort(column));
             AutomationProperties.SetAutomationId(sort, $"desktop-media-column-sort-{column}");
 
-            var filterIcon = filterIcons[index] = new ContentControl { Width = 12, Height = 12 };
-            var filter = filterButtons[index] = HeaderButton(20, filterIcon);
-            filter.Click += (_, _) => ShowFilter(column, filter);
-            AutomationProperties.SetAutomationId(filter, $"desktop-media-column-filter-{column}");
-            Grid.SetColumn(filter, 1);
-
-            var handle = CreateResizeHandle(column);
-            Grid.SetColumn(handle, 2);
             var cell = columnCells[index] = new Grid
             {
-                ColumnDefinitions = new("*,20,8"), ClipToBounds = true,
-                Children = { sort, filter, handle }
+                ColumnDefinitions = new("*,0"), ClipToBounds = true,
+                Children = { sort }
             };
+            if (column != PhotoListColumn.Type)
+            {
+                var handle = resizeHandles[index] = CreateResizeHandle(column);
+                Grid.SetColumn(handle, 1);
+                cell.Children.Add(handle);
+            }
             Grid.SetColumn(cell, index + 1);
             cells.Children.Add(cell);
         }
 
-        columnMenu = HeaderButton(PhotoListColumnLayout.MenuWidth, Icon("columns", 15, StudioTheme.InkMuted));
-        SetTip(columnMenu, "显示或隐藏文件列");
-        AutomationProperties.SetAutomationId(columnMenu, "desktop-media-column-menu");
-        columnMenu.Click += (_, _) => ShowColumns();
-        Grid.SetColumn(columnMenu, 1);
-        var visibleCells = new Canvas { ClipToBounds = true, Children = { cells } };
-        content = new Grid
-        {
-            ColumnDefinitions = new("*,28"), HorizontalAlignment = HorizontalAlignment.Left,
-            Margin = new Thickness(8, 0, 0, 0), Children = { visibleCells, columnMenu, popup }
-        };
-        Child = content;
+        cells.HorizontalAlignment = HorizontalAlignment.Left;
+        cells.Margin = new Thickness(8, 0, 0, 0);
+        Child = cells;
         files.ScrollInvalidated += (_, _) => SyncGeometry();
         SyncGeometry();
         UpdateSort();
-        UpdateFilters();
         UpdateSelection(0, 0);
-        nameQuery.TextChanged += (_, _) =>
-        {
-            if (!updatingPopup && openFilter == PhotoListColumn.Name)
-                FiltersChanged?.Invoke(files.ColumnFilters with { FileName = nameQuery.Text ?? "" });
-        };
-        clearFilter.Click += (_, _) =>
-        {
-            if (openFilter is { } column) FiltersChanged?.Invoke(files.ColumnFilters.Clear(column));
-        };
-        var done = HeaderButton(48, "完成");
-        done.Click += (_, _) => ClosePopup();
-        clearFilter.Width = 48;
-        var footer = new Grid { ColumnDefinitions = new("*,Auto,Auto"), Children = { filterCount, clearFilter, done } };
-        Grid.SetColumn(clearFilter, 1);
-        Grid.SetColumn(done, 2);
-        filterPanel.Children.Add(nameQuery);
-        filterPanel.Children.Add(new ScrollViewer
-        {
-            MaxHeight = 260, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = filterChoices
-        });
-        filterPanel.Children.Add(footer);
-        popup.Closed += (_, _) => { if (!popup.IsOpen) openFilter = null; };
     }
-
-    internal void ClosePopup() => popup.IsOpen = false;
 
     internal void ResetInteraction()
     {
         CancelResize();
-        ClosePopup();
         SyncGeometry();
     }
 
     private void SyncGeometry()
     {
-        content.Width = files.Viewport.Width;
-        Canvas.SetLeft(cells, -files.Offset.X);
+        cells.Width = files.Viewport.Width;
         var widths = files.EffectiveColumns;
         if (appliedWidths == widths) return;
         appliedWidths = widths;
-        cells.Width = PhotoListColumnLayout.SelectionWidth + widths.Total;
         foreach (var column in PhotoListColumnLayout.Columns)
         {
             var index = (int)column;
             cells.ColumnDefinitions[index + 1].Width = new GridLength(widths[column]);
-            columnCells[index].IsVisible = widths[column] > 0;
+            var cell = columnCells[index];
+            cell.IsVisible = widths[column] > 0;
+            if (column != PhotoListColumn.Type)
+            {
+                var adjustable = widths.Type > 0 && widths[column] >= 8;
+                resizeHandles[index].IsVisible = adjustable;
+                cell.ColumnDefinitions[1].Width = new GridLength(adjustable ? 8 : 0);
+            }
         }
     }
 
@@ -209,22 +160,6 @@ internal sealed class DesktopPhotoListHeader : Border
         }
     }
 
-    internal void UpdateFilters()
-    {
-        foreach (var column in PhotoListColumnLayout.Columns)
-        {
-            var index = (int)column;
-            var active = files.ColumnFilters.IsFiltered(column);
-            filterIcons[index].Content = Icon(active ? "funnel" : "caret-down", 12, active ? StudioTheme.Accent : StudioTheme.InkMuted);
-            SetTip(filterButtons[index], $"筛选{Label(column)}{(active ? " · 已启用" : "")}");
-        }
-    }
-
-    internal void RefreshFilterPopup()
-    {
-        if (popup.IsOpen && openFilter is { } open) RefreshFilterOptions(open);
-    }
-
     private Border CreateResizeHandle(PhotoListColumn column)
     {
         var handle = new Border
@@ -248,7 +183,7 @@ internal sealed class DesktopPhotoListHeader : Border
             }
             else
             {
-                resizing = new(column, handle, e.Pointer, e.GetPosition(this).X, files.EffectiveColumns[column], files.ColumnLayout);
+                resizing = new(column, handle, e.Pointer, e.GetPosition(this).X, files.EffectiveColumns, files.ColumnLayout);
                 e.Pointer.Capture(handle);
             }
             e.Handled = true;
@@ -276,8 +211,9 @@ internal sealed class DesktopPhotoListHeader : Border
     private void PreviewResize(ResizeGesture drag, double x)
     {
         var delta = x - drag.StartX;
-        files.SetColumnLayout(Math.Abs(delta) < 1 ? drag.Original :
-            drag.Original.Resize(drag.Column, PhotoListColumnLayout.ClampWidth(drag.Column, drag.StartWidth + delta)));
+        var startWidth = drag.StartWidths[drag.Column];
+        var width = PhotoListColumnLayout.ClampDragWidth(drag.Column, drag.StartWidths, startWidth + delta);
+        files.SetColumnLayout(Math.Abs(width - startWidth) < 1 ? drag.Original : drag.Original.Resize(drag.Column, width));
     }
 
     private void CancelResize()
@@ -294,121 +230,6 @@ internal sealed class DesktopPhotoListHeader : Border
         files.SetColumnLayout(layout);
         LayoutCommitted?.Invoke(layout);
     }
-
-    private void ShowColumns()
-    {
-        if (ToggleClosed(columnMenu)) return;
-        PreparePopup("列表列");
-        foreach (var column in PhotoListColumnLayout.Columns.Skip(1))
-        {
-            var check = new CheckBox { Content = Label(column), IsChecked = files.ColumnLayout.IsVisible(column, files.ShowFileColumns) };
-            AutomationProperties.SetAutomationId(check, $"desktop-media-column-visible-{column}");
-            check.IsCheckedChanged += (_, _) => Commit(files.ColumnLayout.SetVisible(column, check.IsChecked == true, files.ShowFileColumns));
-            popupBody.Children.Add(check);
-        }
-        var reset = HeaderButton(0, "恢复默认列布局");
-        reset.Click += (_, _) => { ClosePopup(); Commit(new()); };
-        popupBody.Children.Add(reset);
-        if (files.ColumnFilters.IsActive) popupBody.Children.Add(ClearFiltersButton());
-        OpenPopup(columnMenu);
-    }
-
-    internal Button ClearFiltersButton()
-    {
-        var clear = HeaderButton(0, "清除列筛选");
-        clear.Click += (_, _) => { ClosePopup(); FiltersChanged?.Invoke(new()); };
-        return clear;
-    }
-
-    private void ShowFilter(PhotoListColumn column, Button anchor)
-    {
-        if (ToggleClosed(anchor)) return;
-        PreparePopup($"筛选{Label(column)}");
-        openFilter = column;
-        nameQuery.IsVisible = column == PhotoListColumn.Name;
-        popupBody.Children.Add(filterPanel);
-        RefreshFilterOptions(column);
-        OpenPopup(anchor);
-    }
-
-    private void RefreshFilterOptions(PhotoListColumn column)
-    {
-        var filters = files.ColumnFilters;
-        var options = filters.Options(files.SourceRows, files.Filter, column);
-        updatingPopup = true;
-        try
-        {
-            if (column == PhotoListColumn.Name && nameQuery.Text != filters.FileName) nameQuery.Text = filters.FileName;
-            if (!filterChoices.Children.OfType<CheckBox>().Select(check => (string)check.Tag!)
-                .SequenceEqual(options.Select(option => option.Key)))
-            {
-                filterChoices.Children.Clear();
-                foreach (var (key, _) in options)
-                {
-                    var check = new CheckBox { Tag = key, MinHeight = 25, Padding = new Thickness(4, 0) };
-                    check.IsCheckedChanged += (_, _) =>
-                    {
-                        if (!updatingPopup) FiltersChanged?.Invoke(files.ColumnFilters.Set(column, key, check.IsChecked == true));
-                    };
-                    filterChoices.Children.Add(check);
-                }
-            }
-            var selected = filters.Selection(column);
-            for (var index = 0; index < options.Length; index++)
-            {
-                var (key, count) = options[index];
-                var check = (CheckBox)filterChoices.Children[index];
-                check.Content = $"{key}  ({count:N0})";
-                check.IsChecked = selected.Contains(key);
-            }
-            clearFilter.IsEnabled = filters.IsFiltered(column);
-            filterCount.Text = $"显示 {files.VisibleRows.Count:N0} 项";
-        }
-        finally { updatingPopup = false; }
-    }
-
-    private bool ToggleClosed(Button anchor)
-    {
-        var same = popup.IsOpen && popup.PlacementTarget == anchor;
-        ClosePopup();
-        return same;
-    }
-
-    private void PreparePopup(string title)
-    {
-        popupBody.Children.Clear();
-        filterChoices.Children.Clear();
-        popupBody.Children.Add(Caption(title));
-    }
-
-    private void OpenPopup(Button anchor)
-    {
-        if (popup.Child is null)
-        {
-            var surface = new Border { Classes = { "context-submenu-surface" }, Width = 244, Padding = new Thickness(8), Child = popupBody };
-            surface.KeyDown += (_, e) =>
-            {
-                if (e.Key != Key.Escape) return;
-                var target = popup.PlacementTarget;
-                ClosePopup();
-                target?.Focus();
-                e.Handled = true;
-            };
-            popup.Child = surface;
-        }
-        popup.PlacementTarget = anchor;
-        popup.OverlayInputPassThroughElement = anchor;
-        popup.IsOpen = true;
-        if (openFilter == PhotoListColumn.Name) nameQuery.Focus();
-        else popupBody.GetVisualDescendants().OfType<CheckBox>().FirstOrDefault()?.Focus();
-    }
-
-    private static Button HeaderButton(double width, object content) => new()
-    {
-        Content = content, Width = width > 0 ? width : double.NaN, Height = 26, MinWidth = 0, MinHeight = 0,
-        Padding = default, Classes = { "ghost" },
-        VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Stretch
-    };
 
     private static TextBlock Caption(string text) => new()
     {

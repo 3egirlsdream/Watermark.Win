@@ -2,6 +2,7 @@ using System.Text.Json;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
@@ -22,7 +23,7 @@ public sealed class DesktopPhotoListHeaderTests
     ];
 
     [AvaloniaFact]
-    public void SortingAndColumnFiltersComposeWithTheVisibleSelectionCheckbox()
+    public void SortingAndSelectAllRemainAvailableOnTheSimplifiedHeader()
     {
         var strip = new DesktopMediaStrip { ShowGalleryColumns = true, IsListView = true };
         var checks = new HashSet<string> { "a", "c" };
@@ -56,26 +57,25 @@ public sealed class DesktopPhotoListHeaderTests
             Click(window, Find<Button>(strip, "desktop-media-column-sort-Type"));
             Assert.Equal(PhotoSort.Type, strip.Options.Sort);
             Assert.Equal(["b", "c", "a"], strip.VisibleRows.Select(row => row.Id));
-            Click(window, Find<Button>(strip, "desktop-media-column-filter-Type"));
-            var jpg = window.GetVisualDescendants().OfType<CheckBox>()
-                .Single(check => check.Content is string label && label.StartsWith("JPG", StringComparison.Ordinal));
-            Click(window, jpg);
-            Assert.Equal(["b", "c"], strip.VisibleRows.Select(row => row.Id));
+            var header = Find<Border>(strip, "desktop-media-column-header");
+            var controls = header.GetVisualDescendants().Select(AutomationProperties.GetAutomationId).ToArray();
+            Assert.DoesNotContain(controls, id => id?.StartsWith("desktop-media-column-filter-", StringComparison.Ordinal) == true);
+            Assert.DoesNotContain("desktop-media-column-menu", controls);
+            Assert.DoesNotContain("desktop-media-column-resize-Type", controls);
             Assert.Null(box.IsChecked);
-            window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
             Click(window, box);
             Assert.True(box.IsChecked);
             Assert.Equal(3, checks.Count);
             Click(window, box);
             Assert.False(box.IsChecked);
-            Assert.Equal("a", Assert.Single(checks));
+            Assert.Empty(checks);
             Assert.Equal(36, Find<Control>(strip, "desktop-media-tile").Bounds.Height);
         }
         finally { window.Close(); }
     }
 
     [AvaloniaFact]
-    public async Task ResizingAndHorizontalScrollKeepHeaderAndRowsAligned()
+    public async Task DraggingFitsTheLastColumnAndKeepsHeaderAndRowsAligned()
     {
         var strip = new DesktopMediaStrip { ShowGalleryColumns = true, IsListView = true };
         strip.PresentGallery(Rows, null, (_, _) => Task.FromResult<NativePreviewBitmapCache.Lease?>(null), _ => false, new HashSet<string>());
@@ -87,64 +87,87 @@ public sealed class DesktopPhotoListHeaderTests
         {
             var grip = Find<Border>(strip, "desktop-media-column-resize-Name");
             var modified = Find<Button>(strip, "desktop-media-column-sort-Modified");
+            var type = Find<Button>(strip, "desktop-media-column-sort-Type");
             var rowColumns = Find<Control>(strip, "desktop-media-file-metadata");
             double Left(Control control) => control.TranslatePoint(default, window)!.Value.X;
+            double Right(Control control) => Left(control) + control.Bounds.Width;
+            void AssertFitsViewport()
+            {
+                Assert.Equal(Left(modified), Left(rowColumns), 0.5);
+                Assert.Equal(Right(type), Right(rowColumns), 0.5);
+                Assert.Equal(strip.Scroller.Viewport.Width, strip.Scroller.Extent.Width, 0.5);
+                Assert.DoesNotContain(strip.Scroller.GetVisualDescendants().OfType<ScrollBar>(),
+                    bar => bar.Orientation == global::Avalonia.Layout.Orientation.Horizontal && bar.IsEffectivelyVisible);
+            }
+
             var x = Left(modified);
+            var typeWidth = type.Bounds.Width;
             var headerCheck = Find<CheckBox>(strip, "desktop-media-column-select-all");
             var rowCheck = Find<CheckBox>(strip, "desktop-media-check");
             Assert.Equal(Left(rowCheck), Left(headerCheck), 0.5);
-            Assert.Equal(x, Left(rowColumns), 0.5);
+            AssertFitsViewport();
+
             var start = Center(grip, window);
             window.MouseDown(start, MouseButton.Left);
-            var end = start + new Vector(105, 0);
-            window.MouseMove(end, RawInputModifiers.LeftMouseButton);
+            window.MouseMove(start + new Vector(105, 0), RawInputModifiers.LeftMouseButton);
             window.UpdateLayout();
             Assert.Null(committed);
             Assert.Equal(x + 105, Left(modified), 0.5);
+            Assert.Equal(typeWidth - 105, type.Bounds.Width, 0.5);
+            AssertFitsViewport();
+
+            var end = start + new Vector(320, 0);
+            window.MouseMove(end, RawInputModifiers.LeftMouseButton);
             window.MouseUp(end, MouseButton.Left);
             window.UpdateLayout();
             Assert.NotNull(committed?.Name);
-            Assert.Equal(Left(modified), Left(rowColumns), 0.5);
+            Assert.InRange(Left(modified) - x, 105, 150);
+            AssertFitsViewport();
 
-            strip.Scroller.Offset = new Vector(72, 0);
-            window.UpdateLayout();
-            Assert.Equal(x + 33, Left(modified), 0.5);
-            Assert.Equal(Left(modified), Left(rowColumns), 0.5);
-
-            strip.Scroller.Offset = default;
-            window.UpdateLayout();
             await Task.Delay(600);
             Click(window, grip);
             Click(window, grip);
             Assert.Null(committed?.Name);
+            Assert.Equal(typeWidth, type.Bounds.Width, 0.5);
 
-            Click(window, Find<Button>(strip, "desktop-media-column-menu"));
-            var modifiedVisibility = Find<CheckBox>(window, "desktop-media-column-visible-Modified");
-            Click(window, modifiedVisibility);
-            Assert.False(committed!.IsVisible(PhotoListColumn.Modified));
-            Assert.False(modified.IsEffectivelyVisible);
+            window.Width = 390;
+            window.UpdateLayout();
+            await Task.Delay(20);
+            window.UpdateLayout();
+            Assert.True(type.IsEffectivelyVisible);
+            AssertFitsViewport();
+            strip.ShowGalleryColumns = false;
+            window.UpdateLayout();
+            Assert.False(grip.IsEffectivelyVisible);
+            Assert.False(type.IsEffectivelyVisible);
         }
         finally { window.Close(); }
     }
 
     [Fact]
-    public void ColumnSettingsRoundTripPerGalleryAndFacetsRetainOtherChoices()
+    public void LegacyColumnSettingsRestoreWidthsAndSortWithoutRestoringHiddenColumnsOrFilters()
     {
         const string scope = "Gallery:one";
-        var filters = new PhotoListColumnFilters().Set(PhotoListColumn.Name, "A–D", true)
-            .Set(PhotoListColumn.Type, "JPG", true);
-        var settings = new PhotoListColumnPreferences(
-            new PhotoListColumnLayout(Size: 125).SetVisible(PhotoListColumn.Modified, false), filters, new(PhotoSort.Type, true));
-        var state = PhotoBrowserState.Empty().WithListPreferences(scope, _ => settings);
-        var json = JsonSerializer.Serialize(state, PhotoBrowserJson.Default.PhotoBrowserState);
-        var restored = JsonSerializer.Deserialize(json, PhotoBrowserJson.Default.PhotoBrowserState)!.Normalize();
+        const string legacy = """
+            {
+              "GalleryLists": {
+                "Gallery:one": {
+                  "Layout": { "Name": 500, "Size": 125, "Type": 300, "Hidden": 2 },
+                  "Filters": { "FileName": "other", "Columns": { "Type": ["JPG"] } },
+                  "Ordering": { "Sort": 9, "Descending": true, "Seed": 1 }
+                }
+              }
+            }
+            """;
+        var restored = JsonSerializer.Deserialize(legacy, PhotoBrowserJson.Default.PhotoBrowserState)!.Normalize();
         var gallery = restored.ListPreferences(scope);
-        Assert.Equal(settings.Layout, gallery.Layout);
-        Assert.Equal(settings.Ordering, gallery.Ordering);
+        Assert.Equal(new PhotoListColumnLayout(Name: 500, Size: 125), gallery.Layout);
+        Assert.Equal(new PhotoListOptions(PhotoSort.Type, true), gallery.Ordering);
         Assert.Equal(new PhotoListColumnPreferences(), restored.ListPreferences("Gallery:two"));
-        Assert.Equal(["JPG"], gallery.Filters!.Selection(PhotoListColumn.Type));
-        Assert.Equal([("JPG", 2), ("PNG", 1)], gallery.Filters.Options(Rows, PhotoFilter.All, PhotoListColumn.Type));
-        Assert.Equal(["b", "c"], Rows.Where(row => gallery.Filters.Matches(row, DateTime.Today)).Select(row => row.Id));
+        var json = JsonSerializer.Serialize(restored, PhotoBrowserJson.Default.PhotoBrowserState);
+        Assert.DoesNotContain("\"Hidden\"", json);
+        Assert.DoesNotContain("\"Filters\"", json);
+        Assert.DoesNotContain("\"Type\"", json);
     }
 
     private static T Find<T>(Control root, string id) where T : Control => root.GetVisualDescendants()
