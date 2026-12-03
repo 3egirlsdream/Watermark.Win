@@ -1,8 +1,6 @@
 using Avalonia;
-using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Media;
-using Avalonia.Platform;
 using System.Security.Cryptography;
 using System.Diagnostics;
 using Watermark.Avalonia.Controls;
@@ -10,69 +8,32 @@ using Xunit;
 
 namespace Watermark.Avalonia.Tests;
 
-// The separate headless application uses the process-wide Avalonia dispatcher.
-[CollectionDefinition(nameof(WindowsUiFontTestCollection), DisableParallelization = true)]
-public sealed class WindowsUiFontTestCollection
+[CollectionDefinition(nameof(FontLifetimeTestCollection), DisableParallelization = true)]
+public sealed class FontLifetimeTestCollection
 {
 }
 
-[Collection(nameof(WindowsUiFontTestCollection))]
+[Collection(nameof(FontLifetimeTestCollection))]
 public sealed class NativeFontLifetimeTests
 {
     [Fact]
     public async Task EmbeddedWindowsMiSans_ReusesBundledFacesAcrossUiAliasesAndWeights()
     {
         if (!OperatingSystem.IsWindows()) return;
-        using var session = HeadlessUnitTestSession.StartNew(typeof(MiSansTestApp));
-        await session.Dispatch(() =>
+
+        using var measured = await NativeCssFontMetricsTests.Measure(400, "embedded-windows");
+        var sample = measured.RootElement;
+        Assert.Equal(WindowsUiFont.Name, sample.GetProperty("defaultFamily").GetString());
+        Assert.Equal(new[] { "MiSans-Bold.ttf", "MiSans-Medium.ttf", "MiSans-Regular.ttf", "MiSans-Semibold.ttf" },
+            sample.GetProperty("files").EnumerateArray().Select(file => file.GetString()));
+        Assert.Equal(new[] { 400, 500, 600, 700 },
+            sample.GetProperty("faces").EnumerateArray().Select(face => face.GetProperty("weight").GetInt32()));
+        Assert.All(sample.GetProperty("faces").EnumerateArray(), face =>
         {
-            var source = new Uri($"avares://{typeof(App).Assembly.GetName().Name}/Assets/WindowsFonts");
-            Assert.Equal(
-                new[] { "MiSans-Bold.ttf", "MiSans-Medium.ttf", "MiSans-Regular.ttf", "MiSans-Semibold.ttf" },
-                AssetLoader.GetAssets(source, null).Select(uri => Path.GetFileName(uri.AbsolutePath)).Order());
-
-            var manager = FontManager.Current;
-            Assert.Equal(WindowsUiFont.Family, manager.DefaultFontFamily);
-            var regular = Resolve(FontFamily.Default, FontWeight.Normal);
-            var medium = Resolve(FontFamily.Default, FontWeight.Medium);
-            var semibold = Resolve(FontFamily.Default, FontWeight.SemiBold);
-            var bold = Resolve(FontFamily.Default, FontWeight.Bold);
-            Assert.Equal(FontWeight.Normal, regular.Weight);
-            Assert.Equal(FontWeight.Medium, medium.Weight);
-            Assert.Equal(FontWeight.SemiBold, semibold.Weight);
-            Assert.Equal(FontWeight.Bold, bold.Weight);
-            Assert.All(new[] { regular, medium, semibold, bold }, face =>
-            {
-                Assert.Contains("MiSans", face.FamilyName);
-                Assert.True(face.TryGetGlyph('影', out _));
-            });
-
-            FontFamily legacy = new("MiSans, OPPO Sans, Segoe UI");
-            for (var i = 0; i < 128; i++)
-            {
-                Assert.Same(regular, Resolve(StudioTheme.UiFont, FontWeight.Normal));
-                Assert.Same(medium, Resolve(legacy, FontWeight.Medium));
-                Assert.Same(semibold, Resolve(StudioTheme.UiFont, (FontWeight)550));
-                var weighted = NativeCssFontWeight.SystemTypeface(legacy, (FontWeight)(650 + i));
-                Assert.Equal(WindowsUiFont.Family, weighted.FontFamily);
-                Assert.Same(bold, Resolve(weighted.FontFamily, weighted.Weight));
-            }
-
-            IGlyphTypeface Resolve(FontFamily font, FontWeight weight)
-            {
-                Assert.True(manager.TryGetGlyphTypeface(new Typeface(font, weight: weight), out var face));
-                return face;
-            }
-        }, CancellationToken.None);
-    }
-
-    public static class MiSansTestApp
-    {
-        public static AppBuilder BuildAvaloniaApp()
-        {
-            var builder = TestApp.BuildAvaloniaApp();
-            return OperatingSystem.IsWindows() ? WindowsUiFonts.Configure(builder) : builder;
-        }
+            Assert.Contains("MiSans", face.GetProperty("family").GetString());
+            Assert.True(face.GetProperty("hasCjkGlyph").GetBoolean());
+        });
+        Assert.True(sample.GetProperty("reusesFaces").GetBoolean());
     }
 
     [Fact]

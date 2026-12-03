@@ -122,10 +122,10 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         ownsBitmap = next is not null;
         SetNativePresentation(presentation);
         presentedEditorRevision = editorRevision;
-        // Keep older commits from moving the active gesture's selection. A frame
-        // for the current draft can update the artwork, selection and guides together.
+        // Retained desktop scenes keep their gesture frame until the transaction ends.
+        // On mobile, the current draft's frame updates the bitmap and selection together.
         if (!IsInteracting || panning || blankViewportDrag
-            || (editorRevision is { } revision && revision == Editor?.CurrentRevision))
+            || (MobileStyle && editorRevision is { } revision && revision == Editor?.CurrentRevision))
             SetFrame(result.Frame);
         previewLayout = null;
         FitInitialViewport(Bounds.Size);

@@ -17,7 +17,6 @@ using Xunit;
 using Color = Avalonia.Media.Color;
 
 namespace Watermark.Avalonia.Tests;
-[Collection(nameof(WindowsUiFontTestCollection))]
 public sealed class DesktopMultiInspectorTests
 {
     internal static WMWorkspaceState State(string name)
@@ -28,29 +27,37 @@ public sealed class DesktopMultiInspectorTests
         return new WMWorkspaceState{Media=media,Message="正在处理合成帧",MultiFrameTool=new(draft,new(WMImagingFeature.StarTrail,true,true,!name.StartsWith("unavailable"),long.MaxValue,long.MaxValue,name.StartsWith("unavailable")?"此设备暂不支持星点配准":null),name.StartsWith("busy"))};
     }
 
+    private static readonly (int Width, int[] LineEnds)[] HintWrapSamples =
+    [
+        (340, [28, 49]), (335, [26, 49]), (336, [26, 49]), (290, [22, 46, 49]),
+        (260, [20, 37, 49]), (310, [25, 49]), (350, [29, 49]), (540, [49]), (340, [28, 49])
+    ];
+
     [Fact]
-    public async Task MultiInspector_HintKeepsQuotesWithTheirTextAndAllLinesVisibleDuringResize()
+    public async Task MultiInspector_BundledFontMatchesTheOriginalHintLineBreaks()
     {
-        using var session = HeadlessUnitTestSession.StartNew(typeof(NativeFontLifetimeTests.MiSansTestApp));
-        await session.Dispatch(VerifyHintWrapping, CancellationToken.None);
+        if (!OperatingSystem.IsWindows()) return;
+
+        // Chromium with the bundled MiSans Regular face at 12 DIP.
+        var widths = HintWrapSamples.Select(sample => sample.Width.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        using var measured = await NativeCssFontMetricsTests.Measure(400, "multi-hint", widths.ToArray());
+        var rows = measured.RootElement.EnumerateArray().ToArray();
+        Assert.Equal(HintWrapSamples.Length, rows.Length);
+        for (var index = 0; index < rows.Length; index++)
+            Assert.Equal(HintWrapSamples[index].LineEnds, rows[index].EnumerateArray().Select(end => end.GetInt32()));
     }
 
-    private static void VerifyHintWrapping()
+    [AvaloniaFact]
+    public void MultiInspector_HintKeepsQuotesWithTheirTextAndAllLinesVisibleDuringResize()
     {
         const string original = "可直接应用，或先用 1600px 代理预览；“应用合成”始终重新生成全分辨率 16-bit 母版。";
-        // Chromium with the bundled MiSans Regular face at 12 DIP.
-        var cases = new (int Width, int[] LineEnds)[]
-        {
-            (340, [28, 49]), (335, [26, 49]), (336, [26, 49]), (290, [22, 46, 49]),
-            (260, [20, 37, 49]), (310, [25, 49]), (350, [29, 49]), (540, [49]), (340, [28, 49])
-        };
         var view = new MultiFrameControls();
         view.Present(State("many"));
-        var window = new Window { Content = view, Width = cases[0].Width, Height = 480 };
+        var window = new Window { Content = view, Width = HintWrapSamples[0].Width, Height = 480 };
         window.Show();
         try
         {
-            foreach (var (width, lineEnds) in cases)
+            foreach (var (width, _) in HintWrapSamples)
             {
                 window.Width = width;
                 Dispatcher.UIThread.RunJobs();
@@ -71,15 +78,6 @@ public sealed class DesktopMultiInspectorTests
                     Assert.False(text.EndsWith('“'));
                 });
                 Assert.All(lines, line => Assert.Equal(17.4, line.Height, 3));
-                if (OperatingSystem.IsWindows())
-                {
-                    Assert.Equal(lineEnds.Length, textLines.Length);
-                    for (var index = 0; index < lineEnds.Length; index++)
-                    {
-                        var start = index == 0 ? 0 : lineEnds[index - 1];
-                        Assert.Equal(original[start..lineEnds[index]], textLines[index]);
-                    }
-                }
                 Assert.Equal(lines.Count * hint.LineHeight, hint.Bounds.Height, 3);
             }
         }

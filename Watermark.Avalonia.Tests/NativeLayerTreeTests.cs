@@ -21,7 +21,6 @@ using Color = Avalonia.Media.Color;
 
 namespace Watermark.Avalonia.Tests;
 
-[Collection(nameof(WindowsUiFontTestCollection))]
 public sealed class NativeLayerTreeTests
 {
     [AvaloniaFact]
@@ -215,25 +214,40 @@ public sealed class NativeLayerTreeTests
         finally { await Close(window); }
     }
 
-    // Chromium with the bundled MiSans Regular face at 12 DIP and CSS tab-size: 4.
-    [Theory]
-    [InlineData("0\t123456789", 17.1875, 77.421875)]
-    [InlineData("012\t34567\t89", 34.375, 100.515625)]
-    [InlineData("宽度\t包含\t两处制表符", 34.375, 128.75)]
-    public async Task WindowsLayerRenameUsesTheOriginalTabStopsWithoutChangingTheName(string name, double firstTabStop, double width)
+    private static readonly (string Name, double FirstTabStop, double Width)[] TabSamples =
+    [
+        ("0\t123456789", 17.1875, 77.421875),
+        ("012\t34567\t89", 34.375, 100.515625),
+        ("宽度\t包含\t两处制表符", 34.375, 128.75)
+    ];
+
+    [Fact]
+    public async Task WindowsLayerRename_BundledFontMatchesTheOriginalTabStops()
     {
         if (!OperatingSystem.IsWindows()) return;
 
-        using var session = HeadlessUnitTestSession.StartNew(typeof(NativeFontLifetimeTests.MiSansTestApp));
-        await session.Dispatch(async () =>
+        // Chromium with the bundled MiSans Regular face at 12 DIP and CSS tab-size: 4.
+        using var measured = await NativeCssFontMetricsTests.Measure(400, "layer-tabs", TabSamples.Select(sample => sample.Name).ToArray());
+        var samples = measured.RootElement.EnumerateArray().ToArray();
+        Assert.Equal(TabSamples.Length, samples.Length);
+        for (var index = 0; index < samples.Length; index++)
         {
-            await VerifyTabStopsAsync(name, firstTabStop, width);
-            return true;
-        }, CancellationToken.None);
+            var sample = samples[index];
+            var expected = TabSamples[index];
+            Assert.Equal(expected.Name, sample.GetProperty("name").GetString());
+            Assert.InRange(Math.Abs(sample.GetProperty("firstTabStop").GetDouble() - expected.FirstTabStop), 0, .02);
+            Assert.InRange(Math.Abs(sample.GetProperty("width").GetDouble() - expected.Width), 0, .02);
+        }
     }
 
-    private static async Task VerifyTabStopsAsync(string name, double firstTabStop, double width)
+    public static IEnumerable<object[]> LayerNamesWithTabs => TabSamples.Select(sample => new object[] { sample.Name });
+
+    [AvaloniaTheory]
+    [MemberData(nameof(LayerNamesWithTabs))]
+    public async Task WindowsLayerRename_KeepsTabCaretSelectionAndTheOriginalName(string name)
     {
+        if (!OperatingSystem.IsWindows()) return;
+
         var document = BrowserLayerDocument();
         WMControlTree.Find(document, "LAST")!.Name = name;
         var window = CreateLegacyWindow(document);
@@ -247,10 +261,9 @@ public sealed class NativeLayerTreeTests
             tree.BeginRename("LAST");
             DrainLayout(window);
             var input = Row(tree, "LAST").GetVisualDescendants().OfType<TextBox>().Single();
-            var presenter = input.GetVisualDescendants().OfType<TextPresenter>().Single();
+            var presenter = input.GetVisualDescendants().OfType<LayerRenameTextPresenter>().Single();
             Assert.Equal(name.Length, input.CaretIndex);
             Assert.Equal(name, input.Text);
-            Assert.InRange(Math.Abs(presenter.TextLayout.WidthIncludingTrailingWhitespace - width), 0, .02);
 
             window.KeyPressQwerty(PhysicalKey.Home, RawInputModifiers.None);
             var tabIndex = name.IndexOf('\t');
@@ -259,7 +272,8 @@ public sealed class NativeLayerTreeTests
                 window.KeyPressQwerty(PhysicalKey.ArrowRight, RawInputModifiers.None);
                 Assert.Equal(index, input.CaretIndex);
             }
-            Assert.InRange(Math.Abs(presenter.TextLayout.HitTestTextPosition(input.CaretIndex).X - firstTabStop), 0, .02);
+            Assert.True(presenter.TextLayout.HitTestTextPosition(input.CaretIndex).X
+                > presenter.TextLayout.HitTestTextPosition(input.CaretIndex - 1).X);
             window.KeyPressQwerty(PhysicalKey.ArrowLeft, RawInputModifiers.Shift);
             Assert.Equal("\t", input.SelectedText);
 

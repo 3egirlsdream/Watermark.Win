@@ -48,13 +48,14 @@ public sealed class NativeCssFontMetricsTests
         Assert.Equal(expected.GetProperty("rasterHash").GetString(), actual.GetProperty("rasterHash").GetString());
     }
 
-    internal static async Task<JsonDocument> Measure(int weight, string? scenario = null)
+    internal static async Task<JsonDocument> Measure(int weight, string? scenario = null, params string[] arguments)
     {
         var directory = Path.Combine(AppContext.BaseDirectory, "font-metrics-probe");
         var start = new ProcessStartInfo("dotnet") { WorkingDirectory = directory, UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
         start.ArgumentList.Add(Path.Combine(directory, "Watermark.FontMetrics.Probe.dll"));
         start.ArgumentList.Add(weight.ToString());
         if (scenario is not null) start.ArgumentList.Add(scenario);
+        foreach (var argument in arguments) start.ArgumentList.Add(argument);
         using var process = Process.Start(start)!;
         var stdout = process.StandardOutput.ReadToEndAsync();
         var stderr = process.StandardError.ReadToEndAsync();

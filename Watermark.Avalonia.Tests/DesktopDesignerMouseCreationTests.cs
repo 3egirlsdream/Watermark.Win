@@ -70,8 +70,12 @@ public sealed class DesktopDesignerMouseCreationTests
 
                 // Add an EXIF text layer bound to Model
                 ui.ClickToolbarButton("添加文字");
+                await ui.WaitUntilAsync(() => ui.SelectedId is { } id && WMControlTree.Find(ui.Editor.Draft, id) is WMText);
                 await ui.WaitForRenderIdleAsync();
                 var textId = ui.SelectedId!;
+                NativeDesignerTestAccess.OpenFullProperties(window);
+                await ui.WaitUntilAsync(() => ui.Inspector.GetVisualDescendants().OfType<Button>()
+                    .Any(button => button.IsEffectivelyVisible && AutomationProperties.GetName(button) == "编辑文字内容"));
                 ui.EditTextContentViaDialog(dialog =>
                 {
                     dialog.DeleteAllExistingSegments();

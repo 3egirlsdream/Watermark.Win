@@ -13,6 +13,12 @@ using Watermark.Razor.Workspace;
 using Watermark.Shared.Models;
 
 // A fresh FontManager per process makes cache-order regressions observable.
+if (args is [_, "embedded-windows" or "layer-tabs" or "multi-hint", ..])
+{
+    WindowsUiProbe.Run(args[1], args[2..]);
+    return;
+}
+
 var cropMode = args.Skip(1).Contains("crop");
 var builder = AppBuilder.Configure<ProbeApp>()
     .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
