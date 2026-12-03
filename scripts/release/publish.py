@@ -1,8 +1,8 @@
 """Upload sideload assets with file-scoped backend grants and upsert both update channels."""
+import argparse
 import base64
 import json
 import os
-import sys
 import time
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -45,18 +45,25 @@ def matches(record, payload):
     return all(record.get(key.upper()) == value for key, value in payload.items())
 
 
-def object_keys(version):
-    numbers(version)
-    win_zip = f"releases/windows/Litograph-Windows-{version}.zip"
-    return {
-        ("windows", "archive"): win_zip,
-        ("windows", "checksum"): win_zip + ".sha256",
-        ("windows", "installer"): f"releases/windows/{version}/Watermark.Win.Update.exe",
-        ("macos", "archive"): f"releases/macos/Litograph-{version}.zip",
-        ("macos", "installer"): f"releases/macos/Litograph-{version}.pkg",
-        ("macos", "website"): "Litograph.pkg",
-        ("windows", "website"): "Watermark.Win.Update.exe",
-    }
+def object_keys(version, installer_version=None):
+    keys = {}
+    if version:
+        numbers(version)
+        win_zip = f"releases/windows/Litograph-Windows-{version}.zip"
+        keys.update({
+            ("windows", "archive"): win_zip,
+            ("windows", "checksum"): win_zip + ".sha256",
+            ("macos", "archive"): f"releases/macos/Litograph-{version}.zip",
+            ("macos", "installer"): f"releases/macos/Litograph-{version}.pkg",
+            ("macos", "website"): "Litograph.pkg",
+        })
+    if installer_version:
+        numbers(installer_version)
+        keys.update({
+            ("windows", "installer"): f"releases/windows/{installer_version}/Watermark.Win.Update.exe",
+            ("windows", "website"): "Watermark.Win.Update.exe",
+        })
+    return keys
 
 
 def upload_grant(platform, artifact, version, size, key):
@@ -115,28 +122,34 @@ def upload(platform, artifact, version, key, path, expected):
     return grant["downloadUrl"]
 
 
-def publish(version, directory):
-    keys = object_keys(version)
-    memo = release_notes(version)
-    channels = {"windows": "WatermarkV3", "macos": "WatermarkMac"}
+def publish(version, directory, installer_version=None):
+    keys = object_keys(version, installer_version)
+    if not keys:
+        raise ValueError("Select an app or Windows installer version to publish")
+    memo = release_notes(version) if version else ""
+    channels = {"windows": "WatermarkV3", "macos": "WatermarkMac"} if version else {}
     for client in channels.values():
         latest(client, version)
 
     paths = {asset: directory / Path(key).name for asset, key in keys.items() if asset[1] != "website"}
     if not all(path.is_file() and path.stat().st_size > 0 for path in paths.values()):
-        raise FileNotFoundError(f"Expected all sideload artifacts for {version}")
+        raise FileNotFoundError("Expected every selected sideload artifact")
     hashes = {asset: qiniu.etag(str(path)) for asset, path in paths.items()}
     urls = {}
 
     def publish_file(platform, artifact):
         asset = (platform, artifact)
         source = (platform, "installer") if artifact == "website" else asset
-        urls[asset] = upload(platform, artifact, version, keys[asset], paths[source], hashes[source])
+        file_version = installer_version if source == ("windows", "installer") else version
+        urls[asset] = upload(platform, artifact, file_version, keys[asset], paths[source], hashes[source])
 
     for platform, artifact in paths:
         publish_file(platform, artifact)
-    # Old Catalyst clients open the website's fixed PKG link.
-    publish_file("macos", "website")
+    # Make the download links available before announcing the app. The Windows
+    # bootstrapper can also install the app currently advertised by the feed.
+    for platform in ("macos", "windows"):
+        if (platform, "website") in keys:
+            publish_file(platform, "website")
 
     for platform, client in channels.items():
         record = dict(Client=client, Version=version, Path=urls[platform, "archive"], Memo=memo)
@@ -146,19 +159,28 @@ def publish(version, directory):
                 raise RuntimeError(f"Backend did not save the complete {client} release")
         if not matches(latest(client, version), record):
             raise RuntimeError(f"GetVersion readback failed for {client}")
-    # Promote the website bootstrapper after its initial ZIP is discoverable.
-    publish_file("windows", "website")
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
-        print(f"## Litograph {version}\n", file=summary)
+        if version:
+            print(f"## Litograph {version}\n", file=summary)
+        if installer_version:
+            print(f"## Windows installer {installer_version}\n", file=summary)
         for (platform, artifact), url in urls.items():
             print(f"- {platform} {artifact} — {url}", file=summary)
         print(f"\n{memo}", file=summary)
 
 
 if __name__ == "__main__":
-    if sys.argv[1] == "--check-grants":
-        for (platform, artifact), key in object_keys(sys.argv[2]).items():
-            upload_grant(platform, artifact, sys.argv[2], 1, key)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--app-version")
+    parser.add_argument("--installer-version")
+    parser.add_argument("--check-grants", action="store_true")
+    parser.add_argument("directory", nargs="?", type=Path, default=Path("packages"))
+    args = parser.parse_args()
+    if args.check_grants:
+        for (platform, artifact), key in object_keys(args.app_version, args.installer_version).items():
+            file_version = (args.installer_version if platform == "windows" and artifact in ("installer", "website")
+                            else args.app_version)
+            upload_grant(platform, artifact, file_version, 1, key)
             print(f"Verified backend grant for {key}")
     else:
-        publish(sys.argv[1], Path(sys.argv[2]))
+        publish(args.app_version, args.directory, args.installer_version)

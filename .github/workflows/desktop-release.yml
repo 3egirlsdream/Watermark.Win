@@ -2,12 +2,19 @@ name: Publish desktop sideload packages
 
 on:
   workflow_dispatch:
+    inputs:
+      mode:
+        description: Desktop release scope on master
+        type: choice
+        options: [validate, app, installer, full]
+        default: validate
   push:
     branches: [master]
     paths:
       - Watermark.Avalonia/DesktopVersion.props
       - .github/workflows/desktop-release.yml
-      - scripts/release/publish.py
+      - scripts/release/**
+      - scripts/New-AvaloniaWindowsUpdateArchive.ps1
 
 permissions:
   contents: read
@@ -16,8 +23,12 @@ jobs:
   version:
     runs-on: ubuntu-latest
     outputs:
-      release: ${{ steps.detect.outputs.release }}
       version: ${{ steps.detect.outputs.version }}
+      installer_version: ${{ steps.detect.outputs.installer_version }}
+      app: ${{ steps.detect.outputs.app }}
+      installer: ${{ steps.detect.outputs.installer }}
+      publish_app: ${{ steps.detect.outputs.publish_app }}
+      publish_installer: ${{ steps.detect.outputs.publish_installer }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -25,11 +36,12 @@ jobs:
       - id: detect
         env:
           BEFORE: ${{ github.event.before || github.sha }}
-        run: python3 scripts/release/version.py "$BEFORE"
+          MODE: ${{ inputs.mode || 'push' }}
+        run: python3 scripts/release/version.py "$BEFORE" "$MODE"
 
   check-upload-contract:
     needs: version
-    if: github.event_name == 'push' && needs.version.outputs.release == 'false'
+    if: github.event_name == 'push' && needs.version.outputs.app == 'false' && needs.version.outputs.installer == 'false'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -46,11 +58,12 @@ jobs:
       - name: Verify backend grants without uploading or publishing
         env:
           VERSION: ${{ needs.version.outputs.version }}
-        run: python scripts/release/publish.py --check-grants "$VERSION"
+          INSTALLER_VERSION: ${{ needs.version.outputs.installer_version }}
+        run: python scripts/release/publish.py --check-grants --app-version "$VERSION" --installer-version "$INSTALLER_VERSION"
 
   windows:
     needs: version
-    if: github.ref == 'refs/heads/master' && (needs.version.outputs.release == 'true' || github.event_name == 'workflow_dispatch')
+    if: github.ref == 'refs/heads/master' && (needs.version.outputs.app == 'true' || needs.version.outputs.installer == 'true')
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -58,16 +71,20 @@ jobs:
         with:
           persist-credentials: false
       - name: Check out shared code
+        if: needs.version.outputs.app == 'true'
         shell: bash
         env:
           SUBMODULE_SSH_KEY: ${{ secrets.SUBMODULE_SSH_KEY }}
           SUBMODULE_KNOWN_HOSTS: ${{ secrets.SUBMODULE_KNOWN_HOSTS }}
         run: bash scripts/release/checkout-shared.sh
       - uses: actions/setup-dotnet@v5
+        if: needs.version.outputs.app == 'true'
         id: sdk
         with:
           dotnet-version: 10.0.x
-      - shell: pwsh
+      - name: Build and verify the Windows app archive
+        if: needs.version.outputs.app == 'true'
+        shell: pwsh
         env:
           VERSION: ${{ needs.version.outputs.version }}
         run: |
@@ -76,14 +93,36 @@ jobs:
           ./scripts/New-AvaloniaWindowsUpdateArchive.ps1 -PackageDirectory artifacts/windows-aot/win-x64 -NativeAot
           if (!(Test-Path "artifacts/windows-release/Litograph-Windows-$env:VERSION.zip")) { throw 'Windows version mismatch' }
       - name: Build and test the native Windows installer
+        if: needs.version.outputs.installer == 'true'
         shell: pwsh
         env:
           VERSION: ${{ needs.version.outputs.version }}
+          INSTALLER_VERSION: ${{ needs.version.outputs.installer_version }}
+          BUILD_APP: ${{ needs.version.outputs.app }}
         run: |
-          ./scripts/release/Build-WindowsInstaller.ps1 -Version $env:VERSION
-          ./scripts/release/Test-WindowsInstaller.ps1 -Version $env:VERSION
+          ./scripts/release/Build-WindowsInstaller.ps1 -Version $env:INSTALLER_VERSION
+          $Directory = 'artifacts/windows-release'
+          $Version = $env:VERSION
+          if ($env:BUILD_APP -ne 'true') {
+            $Response = Invoke-RestMethod 'https://thankful.top/api/CloudSync/GetVersion?Client=WatermarkV3'
+            $Version = $Response.data.VERSION
+            $Name = "Litograph-Windows-$Version.zip"
+            $Source = "https://cdn.thankful.top/releases/windows/$Name"
+            if (!$Response.success -or $Response.data.CLIENT -cne 'WatermarkV3' -or
+                $Version -notmatch '^\d+\.\d+\.\d+$' -or $Response.data.PATH -cne $Source) {
+              throw 'The public Windows feed does not point to a versioned app archive.'
+            }
+            $Directory = (New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/litograph-public").FullName
+            $Archive = Join-Path $Directory $Name
+            Invoke-WebRequest $Source -OutFile $Archive
+            Invoke-WebRequest "$Source.sha256" -OutFile "$Archive.sha256"
+            if ((Get-FileHash $Archive).Hash -ne (Get-Content "$Archive.sha256" -Raw).Trim()) {
+              throw 'The public Windows archive checksum does not match.'
+            }
+          }
+          ./scripts/release/Test-WindowsInstaller.ps1 -Version $Version -InstallerVersion $env:INSTALLER_VERSION -Directory $Directory
       - uses: actions/upload-artifact@v4
-        if: github.event_name == 'push'
+        if: needs.version.outputs.publish_app == 'true' || needs.version.outputs.publish_installer == 'true'
         with:
           name: windows-sideload
           path: artifacts/windows-release/*
@@ -91,7 +130,7 @@ jobs:
 
   macos:
     needs: version
-    if: github.ref == 'refs/heads/master' && (needs.version.outputs.release == 'true' || github.event_name == 'workflow_dispatch')
+    if: github.ref == 'refs/heads/master' && needs.version.outputs.app == 'true'
     runs-on: macos-15
     timeout-minutes: 180
     steps:
@@ -129,15 +168,15 @@ jobs:
           /usr/bin/arch -x86_64 /usr/bin/true || sudo softwareupdate --install-rosetta --agree-to-license
           bash scripts/build-macos-pkg.sh artifacts/macos-release
       - uses: actions/upload-artifact@v4
-        if: github.event_name == 'push'
+        if: needs.version.outputs.publish_app == 'true'
         with:
           name: macos-sideload
           path: artifacts/macos-release/*
           if-no-files-found: error
 
   windows-regression:
-    if: github.event_name == 'push' && needs.version.outputs.release == 'true'
-    needs: [version, windows, macos]
+    needs: version
+    if: github.ref == 'refs/heads/master' && (needs.version.outputs.publish_app == 'true' || needs.version.outputs.publish_installer == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -147,8 +186,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          run_id=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow avalonia-windows.yml \
-            --event push --commit "$GITHUB_SHA" --branch master --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          for attempt in {1..12}; do
+            run_id=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow avalonia-windows.yml \
+              --event push --commit "$GITHUB_SHA" --branch master --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+            if [[ -n "$run_id" ]]; then break; fi
+            sleep 5
+          done
           if [[ -z "$run_id" ]]; then
             echo "::error::No Windows CI run found for $GITHUB_SHA"
             exit 1
@@ -164,9 +207,19 @@ jobs:
             esac
           done
 
+  macos-regression:
+    needs: version
+    if: github.ref == 'refs/heads/master' && needs.version.outputs.publish_app == 'true'
+    uses: ./.github/workflows/avalonia-macos.yml
+    secrets: inherit
+
   publish:
-    if: github.event_name == 'push' && needs.version.outputs.release == 'true'
-    needs: [version, windows, macos, windows-regression]
+    if: >-
+      ${{ !cancelled() && needs.windows.result == 'success' && needs.windows-regression.result == 'success' &&
+      (needs.version.outputs.publish_installer == 'true' || needs.version.outputs.publish_app == 'true') &&
+      (needs.version.outputs.publish_app != 'true' ||
+      (needs.macos.result == 'success' && needs.macos-regression.result == 'success')) }}
+    needs: [version, windows, macos, windows-regression, macos-regression]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -190,4 +243,20 @@ jobs:
       - name: Publish to Qiniu and synchronize both update channels
         env:
           VERSION: ${{ needs.version.outputs.version }}
-        run: python scripts/release/publish.py "$VERSION" packages
+          INSTALLER_VERSION: ${{ needs.version.outputs.installer_version }}
+          PUBLISH_APP: ${{ needs.version.outputs.publish_app }}
+          PUBLISH_INSTALLER: ${{ needs.version.outputs.publish_installer }}
+        run: |
+          args=()
+          if [[ "$PUBLISH_APP" == 'true' ]]; then
+            args+=(--app-version "$VERSION")
+          fi
+          if [[ "$PUBLISH_INSTALLER" == 'true' ]]; then
+            git fetch --no-tags origin master
+            git show FETCH_HEAD:scripts/release/WindowsInstallerVersion.props | python3 -c \
+              'import os, sys, xml.etree.ElementTree as xml
+          if xml.parse(sys.stdin).findtext("PropertyGroup/Version").strip() != os.environ["INSTALLER_VERSION"]:
+              sys.exit("A newer Windows installer version is already on master")'
+            args+=(--installer-version "$INSTALLER_VERSION")
+          fi
+          python scripts/release/publish.py "${args[@]}" packages

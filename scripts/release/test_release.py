@@ -41,6 +41,26 @@ class VersionTriggerTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 version.detect(before)
 
+    def test_installer_manifest_can_increment_without_the_app(self):
+        with tempfile.TemporaryDirectory() as work, chdir(work):
+            def git(*args):
+                return subprocess.check_output(["git", *args], text=True).strip()
+
+            git("init", "-q")
+            git("config", "user.name", "Release test")
+            git("config", "user.email", "test@example.invalid")
+            for name in (version.MANIFEST, version.INSTALLER_MANIFEST):
+                manifest = Path(name)
+                manifest.parent.mkdir(parents=True, exist_ok=True)
+                manifest.write_text("<Project><PropertyGroup><Version>2.0.1</Version></PropertyGroup></Project>")
+            git("add", ".")
+            git("commit", "-qm", "baseline")
+            before = git("rev-parse", "HEAD")
+            installer = Path(version.INSTALLER_MANIFEST)
+            installer.write_text(installer.read_text().replace("2.0.1", "2.0.2"))
+            self.assertEqual(version.detect(before), ("2.0.1", False))
+            self.assertEqual(version.detect(before, version.INSTALLER_MANIFEST), ("2.0.2", True))
+
 
 class PublicationTests(unittest.TestCase):
     target = "1.2.29"
@@ -72,7 +92,26 @@ class PublicationTests(unittest.TestCase):
         return stored
 
     def run_release(self):
+        publish.publish(self.target, self.root, self.target)
+
+    def test_app_only_publishes_the_windows_zip_and_checksum_without_installer(self):
+        Path(self.files[-1]).unlink()
         publish.publish(self.target, self.root)
+        windows = [call.args[1] for call in self.upload.call_args_list if call.args[0] == "windows"]
+        self.assertEqual(windows, ["archive", "checksum"])
+        self.assertEqual(self.writes, ["WatermarkV3", "WatermarkMac"])
+
+    def test_installer_only_uploads_fixed_and_versioned_links_without_touching_feeds(self):
+        for name in self.files[:-1]:
+            Path(name).unlink()
+        installer_version = "2.1.3"
+        publish.publish(None, self.root, installer_version)
+        uploads = [(call.args[0], call.args[1], call.args[2], call.args[3]) for call in self.upload.call_args_list]
+        self.assertEqual(uploads, [
+            ("windows", "installer", installer_version, "releases/windows/2.1.3/Watermark.Win.Update.exe"),
+            ("windows", "website", installer_version, "Watermark.Win.Update.exe"),
+        ])
+        self.api.assert_not_called()
 
     def test_retry_after_one_backend_write_reuses_exact_records(self):
         def disconnect(action, payload=None):

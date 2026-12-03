@@ -2,12 +2,13 @@ name: Avalonia macOS native parity
 
 on:
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: avalonia-macos-${{ github.ref }}
+  group: avalonia-macos-${{ github.workflow }}-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: true
 
 jobs:

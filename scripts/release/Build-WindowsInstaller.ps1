@@ -6,9 +6,7 @@ param([Parameter(Mandatory)][version]$Version,
 $ErrorActionPreference = 'Stop'
 if ($Version.Revision -ne -1 -or $Version.Build -lt 0 -or $Version.Major -gt 65535 -or
     $Version.Minor -gt 65535 -or $Version.Build -gt 65535) { throw 'Expected a three-part Windows version.' }
-$Directory = (Resolve-Path -LiteralPath $Directory).ProviderPath
-$Archive = Get-Item -LiteralPath (Join-Path $Directory "Litograph-Windows-$Version.zip")
-$Hash = (Get-FileHash -LiteralPath $Archive.FullName).Hash.ToLowerInvariant()
+$Directory = (New-Item -Path $Directory -ItemType Directory -Force).FullName
 $Feed = 'https://thankful.top/api/CloudSync/GetVersion?Client=WatermarkV3'
 $Cdn = 'https://cdn.thankful.top'
 if ($TestServer) {
@@ -33,8 +31,6 @@ try {
     $Loopback = ($null -ne $TestServer).ToString().ToLowerInvariant()
     @"
 #pragma once
-inline constexpr wchar_t buildVersion[] = L"$Version";
-inline constexpr char archiveHash[] = "$Hash";
 inline constexpr wchar_t feed[] = L"$Feed";
 inline constexpr wchar_t cdn[] = L"$Cdn";
 inline constexpr bool allowLoopback = $Loopback;
@@ -106,6 +102,5 @@ dumpbin.exe /nologo /dependents Updater.exe
         if ((Get-Item -LiteralPath 'Updater.exe').Length -gt 512KB) { throw 'The installer exceeds 512 KiB.' }
         Copy-Item -LiteralPath 'Updater.exe' -Destination $Installer -Force
     } finally { Pop-Location }
-    [IO.File]::WriteAllText($Archive.FullName + '.sha256', $Hash)
     Write-Host "Windows native installer: $Installer ($((Get-Item -LiteralPath $Installer).Length) bytes)"
 } finally { $Build.Delete($true) }

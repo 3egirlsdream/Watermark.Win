@@ -1,4 +1,4 @@
-"""Compare both ends of a master push. Adding the manifest establishes its baseline."""
+"""Compare each release manifest across a master push, or select a manual run."""
 import os
 import re
 import subprocess
@@ -7,6 +7,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 MANIFEST = "Watermark.Avalonia/DesktopVersion.props"
+INSTALLER_MANIFEST = "scripts/release/WindowsInstallerVersion.props"
 
 
 def numbers(value):
@@ -32,22 +33,33 @@ def release_notes(version):
     raise ValueError(f"Missing CHANGELOG.md entry for {version}")
 
 
-def detect(before):
-    version = read_version(Path(MANIFEST).read_bytes())
+def detect(before, manifest=MANIFEST):
+    version = read_version(Path(manifest).read_bytes())
     if before == "0" * 40:
         return version, False
-    listing = subprocess.check_output(["git", "ls-tree", before, "--", MANIFEST])
+    listing = subprocess.check_output(["git", "ls-tree", before, "--", manifest])
     if not listing:
         return version, False
-    previous = read_version(subprocess.check_output(["git", "show", f"{before}:{MANIFEST}"]))
+    previous = read_version(subprocess.check_output(["git", "show", f"{before}:{manifest}"]))
     if numbers(version) < numbers(previous):
-        raise ValueError(f"Desktop version decreased from {previous} to {version}")
+        raise ValueError(f"{manifest} decreased from {previous} to {version}")
     return version, numbers(version) > numbers(previous)
 
 
 if __name__ == "__main__":
     version, release = detect(sys.argv[1])
-    if release:
+    installer_version, installer_release = detect(sys.argv[1], INSTALLER_MANIFEST)
+    mode = sys.argv[2]
+    publish_app = release if mode == "push" else mode in ("app", "full")
+    publish_installer = installer_release if mode == "push" else mode in ("installer", "full")
+    if publish_app:
         release_notes(version)
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-        print(f"version={version}\nrelease={str(release).lower()}", file=output)
+        print(f"version={version}\ninstaller_version={installer_version}", file=output)
+        for key, value in {
+            "app": publish_app or mode == "validate",
+            "installer": publish_installer or mode == "validate",
+            "publish_app": publish_app,
+            "publish_installer": publish_installer,
+        }.items():
+            print(f"{key}={str(value).lower()}", file=output)

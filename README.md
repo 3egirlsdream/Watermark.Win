@@ -97,24 +97,26 @@ Windows Native AOT 使用 .NET 10 SDK、Visual Studio 的「使用 C++ 的桌面
 
 ### 桌面侧载发布
 
-将 [DesktopVersion.props](Watermark.Avalonia/DesktopVersion.props) 的三段版本号提高，同时在 [CHANGELOG.md](CHANGELOG.md) 增加对应的 `## [版本号]` 和更新说明，合并到 `master` 即触发[桌面发布工作流](.github/workflows/desktop-release.yml)。首次引入清单以 1.2.28 建立基线。常规验证使用独立的 CI 工作流。
+提高 [DesktopVersion.props](Watermark.Avalonia/DesktopVersion.props) 的三段版本号，在 [CHANGELOG.md](CHANGELOG.md) 增加对应的 `## [版本号]` 和更新说明，再推送到 `master`，即可通过[桌面发布工作流](.github/workflows/desktop-release.yml)发布两端应用。Windows 安装器改动时，单独提高 [WindowsInstallerVersion.props](scripts/release/WindowsInstallerVersion.props) 的版本号即可构建并发布安装器，验包使用当前线上 Windows 应用。
+
+也可以在 Actions 上为 `master` 手动选择 `app`（发布应用）、`installer`（发布 Windows 安装器）、`full`（发布两者）或 `validate`（只验包）。2.0.1 首次用 `full` 发布应用和新版安装器。直接从 2.0.0 升级时，应用会寻找与目标应用同版本的安装器。升级至 2.0.1 后，后续更新共用官网下载地址。
 
 | 平台 | 用户下载 | 应用内升级 |
 | --- | --- | --- |
 | Windows x64 | 官网沿用 `Watermark.Win.Update.exe`。原生 Win32 安装器无需安装 .NET 或 VC++ 运行库，打开后自动安装到 EXE 所在目录。 | 更新器固定使用应用已确认的版本和安装目录，下载、校验并暂存 ZIP 后才请求应用退出。覆盖失败会恢复已替换的原文件。安装成功后三秒自动打开轻影。 |
 | macOS Intel / Apple Silicon | 官网沿用 `Litograph.pkg`，两种架构共用 Developer ID 签名、公证的安装包。 | `WatermarkMac` 返回对应版本的应用 ZIP。客户端校验签名团队、Bundle ID、版本和架构，试运行后等待旧应用退出，替换并重启。无目录写权限时打开同版本 PKG。 |
 
-Windows 发布工作流用 Visual Studio C++ 工具构建更新器，更新器在用户机器上使用 Windows 自带的 ZIP 解压工具。官网版读取 `WatermarkV3` 渠道。应用内更新使用对应版本的更新器和内置的 ZIP SHA-256。两个入口共用更新包格式和覆盖安装流程。
+Windows 安装器用 Visual Studio C++ 工具构建，在用户机器上用 Windows 自带工具解压。官网入口读取 `WatermarkV3` 渠道，应用内更新传入已确认的应用版本。安装器从该版本的 ZIP 下载地址读取对应的 SHA-256 文件。两个入口共用固定安装器、更新包格式和覆盖安装流程。
 
 Mac 包沿用 `Litograph.app`、主程序 `Litograph`、显示名「轻影」、Bundle ID `com.top.thankful.watermark.andorid` 和原 PKG 收据。旧包声明最低 macOS 11，新宿主随包的 .NET 10 运行库要求至少 macOS 12。
 
-两端构建成功且同一提交的 Windows 回归工作流全部通过后，发布 job 用 GitHub OIDC 身份向原有后台 `POST /api/Deploy/UploadToken` 申请每个文件的临时凭证，按返回的 `uploadUrl` 直传七牛并校验 CDN 内容哈希。凭证限定对象键和文件大小。带版本的文件只允许新增，官网的两个固定下载地址允许更新。后台 `CloudSync/SaveVersion` 按平台记录客户端标识、版本、后台返回的 `downloadUrl` 和完整更新说明，写入后用 `GetVersion` 回读。修改发布工作流或上传脚本时，CI 用 1 字节的大小验证七种凭证，全程只检查授权。若发布中断，从该次运行选择 **Re-run failed jobs**，复用原始签名产物。
+应用发布要求两端打包成功，并通过同一提交的 Windows 回归和 macOS Intel、Apple Silicon 回归。安装器单独发布要求通过同一提交的 Windows 回归和安装器验包。发布 job 用 GitHub OIDC 身份向原有后台 `POST /api/Deploy/UploadToken` 申请每个文件的临时凭证，按返回的 `uploadUrl` 直传七牛并校验 CDN 内容哈希。凭证限定对象键和文件大小。带版本的文件只允许新增，官网的两个固定下载地址允许更新。后台 `CloudSync/SaveVersion` 按平台记录客户端标识、版本、后台返回的 `downloadUrl` 和完整更新说明，写入后用 `GetVersion` 回读。若发布中断，从该次运行选择 **Re-run failed jobs**，复用原始签名产物。
 
 **GitHub Actions 凭据**
 
 - `SUBMODULE_SSH_KEY`、`SUBMODULE_KNOWN_HOSTS` 用于检出私有共享库。七牛 AK/SK 保存在后台，发布 job 只需要 `id-token: write`。
 - Apple 沿用 FKFinder 的五个 Secret 名称。`WEBSITE_DEVELOPER_ID_P12_BASE64` 和 `WEBSITE_DEVELOPER_ID_P12_PASSWORD` 用于导入签名身份。轻影同时分发应用和 PKG，因此轻影仓库的 PKCS#12 要包含团队 `AXBYDPHN88` 的 Developer ID Application 和 Developer ID Installer 证书及对应私钥。
-- `WEBSITE_NOTARY_KEY_BASE64`、`WEBSITE_NOTARY_KEY_ID`、`WEBSITE_NOTARY_ISSUER_ID` 用于 Apple 公证。使用本机钥匙串打包时可设置 `WEBSITE_NOTARY_PROFILE` 和 `WEBSITE_SIGNING_IDENTITY`。打包脚本要求应用及安装器公证均为 Accepted，并校验装订票据。在 Actions 中手动运行桌面发布工作流，可对当前 `master` 同时验证 Windows AOT 包、安装器覆盖升级和 Mac 签名公证。验包后丢弃测试产物。推送更高版本时才上传七牛并同步后台。
+- `WEBSITE_NOTARY_KEY_BASE64`、`WEBSITE_NOTARY_KEY_ID`、`WEBSITE_NOTARY_ISSUER_ID` 用于 Apple 公证。使用本机钥匙串打包时可设置 `WEBSITE_NOTARY_PROFILE` 和 `WEBSITE_SIGNING_IDENTITY`。打包脚本要求应用及安装器公证均为 Accepted，并校验装订票据。
 
 App Store 走独立渠道，商店宿主以 `MacDistributionChannel=AppStore` 编译，检查更新时打开轻影的商店页面。
 

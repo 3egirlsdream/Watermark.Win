@@ -167,9 +167,7 @@ std::wstring AvailableVersion(const std::atomic_bool& cancelled) {
     return version;
 }
 
-std::string ExpectedHash(const std::wstring& version, const std::wstring& url,
-                          const std::atomic_bool& cancelled) {
-    if (version == buildVersion) return archiveHash;
+std::string ExpectedHash(const std::wstring& url, const std::atomic_bool& cancelled) {
     const auto text = FetchText(url + L".sha256", cancelled);
     const auto first = text.find_first_not_of(" \r\n\t");
     const auto last = text.find_last_not_of(" \r\n\t");
@@ -414,7 +412,7 @@ void Install(const Options& options, const Report& report, const std::atomic_boo
     Require(FileVersion(destination / appFile) <= expected, L"此目录已安装更高版本的轻影。");
     report({L"正在连接下载服务器...", 8, false, Stage::Downloading, version});
     const auto url = ArchiveUrl(version);
-    const auto expectedHash = ExpectedHash(version, url, cancelled);
+    const auto expectedHash = ExpectedHash(url, cancelled);
     Scratch scratch{NewDirectory(fs::temp_directory_path())};
     const auto archive = scratch.path / L"payload.zip";
     const auto stage = scratch.path / L"files";

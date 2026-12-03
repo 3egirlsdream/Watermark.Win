@@ -34,6 +34,8 @@ try {
     }
     finally { $Zip.Dispose() }
     [IO.File]::Move($Staging, $Archive, $true)
+    $Hash = (Get-FileHash -LiteralPath $Archive).Hash.ToLowerInvariant()
+    [IO.File]::WriteAllText($Archive + '.sha256', $Hash)
 }
 finally {
     [IO.File]::Delete($Staging)

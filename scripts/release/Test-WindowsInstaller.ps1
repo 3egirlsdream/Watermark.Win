@@ -1,5 +1,5 @@
 #Requires -Version 7.4
-param([Parameter(Mandatory)][version]$Version,
+param([Parameter(Mandatory)][version]$Version, [Parameter(Mandatory)][version]$InstallerVersion,
       [string]$Directory = 'artifacts/windows-release', [string]$LegacyArchive)
 $ErrorActionPreference = 'Stop'
 $Archive = Get-Item (Join-Path $Directory "Litograph-Windows-$Version.zip")
@@ -15,13 +15,14 @@ $Origin = "http://127.0.0.1:$Port"
 $Server = $null
 try {
     Copy-Item $Archive.FullName $Files
+    Copy-Item -LiteralPath ($Archive.FullName + '.sha256') -Destination $Files
     $Record = @{success=$true; data=@{CLIENT='WatermarkV3'; VERSION=$Version.ToString(); PATH="$Origin/releases/windows/$($Archive.Name)"}}
     $Record | ConvertTo-Json | Set-Content "$TestRoot/feed.json" -Encoding utf8
     $Server = Start-Process python -ArgumentList '-m','http.server',"$Port",'--bind','127.0.0.1' -WorkingDirectory $TestRoot -WindowStyle Hidden -PassThru
-    & "$PSScriptRoot/Build-WindowsInstaller.ps1" -Version $Version -Directory $Files -TestServer $Origin
+    & "$PSScriptRoot/Build-WindowsInstaller.ps1" -Version $InstallerVersion -Directory $Files -TestServer $Origin
     $Installer = Join-Path $Files 'Watermark.Win.Update.exe'
     $Info = (Get-Item -LiteralPath $Installer).VersionInfo
-    if ($Info.FileVersion -ne "$Version.0" -or $Info.ProductName -cne 'Watermark.Win.Update') {
+    if ($Info.FileVersion -ne "$InstallerVersion.0" -or $Info.ProductName -cne 'Watermark.Win.Update') {
         throw 'Updater identity differs from the app handoff contract.'
     }
     Invoke-WebRequest "$Origin/feed.json" -ConnectionTimeoutSeconds 5 -OperationTimeoutSeconds 5 | Out-Null
