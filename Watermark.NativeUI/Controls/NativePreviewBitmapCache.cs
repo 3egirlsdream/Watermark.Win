@@ -47,11 +47,21 @@ public sealed class NativePreviewBitmapCache : IDisposable
     private readonly SemaphoreSlim photoWorkers = new(3);
     // Serialize misses for the same source without holding the lease/eviction lock during I/O.
     private readonly object[] photoDecodeLocks = Enumerable.Range(0, 16).Select(_ => new object()).ToArray();
-    private static readonly int[] PhotoEdges = [160, 320, 640, 960];
+    private static readonly int[] PhotoEdges = [160, 320, 640, 960, 1600];
     public Lease? AcquirePhotoThumbnail(string key, Func<Stream?> open, int edge)
-        => TryAcquireCachedPhoto(key, edge) ?? AcquirePhotoThumbnail(key, open, edge, CancellationToken.None);
+        => TryAcquireCachedPhoto(key, edge) ?? AcquirePhotoThumbnail(key, () => OpenThumbnail(open, edge), edge, CancellationToken.None);
 
-    public async Task<Lease?> AcquirePhotoThumbnailAsync(string key, Func<Stream?> open, int edge, CancellationToken token,
+    public Task<Lease?> AcquirePhotoThumbnailAsync(string key, Func<Stream?> open, int edge, CancellationToken token,
+        bool deferColdRead = false) =>
+        AcquireDecodedPhotoAsync(key, () => OpenThumbnail(open, edge), edge, token, deferColdRead);
+
+    private static Bitmap? OpenThumbnail(Func<Stream?> open, int edge)
+    {
+        using var stream = open();
+        return stream is null ? null : DecodeThumbnail(stream, edge);
+    }
+
+    public async Task<Lease?> AcquireDecodedPhotoAsync(string key, Func<Bitmap?> decode, int edge, CancellationToken token,
         bool deferColdRead = false)
     {
         token.ThrowIfCancellationRequested();
@@ -61,7 +71,7 @@ public sealed class NativePreviewBitmapCache : IDisposable
         await photoWorkers.WaitAsync(token).ConfigureAwait(false);
         try
         {
-            return await Task.Run(() => AcquirePhotoThumbnail(key, open, edge, token), token).ConfigureAwait(false);
+            return await Task.Run(() => AcquirePhotoThumbnail(key, decode, edge, token), token).ConfigureAwait(false);
         }
         catch (Exception e) when (e is UnauthorizedAccessException or NotSupportedException or InvalidOperationException)
         { return null; }
@@ -88,7 +98,7 @@ public sealed class NativePreviewBitmapCache : IDisposable
         }
     }
 
-    private Lease? AcquirePhotoThumbnail(string key, Func<Stream?> open, int edge, CancellationToken token)
+    private Lease? AcquirePhotoThumbnail(string key, Func<Bitmap?> decode, int edge, CancellationToken token)
     {
         lock (photoDecodeLocks[(uint)key.GetHashCode(StringComparison.Ordinal) % photoDecodeLocks.Length])
         {
@@ -97,9 +107,7 @@ public sealed class NativePreviewBitmapCache : IDisposable
             Bitmap? bitmap;
             try
             {
-                using var stream = open();
-                if (stream is null) return null;
-                bitmap = DecodeThumbnail(stream, edge);
+                bitmap = decode();
             }
             catch (IOException) { return null; }
             catch (ArgumentException) { return null; }
@@ -153,12 +161,14 @@ public sealed class NativePreviewBitmapCache : IDisposable
         return new Lease(this, key, entry.Bitmap);
     }
 
-    private static Bitmap? DecodeThumbnail(Stream stream, int maximumEdge)
+    public static Bitmap? DecodeThumbnail(Stream stream, int maximumEdge, SKEncodedOrigin? orientation = null)
     {
-        // Reuse the streaming codec for both the dimensions and the scaled decode.
-        // Avalonia's encoded-stream overload copies the entire compressed image into SKData.
         using var codec = SKCodec.Create(new SKManagedStream(stream, disposeManagedStream: false));
-        if (codec is null) return null;
+        return codec is null ? null : DecodeThumbnail(codec, maximumEdge, orientation);
+    }
+
+    public static Bitmap? DecodeThumbnail(SKCodec codec, int maximumEdge, SKEncodedOrigin? orientation = null)
+    {
         var info = codec.Info;
         var longest = Math.Max(info.Width, info.Height);
         if (longest <= 0 || maximumEdge <= 0) return null;
@@ -167,16 +177,32 @@ public sealed class NativePreviewBitmapCache : IDisposable
         var height = Math.Max(1, (int)((long)info.Height * edge / longest));
         var supported = codec.GetScaledDimensions((float)edge / longest);
         var target = new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul);
-        using var decoded = SKBitmap.Decode(codec, target.WithSize(supported));
-        if (decoded is null) return null;
+        using var decoded = new SKBitmap(target.WithSize(supported));
+        if (decoded.GetPixels() == IntPtr.Zero || codec.GetPixels(decoded.Info, decoded.GetPixels()) != SKCodecResult.Success)
+            return null;
 
-        using var resized = decoded.Width != width || decoded.Height != height
-            ? decoded.Resize(target, SKFilterQuality.High) : null;
-        var pixels = resized ?? decoded;
-        if (pixels.Width != width || pixels.Height != height) return null;
-        return new Bitmap(PixelFormat.Bgra8888, AlphaFormat.Premul, pixels.GetPixels(), new PixelSize(width, height),
-            new Vector(96, 96), pixels.RowBytes);
+        var origin = orientation ?? codec.EncodedOrigin;
+        if (origin == SKEncodedOrigin.TopLeft && decoded.Width == width && decoded.Height == height)
+            return CopyBgra8888Pixels(decoded);
+
+        var swap = (int)origin >= 5;
+        using var output = new SKBitmap(swap ? target.WithSize(new(height, width)) : target);
+        using var canvas = new SKCanvas(output);
+        canvas.Translate(output.Width / 2f, output.Height / 2f);
+        if (swap) canvas.RotateDegrees(90);
+        var flipX = origin is SKEncodedOrigin.TopRight or SKEncodedOrigin.BottomRight
+            or SKEncodedOrigin.RightBottom or SKEncodedOrigin.LeftBottom;
+        var flipY = origin is SKEncodedOrigin.BottomRight or SKEncodedOrigin.BottomLeft
+            or SKEncodedOrigin.LeftTop or SKEncodedOrigin.LeftBottom;
+        canvas.Scale(flipX ? -1 : 1, flipY ? -1 : 1);
+        using var paint = new SKPaint { FilterQuality = SKFilterQuality.High };
+        canvas.DrawBitmap(decoded, SKRect.Create(-width / 2f, -height / 2f, width, height), paint);
+        return CopyBgra8888Pixels(output);
     }
+
+    public static Bitmap CopyBgra8888Pixels(SKBitmap pixels) => new(PixelFormat.Bgra8888,
+        pixels.AlphaType == SKAlphaType.Unpremul ? AlphaFormat.Unpremul : AlphaFormat.Premul,
+        pixels.GetPixels(), new PixelSize(pixels.Width, pixels.Height), new Vector(96, 96), pixels.RowBytes);
 
     /// <summary>Evicts unused entries, optionally keeping active artifact keys warm.</summary>
     public void ClearUnused(Func<string, bool>? keep = null)

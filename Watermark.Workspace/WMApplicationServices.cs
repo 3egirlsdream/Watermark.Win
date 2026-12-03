@@ -434,6 +434,7 @@ public sealed class WMCacheMaintenanceService(
     IWMWorkspaceTraceStore? traces = null,
     WMAppPath? pathConfiguration = null) : IWMCacheMaintenanceService
 {
+    public const string GalleryThumbnailsFolder = "gallery-thumbnails-v1";
     private WMAppPath paths => pathConfiguration ?? Global.AppPath;
     public Task<WMCacheSummary> MeasureAsync(CancellationToken token = default) => Task.Run(() =>
     {
@@ -441,7 +442,7 @@ public sealed class WMCacheMaintenanceService(
         var cacheRoot = Path.Combine(paths.BasePath, "Cache");
         var previewRoot = Path.Combine(cacheRoot, "template-previews");
         return new WMCacheSummary(
-            SizeOf(previewRoot),
+            SizeOf(previewRoot) + SizeOf(Path.Combine(cacheRoot, GalleryThumbnailsFolder)),
             SizeOf(paths.MarketFolder),
             SizeOf(paths.LogoesFolder));
     }, token);
@@ -456,6 +457,7 @@ public sealed class WMCacheMaintenanceService(
                 case WMCacheArea.Temporary:
                     await sessions.CleanupExpiredAsync(token).ConfigureAwait(false);
                     DeleteDirectory(Path.Combine(paths.BasePath, "Cache", "template-previews"));
+                    DeleteDirectory(Path.Combine(paths.BasePath, "Cache", GalleryThumbnailsFolder));
                     break;
                 case WMCacheArea.MarketPreviews:
                     DeleteDirectory(paths.MarketFolder);

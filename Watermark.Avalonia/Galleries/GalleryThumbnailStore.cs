@@ -1,0 +1,163 @@
+using System.Security.Cryptography;
+using System.Text;
+using Avalonia.Media.Imaging;
+using SkiaSharp;
+using Watermark.Avalonia.Controls;
+using Watermark.Shared.Models;
+using Watermark.Razor.Workspace;
+
+namespace Watermark.Avalonia.Galleries;
+
+internal sealed class GalleryThumbnailStore(string directory)
+{
+    private readonly WMNativePhotoDecoder rawDecoder = new();
+    private readonly SemaphoreSlim rawWorker = new(1);
+    private const long Budget = 192L * 1024 * 1024;
+    private const long PruneIntervalBytes = 8L * 1024 * 1024;
+    private long bytesSincePrune = PruneIntervalBytes;
+    private int pruning;
+
+    public Bitmap? Load(string path, string version, int edge, CancellationToken token, bool embeddedOnly = false)
+    {
+        token.ThrowIfCancellationRequested();
+        var digest = SHA256.HashData(Encoding.UTF8.GetBytes($"{edge}|{version}"));
+        var cached = Path.Combine(directory, Convert.ToHexString(digest) + ".png");
+        try
+        {
+            if (File.Exists(cached))
+            {
+                using var hit = new FileStream(cached, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+                return new Bitmap(hit);
+            }
+        }
+        catch (Exception error) when (CacheError(error)) { }
+
+        using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 65536);
+        var raw = WMImageImportService.IsRaw(path);
+        var index = CameraPreviewIndex.Read(file, raw);
+        Bitmap? bitmap = null;
+        byte[]? smallPreview = null;
+        SKEncodedOrigin? smallOrigin = null;
+        var smallEdge = 0;
+        foreach (var image in index.Images.Distinct().OrderBy(p => p.Length))
+        {
+            token.ThrowIfCancellationRequested();
+            file.Position = image.Offset;
+            var bytes = new byte[image.Length];
+            file.ReadExactly(bytes);
+            if (bytes[0] != 0xff || bytes[1] != 0xd8) continue;
+            using var preview = new MemoryStream(bytes, writable: false);
+            using var codec = SKCodec.Create(new SKManagedStream(preview, disposeManagedStream: false));
+            if (codec is null || codec.EncodedFormat != SKEncodedImageFormat.Jpeg) continue;
+            var longest = Math.Max(codec.Info.Width, codec.Info.Height);
+            var orientation = image.Orientation ?? index.Orientation;
+            if (longest < edge)
+            {
+                if (!embeddedOnly && longest > smallEdge)
+                {
+                    smallPreview = bytes;
+                    smallOrigin = orientation;
+                    smallEdge = longest;
+                }
+                continue;
+            }
+            bitmap = NativePreviewBitmapCache.DecodeThumbnail(codec, edge, orientation);
+            if (bitmap is not null) break;
+        }
+        if (bitmap is null)
+        {
+            token.ThrowIfCancellationRequested();
+            if (embeddedOnly) return null;
+            if (raw && rawDecoder.CanDecode(path))
+            {
+                rawWorker.Wait(token);
+                try { bitmap = DecodeRaw(path, edge, token); }
+                finally { rawWorker.Release(); }
+            }
+            if (bitmap is null)
+            {
+                file.Position = 0;
+                bitmap = NativePreviewBitmapCache.DecodeThumbnail(file, edge);
+            }
+            if (bitmap is null && smallPreview is not null)
+            {
+                using var preview = new MemoryStream(smallPreview, writable: false);
+                bitmap = NativePreviewBitmapCache.DecodeThumbnail(preview, edge, smallOrigin);
+            }
+        }
+        if (bitmap is null) return null;
+        try
+        {
+            token.ThrowIfCancellationRequested();
+            Save(cached, bitmap);
+            return bitmap;
+        }
+        catch { bitmap.Dispose(); throw; }
+    }
+
+    private Bitmap? DecodeRaw(string path, int edge, CancellationToken token)
+    {
+        var temporary = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".wm16");
+        try
+        {
+            var result = rawDecoder.DecodeAsync(path, temporary, new(MaxEdge: edge, IsPreview: true), token)
+                .GetAwaiter().GetResult();
+            if (result.Status != WMImagingResultStatus.Success) return null;
+            using var reader = new WM16FileReader(temporary);
+            using var pixels = WMHighPrecisionImage.ToSrgbBitmap(reader, dither: false, token);
+            var longest = Math.Max(pixels.Width, pixels.Height);
+            if (longest <= edge) return NativePreviewBitmapCache.CopyBgra8888Pixels(pixels);
+            using var scaled = pixels.Resize(pixels.Info.WithSize(Math.Max(1, pixels.Width * edge / longest),
+                Math.Max(1, pixels.Height * edge / longest)), SKFilterQuality.High);
+            return scaled is null ? null : NativePreviewBitmapCache.CopyBgra8888Pixels(scaled);
+        }
+        finally { File.Delete(temporary); }
+    }
+
+    private void Save(string cached, Bitmap bitmap)
+    {
+        var temporary = cached + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            Directory.CreateDirectory(directory);
+            long length;
+            using (var output = File.Create(temporary))
+            {
+                bitmap.Save(output);
+                length = output.Position;
+            }
+            File.Move(temporary, cached, overwrite: true);
+            if (Interlocked.Add(ref bytesSincePrune, length) >= PruneIntervalBytes
+                && Interlocked.CompareExchange(ref pruning, 1, 0) == 0)
+            {
+                try
+                {
+                    Interlocked.Exchange(ref bytesSincePrune, 0);
+                    Trim();
+                }
+                finally { Volatile.Write(ref pruning, 0); }
+            }
+        }
+        catch (Exception error) when (CacheError(error)) { }
+        finally
+        {
+            try { File.Delete(temporary); }
+            catch (Exception error) when (CacheError(error)) { }
+        }
+    }
+
+    private void Trim()
+    {
+        var files = new DirectoryInfo(directory).GetFiles("*.png").OrderBy(f => f.LastWriteTimeUtc).ToArray();
+        var size = files.Sum(f => f.Length);
+        foreach (var file in files)
+        {
+            if (size <= Budget) break;
+            size -= file.Length;
+            file.Delete();
+        }
+    }
+
+    private static bool CacheError(Exception e) => e is IOException or UnauthorizedAccessException
+        or ArgumentException or NotSupportedException or InvalidOperationException;
+}

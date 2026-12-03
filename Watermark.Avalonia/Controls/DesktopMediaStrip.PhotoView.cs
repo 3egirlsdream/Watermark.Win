@@ -47,6 +47,10 @@ public sealed partial class DesktopMediaStrip
     private PhotoGridAppearance savedAppearance = PhotoGridAppearance.SidebarDefault;
     public event Action<PhotoGridAppearance>? AppearanceChanged;
     public PhotoGridAppearance Appearance => files.PreviewAppearance;
+    public Func<DesktopAssetRow, NativePreviewBitmapCache.Lease?>? AcquireMovingThumbnail
+    {
+        set => files.AcquireMovingThumbnail = value;
+    }
     public int ThumbnailPixels => files.ThumbnailPixels;
     public bool IsThumbnailViewportMoving => files.IsViewportMoving;
     public Func<bool>? ReducePhotoMotion { get => files.ReduceMotion; set => files.ReduceMotion = value; }

@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Watermark.Avalonia.Controls;
+using Watermark.Razor.Workspace;
 
 namespace Watermark.Avalonia;
 
@@ -21,15 +22,18 @@ public sealed partial class PhotoWorkspaceWindow
         command.IsEnabled = !ExternalOffline && pair.Length == 2;
         return command;
 
-        Task<NativePreviewBitmapCache.Lease?> LoadPhotoAsync(DesktopAssetRow row, CancellationToken token)
+        async Task<NativePreviewBitmapCache.Lease?> LoadPhotoAsync(DesktopAssetRow row, CancellationToken token)
         {
             var media = row.WorkspaceMedia ?? state.Media.FirstOrDefault(m =>
                 MatchesGalleryVersion(m) && Galleries.PhotoGalleryCatalog.Paths.Equals(OriginalPath(m), row.Id));
             if (media is not null && !inGallery)
-                return Task.Run(() => host.Controller.ReadMediaPreviewAsync(media.Id, state.SessionGeneration, previewPixels.Acquire, token), token);
+                return await Task.Run(() => host.Controller.ReadMediaPreviewAsync(media.Id, state.SessionGeneration, previewPixels.Acquire, token), token);
             if (media is not null && host.Controller.GetMediaPreviewUrl(media.Id) is { } originalUrl)
-                return Task.Run(() => previewPixels.Acquire(originalUrl, () => host.Surfaces.OpenRead(originalUrl)), token);
-            return Task.Run(() => host.GalleryPhotos.ReadAsync(row.Id, state.SessionGeneration, null, previewPixels.Acquire, token), token);
+                return await Task.Run(() => previewPixels.Acquire(originalUrl, () => host.Surfaces.OpenRead(originalUrl)), token);
+            if (inGallery && WMImageImportService.IsRaw(row.Id)
+                && await LoadGalleryPhotoAsync(row, 1600, token, embeddedOnly: true) is { } cameraPreview)
+                return cameraPreview;
+            return await Task.Run(() => host.GalleryPhotos.ReadAsync(row.Id, state.SessionGeneration, null, previewPixels.Acquire, token), token);
         }
     }
 

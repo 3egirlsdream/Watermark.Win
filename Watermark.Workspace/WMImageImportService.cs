@@ -634,7 +634,7 @@ public sealed class WMImageImportService
         0,
         255);
 
-    private static bool IsRaw(string path) => RawExtensions.Contains(Path.GetExtension(path));
+    public static bool IsRaw(string path) => RawExtensions.Contains(Path.GetExtension(path));
 
     private static void TryDelete(string path)
     {

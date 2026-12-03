@@ -15,6 +15,9 @@ namespace Watermark.Avalonia;
 public sealed partial class PhotoWorkspaceWindow
 {
     private readonly PhotoGalleryCatalog galleryCatalog;
+    private readonly GalleryThumbnailStore galleryThumbnailStore;
+    private readonly Image openingPhoto = new() { Stretch = Stretch.Uniform, Margin = new Thickness(12) };
+    private readonly Border openingPhotoStage = new() { Background = StudioTheme.WorkspaceStage, IsVisible = false };
     private readonly GalleryTabStrip galleryTabs = new();
     private readonly TextBlock galleryStatus = new() { FontSize = 12, Foreground = StudioTheme.InkMuted,
         VerticalAlignment = VerticalAlignment.Center, TextTrimming = global::Avalonia.Media.TextTrimming.CharacterEllipsis };
@@ -108,6 +111,9 @@ public sealed partial class PhotoWorkspaceWindow
         };
         if (OperatingSystem.IsWindows()) galleryOverview.Classes.Add("desktop-media-scroll");
         mediaPane.AddBrowserOverview(galleryOverview);
+        mediaPane.AcquireMovingThumbnail = row => closing || closed || row.Offline || row.ThumbnailKey is null ? null
+            : row.WorkspaceMedia is null ? galleryThumbnails.TryAcquireCachedPhoto(row.ThumbnailKey, 160)
+            : thumbnails.TryAcquireCachedPhoto(row.ThumbnailKey, 160);
         galleryTabs.SelectionChanged += async (_, _) =>
         {
             if (!updatingGalleryTabs && galleryTabs.SelectedItem is GalleryTab tab)
@@ -173,6 +179,9 @@ public sealed partial class PhotoWorkspaceWindow
         pane.Children.Add(galleryToolbarBar);
         Grid.SetRow(mediaPane, 1);
         pane.Children.Add(mediaPane);
+        openingPhotoStage.Child = openingPhoto;
+        Grid.SetRow(openingPhotoStage, 1);
+        pane.Children.Add(openingPhotoStage);
         return pane;
     }
 
@@ -471,8 +480,16 @@ public sealed partial class PhotoWorkspaceWindow
     }
 
     private Task<NativePreviewBitmapCache.Lease?> LoadGalleryThumbnailAsync(DesktopAssetRow row, CancellationToken token) =>
-        closing || closed || row.Offline || ExternalOffline ? Task.FromResult<NativePreviewBitmapCache.Lease?>(null) :
-        galleryThumbnails.AcquirePhotoThumbnailAsync(row.ThumbnailKey!, () => File.OpenRead(row.Id), mediaPane.ThumbnailPixels, token, mediaPane.IsThumbnailViewportMoving);
+        LoadGalleryPhotoAsync(row, mediaPane.ThumbnailPixels, token, mediaPane.IsThumbnailViewportMoving);
+
+    private Task<NativePreviewBitmapCache.Lease?> LoadGalleryPhotoAsync(DesktopAssetRow row, int edge,
+        CancellationToken token, bool defer = false, bool embeddedOnly = false)
+    {
+        if (closing || closed || row.Offline || ExternalOffline) return Task.FromResult<NativePreviewBitmapCache.Lease?>(null);
+        var version = $"{NoteKey(row.Id)}|{row.Facts?.Bytes}|{row.Facts?.Modified}";
+        return galleryThumbnails.AcquireDecodedPhotoAsync(row.ThumbnailKey!,
+            () => galleryThumbnailStore.Load(row.Id, version, edge, token, embeddedOnly), edge, token, defer);
+    }
 
     private Task<NativePreviewBitmapCache.Lease?> LoadWorkspaceThumbnailAsync(string url, CancellationToken token) =>
         thumbnails.AcquirePhotoThumbnailAsync(url, () => host.Surfaces.OpenRead(url), mediaPane.ThumbnailPixels, token, mediaPane.IsThumbnailViewportMoving);
@@ -836,6 +853,7 @@ public sealed partial class PhotoWorkspaceWindow
     {
         if (ExternalOffline || paths.Length == 0 || openingGalleryPhotos || !CanUseAssetCommands(host.Controller.State)) return;
         openingGalleryPhotos = true;
+        NativePreviewBitmapCache.Lease? openingPixels = null;
         galleryToolbar.IsEnabled = mediaPane.IsEnabled = false;
         try
         {
@@ -854,8 +872,39 @@ public sealed partial class PhotoWorkspaceWindow
             if (!IsWorkspaceContextCurrent(expected)) return;
             if (missing.Length > 0)
             {
+                using var loading = new CancellationTokenSource();
+                var quickPreview = Task.CompletedTask;
+                if (afterOpen is null && indexedGalleryFiles.TryGetValue(paths[0], out var firstFile))
+                {
+                    openingPixels = galleryThumbnails.TryAcquireCachedPhoto(firstFile.Row.ThumbnailKey!, mediaPane.ThumbnailPixels);
+                    ShowOpeningPhoto(openingPixels);
+                    quickPreview = ShowLargerAsync(firstFile.Row);
+                }
                 var previous = expected.Media.Select(m => m.Id).ToHashSet(StringComparer.Ordinal);
-                await host.GalleryPhotos.ImportAsync(missing, expected.SessionGeneration);
+                try { await host.GalleryPhotos.ImportAsync(missing, expected.SessionGeneration); }
+                finally
+                {
+                    loading.Cancel();
+                    await quickPreview;
+                }
+
+                async Task ShowLargerAsync(DesktopAssetRow row)
+                {
+                    try
+                    {
+                        var larger = await LoadGalleryPhotoAsync(row, 960, loading.Token, embeddedOnly: true);
+                        if (larger is null) return;
+                        if (loading.IsCancellationRequested || !IsWorkspaceContextCurrent(expected) || ExternalOffline)
+                        {
+                            larger.Dispose();
+                            return;
+                        }
+                        ShowOpeningPhoto(larger);
+                        openingPixels?.Dispose();
+                        openingPixels = larger;
+                    }
+                    catch (OperationCanceledException) when (loading.IsCancellationRequested) { }
+                }
                 foreach (var imported in host.Controller.State.Media.Where(m => !previous.Contains(m.Id)))
                     if (OriginalPath(imported) is { } path && indexedGalleryFiles.TryGetValue(path, out var file))
                         editedFileVersions[imported.Id] = (file.Length, file.Modified);
@@ -882,6 +931,19 @@ public sealed partial class PhotoWorkspaceWindow
             PresentGalleryFiles();
             if (afterOpen is not null) await afterOpen(openedIds);
         }
-        finally { openingGalleryPhotos = false; galleryToolbar.IsEnabled = true; if (!closed && !closing) Refresh(); }
+        finally
+        {
+            ShowOpeningPhoto(null);
+            openingPixels?.Dispose();
+            openingGalleryPhotos = false;
+            galleryToolbar.IsEnabled = true;
+            if (!closed && !closing) Refresh();
+        }
+    }
+
+    private void ShowOpeningPhoto(NativePreviewBitmapCache.Lease? pixels)
+    {
+        openingPhoto.Source = pixels?.Bitmap;
+        openingPhotoStage.IsVisible = pixels is not null && galleryMode && !closed && !closing;
     }
 }
