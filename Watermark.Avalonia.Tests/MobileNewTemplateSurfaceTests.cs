@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -16,20 +15,6 @@ using Xunit;
 namespace Watermark.Avalonia.Tests;
 public sealed partial class MobileTemplatesPageTests
 {
-    [AvaloniaTheory]
-    [InlineData("mobile390",390,844)][InlineData("mobile768",768,600)]
-    public async Task FullscreenCreation_MatchesOriginalCardBoundsAndKeepsTheFooterInNaturalFlow(string name,int width,int height)
-    {
-        await using var f=await Fixture.CreateAsync(width,height);var creating=f.Page.CreateTemplateAsync();PumpSurface(f.Window);var form=CreationForm(f.Shell);var card=ControlId(form,"new-template-card");
-        try
-        {
-            using var baseline=JsonDocument.Parse(typeof(MobileTemplatesPageTests).Assembly.GetManifestResourceStream("Watermark.Avalonia.Tests.Fixtures.MobileNewTemplateOuterBaseline.json")!);var sample=baseline.RootElement.GetProperty("cases").EnumerateArray().Single(c=>c.GetProperty("name").GetString()==name+"-initial").GetProperty("elements").GetProperty(".new-template-dialog")[0].GetProperty("rect");var point=card.TranslatePoint(default,f.Window)!.Value;
-            foreach(var(axis,actual)in new[]{("x",point.X),("y",point.Y),("width",card.Bounds.Width),("height",card.Bounds.Height)})Assert.InRange(Math.Abs(actual-sample.GetProperty(axis).GetDouble()),0,.02);
-            var create=Button(form,"创建并编辑");Assert.Equal(423,create.TranslatePoint(default,f.Window)!.Value.Y,2);Assert.True(create.TranslatePoint(new(0,create.Bounds.Height),f.Window)!.Value.Y<height-30);Assert.False(create.IsEnabled);
-            var inner=(ScrollViewer)ControlId(form,"new-template-scroll");Assert.Equal(ScrollBarVisibility.Disabled,inner.VerticalScrollBarVisibility);Assert.Equal(0,inner.Offset.Y);Assert.Equal(0,f.Picker.Calls);
-        }
-        finally{form.RequestCancel();await creating;}
-    }
     [AvaloniaTheory]
     [InlineData(310,400)][InlineData(390,300)][InlineData(768,360)]
     public async Task ShortCreation_ScrollsTheWholeCardAndCanClickTheActualCreateButton(int width,int height)

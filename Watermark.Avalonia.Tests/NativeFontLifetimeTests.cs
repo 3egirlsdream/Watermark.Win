@@ -11,12 +11,12 @@ using Xunit;
 namespace Watermark.Avalonia.Tests;
 
 // The separate headless application uses the process-wide Avalonia dispatcher.
-[CollectionDefinition(nameof(NativeFontLifetimeTests), DisableParallelization = true)]
-public sealed class NativeFontLifetimeCollection
+[CollectionDefinition(nameof(WindowsUiFontTestCollection), DisableParallelization = true)]
+public sealed class WindowsUiFontTestCollection
 {
 }
 
-[Collection(nameof(NativeFontLifetimeTests))]
+[Collection(nameof(WindowsUiFontTestCollection))]
 public sealed class NativeFontLifetimeTests
 {
     [Fact]
@@ -68,7 +68,11 @@ public sealed class NativeFontLifetimeTests
 
     public static class MiSansTestApp
     {
-        public static AppBuilder BuildAvaloniaApp() => WindowsUiFonts.Configure(TestApp.BuildAvaloniaApp());
+        public static AppBuilder BuildAvaloniaApp()
+        {
+            var builder = TestApp.BuildAvaloniaApp();
+            return OperatingSystem.IsWindows() ? WindowsUiFonts.Configure(builder) : builder;
+        }
     }
 
     [Fact]

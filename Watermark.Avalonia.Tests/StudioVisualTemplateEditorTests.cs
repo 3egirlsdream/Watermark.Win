@@ -1071,18 +1071,33 @@ public sealed class StudioVisualTemplateEditorTests
 
         if (verifyGlassBlur)
         {
-            // Verify high-frequency texture is genuinely blurred inside the glass card while sharp outside
-            using var rendered = SKBitmap.Decode(landBytes);
-            var outsideVariance = MeasureLocalContrast(rendered, rendered.Width / 4, rendered.Height / 4, 160, 120);
-            var insideGlassVariance = MeasureLocalContrast(rendered, (int)(rendered.Width * 0.45), (int)(rendered.Height * 0.87), 100, 40);
-            Assert.True(outsideVariance > insideGlassVariance * 1.5,
-                $"Expected frosted glass to soften texture: outside={outsideVariance:F2}, insideGlass={insideGlassVariance:F2}");
+            var unblurredBytes = await RenderSampleAsync(configPath, landscapePhoto, shortExif, null, disableGlassBlur: true);
+            using var blurred = SKBitmap.Decode(landBytes);
+            using var unblurred = SKBitmap.Decode(unblurredBytes);
+            Assert.Equal((unblurred.Width, unblurred.Height), (blurred.Width, blurred.Height));
+
+            // Compare the same textured area under the glass with blur enabled and disabled.
+            var x = blurred.Width / 4;
+            var y = blurred.Height * 85 / 100;
+            var width = blurred.Width / 2;
+            var height = blurred.Height * 8 / 100;
+            var sharpContrast = MeasureLocalContrast(unblurred, x, y, width, height);
+            var blurredContrast = MeasureLocalContrast(blurred, x, y, width, height);
+            Assert.True(sharpContrast > blurredContrast * 1.5,
+                $"Expected frosted glass to soften texture: sharp={sharpContrast:F2}, blurred={blurredContrast:F2}");
         }
     }
 
-    private static async Task<byte[]> RenderSampleAsync(string configPath, string photoPath, Dictionary<string, string> exif, string outputJpg)
+    private static async Task<byte[]> RenderSampleAsync(string configPath, string photoPath,
+        Dictionary<string, string> exif, string? outputJpg, bool disableGlassBlur = false)
     {
         var canvas = await WMTemplateDocument.LoadAsync(configPath);
+        if (disableGlassBlur)
+        {
+            var card = WMControlTree.Flatten(canvas).OfType<WMContainer>().Single(node => node.Name == "磨砂玻璃主卡");
+            Assert.True(card.ContainerProperties.EnableGaussianBlur);
+            card.ContainerProperties.EnableGaussianBlur = false;
+        }
         if (canvas.HasPrimaryImage) canvas.Path = photoPath;
         canvas.Exif = new Dictionary<string, Dictionary<string, string>> { [canvas.ID] = new(exif) };
         foreach (var container in WMControlTree.Flatten(canvas).OfType<WMContainer>())
@@ -1093,7 +1108,8 @@ public sealed class StudioVisualTemplateEditorTests
         Assert.NotNull(frame);
         var flushed = await session.FlushAsync();
         Assert.NotNull(flushed);
-        await File.WriteAllBytesAsync(outputJpg, flushed!.ImageBytes);
+        if (outputJpg is not null)
+            await File.WriteAllBytesAsync(outputJpg, flushed.ImageBytes);
         return flushed.ImageBytes;
     }
 

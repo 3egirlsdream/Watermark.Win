@@ -321,7 +321,9 @@ public sealed class NativeAppliedInspectorTests : IDisposable
         var sidebar = Field<TemplateLibraryControls>(context.Window, "templateSidebar");
         await Until(() => sidebar.GetVisualDescendants().OfType<Button>().Any(button => AutomationProperties.GetName(button) == "应用模板 改名目录的套用模板"));
         Click(sidebar, "应用模板 改名目录的套用模板");
-        await Until(() => context.Session.Editor?.Draft.ID == document.ID && context.Surface.CurrentFrame is not null);
+        await Until(() => context.Session.Editor?.Draft.ID == document.ID && context.Surface.CurrentFrame is not null
+            && context.Host.Controller.State is { Activity: WMWorkspaceActivity.PreviewReady } state
+            && state.TemplateId == document.ID);
         var original = context.Host.Controller.State;
         var before = context.Host.Metrics.Snapshot();
         var editor = context.Editor;

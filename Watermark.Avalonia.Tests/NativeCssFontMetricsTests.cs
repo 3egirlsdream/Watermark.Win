@@ -48,7 +48,7 @@ public sealed class NativeCssFontMetricsTests
         Assert.Equal(expected.GetProperty("rasterHash").GetString(), actual.GetProperty("rasterHash").GetString());
     }
 
-    private static async Task<JsonDocument> Measure(int weight, string? scenario = null)
+    internal static async Task<JsonDocument> Measure(int weight, string? scenario = null)
     {
         var directory = Path.Combine(AppContext.BaseDirectory, "font-metrics-probe");
         var start = new ProcessStartInfo("dotnet") { WorkingDirectory = directory, UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };

@@ -13,7 +13,13 @@ using Watermark.Razor.Workspace;
 using Watermark.Shared.Models;
 
 // A fresh FontManager per process makes cache-order regressions observable.
-AppBuilder.Configure<ProbeApp>().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).UseSkia().SetupWithoutStarting();
+var cropMode = args.Skip(1).Contains("crop");
+var builder = AppBuilder.Configure<ProbeApp>()
+    .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+    .UseSkia();
+if (cropMode && OperatingSystem.IsWindows())
+    Watermark.Avalonia.WindowsUiFonts.Configure(builder);
+builder.SetupWithoutStarting();
 var family = args.Length <= 1 ? StudioTheme.UiFont : new FontFamily("MiSans, OPPO Sans, vivo Sans, PingFang SC, Helvetica Neue, Helvetica, Arial, sans-serif");
 var firstWeight = args.Length == 0 ? 400 : int.Parse(args[0]);
 var warm = new TextBlock { Text = "字体缓存 Abc123", FontFamily = family, FontWeight = (FontWeight)firstWeight };
@@ -49,7 +55,8 @@ if (args.Skip(1).Contains("toolbar-raster"))
     }));
     return;
 }
-var cropMode = args.Skip(1).Contains("crop");
+if (cropMode)
+    System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.InvariantCulture;
 var globalBold = cropMode ? new Typeface(family, FontStyle.Normal, FontWeight.Bold).GlyphTypeface : null;
 var media = Enumerable.Range(0, 4).Select(i => new WMWorkspaceMedia { Id = i.ToString(), DisplayName = "fixture.jpg", OriginalReference = "never-read.jpg", Artifact = new WMImageArtifact { Id = i.ToString(), FilePath = "never-read.jpg" }, IsSelected = i % 2 == 0 }).ToArray();
 var strip = new DesktopMediaStrip(); strip.Present(media, "0", _ => null);

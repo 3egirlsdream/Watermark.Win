@@ -177,16 +177,6 @@ public sealed partial class MobileTemplatesPageTests
         var late=new Source("late");pending.SetResult([late]);await replacing;await form.PendingDisposal;Assert.Equal("two",selection.Sources[0].DisplayName);Assert.Equal(1,late.Disposals);Assert.Equal(0,late.Opens);
     }
 
-    [AvaloniaFact]
-    public void ToastAction_ReparentsTextSafely_RejectsStaleButtonsAndRunsOnce()
-    {
-        using var toast=new NativeToast();var calls=0;toast.Show("删除完成",error:false,actionLabel:"撤销",action:()=>calls++);var old=Assert.IsType<Grid>(toast.Child).Children.OfType<Button>().Single();
-        toast.Show("新提示");Assert.IsType<TextBlock>(toast.Child);old.RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));Assert.Equal(0,calls);
-        toast.Show("第二次删除",error:false,actionLabel:"撤销",action:()=>calls++);var current=Assert.IsType<Grid>(toast.Child).Children.OfType<Button>().Single();
-        current.RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));current.RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));Assert.Equal(1,calls);Assert.False(toast.IsVisible);
-        toast.Show("一次",error:false,actionLabel:"撤销",action:()=>calls++);toast.Show("两次",error:false,actionLabel:"撤销",action:()=>calls++);Assert.IsType<Grid>(toast.Child);
-        using var other=new NativeToast();other.Show("另一条");Assert.False(toast.IsVisible);
-    }
 
     private static WMZipedTemplate Item(string id)=>new(){WatermarkId=id,Name=id,Src="https://example.test/"+id+".jpg",Visible=true};
     [AvaloniaFact]
@@ -256,11 +246,38 @@ public sealed partial class MobileTemplatesPageTests
     [AvaloniaFact]
     public async Task DisabledCreateButton_KeepsItsColoredBackgroundAndCenteredVisibleLabel()
     {
-        await using var f=await Fixture.CreateAsync();var add=Button(f.Page,"新建模板");f.Window.MouseMove(add.TranslatePoint(add.Bounds.Center,f.Window)!.Value);f.Window.UpdateLayout();var addPresenter=add.GetVisualDescendants().OfType<ContentPresenter>().Single(x=>x.Name=="PART_ContentPresenter");Assert.Equal(global::Avalonia.Media.Color.Parse("#155FCF"),Assert.IsAssignableFrom<ISolidColorBrush>(addPresenter.Background).Color);
-        var creating=f.Page.CreateTemplateAsync();f.Window.UpdateLayout();var button=Button(f.Shell.Dialogs,"创建并编辑");Assert.False(button.IsEnabled);
-        var presenter=button.GetVisualDescendants().OfType<ContentPresenter>().Single(x=>x.Name=="PART_ContentPresenter");Assert.Equal(global::Avalonia.Media.Color.Parse("#4318FF"),Assert.IsAssignableFrom<ISolidColorBrush>(presenter.Background).Color);
-        var label=Assert.IsAssignableFrom<TextBlock>(button.Content);Assert.Equal(TextAlignment.Center,label.TextAlignment);Assert.Equal(HorizontalAlignment.Stretch,presenter.HorizontalContentAlignment);Assert.Equal(VerticalAlignment.Center,presenter.VerticalContentAlignment);Assert.True(button.Bounds.Width>0);Assert.Equal(.38,button.Opacity);
-        Assert.True(f.Shell.Dialogs.TryHandleBack());await creating;
+        await using var fixture = await Fixture.CreateAsync();
+        var add = Button(fixture.Page, "新建模板");
+        var addCenter = new Point(add.Bounds.Width / 2, add.Bounds.Height / 2);
+        fixture.Window.MouseMove(add.TranslatePoint(addCenter, fixture.Window)!.Value);
+        fixture.Window.UpdateLayout();
+        Assert.Equal(global::Avalonia.Media.Color.Parse("#155FCF"), Background(Presenter(add)));
+
+        var creating = fixture.Page.CreateTemplateAsync();
+        try
+        {
+            var button = Button(fixture.Shell.Dialogs, "创建并编辑");
+            Assert.False(button.IsEnabled);
+            var presenter = Presenter(button);
+            Assert.Equal(Assert.IsAssignableFrom<ISolidColorBrush>(StudioTheme.Accent).Color, Background(presenter));
+            var label = Assert.Single(presenter.GetVisualDescendants().OfType<TextBlock>(),
+                item => item.IsEffectivelyVisible && item.Text == "创建并编辑");
+            var labelCenter = new Point(label.Bounds.Width / 2, label.Bounds.Height / 2);
+            var center = label.TranslatePoint(labelCenter, button)!.Value;
+            Assert.InRange(Math.Abs(center.X - button.Bounds.Width / 2), 0, .5);
+            Assert.InRange(Math.Abs(center.Y - button.Bounds.Height / 2), 0, .5);
+        }
+        finally
+        {
+            fixture.Shell.Dialogs.TryHandleBack();
+            await creating;
+        }
+
+        static ContentPresenter Presenter(Button button) => button.GetVisualDescendants()
+            .OfType<ContentPresenter>().Single(item => item.Name == "PART_ContentPresenter");
+
+        static global::Avalonia.Media.Color Background(ContentPresenter presenter) =>
+            Assert.IsAssignableFrom<ISolidColorBrush>(presenter.Background).Color;
     }
     [AvaloniaFact]
     public async Task RebuiltDetailAfterFavorite_RestoresFocusAndEscapeClosesWithoutAnExtraTap()

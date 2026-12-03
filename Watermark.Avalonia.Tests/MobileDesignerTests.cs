@@ -148,16 +148,38 @@ public sealed class MobileDesignerTests : IDisposable
                 : routed == InputElement.PointerReleasedEvent ? new PointerReleasedEventArgs(canvas, pointer, fixture.Window, position, 1, properties, KeyModifiers.None, MouseButton.Left)
                 : new PointerEventArgs(routed, canvas, pointer, fixture.Window, position, 1, properties, KeyModifiers.None));
         }
-        var before = page.Metrics!; Send(start, InputElement.PointerPressedEvent); Send(end, InputElement.PointerMovedEvent); await page.WaitForRenderAsync();
-        var moved = canvas.CurrentFrame!.Layers.Single(layer => layer.NodeId == "LOGO").Bounds;
-        Assert.Equal(bounds.ParentWidth / 2, moved.X + moved.Width / 2 + moved.Transform.OffsetXPercent * moved.ParentWidth / 100, 4);
-        Assert.Equal(1, fixture.Haptic.Calls); Assert.Equal(before.DecodeCount, page.Metrics!.DecodeCount);
-        Assert.Equal(before.LayerRasterCount, page.Metrics.LayerRasterCount); Assert.Equal(before.CompositeCount + 1, page.Metrics.CompositeCount);
-        Assert.Equal(before.EncodeCount, page.Metrics.EncodeCount);
-        var ready = page.Metrics; Send(end - new Vector(1, 0), InputElement.PointerMovedEvent); await page.WaitForRenderAsync(); Assert.Equal(ready, page.Metrics);
-        Send(end, InputElement.PointerReleasedEvent); await page.WaitForRenderAsync();
-        Assert.Equal(1, fixture.Haptic.Calls); Assert.Equal(ready!.CompositeCount, page.Metrics!.CompositeCount); Assert.Equal(ready.EncodeCount, page.Metrics.EncodeCount);
-        Assert.Equal(2, page.Editor.HistoryCount); Assert.False(page.Editor.IsTransactionActive);
+        var before = page.Metrics!;
+        Send(start, InputElement.PointerPressedEvent);
+        Assert.True(page.Editor.IsTransactionActive);
+        Send(end, InputElement.PointerMovedEvent);
+        await page.WaitForRenderAsync();
+
+        // Pointer hit testing keeps its starting frame until release.
+        var transform = WMControlTree.Find(page.Editor.Draft, "LOGO")!.Style.Transform;
+        Assert.Equal(bounds.ParentWidth / 2, CenterX(bounds, transform), 4);
+        Assert.Equal(1, fixture.Haptic.Calls);
+        var preview = page.Metrics!;
+        Assert.Equal(before.DecodeCount, preview.DecodeCount);
+        Assert.Equal(before.LayerRasterCount, preview.LayerRasterCount);
+        Assert.Equal(before.CompositeCount + 1, preview.CompositeCount);
+        Assert.Equal(before.EncodeCount, preview.EncodeCount);
+
+        Send(end - new Vector(1, 0), InputElement.PointerMovedEvent);
+        await page.WaitForRenderAsync();
+        Assert.Equal(preview, page.Metrics);
+        Send(end, InputElement.PointerReleasedEvent);
+        await page.WaitForRenderAsync();
+
+        var committed = canvas.CurrentFrame!.Layers.Single(layer => layer.NodeId == "LOGO").Bounds;
+        Assert.Equal(bounds.ParentWidth / 2, CenterX(committed, committed.Transform), 4);
+        Assert.Equal(1, fixture.Haptic.Calls);
+        Assert.Equal(preview.CompositeCount, page.Metrics!.CompositeCount);
+        Assert.Equal(preview.EncodeCount, page.Metrics.EncodeCount);
+        Assert.Equal(2, page.Editor.HistoryCount);
+        Assert.False(page.Editor.IsTransactionActive);
+
+        static double CenterX(WMDesignBounds layer, WMTransform transform) =>
+            layer.X + layer.Width / 2 + transform.OffsetXPercent * layer.ParentWidth / 100;
     }
 
     [AvaloniaFact]

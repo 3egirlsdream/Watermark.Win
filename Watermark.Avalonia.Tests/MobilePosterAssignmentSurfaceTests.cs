@@ -49,9 +49,17 @@ public sealed partial class MobileTemplatesPageTests
     [AvaloniaFact]
     public async Task PosterAssignment_PageCloseWaitsForRepeatedReplacementAndReleasesLateSourcesWithoutOpening()
     {
-        await using var f=await Fixture.CreateAsync();var canvas=AssignmentCanvas(f.Root,false);await f.Library.Store.SaveAsync(canvas,f.Library.TemplatesRoot);var one=new Source("one");var two=new Source("two");f.Picker.Pick=()=>Task.FromResult<IReadOnlyList<IWMPhotoImportSource>>([one,two]);var applying=f.Page.UseLocalAsync(canvas.ID);await Until(()=>f.Shell.Dialogs.Count==1);var form=AssignmentForm(f.Shell);var response=new TaskCompletionSource<IReadOnlyList<IWMPhotoImportSource>>(TaskCreationOptions.RunContinuationsAsynchronously);f.Picker.Pick=()=>response.Task;
+        await using var f=await Fixture.CreateAsync();var canvas=AssignmentCanvas(f.Root,false);await f.Library.Store.SaveAsync(canvas,f.Library.TemplatesRoot);var one=new Source("one");var two=new Source("two");f.Picker.Pick=()=>Task.FromResult<IReadOnlyList<IWMPhotoImportSource>>([one,two]);var applying=f.Page.UseLocalAsync(canvas.ID);
+        var response = new TaskCompletionSource<IReadOnlyList<IWMPhotoImportSource>>(TaskCreationOptions.RunContinuationsAsynchronously);
         try
         {
+            await Until(() =>
+            {
+                PumpSurface(f.Window);
+                return f.Shell.GetVisualDescendants().OfType<MobilePosterPhotoAssignment>().Any();
+            });
+            var form = AssignmentForm(f.Shell);
+            f.Picker.Pick = () => response.Task;
             var replacing=form.ReplaceAsync(0);Assert.Same(replacing,form.ReplaceAsync(0));Assert.Equal(2,f.Picker.Calls);Assert.True(f.Shell.Dialogs.TryHandleBack());Assert.Equal(1,f.Shell.Dialogs.Count);f.Page.Dispose();Assert.False(f.Page.PendingDisposal.IsCompleted);
             var late=new Source("late");var extra=new Source("extra");response.SetResult([late,extra]);await replacing;await applying;await f.Page.PendingDisposal;Assert.Equal(new[]{1,1,1,1},new[]{one.Disposals,two.Disposals,late.Disposals,extra.Disposals});Assert.Equal(0,one.Opens+two.Opens+late.Opens+extra.Opens);Assert.Empty(f.Opened);Assert.Empty(await f.Host.Sessions.ListRecentAsync());
         }

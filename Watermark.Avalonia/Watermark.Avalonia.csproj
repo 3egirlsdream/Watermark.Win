@@ -38,6 +38,7 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Watermark.Avalonia.Tests" />
+    <InternalsVisibleTo Include="Watermark.FontMetrics.Probe" />
     <AvaloniaResource Include="Assets/app.ico" />
     <AvaloniaResource Include="Assets/app-macos.icns" />
     <EmbeddedResource Include="Assets/Account/Vip.svg" LogicalName="Account.Vip.svg" />

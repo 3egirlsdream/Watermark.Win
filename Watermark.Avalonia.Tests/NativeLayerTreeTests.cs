@@ -21,6 +21,7 @@ using Color = Avalonia.Media.Color;
 
 namespace Watermark.Avalonia.Tests;
 
+[Collection(nameof(WindowsUiFontTestCollection))]
 public sealed class NativeLayerTreeTests
 {
     [AvaloniaFact]
@@ -214,14 +215,25 @@ public sealed class NativeLayerTreeTests
         finally { await Close(window); }
     }
 
-    [AvaloniaTheory]
-    [InlineData("0\t123456789", 13.921875, 73.71875)]
-    [InlineData("012\t34567\t89", 27.84375, 84.0859375)]
-    [InlineData("宽度\t包含\t两处制表符", 27.84375, 115.6875)]
+    // Chromium with the bundled MiSans Regular face at 12 DIP and CSS tab-size: 4.
+    [Theory]
+    [InlineData("0\t123456789", 17.1875, 77.421875)]
+    [InlineData("012\t34567\t89", 34.375, 100.515625)]
+    [InlineData("宽度\t包含\t两处制表符", 34.375, 128.75)]
     public async Task WindowsLayerRenameUsesTheOriginalTabStopsWithoutChangingTheName(string name, double firstTabStop, double width)
     {
         if (!OperatingSystem.IsWindows()) return;
 
+        using var session = HeadlessUnitTestSession.StartNew(typeof(NativeFontLifetimeTests.MiSansTestApp));
+        await session.Dispatch(async () =>
+        {
+            await VerifyTabStopsAsync(name, firstTabStop, width);
+            return true;
+        }, CancellationToken.None);
+    }
+
+    private static async Task VerifyTabStopsAsync(string name, double firstTabStop, double width)
+    {
         var document = BrowserLayerDocument();
         WMControlTree.Find(document, "LAST")!.Name = name;
         var window = CreateLegacyWindow(document);

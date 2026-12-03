@@ -27,7 +27,10 @@ public sealed partial class MobileProfileAccountTests
     private static string PrivacyFile()
     {
         for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
-        { var path = Path.Combine(directory.FullName, "Watermark.Razor", "wwwroot", "legal", "privacy-policy.html"); if (File.Exists(path)) return path; }
+        {
+            var path = Path.Combine(directory.FullName, "Watermark.Web", "Watermark.Web", "wwwroot", "legal", "privacy-policy.html");
+            if (File.Exists(path)) return path;
+        }
         throw new FileNotFoundException("Missing canonical privacy document");
     }
     private static string Normal(string value) => Regex.Replace(value, @"\s+", " ").Trim();

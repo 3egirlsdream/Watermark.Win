@@ -302,6 +302,10 @@ public sealed partial class DesktopPreviewWorkspaceTests
             tour.RefreshLayout();
             window.UpdateLayout();
 
+            var card = tour.GetVisualDescendants().OfType<Border>()
+                .Single(border => AutomationProperties.GetAutomationId(border) == "tour-card");
+            card.Opacity = 0;
+
             using var rtb = new global::Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(800, 500), new Vector(96, 96));
             rtb.Render(root);
             using var stream = new MemoryStream();
@@ -314,14 +318,12 @@ public sealed partial class DesktopPreviewWorkspaceTests
             var inside = sk!.GetPixel(400, 28);
             Assert.True(inside.Red > 245 && inside.Green > 245 && inside.Blue > 245, $"Expected white inside cutout, got {inside}");
 
-            // Points outside the cutout and tour card (directly below cutout, bottom-left, bottom-center, bottom-right)
-            // must all be uniformly dimmed by the scrim (no diagonal white bowtie wedges).
-            foreach (var (x, y) in new[] { (400, 220), (400, 420), (120, 350), (680, 420), (260, 180) })
-            {
-                var px = sk.GetPixel(x, y);
-                Assert.True(px.Red < 200 && px.Green < 200 && px.Blue < 200,
-                    $"Expected dimmed scrim at ({x},{y}), got {px}");
-            }
+            // Sample the backdrop independently of the card's position and shadow.
+            var scrim = sk.GetPixel(400, 420);
+            Assert.True(scrim.Red < 200 && scrim.Green < 200 && scrim.Blue < 200,
+                $"Expected a dimmed backdrop, got {scrim}");
+            foreach (var (x, y) in new[] { (400, 220), (120, 350), (680, 420), (260, 180) })
+                Assert.Equal(scrim, sk.GetPixel(x, y));
         }
         finally { window.Close(); }
     }
