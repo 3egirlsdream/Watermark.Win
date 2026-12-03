@@ -215,7 +215,9 @@ public sealed class WMTemplateMarketplaceService : IWMTemplateMarketplaceService
         cancellationToken.ThrowIfCancellationRequested();
         var account = accounts.State;
         var userId = account.UserId;
-        if (!account.IsAuthenticated || string.IsNullOrWhiteSpace(userId))
+        var storeAccess = Global.StoreMembershipExpiry is not null && account.IsVip;
+        bool CanFinishDownload() => storeAccess ? Global.HasVipAccess : IsCurrentAccount(userId!);
+        if (!storeAccess && (!account.IsAuthenticated || string.IsNullOrWhiteSpace(userId)))
             return new WMTemplateMarketplaceResult(
                 WMTemplateMarketplaceStatus.LoginRequired,
                 "登录后才能下载市场模板。");
@@ -242,10 +244,10 @@ public sealed class WMTemplateMarketplaceService : IWMTemplateMarketplaceService
                 return new WMTemplateMarketplaceResult(WMTemplateMarketplaceStatus.Cancelled);
 
             cancellationToken.ThrowIfCancellationRequested();
-            if (!IsCurrentAccount(userId)) return ChangedDownloadAccount();
+            if (!CanFinishDownload()) return ChangedDownloadAccount();
             if (!account.IsVip)
             {
-                var authorization = await downloadApi.AuthorizeMarketDownloadAsync(templateId, userId, cancellationToken).ConfigureAwait(false);
+                var authorization = await downloadApi.AuthorizeMarketDownloadAsync(templateId, userId!, cancellationToken).ConfigureAwait(false);
                 if (!authorization.success)
                 {
                     await refreshAccount().ConfigureAwait(false);
@@ -273,13 +275,13 @@ public sealed class WMTemplateMarketplaceService : IWMTemplateMarketplaceService
                 .Where(error => error.Severity == WMValidationSeverity.Error).ToArray();
             if (errors.Length > 0) throw new WMTemplateValidationException(errors);
 
-            if (!IsCurrentAccount(userId)) return ChangedDownloadAccount();
-            if (!string.Equals(userId, template.UserId, StringComparison.Ordinal))
+            if (!CanFinishDownload()) return ChangedDownloadAccount();
+            if (!storeAccess && !string.Equals(userId, template.UserId, StringComparison.Ordinal))
             {
                 await VerifyDownloadTargetAsync(templateId, target, existingFingerprint, cancellationToken).ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
-                if (!IsCurrentAccount(userId)) return ChangedDownloadAccount();
-                var registration = await downloadApi.RegisterMarketDownloadAsync(templateId, userId, cancellationToken).ConfigureAwait(false);
+                if (!CanFinishDownload()) return ChangedDownloadAccount();
+                var registration = await downloadApi.RegisterMarketDownloadAsync(templateId, userId!, cancellationToken).ConfigureAwait(false);
                 if (!registration.success)
                     throw new IOException(registration.message?.content ?? "无法更新市场下载记录。");
             }
@@ -290,7 +292,7 @@ public sealed class WMTemplateMarketplaceService : IWMTemplateMarketplaceService
                 cancellationToken.ThrowIfCancellationRequested();
                 await VerifyDownloadTargetAsync(templateId, target, existingFingerprint, cancellationToken).ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
-                if (!IsCurrentAccount(userId)) return;
+                if (!CanFinishDownload()) return;
                 WMTemplateStore.PublishStagedDirectory(contents, target);
                 installed = true;
             }).ConfigureAwait(false);

@@ -17,9 +17,11 @@ public sealed record NativeApplicationServices(
         Func<TopLevel>? externalOwner = null)
     {
         var api = new APIHelper(); var external = new NativeExternalActions(externalOwner ?? (() => owner));
-        return new NativeApplicationServices(
-            new WMMembershipService(new WMMembershipPaymentGateway(api), new DesktopAlipayLauncher(),
-                new WMPendingMembershipStore(), new WMSystemMembershipPaymentClock(), accounts, external),
+        IWMMembershipService membership = NativeDesktopUpdateHost.IsStoreBuild && OperatingSystem.IsMacOS()
+            ? Platforms.MacOS.StoreMembership.Instance
+            : new WMMembershipService(new WMMembershipPaymentGateway(api), new DesktopAlipayLauncher(),
+                new WMPendingMembershipStore(), new WMSystemMembershipPaymentClock(), accounts, external);
+        return new NativeApplicationServices(membership,
             new WMAppSettingsService(accounts), new WMCacheMaintenanceService(sessions, api),
             new WMAppUpdateService(new NativeDesktopUpdateHost(external)), new WMResourceLibraryService(api, installDefaultLogos: true), external);
     }

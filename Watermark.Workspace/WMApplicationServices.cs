@@ -68,7 +68,18 @@ public sealed class WMAccountService : IWMAccountService
     { this.api = api; this.deviceKey = deviceKey; this.traces = traces; }
 
     public event Action? Changed;
-    public WMAccountState State => Project(Global.CurrentUser);
+    public WMAccountState State
+    {
+        get
+        {
+            var account = Project(Global.CurrentUser);
+            if (Global.StoreMembershipExpiry is not { } store) return account;
+            var expiry = store();
+            return account with { IsVip = expiry > DateTimeOffset.UtcNow, ExpiresAt = expiry?.LocalDateTime };
+        }
+    }
+
+    public void NotifyMembershipChanged() => Changed?.Invoke();
 
     public async Task RefreshAsync(CancellationToken token = default)
     {
@@ -1030,6 +1041,13 @@ public interface IWMMembershipService
     Task<WMMembershipResult?> ReconcilePendingAsync(CancellationToken token = default);
 }
 
+public interface IWMStoreMembership : IWMMembershipService
+{
+    DateTimeOffset? Expiry { get; }
+    Task<IReadOnlyDictionary<string, string>> LoadPricesAsync(CancellationToken token);
+    Task RestoreAsync(CancellationToken token);
+}
+
 public sealed class WMMembershipService(
     IWMMembershipPaymentGateway payments,
     IWMAlipayAppLauncher alipay,
@@ -1057,7 +1075,7 @@ public sealed class WMMembershipService(
         TimeSpan.FromSeconds(1),
         TimeSpan.FromSeconds(2)
     ];
-    private static readonly WMMembershipPlan[] RegularPlans =
+    public static IReadOnlyList<WMMembershipPlan> StandardPlans { get; } =
     [
         new("year", "年度会员", 28, "适合长期批量处理", true),
         new("quarter", "季度会员", 18, "适合阶段性创作"),
@@ -1068,8 +1086,8 @@ public sealed class WMMembershipService(
     public IReadOnlyList<WMMembershipPlan> Plans =>
         client?.IsMacAppStore == true ? [] :
         string.Equals(accounts.State.UserName, "xlz", StringComparison.OrdinalIgnoreCase)
-            ? [.. RegularPlans, new WMMembershipPlan("test", "测试套餐", 0.01m, "支付成功后增加 1 分钟会员")]
-            : RegularPlans;
+            ? [.. StandardPlans, new WMMembershipPlan("test", "测试套餐", 0.01m, "支付成功后增加 1 分钟会员")]
+            : StandardPlans;
 
     public async Task<WMMembershipResult> PurchaseAsync(string planId, CancellationToken token = default)
     {

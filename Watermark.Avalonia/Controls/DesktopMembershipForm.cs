@@ -29,6 +29,11 @@ public sealed partial class DesktopMembershipForm : Border, IDisposable
         this.clock = clock ?? new WMSystemMembershipPaymentClock();
         identity = Identity(accounts.State);
         selected = membership.Plans.FirstOrDefault();
+        if (membership is IWMStoreMembership store)
+        {
+            BuildStore(store);
+            return;
+        }
         Build();
         accounts.Changed += AccountChanged;
         Refresh();
@@ -322,6 +327,7 @@ public sealed partial class DesktopMembershipForm : Border, IDisposable
     {
         if (disposed) return;
         disposed = true;
+        storeUnsubscribe?.Invoke();
         accounts.Changed -= AccountChanged;
         StopAnimation();
         ClearOrder();

@@ -763,7 +763,10 @@ public sealed partial class PhotoWorkspaceWindow
         var picked = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "添加来源文件夹", AllowMultiple = true });
         try
         {
-            return picked.Select(f => f.TryGetLocalPath()).OfType<string>().ToArray();
+            var paths = picked.Select(f => f.TryGetLocalPath()).OfType<string>().ToArray();
+            if (NativeDesktopUpdateHost.IsStoreBuild && OperatingSystem.IsMacOS())
+                foreach (var path in paths) Platforms.MacOS.StoreMembership.RememberGalleryFolder(path);
+            return paths;
         }
         finally { NativePhotoPicker.ReleaseStorageItems(picked); }
     }

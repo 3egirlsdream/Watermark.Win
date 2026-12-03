@@ -1,0 +1,14 @@
+<Project>
+  <PropertyGroup Condition="'$(MacDistributionChannel)' == 'AppStore' And $([MSBuild]::IsOSPlatform('osx'))">
+    <_StoreArch Condition="'$(RuntimeIdentifier)' == 'osx-x64'">x86_64</_StoreArch>
+    <_StoreArch Condition="'$(_StoreArch)' == ''">arm64</_StoreArch>
+  </PropertyGroup>
+  <Target Name="BuildLitographStoreKit" AfterTargets="Build" Condition="'$(_StoreArch)' != ''"
+          Inputs="Platforms/MacOS/StoreKit.swift;Platforms/MacOS/StoreBuild.targets"
+          Outputs="$(OutputPath)libLitographStoreKit.dylib">
+    <Exec Command="xcrun swiftc -O -swift-version 5 -emit-library -target $(_StoreArch)-apple-macos12.0 -Xlinker -install_name -Xlinker @rpath/libLitographStoreKit.dylib Platforms/MacOS/StoreKit.swift -o '$(OutputPath)libLitographStoreKit.dylib'" />
+  </Target>
+  <Target Name="PublishLitographStoreKit" AfterTargets="Publish" DependsOnTargets="BuildLitographStoreKit" Condition="'$(_StoreArch)' != ''">
+    <Copy SourceFiles="$(OutputPath)libLitographStoreKit.dylib" DestinationFolder="$(PublishDir)" />
+  </Target>
+</Project>

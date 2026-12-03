@@ -167,6 +167,7 @@ public sealed partial class DesktopMembershipForm
 
     public void ApplyViewport(double width)
     {
+        if (membership is IWMStoreMembership) return;
         var compact = width <= 760;
         if (narrow == compact) return;
         narrow = compact;

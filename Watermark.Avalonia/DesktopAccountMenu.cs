@@ -254,7 +254,7 @@ public sealed class DesktopAccountMenu : UserControl, IAsyncDisposable
         else
         {
             rows.Children.Add(Footer(
-                LegacyAction("开通会员", DesktopAccountAction.Membership, primary: true),
+                LegacyAction(next.IsVip ? "管理会员" : "开通会员", DesktopAccountAction.Membership, primary: true),
                 LegacyAction("登录", DesktopAccountAction.Login, colored: true),
                 LegacyAction("注册", DesktopAccountAction.Register)));
         }

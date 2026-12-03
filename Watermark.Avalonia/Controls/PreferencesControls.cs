@@ -354,7 +354,7 @@ public sealed class PreferencesControls : Grid, IDisposable, IAsyncDisposable
             var empty = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 10 };
             var glyph = new PhosphorIcon("user-circle") { Width = 24, Height = 24, VerticalAlignment = VerticalAlignment.Center };
             global::Avalonia.Controls.Documents.TextElement.SetForeground(glyph, StudioTheme.InkSubtle);
-            var hint = Label("登录后同步会员和模板权益。", 12.5, "#59606B");
+            var hint = Label(Watermark.Shared.Models.Global.StoreMembershipExpiry is not null ? (state.IsVip ? "App Store 会员已开通" : "基础版可直接使用，订阅可解锁会员权益。") : "登录后同步会员和模板权益。", 12.5, "#59606B");
             hint.VerticalAlignment = VerticalAlignment.Center;
             empty.Children.Add(glyph);
             Grid.SetColumn(hint, 1);
@@ -369,6 +369,8 @@ public sealed class PreferencesControls : Grid, IDisposable, IAsyncDisposable
                 Padding = new Thickness(14, 13),
                 Margin = new Thickness(14, 14, 14, 8)
             });
+            if (Watermark.Shared.Models.Global.StoreMembershipExpiry is not null)
+                accountBody.Children.Add(Row("会员与权益", "caret-right", () => OpenMembership?.Invoke() ?? Task.CompletedTask));
             var login = Row("登录或注册账号", "caret-right", () => OpenAccount?.Invoke(NativeAccountMode.Login) ?? Task.CompletedTask);
             MarkPrimary(login);
             login.BorderThickness = default;

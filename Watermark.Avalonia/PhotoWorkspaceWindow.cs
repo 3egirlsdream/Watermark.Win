@@ -212,6 +212,13 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         adminMenu = MoreCommand("运营看板", "squares-four", ShowAdminAsync);
         application = applicationServices ?? NativeApplicationServices.Create(this, this.accounts, host.Sessions,
             () => exportDialog is { IsVisible: true } dialog ? dialog : this);
+        if (application.Membership is Platforms.MacOS.StoreMembership store && this.accounts is WMAccountService storeAccount)
+        {
+            store.Changed += storeAccount.NotifyMembershipChanged;
+            Activated += (_, _) => store.ScheduleRefresh();
+            Closed += (_, _) => store.Changed -= storeAccount.NotifyMembershipChanged;
+            store.ScheduleRefresh();
+        }
         preferencesPage = new PreferencesControls(this.accounts, application.Settings, application.Cache, application.Updates, application.External, ConfirmWarningOnUiAsync);
         preferencesPage.Notice += ShowToast; preferencesPage.OpenAccount += OpenAccountAsync; preferencesPage.OpenMembership += OpenMembershipAsync; preferencesPage.OpenResources += ShowResourcesAsync;
         resourcesPage = new ResourceLibraryControls(application.Resources, ConfirmWarningOnUiAsync);
@@ -715,8 +722,12 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
     private async Task OpenMembershipAsync()
     {
         if (closed || closing) return;
-        if (!accounts.State.IsAuthenticated) await OpenAccountAsync(NativeAccountMode.Login);
-        if (closed || closing || !accounts.State.IsAuthenticated) return;
+        if (application.Membership is not IWMStoreMembership && !accounts.State.IsAuthenticated)
+        {
+            await OpenAccountAsync(NativeAccountMode.Login);
+            if (!accounts.State.IsAuthenticated) return;
+        }
+        if (closed || closing) return;
         if (membershipDialog is { } existing)
         {
             existing.KeepFocus();
