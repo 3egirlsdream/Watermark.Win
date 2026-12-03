@@ -1,4 +1,4 @@
-"""Compare each release manifest across a master push, or select a manual run."""
+"""Select desktop artifacts using each version manifest and the master push."""
 import os
 import re
 import subprocess
@@ -46,19 +46,29 @@ def detect(before, manifest=MANIFEST):
     return version, numbers(version) > numbers(previous)
 
 
+def requested_scope():
+    scope = subprocess.check_output(
+        ["git", "log", "-1", "--format=%(trailers:key=Desktop-Release,valueonly,unfold)"], text=True
+    ).strip()
+    if scope not in ("", "app", "installer", "full"):
+        raise ValueError("Desktop-Release must be app, installer, or full")
+    return scope
+
+
 if __name__ == "__main__":
     version, release = detect(sys.argv[1])
     installer_version, installer_release = detect(sys.argv[1], INSTALLER_MANIFEST)
-    mode = sys.argv[2]
-    publish_app = release if mode == "push" else mode in ("app", "full")
-    publish_installer = installer_release if mode == "push" else mode in ("installer", "full")
+    validate = sys.argv[2] == "workflow_dispatch"
+    scope = "" if validate else requested_scope()
+    publish_app = not validate and (release or scope in ("app", "full"))
+    publish_installer = not validate and (installer_release or scope in ("installer", "full"))
     if publish_app:
         release_notes(version)
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
         print(f"version={version}\ninstaller_version={installer_version}", file=output)
         for key, value in {
-            "app": publish_app or mode == "validate",
-            "installer": publish_installer or mode == "validate",
+            "app": publish_app or validate,
+            "installer": publish_installer or validate,
             "publish_app": publish_app,
             "publish_installer": publish_installer,
         }.items():

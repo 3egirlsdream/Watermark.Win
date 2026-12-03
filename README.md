@@ -99,7 +99,7 @@ Windows Native AOT 使用 .NET 10 SDK、Visual Studio 的「使用 C++ 的桌面
 
 提高 [DesktopVersion.props](Watermark.Avalonia/DesktopVersion.props) 的三段版本号，在 [CHANGELOG.md](CHANGELOG.md) 增加对应的 `## [版本号]` 和更新说明，再推送到 `master`，即可通过[桌面发布工作流](.github/workflows/desktop-release.yml)发布两端应用。Windows 安装器改动时，单独提高 [WindowsInstallerVersion.props](scripts/release/WindowsInstallerVersion.props) 的版本号即可构建并发布安装器，验包使用当前线上 Windows 应用。
 
-也可以在 Actions 上为 `master` 手动选择 `app`（发布应用）、`installer`（发布 Windows 安装器）、`full`（发布两者）或 `validate`（只验包）。2.0.1 首次用 `full` 发布应用和新版安装器。直接从 2.0.0 升级时，应用会寻找与目标应用同版本的安装器。升级至 2.0.1 后，后续更新共用官网下载地址。
+在 Actions 手动运行该工作流可验包。正式发布由 `master` 推送触发。需要发布已经写入清单的版本时，在修改发布流程或变更日志的提交说明末尾添加 Git trailer `Desktop-Release: app`、`Desktop-Release: installer` 或 `Desktop-Release: full`。2.0.1 首次用 `full` 发布应用和新版安装器。直接从 2.0.0 升级时，应用会寻找与目标应用同版本的安装器。升级至 2.0.1 后，后续更新共用官网下载地址。
 
 | 平台 | 用户下载 | 应用内升级 |
 | --- | --- | --- |

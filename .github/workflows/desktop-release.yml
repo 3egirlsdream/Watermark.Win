@@ -2,17 +2,13 @@ name: Publish desktop sideload packages
 
 on:
   workflow_dispatch:
-    inputs:
-      mode:
-        description: Desktop release scope on master
-        type: choice
-        options: [validate, app, installer, full]
-        default: validate
   push:
     branches: [master]
     paths:
       - Watermark.Avalonia/DesktopVersion.props
       - .github/workflows/desktop-release.yml
+      - .github/workflows/avalonia-macos.yml
+      - CHANGELOG.md
       - scripts/release/**
       - scripts/New-AvaloniaWindowsUpdateArchive.ps1
 
@@ -36,12 +32,12 @@ jobs:
       - id: detect
         env:
           BEFORE: ${{ github.event.before || github.sha }}
-          MODE: ${{ inputs.mode || 'push' }}
-        run: python3 scripts/release/version.py "$BEFORE" "$MODE"
+          EVENT: ${{ github.event_name }}
+        run: python3 scripts/release/version.py "$BEFORE" "$EVENT"
 
   check-upload-contract:
     needs: version
-    if: github.event_name == 'push' && needs.version.outputs.app == 'false' && needs.version.outputs.installer == 'false'
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -216,10 +212,11 @@ jobs:
   publish:
     if: >-
       ${{ !cancelled() && needs.windows.result == 'success' && needs.windows-regression.result == 'success' &&
+      needs.check-upload-contract.result == 'success' &&
       (needs.version.outputs.publish_installer == 'true' || needs.version.outputs.publish_app == 'true') &&
       (needs.version.outputs.publish_app != 'true' ||
       (needs.macos.result == 'success' && needs.macos-regression.result == 'success')) }}
-    needs: [version, windows, macos, windows-regression, macos-regression]
+    needs: [version, check-upload-contract, windows, macos, windows-regression, macos-regression]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:

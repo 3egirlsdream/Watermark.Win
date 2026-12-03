@@ -61,6 +61,19 @@ class VersionTriggerTests(unittest.TestCase):
             self.assertEqual(version.detect(before), ("2.0.1", False))
             self.assertEqual(version.detect(before, version.INSTALLER_MANIFEST), ("2.0.2", True))
 
+    def test_explicit_push_scope_comes_from_a_git_trailer(self):
+        with tempfile.TemporaryDirectory() as work, chdir(work):
+            def git(*args):
+                subprocess.run(["git", *args], check=True, capture_output=True)
+
+            git("init", "-q")
+            git("config", "user.name", "Release test")
+            git("config", "user.email", "test@example.invalid")
+            git("commit", "-qm", "Desktop-Release: app is mentioned in the subject", "--allow-empty")
+            self.assertEqual(version.requested_scope(), "")
+            git("commit", "-qm", "Publish the current version", "-m", "Desktop-Release: full", "--allow-empty")
+            self.assertEqual(version.requested_scope(), "full")
+
 
 class PublicationTests(unittest.TestCase):
     target = "1.2.29"
