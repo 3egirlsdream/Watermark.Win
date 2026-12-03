@@ -131,6 +131,12 @@ def publish(version, directory, installer_version=None):
     for client in channels.values():
         latest(client, version)
 
+    # Windows 2.0.0 and 2.0.1 request an installer matching the advertised app version.
+    if version and installer_version != version:
+        url = CDN + object_keys(None, version)["windows", "installer"]
+        if requests.head(url, timeout=30).status_code != 200:
+            raise RuntimeError(f"Legacy Windows clients need {url}. Publish its matching installer before announcing the app.")
+
     paths = {asset: directory / Path(key).name for asset, key in keys.items() if asset[1] != "website"}
     if not all(path.is_file() and path.stat().st_size > 0 for path in paths.values()):
         raise FileNotFoundError("Expected every selected sideload artifact")

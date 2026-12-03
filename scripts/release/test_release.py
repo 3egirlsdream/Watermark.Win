@@ -95,6 +95,7 @@ class PublicationTests(unittest.TestCase):
         self.upload = scope.enter_context(patch.object(
             publish, "upload", side_effect=lambda platform, artifact, version, key, path, digest: publish.CDN + key))
         self.api = scope.enter_context(patch.object(publish, "backend", side_effect=self.backend))
+        self.head = scope.enter_context(patch.object(publish.requests, "head", return_value=Mock(status_code=200)))
 
     def backend(self, action, payload=None):
         if payload is None:
@@ -113,6 +114,15 @@ class PublicationTests(unittest.TestCase):
         windows = [call.args[1] for call in self.upload.call_args_list if call.args[0] == "windows"]
         self.assertEqual(windows, ["archive", "checksum"])
         self.assertEqual(self.writes, ["WatermarkV3", "WatermarkMac"])
+        self.head.assert_called_once_with(
+            publish.CDN + f"releases/windows/{self.target}/Watermark.Win.Update.exe", timeout=30)
+
+    def test_missing_legacy_installer_blocks_publication(self):
+        self.head.return_value.status_code = 404
+        with self.assertRaisesRegex(RuntimeError, "Legacy Windows clients"):
+            publish.publish(self.target, self.root)
+        self.upload.assert_not_called()
+        self.assertFalse(self.writes)
 
     def test_installer_only_uploads_fixed_and_versioned_links_without_touching_feeds(self):
         for name in self.files[:-1]:
