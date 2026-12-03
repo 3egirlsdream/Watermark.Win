@@ -63,6 +63,12 @@ try {
     $Exe = Get-Item "$Install/Watermark.Win.exe"
     if ($Exe.VersionInfo.FileVersion -ne "$Version.0") { throw 'Installed version mismatch.' }
     $OriginalExeHash = (Get-FileHash -LiteralPath $Exe.FullName).Hash
+    $ClosedApp = Start-Process -FilePath $env:ComSpec -ArgumentList '/d','/c','exit','0' -WindowStyle Hidden -PassThru
+    try {
+        if (!$ClosedApp.WaitForExit(5000)) { throw 'The installer cancellation fixture did not exit.' }
+        Invoke-Installer $Install -Handoff ($Pinned + @('--pid', $ClosedApp.Id.ToString())) -ExpectedExitCode 1
+        if ((Get-FileHash -LiteralPath $Exe.FullName).Hash -ne $OriginalExeHash) { throw 'An exited app still triggered installation.' }
+    } finally { $ClosedApp.Dispose() }
     $ServedArchive = Join-Path $Files $Archive.Name
     Add-Content -LiteralPath $ServedArchive -Value 'bad checksum'
     Invoke-Installer $Install -Handoff $Pinned -ExpectedExitCode 1

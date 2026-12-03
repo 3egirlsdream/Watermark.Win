@@ -37,8 +37,11 @@ public sealed class NativeDesktopUpdateHost(
         if (!Uri.TryCreate(response.data.PATH, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")) throw new InvalidOperationException("更新服务返回了无效的下载地址。");
         LinkPath = uri.AbsoluteUri; return true;
     }
-    public async Task Update(Action<long, long> progress)
+    public Task Update(Action<long, long> progress) => Update(progress, CancellationToken.None);
+
+    public async Task Update(Action<long, long> progress, CancellationToken token)
     {
+        token.ThrowIfCancellationRequested();
         if (IsMacAppStore)
         {
             await external.OpenUrlAsync("https://apps.apple.com/app/id6504527992");
@@ -48,14 +51,15 @@ public sealed class NativeDesktopUpdateHost(
 #if !WM_MAC_APP_STORE
         if (Client == "WatermarkMac" && OperatingSystem.IsMacOS())
         {
-            UpdateCompletionMessage = await Platforms.MacOS.MacSideloadUpdate.InstallAsync(LinkPath, UpdateVersion, progress);
+            UpdateCompletionMessage = await Platforms.MacOS.MacSideloadUpdate.InstallAsync(LinkPath, UpdateVersion, progress, token)
+                .ConfigureAwait(false);
             return;
         }
 #endif
         if (Client == "WatermarkV3")
         {
             if (windowsInstaller is null)
-                await Platforms.Windows.WindowsSideloadUpdate.StartAsync(UpdateVersion, progress).ConfigureAwait(false);
+                await Platforms.Windows.WindowsSideloadUpdate.StartAsync(UpdateVersion, progress, token).ConfigureAwait(false);
             else
                 await windowsInstaller(UpdateVersion).ConfigureAwait(false);
             UpdateCompletionMessage = "已打开轻影安装器，将更新到当前安装目录。";

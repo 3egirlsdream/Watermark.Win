@@ -37,8 +37,18 @@ void Require(bool condition, const wchar_t* message) {
     if (!condition) throw Failure{message};
 }
 
-void CheckCancel(const std::atomic_bool& cancelled) {
-    if (cancelled) throw Cancelled{};
+struct Cancellation {
+    const std::atomic_bool& requested;
+    HANDLE app = nullptr;
+};
+
+bool IsCancelled(const Cancellation& cancellation) {
+    return cancellation.requested || (cancellation.app &&
+        WaitForSingleObject(cancellation.app, 0) == WAIT_OBJECT_0);
+}
+
+void CheckCancel(const Cancellation& cancellation) {
+    if (IsCancelled(cancellation)) throw Cancelled{};
 }
 
 fs::path NewDirectory(const fs::path& parent) {
@@ -56,9 +66,11 @@ class Download {
         WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0)};
     HttpHandle connection_{nullptr};
     HttpHandle request_{nullptr};
+    const Cancellation& cancellation_;
 
 public:
-    explicit Download(const std::wstring& url) {
+    Download(const std::wstring& url, const Cancellation& cancellation) : cancellation_(cancellation) {
+        CheckCancel(cancellation_);
         Require(session_.value != nullptr, L"无法初始化网络连接。");
         WinHttpSetTimeouts(session_.value, 15000, 15000, 15000, 15000);
         URL_COMPONENTS parts{sizeof(parts)};
@@ -79,8 +91,11 @@ public:
         DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
         Require(WinHttpSetOption(request_.value, WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof(policy)),
             L"无法配置更新请求。");
-        Require(WinHttpSendRequest(request_.value, WINHTTP_NO_ADDITIONAL_HEADERS, 0, nullptr, 0, 0, 0) &&
-            WinHttpReceiveResponse(request_.value, nullptr), L"无法连接更新服务器，请检查网络后重试。");
+        const auto sent = WinHttpSendRequest(request_.value, WINHTTP_NO_ADDITIONAL_HEADERS, 0, nullptr, 0, 0, 0);
+        CheckCancel(cancellation_);
+        const auto received = sent && WinHttpReceiveResponse(request_.value, nullptr);
+        CheckCancel(cancellation_);
+        Require(received, L"无法连接更新服务器，请检查网络后重试。");
         DWORD status = 0;
         DWORD size = sizeof(status);
         Require(WinHttpQueryHeaders(request_.value, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
@@ -97,20 +112,20 @@ public:
     }
 
     DWORD Read(char* bytes, DWORD capacity) const {
+        CheckCancel(cancellation_);
         DWORD read = 0;
-        Require(WinHttpReadData(request_.value, bytes, capacity, &read),
-            L"下载连接已中断，请重试。");
+        const auto received = WinHttpReadData(request_.value, bytes, capacity, &read);
+        CheckCancel(cancellation_);
+        Require(received, L"下载连接已中断，请重试。");
         return read;
     }
 };
 
-std::string FetchText(const std::wstring& url, const std::atomic_bool& cancelled) {
-    CheckCancel(cancelled);
-    Download download(url);
+std::string FetchText(const std::wstring& url, const Cancellation& cancelled) {
+    Download download(url, cancelled);
     std::string text;
     std::array<char, 4096> buffer{};
     while (auto read = download.Read(buffer.data(), DWORD(buffer.size()))) {
-        CheckCancel(cancelled);
         Require(text.size() + read <= maxMetadata, L"更新渠道响应过大。");
         text.append(buffer.data(), read);
     }
@@ -153,7 +168,7 @@ std::wstring ArchiveUrl(const std::wstring& version) {
     return std::wstring(cdn) + L"/releases/windows/Litograph-Windows-" + version + L".zip";
 }
 
-std::wstring AvailableVersion(const std::atomic_bool& cancelled) {
+std::wstring AvailableVersion(const Cancellation& cancelled) {
     auto text = FetchText(feed, cancelled);
     if (text.starts_with("\xef\xbb\xbf")) text.erase(0, 3);
     winrt::Windows::Data::Json::JsonObject response{nullptr};
@@ -167,7 +182,7 @@ std::wstring AvailableVersion(const std::atomic_bool& cancelled) {
     return version;
 }
 
-std::string ExpectedHash(const std::wstring& url, const std::atomic_bool& cancelled) {
+std::string ExpectedHash(const std::wstring& url, const Cancellation& cancelled) {
     const auto text = FetchText(url + L".sha256", cancelled);
     const auto first = text.find_first_not_of(" \r\n\t");
     const auto last = text.find_last_not_of(" \r\n\t");
@@ -193,8 +208,8 @@ std::wstring FormatBytes(uint64_t bytes) {
 }
 
 void FetchArchive(const std::wstring& url, const fs::path& file, const std::string& expected,
-                  const std::wstring& version, const Report& report, const std::atomic_bool& cancelled) {
-    Download download(url);
+                  const std::wstring& version, const Report& report, const Cancellation& cancelled) {
+    Download download(url, cancelled);
     const auto total = download.Length();
     Require(total <= maxArchive, L"更新包超过允许的大小。");
     std::ofstream output(file, std::ios::binary);
@@ -211,7 +226,6 @@ void FetchArchive(const std::wstring& url, const fs::path& file, const std::stri
     uint64_t lastReportedBytes = 0;
     int last = -2;
     for (;;) {
-        CheckCancel(cancelled);
         const auto count = download.Read(bytes.data(), DWORD(bytes.size()));
         if (!count) break;
         received += count;
@@ -246,7 +260,8 @@ void FetchArchive(const std::wstring& url, const fs::path& file, const std::stri
     Require(actual == expected, L"更新包 SHA-256 校验失败，原安装未更改。");
 }
 
-void Extract(const fs::path& archive, const fs::path& stage, const std::atomic_bool& cancelled) {
+void Extract(const fs::path& archive, const fs::path& stage, const Cancellation& cancelled) {
+    CheckCancel(cancelled);
     wchar_t system[MAX_PATH]{};
     Require(GetSystemDirectoryW(system, ARRAYSIZE(system)) > 0, L"无法定位 Windows 系统目录。");
     const auto tar = fs::path(system) / L"tar.exe";
@@ -258,7 +273,7 @@ void Extract(const fs::path& archive, const fs::path& stage, const std::atomic_b
     Handle process{child.hProcess};
     Handle thread{child.hThread};
     while (WaitForSingleObject(process.value, 100) == WAIT_TIMEOUT) {
-        if (cancelled) {
+        if (IsCancelled(cancelled)) {
             TerminateProcess(process.value, ERROR_CANCELLED);
             WaitForSingleObject(process.value, INFINITE);
             throw Cancelled{};
@@ -359,7 +374,7 @@ bool MatchesInstalledApp(HANDLE app, const fs::path& executable) {
 }
 
 void WaitForApp(DWORD pid, const fs::path& executable, const Report& report,
-                const std::atomic_bool& cancelled, bool required) {
+                const Cancellation& cancelled, bool required) {
     Handle app{OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid)};
     if (!app.value && (!required || GetLastError() == ERROR_INVALID_PARAMETER)) return;
     Require(app.value != nullptr, L"无法等待轻影退出，请关闭轻影后重试。");
@@ -378,7 +393,7 @@ void WaitForApp(DWORD pid, const fs::path& executable, const Report& report,
 }
 
 void WaitForInstalledApps(const Options& options, const fs::path& executable, const Report& report,
-                          const std::atomic_bool& cancelled) {
+                          const Cancellation& cancelled) {
     if (options.appProcess) WaitForApp(options.appProcess, executable, report, cancelled, true);
     Handle snapshot{CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)};
     Require(snapshot.value != INVALID_HANDLE_VALUE, L"无法检查轻影是否正在运行。");
@@ -406,25 +421,36 @@ void Install(const Options& options, const Report& report, const std::atomic_boo
     winrt::init_apartment();
     const auto destination = fs::absolute(options.directory).lexically_normal();
     Require(destination.has_relative_path(), L"请选择一个安装文件夹。");
+    const auto executable = destination / appFile;
+    Handle app{options.appProcess ? OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, options.appProcess) : nullptr};
+    if (options.appProcess && !app.value) {
+        if (GetLastError() == ERROR_INVALID_PARAMETER) throw Cancelled{};
+        throw Failure{L"无法监视发起更新的轻影进程。"};
+    }
+    const Cancellation preparing{cancelled, app.value};
+    CheckCancel(preparing);
+    Require(!app.value || MatchesInstalledApp(app.value, executable), L"正在运行的轻影与目标目录不匹配。");
     report({L"正在获取版本信息...", -1, false, Stage::Preparing, options.version});
-    const auto version = options.version.empty() ? AvailableVersion(cancelled) : options.version;
+    const auto version = options.version.empty() ? AvailableVersion(preparing) : options.version;
     const auto expected = ParseVersion(version);
     Require(FileVersion(destination / appFile) <= expected, L"此目录已安装更高版本的轻影。");
     report({L"正在连接下载服务器...", 8, false, Stage::Downloading, version});
     const auto url = ArchiveUrl(version);
-    const auto expectedHash = ExpectedHash(url, cancelled);
+    const auto expectedHash = ExpectedHash(url, preparing);
     Scratch scratch{NewDirectory(fs::temp_directory_path())};
     const auto archive = scratch.path / L"payload.zip";
     const auto stage = scratch.path / L"files";
     fs::create_directory(stage);
-    CheckCancel(cancelled);
-    FetchArchive(url, archive, expectedHash, version, report, cancelled);
-    CheckCancel(cancelled);
+    CheckCancel(preparing);
+    FetchArchive(url, archive, expectedHash, version, report, preparing);
     report({L"正在解压更新包...", 88, false, Stage::Installing, version});
-    Extract(archive, stage, cancelled);
+    Extract(archive, stage, preparing);
+    CheckCancel(preparing);
     Require(FileVersion(stage / appFile) == expected, L"更新包中的程序版本与发布版本不符。");
-    WaitForInstalledApps(options, destination / appFile, report, cancelled);
-    CheckCancel(cancelled);
+    // From here the updater closes the app itself, so its exit is expected.
+    const Cancellation installing{cancelled};
+    WaitForInstalledApps(options, executable, report, installing);
+    CheckCancel(installing);
     Require(FileVersion(destination / appFile) <= expected, L"此目录已安装更高版本的轻影。");
     report({L"正在写入程序文件...", 93, true, Stage::Installing, version});
     Apply(stage, destination, report);

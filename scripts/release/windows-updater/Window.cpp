@@ -85,18 +85,23 @@ bool RelaunchElevated() {
     return ShellExecuteExW(&info);
 }
 
-std::wstring RunInstall(const Options& options, const Report& report, const std::atomic_bool& cancelled) {
+struct InstallResult {
+    std::wstring error;
+    bool cancelled = false;
+};
+
+InstallResult RunInstall(const Options& options, const Report& report, const std::atomic_bool& cancelled) {
     try { Install(options, report, cancelled); }
-    catch (const Cancelled&) { return L"已取消，原安装未更改。"; }
-    catch (const Failure& failure) { return failure.message; }
+    catch (const Cancelled&) { return {L"已取消，原安装未更改。", true}; }
+    catch (const Failure& failure) { return {failure.message}; }
     catch (const winrt::hresult_error& error) {
-        return L"无法读取更新渠道。\n" + std::wstring(error.message());
+        return {L"无法读取更新渠道。\n" + std::wstring(error.message())};
     }
     catch (const fs::filesystem_error& error) {
         const auto path = error.path2().empty() ? error.path1() : error.path2();
-        return L"无法写入或替换文件，请检查目录权限和磁盘空间。\n" + path.wstring();
+        return {L"无法写入或替换文件，请检查目录权限和磁盘空间。\n" + path.wstring()};
     }
-    catch (const std::exception&) { return L"安装失败，请重试。"; }
+    catch (const std::exception&) { return {L"安装失败，请重试。"}; }
     return {};
 }
 
@@ -340,7 +345,7 @@ class Window {
     std::thread worker_;
     std::mutex progressMutex_;
     Progress latest_;
-    std::wstring result_;
+    InstallResult result_;
 
     float S(float value) const { return value * (float(dpi_) / 96.0f); }
     int Px(int value) const { return MulDiv(value, int(dpi_), 96); }
@@ -1241,7 +1246,7 @@ class Window {
         cancelled_ = false;
         closing_ = false;
         applying_ = false;
-        result_.clear();
+        result_ = {};
         errorText_.clear();
         stage_ = Stage::Preparing;
         lastActiveStage_ = Stage::Downloading;
@@ -1295,13 +1300,13 @@ class Window {
         if (worker_.joinable()) worker_.join();
         busy_ = false;
         applying_ = false;
-        if (closing_) {
+        if (closing_ || result_.cancelled) {
             DestroyWindow(window_);
             return;
         }
-        if (!result_.empty()) {
-            errorText_ = result_;
-            Display({result_, 0, false, Stage::Failed, {}});
+        if (!result_.error.empty()) {
+            errorText_ = result_.error;
+            Display({result_.error, 0, false, Stage::Failed, {}});
             return;
         }
         remaining_ = 3;
@@ -1588,7 +1593,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         if (alreadyRunning) throw Failure{L"轻影安装器已经打开。"};
         if (quiet) {
             const auto result = RunInstall(options, [](Progress) {}, false);
-            if (!result.empty()) { Log(result); return 1; }
+            if (!result.error.empty()) { Log(result.error); return 1; }
             return 0;
         }
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);

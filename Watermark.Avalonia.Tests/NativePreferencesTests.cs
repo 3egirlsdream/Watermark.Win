@@ -368,7 +368,7 @@ public sealed partial class NativePreferencesTests
             Click(action);
             await WaitAsync(() => progress.IsVisible);
             Assert.Equal(1, updates.Started);
-            Assert.False(action.IsEnabled);
+            Assert.Same(action, Button(view, "取消下载"));
             Assert.True(progress.IsIndeterminate);
             updates.SetDownloadProgress(40);
             await WaitAsync(() => progress.Value == 40);
@@ -381,6 +381,37 @@ public sealed partial class NativePreferencesTests
             Click(view, "用户协议"); Assert.Equal("https://thankful.top/protocol", Assert.Single(external.Opened));
         }
         finally { download.TrySetResult(); window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task Preferences_CancelsDownloadAndLetsTheSameButtonRetry()
+    {
+        var unfinished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var updates = new Updates { Download = unfinished.Task };
+        await updates.CheckAsync();
+        using var view = Preferences(updates: updates);
+        var window = new Window { Content = view, Width = 1100, Height = 900 };
+        window.Show();
+        try
+        {
+            await view.LoadAsync();
+            var action = Button(view, "立即更新");
+            Click(action);
+            await WaitAsync(() => AutomationProperties.GetName(action) == "取消下载");
+            var firstDownload = view.PendingAction;
+            Click(action);
+            await firstDownload.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(1, updates.Cancelled);
+            Assert.Equal("更新下载已取消。", updates.State.Message);
+            Assert.Same(action, Button(view, "立即更新"));
+
+            Click(action);
+            Assert.Equal(2, updates.Started);
+            unfinished.SetResult();
+            await view.PendingAction.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(100, updates.State.DownloadProgress);
+        }
+        finally { unfinished.TrySetResult(); window.Close(); }
     }
 
     [AvaloniaFact]
@@ -703,13 +734,21 @@ public sealed partial class NativePreferencesTests
     private sealed class Updates : IWMAppUpdateService
     {
         public WMUpdateState State { get; private set; } = new("1.2.26"); public int Started; public event Action? Changed;
+        public int Cancelled { get; private set; }
         public Task Download { get; init; } = Task.CompletedTask;
         public Task<WMUpdateState> CheckAsync(CancellationToken token = default) { State = State with { HasChecked = true, UpdateAvailable = true, AvailableVersion = "1.2.27" }; Changed?.Invoke(); return Task.FromResult(State); }
         public async Task<WMResourceResult> StartUpdateAsync(CancellationToken token = default)
         {
             Started++;
             SetDownloadProgress(0);
-            await Download.WaitAsync(token);
+            try { await Download.WaitAsync(token); }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                Cancelled++;
+                State = State with { IsDownloading = false, DownloadProgress = 0, Message = "更新下载已取消。" };
+                Changed?.Invoke();
+                throw;
+            }
             State = State with { IsDownloading = false, DownloadProgress = 100, Message = "已打开" };
             Changed?.Invoke();
             return new WMResourceResult(true, "已打开");

@@ -123,6 +123,45 @@ public sealed partial class NativePreferencesTests
         }
     }
 
+    [AvaloniaFact]
+    public async Task DesktopUpdate_AllowsReturnHomeAndCancelsTheDownloadWhenTheWindowCloses()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "watermark-update-close", Guid.NewGuid().ToString("N"));
+        var unfinished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var updates = new Updates { Download = unfinished.Task };
+        var window = StartupUpdateWorkbench(root, updates, new External());
+        window.Show();
+        try
+        {
+            await window.CheckStartupUpdateAsync(TimeSpan.FromMilliseconds(200));
+            var toast = Assert.Single(window.GetVisualDescendants().OfType<NativeToast>(), toast => toast.IsEffectivelyVisible);
+            Click(toast, "查看更新");
+            var page = Assert.Single(window.GetVisualDescendants().OfType<PreferencesControls>());
+            await page.PendingLoad;
+            await WaitAsync(() => page.GetVisualDescendants().OfType<Button>().Any(button =>
+                button.IsEffectivelyVisible && AutomationProperties.GetName(button) == "立即更新"));
+            Click(page, "立即更新");
+            await WaitAsync(() => updates.State.IsDownloading);
+            var operation = page.PendingAction;
+
+            Click(window, "返回主界面");
+            Assert.False(page.IsEffectivelyVisible);
+            Assert.False(operation.IsCompleted);
+
+            window.Close();
+            await WaitAsync(() => !window.IsVisible);
+            await operation;
+            Assert.Equal(1, updates.Cancelled);
+        }
+        finally
+        {
+            unfinished.TrySetResult();
+            if (window.IsVisible) window.Close();
+            await WaitAsync(() => !window.IsVisible);
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+        }
+    }
+
     private static PhotoWorkspaceWindow StartupUpdateWorkbench(string root, IWMAppUpdateService updates, External external) =>
         new(workingRoot: root, libraryRoot: Path.Combine(root, "library"), accounts: new Accounts(),
             applicationServices: new NativeApplicationServices(new Membership(), new Settings(), new Cache(), updates, new Resources(), external));

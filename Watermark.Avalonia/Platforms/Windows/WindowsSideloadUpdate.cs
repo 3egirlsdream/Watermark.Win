@@ -6,11 +6,12 @@ internal static class WindowsSideloadUpdate
 {
     private static readonly HttpClient Http = new();
     private const string InstallerUrl = "https://cdn.thankful.top/Watermark.Win.Update.exe";
-    // The first installer that accepts the pinned version and application PID.
-    private static readonly Version MinimumInstallerVersion = new(2, 0, 1);
+    // The first installer that cancels a staged download when its launching application exits.
+    private static readonly Version MinimumInstallerVersion = new(2, 0, 2);
 
-    internal static async Task StartAsync(string version, Action<long, long> progress)
+    internal static async Task StartAsync(string version, Action<long, long> progress, CancellationToken token)
     {
+        token.ThrowIfCancellationRequested();
         var expected = Version.Parse(version);
         var directory = Path.Combine(NativeApplicationPaths.DataRoot, "Cache", "updates");
         Directory.CreateDirectory(directory);
@@ -18,16 +19,17 @@ internal static class WindowsSideloadUpdate
         var partial = Path.Combine(directory, $"{Guid.NewGuid():N}.part");
         try
         {
-            await DesktopUpdateDownload.DownloadAsync(Http, InstallerUrl, partial, progress).ConfigureAwait(false);
+            await DesktopUpdateDownload.DownloadAsync(Http, InstallerUrl, partial, progress, token).ConfigureAwait(false);
             if (!SupportsPinnedUpdate(partial))
             {
                 // The fixed CDN URL can briefly serve an older cached installer.
                 var fallback = $"https://cdn.thankful.top/releases/windows/{MinimumInstallerVersion}/Watermark.Win.Update.exe";
                 progress(0, 0);
-                await DesktopUpdateDownload.DownloadAsync(Http, fallback, partial, progress).ConfigureAwait(false);
+                await DesktopUpdateDownload.DownloadAsync(Http, fallback, partial, progress, token).ConfigureAwait(false);
                 if (!SupportsPinnedUpdate(partial))
                     throw new InvalidDataException("下载的轻影安装器不支持应用内更新。");
             }
+            token.ThrowIfCancellationRequested();
             File.Move(partial, installer, true);
             var info = new ProcessStartInfo(installer) { UseShellExecute = true };
             if (RequiresElevation(AppContext.BaseDirectory)) info.Verb = "runas";
@@ -37,6 +39,7 @@ internal static class WindowsSideloadUpdate
             info.ArgumentList.Add("--pid");
             info.ArgumentList.Add(Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture));
             // The updater requests a normal application close after staging the ZIP.
+            token.ThrowIfCancellationRequested();
             using var process = Process.Start(info) ?? throw new IOException("无法启动轻影安装器。");
         }
         finally { File.Delete(partial); }

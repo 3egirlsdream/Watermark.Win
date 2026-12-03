@@ -79,6 +79,48 @@ public sealed class WMAppUpdateServiceTests
     }
 
     [Fact]
+    public async Task CancellingDownloadReachesTheHostAndLeavesTheUpdateAvailableForRetry()
+    {
+        var host = new CancellableUpdateHost();
+        var service = new WMAppUpdateService(host);
+        await service.CheckAsync();
+        using var cancellation = new CancellationTokenSource();
+        var download = service.StartUpdateAsync(cancellation.Token);
+        Assert.Equal(30, service.State.DownloadProgress);
+
+        cancellation.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => download.WaitAsync(TimeSpan.FromSeconds(3)));
+        Assert.Equal(cancellation.Token, host.Token);
+        Assert.False(service.State.IsDownloading);
+        Assert.False(service.State.HasError);
+        Assert.Equal(0, service.State.DownloadProgress);
+        Assert.True(service.State.UpdateAvailable);
+
+        host.FinishImmediately = true;
+        Assert.True((await service.StartUpdateAsync()).Succeeded);
+    }
+
+    private sealed class CancellableUpdateHost : IWMAppUpdateHost
+    {
+        public bool IsMacAppStore => false;
+        public string UpdateVersion => "2.0.0";
+        public string UpdateMessage => "";
+        public string LinkPath => "https://example.test/update.zip";
+        public bool FinishImmediately { get; set; }
+        public CancellationToken Token { get; private set; }
+
+        public Version GetVersion() => new(1, 0, 0);
+        public Task<bool> CheckUpdate() => Task.FromResult(true);
+        public Task Update(Action<long, long> progress) => throw new InvalidOperationException("The cancellable update path must be used.");
+        public Task Update(Action<long, long> progress, CancellationToken token)
+        {
+            Token = token;
+            progress(30, 100);
+            return FinishImmediately ? Task.CompletedTask : Task.Delay(Timeout.InfiniteTimeSpan, token);
+        }
+    }
+
+    [Fact]
     public void AndroidInstaller_UsesAnInternalUpdatesProviderAndAsyncStreamingDownload()
     {
         var manifest = Read("Watermark.Avalonia.Android/Properties/AndroidManifest.xml");

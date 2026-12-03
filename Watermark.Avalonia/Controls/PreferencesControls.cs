@@ -24,6 +24,7 @@ public sealed class PreferencesControls : Grid, IDisposable, IAsyncDisposable
     private readonly CancellationTokenSource lifetime = new();
     private readonly HashSet<Task> operations = [];
     private CancellationTokenSource? loadCancellation;
+    private CancellationTokenSource? updateDownloadCancellation;
     private long loadVersion;
     private TopLevel? viewport;
     private readonly Grid cards = new() { ColumnDefinitions = new ColumnDefinitions("*,*"), RowDefinitions = new RowDefinitions("Auto,Auto"), ColumnSpacing = 18, RowSpacing = 18, MaxWidth = 1060, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Top };
@@ -244,6 +245,13 @@ public sealed class PreferencesControls : Grid, IDisposable, IAsyncDisposable
     {
         UpdateLayout();
         if (versionRow.IsEffectivelyVisible) versionRow.BringIntoView();
+    }
+
+    public void CancelUpdateDownload()
+    {
+        if (updateDownloadCancellation is not { IsCancellationRequested: false } cancellation) return;
+        cancellation.Cancel();
+        if (!disposed) RenderVersion();
     }
 
     private void ViewportChanged(object? sender, SizeChangedEventArgs e) => ResizeCards();
@@ -485,13 +493,15 @@ public sealed class PreferencesControls : Grid, IDisposable, IAsyncDisposable
     {
         var state = updates.State;
         versionCaption.Text = "轻影 " + state.CurrentVersion;
-        versionMessage.Text = state.Message ?? "当前桌面版本";
+        var cancelling = updateDownloadCancellation?.IsCancellationRequested == true;
+        versionMessage.Text = cancelling ? "正在取消下载…" : state.Message ?? "当前桌面版本";
         versionMessage.Foreground = state.HasError ? StudioTheme.Danger : Brush("#737A86");
         ToolTip.SetTip(versionMessage, state.IsDownloading ? null : state.ReleaseNotes);
         AutomationProperties.SetHelpText(versionMessage, state.IsDownloading ? null : state.ReleaseNotes);
 
         var label = state switch
         {
+            { IsDownloading: true } when updateDownloadCancellation is not null && !cancelling => "取消下载",
             { IsDownloading: true } => "下载中…",
             { IsChecking: true } => "检查中…",
             { UpdateAvailable: true } => "立即更新",
@@ -499,7 +509,8 @@ public sealed class PreferencesControls : Grid, IDisposable, IAsyncDisposable
         };
         versionActionLabel.Text = label;
         AutomationProperties.SetName(versionAction, label);
-        versionAction.IsEnabled = !state.IsChecking && !state.IsDownloading;
+        versionAction.IsEnabled = !state.IsChecking && !cancelling
+            && (!state.IsDownloading || updateDownloadCancellation is not null);
         versionProgress.IsVisible = state.IsDownloading;
         versionProgress.Value = state.DownloadProgress;
         versionProgress.IsIndeterminate = state.IsDownloading && state.DownloadProgress == 0;
@@ -507,10 +518,29 @@ public sealed class PreferencesControls : Grid, IDisposable, IAsyncDisposable
 
     private async Task RunVersionActionAsync()
     {
+        if (updateDownloadCancellation is not null)
+        {
+            CancelUpdateDownload();
+            return;
+        }
+
         var state = updates.State;
         if (state.IsChecking || state.IsDownloading) return;
-        if (state.UpdateAvailable) await updates.StartUpdateAsync(lifetime.Token);
-        else await updates.CheckAsync(lifetime.Token);
+        if (!state.UpdateAvailable)
+        {
+            await updates.CheckAsync(lifetime.Token);
+            return;
+        }
+
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        updateDownloadCancellation = cancellation;
+        try { await updates.StartUpdateAsync(cancellation.Token); }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+        finally
+        {
+            updateDownloadCancellation = null;
+            if (!disposed) RenderVersion();
+        }
     }
 
     private void BuildHelpRows()

@@ -516,6 +516,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         Opened += async (_, _) => await RunAsync(() => InitializeWorkbenchAsync(workingRoot is null));
         Closing += async (_, e) =>
         {
+            preferencesPage.CancelUpdateDownload();
             CloseTitleBarMenus();
             StopMediaPaneAnimation();
             mediaPane.CloseMenus();

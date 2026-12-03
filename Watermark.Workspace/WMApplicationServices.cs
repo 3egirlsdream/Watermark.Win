@@ -813,6 +813,7 @@ public interface IWMAppUpdateHost
     string LinkPath { get; }
     Task<bool> CheckUpdate();
     Task Update(Action<long, long> progress);
+    Task Update(Action<long, long> progress, CancellationToken token) => Update(progress);
 }
 
 public sealed class WMClientAppUpdateHost(IClientInstance client) : IWMAppUpdateHost
@@ -917,6 +918,7 @@ public sealed class WMAppUpdateService : IWMAppUpdateService
             var lastProgress = -1;
             await client.Update((downloaded, total) =>
             {
+                if (token.IsCancellationRequested) return;
                 var progress = total > 0
                     ? Math.Clamp((int)(downloaded * 100L / total), 0, 100)
                     : 0;
@@ -928,7 +930,7 @@ public sealed class WMAppUpdateService : IWMAppUpdateService
                     DownloadProgress = progress,
                     Message = progress > 0 ? $"正在下载更新… {progress}%" : "正在下载更新…"
                 });
-            }).ConfigureAwait(false);
+            }, token).ConfigureAwait(false);
 
             var message = client.UpdateCompletionMessage ?? (Global.DeviceType == DeviceType.Andorid
                 ? "下载完成，已打开系统安装程序。"
@@ -942,9 +944,9 @@ public sealed class WMAppUpdateService : IWMAppUpdateService
             });
             return new WMResourceResult(true, message);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
-            SetState(State with { IsDownloading = false, Message = "更新下载已取消。" });
+            SetState(State with { IsDownloading = false, DownloadProgress = 0, Message = "更新下载已取消。" });
             throw;
         }
         catch (Exception ex)
