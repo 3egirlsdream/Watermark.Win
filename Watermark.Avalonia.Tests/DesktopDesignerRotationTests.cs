@@ -64,9 +64,12 @@ public sealed class DesktopDesignerRotationTests
                 }
                 else
                 {
-                    Assert.InRange(moved.X - artwork.X, step * 48 - 1, step * 48 + 1);
+                    var transform = Assert.Single(editor.Draft.Children).Style.Transform;
+                    var translated = transform.OffsetXPercent * bounds.ParentWidth / 100 * canvas.Zoom;
+                    Assert.InRange(translated, step * 48 - 1, step * 48 + 1);
+                    Assert.InRange(moved.Center.X - artwork.Center.X, translated - 1, translated + 1);
                     Assert.InRange(moved.Center.Y - artwork.Center.Y, -1, 1);
-                    Assert.Equal(0, Assert.Single(editor.Draft.Children).Style.Transform.OffsetYPercent, 6);
+                    Assert.Equal(0, transform.OffsetYPercent, 6);
                 }
                 await Settled(window);
                 Assert.Same(initial, canvas.CurrentFrame);
