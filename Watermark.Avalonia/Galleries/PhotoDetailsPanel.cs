@@ -227,6 +227,7 @@ internal sealed partial class PhotoDetailsPanel : Border
         };
 
         scroll = new ScrollViewer { Content = sections, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        if (OperatingSystem.IsWindows()) scroll.Classes.Add("desktop-media-scroll");
         var content = new Grid { RowDefinitions = new("Auto,*") };
         content.Children.Add(header);
         var body = new Grid { Children = { scroll, emptyContainer } };

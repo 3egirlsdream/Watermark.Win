@@ -1,4 +1,6 @@
+using Avalonia;
 using Avalonia.Media.Imaging;
+using Avalonia.Platform;
 using SkiaSharp;
 using Watermark.Razor.Workspace;
 
@@ -153,17 +155,27 @@ public sealed class NativePreviewBitmapCache : IDisposable
 
     private static Bitmap? DecodeThumbnail(Stream stream, int maximumEdge)
     {
-        var position = stream.Position;
-        SKImageInfo info;
-        using (var codec = SKCodec.Create(new SKManagedStream(stream, disposeManagedStream: false)))
-        {
-            if (codec is null) return null;
-            info = codec.Info;
-        }
+        // Reuse the streaming codec for both the dimensions and the scaled decode.
+        // Avalonia's encoded-stream overload copies the entire compressed image into SKData.
+        using var codec = SKCodec.Create(new SKManagedStream(stream, disposeManagedStream: false));
+        if (codec is null) return null;
+        var info = codec.Info;
+        var longest = Math.Max(info.Width, info.Height);
+        if (longest <= 0 || maximumEdge <= 0) return null;
+        var edge = Math.Min(maximumEdge, longest);
+        var width = Math.Max(1, (int)((long)info.Width * edge / longest));
+        var height = Math.Max(1, (int)((long)info.Height * edge / longest));
+        var supported = codec.GetScaledDimensions((float)edge / longest);
+        var target = new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul);
+        using var decoded = SKBitmap.Decode(codec, target.WithSize(supported));
+        if (decoded is null) return null;
 
-        stream.Position = position;
-        var edge = Math.Min(maximumEdge, Math.Max(info.Width, info.Height));
-        return info.Width >= info.Height ? Bitmap.DecodeToWidth(stream, edge) : Bitmap.DecodeToHeight(stream, edge);
+        using var resized = decoded.Width != width || decoded.Height != height
+            ? decoded.Resize(target, SKFilterQuality.High) : null;
+        var pixels = resized ?? decoded;
+        if (pixels.Width != width || pixels.Height != height) return null;
+        return new Bitmap(PixelFormat.Bgra8888, AlphaFormat.Premul, pixels.GetPixels(), new PixelSize(width, height),
+            new Vector(96, 96), pixels.RowBytes);
     }
 
     /// <summary>Evicts unused entries, optionally keeping active artifact keys warm.</summary>

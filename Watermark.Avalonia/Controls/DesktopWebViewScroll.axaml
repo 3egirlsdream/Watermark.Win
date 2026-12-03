@@ -148,8 +148,13 @@
     <Setter Property="Width" Value="NaN" />
     <Setter Property="HorizontalAlignment" Value="Stretch" />
   </Style>
+  <Style Selector="ScrollViewer.desktop-media-scroll">
+    <Setter Property="AllowAutoHide" Value="False" />
+  </Style>
   <Style Selector="ScrollViewer.desktop-media-scroll /template/ ScrollBar:vertical">
-    <Setter Property="Width" Value="10" />
+    <!-- The Win32 resize frame consumes mouse input at the outside edge. -->
+    <Setter Property="Margin" Value="0,0,10,0" />
+    <Setter Property="Width" Value="12" />
     <Setter Property="MinWidth" Value="0" />
     <Setter Property="Background" Value="#FCFCFC" />
     <Setter Property="SmallChange" Value="40" />
@@ -160,7 +165,7 @@
       <Setter Property="IsVisible" Value="False" />
     </Style>
     <Style Selector="^ /template/ RepeatButton#PART_LineUpButton, ^ /template/ RepeatButton#PART_LineDownButton">
-      <Setter Property="Width" Value="10" />
+      <Setter Property="Width" Value="12" />
       <Setter Property="MinWidth" Value="0" />
       <Setter Property="Height" Value="10" />
       <Setter Property="Opacity" Value="1" />
@@ -182,11 +187,16 @@
       <Setter Property="Margin" Value="0,2" />
     </Style>
     <Style Selector="^ /template/ Thumb">
-      <Setter Property="Width" Value="6" />
+      <Setter Property="Width" Value="12" />
       <Setter Property="MinHeight" Value="10" />
-      <Setter Property="CornerRadius" Value="3" />
       <Setter Property="RenderTransform" Value="none" />
-      <Setter Property="Background" Value="#8B8B8B" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Grid Background="Transparent">
+            <controls:DesktopScrollThumbFill Margin="3,0" Background="#8B8B8B" CornerRadius="3" />
+          </Grid>
+        </ControlTemplate>
+      </Setter>
     </Style>
   </Style>
 </Styles>

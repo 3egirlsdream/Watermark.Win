@@ -129,7 +129,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
     private DesktopExportDialog? exportDialog;
     private readonly Button emptyPreview;
     private readonly List<Control> blockedWhileApplying = [];
-    private readonly NativePreviewBitmapCache thumbnails = new(8L * 1024 * 1024, maxEntries: 96);
+    private readonly NativePreviewBitmapCache thumbnails = new(24L * 1024 * 1024, maxEntries: 192);
     private long previewSessionGeneration = -1;
     private readonly NativePreviewBitmapCache previewPixels = new();
     private NativePreviewBitmapCache.Lease? displayedPixels;

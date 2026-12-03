@@ -15,6 +15,42 @@ namespace Watermark.Avalonia.Tests;
 
 public sealed class DesktopMediaStripOverflowTests
 {
+    [AvaloniaFact]
+    public void WindowsMediaScrollbarKeepsAFullThumbInsideTheResizeEdge()
+    {
+        var view = new DesktopMediaStrip();
+        if (!OperatingSystem.IsWindows()) view.Scroller.Classes.Add("desktop-media-scroll");
+        var photos = Enumerable.Range(0, 200).Select(i => new DesktopAssetRow($"id-{i}", $"{i}.jpg", false)).ToArray();
+        view.PresentGallery(photos, null, (_, _) => Task.FromResult<NativePreviewBitmapCache.Lease?>(null), _ => false, new HashSet<string>());
+        var window = new Window { Width = 620, Height = 430, Content = view };
+        window.Show();
+        try
+        {
+            window.UpdateLayout();
+            var bar = view.Scroller.GetVisualDescendants().OfType<ScrollBar>().Single(c => c.Name == "PART_VerticalScrollBar");
+            var track = bar.GetVisualDescendants().OfType<Track>().Single();
+            var thumb = track.Thumb!;
+            Assert.False(view.Scroller.AllowAutoHide);
+            Assert.Equal(bar.Bounds.Width, thumb.Bounds.Width);
+            Assert.True(bar.TranslatePoint(new Point(bar.Bounds.Width, 0), window)!.Value.X <= window.Bounds.Width - 10);
+            var page = track.TranslatePoint(new Point(track.Bounds.Width / 2, track.Bounds.Height * .75), window)!.Value;
+            window.MouseDown(page, MouseButton.Left);
+            window.MouseUp(page, MouseButton.Left);
+            Assert.True(view.Scroller.Offset.Y > 0);
+
+            view.Scroller.Offset = default;
+            window.UpdateLayout();
+            var start = thumb.TranslatePoint(new Point(1, thumb.Bounds.Height / 2), window)!.Value;
+            var end = start + new Vector(0, 100);
+            window.MouseMove(start);
+            window.MouseDown(start, MouseButton.Left);
+            window.MouseMove(end);
+            window.MouseUp(end, MouseButton.Left);
+            Assert.True(view.Scroller.Offset.Y > view.Scroller.Viewport.Height);
+        }
+        finally { window.Close(); }
+    }
+
     [AvaloniaTheory]
     [InlineData(180, 220)]
     [InlineData(204, 360)]

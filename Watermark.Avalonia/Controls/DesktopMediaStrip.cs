@@ -227,6 +227,7 @@ public sealed partial class DesktopMediaStrip : UserControl
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto
         };
+        if (OperatingSystem.IsWindows()) Scroller.Classes.Add("desktop-media-scroll");
         viewport = new Grid
         {
             Background = StudioTheme.CardSurface,

@@ -44,6 +44,46 @@ public sealed class NativePreviewBitmapCacheTests
     }
 
     [AvaloniaFact]
+    public async Task PhotoThumbnailsStreamTheJpegAndReuseTheSamePixelsOnReturn()
+    {
+        using var source = new SKBitmap(1200, 800);
+        source.Erase(SKColors.Coral);
+        using var encoded = source.Encode(SKEncodedImageFormat.Jpeg, 90);
+        var bytes = new byte[checked((int)encoded.Size) + 2 * 1024 * 1024];
+        encoded.AsSpan().CopyTo(bytes);
+        var opens = 0;
+        var totalRead = 0;
+        Stream Open()
+        {
+            opens++;
+            return new CountedPhotoStream(bytes, read => totalRead += read);
+        }
+
+        using var cache = new NativePreviewBitmapCache();
+        var first = Assert.IsType<NativePreviewBitmapCache.Lease>(
+            await cache.AcquirePhotoThumbnailAsync("photo", Open, 320, CancellationToken.None));
+        var bitmap = first.Bitmap;
+        first.Dispose();
+        Assert.InRange(totalRead, 1, bytes.Length / 2);
+        Assert.Equal(new global::Avalonia.PixelSize(320, 213), bitmap.PixelSize);
+        using var returned = Assert.IsType<NativePreviewBitmapCache.Lease>(
+            await cache.AcquirePhotoThumbnailAsync("photo", Open, 320, CancellationToken.None, deferColdRead: true));
+        Assert.Same(bitmap, returned.Bitmap);
+        Assert.Equal(1, opens);
+        Assert.Equal(1, cache.DecodeCount);
+    }
+
+    private sealed class CountedPhotoStream(byte[] bytes, Action<int> onRead) : MemoryStream(bytes, writable: false)
+    {
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            var read = base.Read(buffer, offset, count);
+            onRead(read);
+            return read;
+        }
+    }
+
+    [AvaloniaFact]
     public async Task PreviewingStateCannotAssociateThePreviousBitmapWithANewlyPublishedPhoto()
     {
         var root = Path.Combine(Path.GetTempPath(), "watermark-preview-cache", Guid.NewGuid().ToString("N"));

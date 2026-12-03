@@ -20,7 +20,7 @@ public sealed partial class PhotoWorkspaceWindow
         VerticalAlignment = VerticalAlignment.Center, TextTrimming = global::Avalonia.Media.TextTrimming.CharacterEllipsis };
     private readonly TextBlock galleryMetadataStatus = new() { Text = "正在读取图片信息…", FontSize = 12, Foreground = StudioTheme.InkMuted,
         VerticalAlignment = VerticalAlignment.Center, IsVisible = false };
-    private readonly NativePreviewBitmapCache galleryThumbnails = new(24L * 1024 * 1024, 300);
+    private readonly NativePreviewBitmapCache galleryThumbnails = new(48L * 1024 * 1024, 300);
     private readonly HashSet<string> checkedPaths = new(PhotoGalleryCatalog.Paths);
     private PhotoGallery[] galleries = [];
     private PhotoGallery? activeGallery;
@@ -106,6 +106,7 @@ public sealed partial class PhotoWorkspaceWindow
             Margin = new Thickness(28, 24),
             Children = { overviewHeader, externalVolumesSection, galleriesSection }
         };
+        if (OperatingSystem.IsWindows()) galleryOverview.Classes.Add("desktop-media-scroll");
         mediaPane.AddBrowserOverview(galleryOverview);
         galleryTabs.SelectionChanged += async (_, _) =>
         {
