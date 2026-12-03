@@ -50,6 +50,60 @@ public sealed class GalleryCompressionTests
     }
 
     [Fact]
+    public void TargetPresetShrinksJpegToOneThirdAndReportsImagesLimitedByMetadata()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var goal = new GalleryCompressionOptions(false, 90, AimForThirdSize: true);
+            var jpeg = Path.Combine(root.FullName, "photo.jpg");
+            var heavy = Path.Combine(root.FullName, "heavy-metadata.jpg");
+            var png = Path.Combine(root.FullName, "lossless.png");
+            var largeIptc = new byte[60000];
+            File.WriteAllBytes(jpeg, Jpeg((0xe1, Exif)));
+            File.WriteAllBytes(heavy, Jpeg((0xe1, Exif), (0xed, largeIptc), (0xed, largeIptc)));
+            File.WriteAllBytes(png, Png());
+
+            var batch = GalleryImageCompression.Run([jpeg, heavy, png], null, goal, default);
+            Assert.Equal(3, batch.Copies.Length);
+            Assert.Equal(1, batch.MissedSizeTarget);
+            var compact = batch.Copies[0];
+            Assert.True(compact.CompressedBytes * 3 <= compact.OriginalBytes);
+            var bytes = File.ReadAllBytes(compact.Path);
+            Assert.True(bytes.AsSpan().IndexOf(Exif) >= 0);
+            using var codec = SKCodec.Create(new MemoryStream(bytes));
+            Assert.Equal(SKEncodedOrigin.RightTop, codec.EncodedOrigin);
+            Assert.Equal((263, 130), (codec.Info.Width, codec.Info.Height));
+
+            Assert.True(batch.Copies[1].CompressedBytes > batch.Copies[1].OriginalBytes / 3);
+            Assert.True(File.ReadAllBytes(batch.Copies[1].Path).AsSpan().IndexOf(largeIptc) >= 0);
+        }
+        finally { root.Delete(true); }
+    }
+
+    [Fact]
+    public void TargetPresetShrinksWebpAndKeepsItsAlpha()
+    {
+        using var bitmap = new SKBitmap(new SKImageInfo(256, 144, SKColorType.Rgba8888, SKAlphaType.Unpremul));
+        var random = new Random(89);
+        for (var y = 0; y < bitmap.Height; y++)
+        for (var x = 0; x < bitmap.Width; x++)
+            bitmap.SetPixel(x, y, new SKColor((byte)random.Next(256), (byte)random.Next(256), (byte)random.Next(256), 180));
+        using var pixmap = bitmap.PeekPixels();
+        using var original = new MemoryStream();
+        Assert.True(pixmap.Encode(original, new SKWebpEncoderOptions(SKWebpEncoderCompression.Lossless, 80)));
+
+        var compressed = WebpPhotoCompression.Encode(original.ToArray(),
+            new GalleryCompressionOptions(false, 90, AimForThirdSize: true), default);
+        Assert.True(compressed.Length * 3 <= original.Length);
+        using var codec = SKCodec.Create(new MemoryStream(compressed));
+        Assert.Equal(SKEncodedImageFormat.Webp, codec.EncodedFormat);
+        using var decoded = SKBitmap.Decode(codec);
+        Assert.Equal((256, 144), (decoded.Width, decoded.Height));
+        Assert.Equal(180, decoded.GetPixel(100, 50).Alpha);
+    }
+
+    [Fact]
     public void PngKeepsPixelsChunksAndExtensionAndPublishesUniqueCopies()
     {
         var root = Directory.CreateTempSubdirectory();
@@ -235,19 +289,29 @@ public sealed class GalleryCompressionTests
             Assert.True(quality.IsVisible);
             Assert.Equal(96, quality.Track.Value);
             quality.Track.Value = 87.4;
-            Assert.Equal(4, preset.SelectedIndex);
+            Assert.Equal(5, preset.SelectedIndex);
             Assert.Equal(87.4m, quality.Number.Value);
+            Assert.Equal(30, quality.Track.Minimum);
+            preset.SelectedIndex = 3;
+            Assert.Equal(72, quality.Track.Value);
+            preset.SelectedIndex = 4;
+            Assert.False(quality.IsVisible);
             var submit = dialog.GetVisualDescendants().OfType<Button>()
                 .Single(c => AutomationProperties.GetAutomationId(c) == "gallery-compression-start");
             submit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             var copy = Path.Combine(root.FullName, "qa 压缩副本.jpeg");
             await WaitUntil(() => strip.VisibleRows.Any(row => row.Id == copy));
             Assert.True(File.Exists(copy));
+            Assert.True(new FileInfo(copy).Length * 3 <= new FileInfo(jpeg).Length);
             Assert.False(dialog.IsVisible);
         }
         finally
         {
+            foreach (var dialog in window.GetVisualDescendants().OfType<GalleryCompressionDialog>().ToArray())
+                dialog.RequestClose();
+            await WaitUntil(() => !window.GetVisualDescendants().OfType<GalleryCompressionDialog>().Any(d => d.IsOpen));
             window.Close();
+            await WaitUntil(() => !window.IsVisible);
             root.Delete(true);
         }
     }

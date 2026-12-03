@@ -1,15 +1,52 @@
 namespace Watermark.Avalonia.Galleries;
 
-internal readonly record struct GalleryCompressionOptions(bool Lossless, double Quality)
+internal readonly record struct GalleryCompressionOptions(bool Lossless, double Quality, bool AimForThirdSize = false)
 {
-    public const int MinimumQuality = 80;
+    public const int MinimumQuality = 30;
     public const int MaximumQuality = 99;
     public const int DefaultQuality = 90;
+
+    internal static long TargetBytes(long originalBytes) => originalBytes / 3;
+
+    internal byte[] EncodeWithQuality(int originalBytes, Func<double, byte[]> encode, CancellationToken token)
+    {
+        if (!AimForThirdSize) return encode(Math.Clamp(Quality, MinimumQuality, MaximumQuality));
+
+        const int maxAttempts = 4;
+        var target = TargetBytes(originalBytes);
+        var quality = 68;
+        var lower = MinimumQuality;
+        var upper = MaximumQuality;
+        byte[]? best = null;
+        byte[]? smallest = null;
+        for (var attempt = 0; attempt < maxAttempts; attempt++)
+        {
+            token.ThrowIfCancellationRequested();
+            var result = encode(quality);
+            if (smallest is null || result.Length < smallest.Length) smallest = result;
+            if (result.Length <= target)
+            {
+                best = result;
+                lower = quality;
+                if (result.Length * 20L >= target * 19L) break;
+            }
+            else
+            {
+                upper = quality;
+                // Check whether the quality floor can fit before narrowing the range.
+                if (quality == MinimumQuality) break;
+            }
+
+            if (upper - lower <= 1) break;
+            quality = best is null ? MinimumQuality : (lower + upper) / 2;
+        }
+        return best ?? smallest!;
+    }
 }
 
 internal sealed record GalleryCompressedCopy(string Path, long OriginalBytes, long CompressedBytes);
 internal sealed record GalleryCompressionBatch(GalleryCompressedCopy[] Copies, int Unchanged, int Unsupported,
-    int Failed, string? FirstError, bool Cancelled);
+    int Failed, string? FirstError, bool Cancelled, int MissedSizeTarget);
 
 internal static class GalleryImageCompression
 {
@@ -22,7 +59,7 @@ internal static class GalleryImageCompression
         GalleryCompressionOptions options, CancellationToken token, IProgress<int>? progress = null)
     {
         var copies = new List<GalleryCompressedCopy>();
-        int unchanged = 0, unsupported = 0, failed = 0;
+        int unchanged = 0, unsupported = 0, failed = 0, missedSizeTarget = 0;
         string? firstError = null;
         for (var index = 0; index < paths.Count && !token.IsCancellationRequested; index++)
         {
@@ -32,6 +69,9 @@ internal static class GalleryImageCompression
                 var copy = CreateCopy(path, destination, options, token);
                 if (copy is null) unchanged++;
                 else copies.Add(copy);
+                if (options.AimForThirdSize && SupportsLowLoss(path)
+                    && (copy is null || copy.CompressedBytes > GalleryCompressionOptions.TargetBytes(copy.OriginalBytes)))
+                    missedSizeTarget++;
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { break; }
             catch (NotSupportedException) { unsupported++; }
@@ -42,7 +82,7 @@ internal static class GalleryImageCompression
             }
             progress?.Report(index + 1);
         }
-        return new(copies.ToArray(), unchanged, unsupported, failed, firstError, token.IsCancellationRequested);
+        return new(copies.ToArray(), unchanged, unsupported, failed, firstError, token.IsCancellationRequested, missedSizeTarget);
     }
 
     private static GalleryCompressedCopy? CreateCopy(string path, string? destination, GalleryCompressionOptions options,

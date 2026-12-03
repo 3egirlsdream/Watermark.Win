@@ -44,50 +44,55 @@ internal static class WebpPhotoCompression
                     throw new NotSupportedException();
         }
 
-        var encoding = options.Lossless
-            ? new SKWebpEncoderOptions(SKWebpEncoderCompression.Lossless, 85)
-            : new SKWebpEncoderOptions(SKWebpEncoderCompression.Lossy, (float)Math.Clamp(options.Quality,
-                GalleryCompressionOptions.MinimumQuality, GalleryCompressionOptions.MaximumQuality));
         using var pixmap = bitmap.PeekPixels();
-        using var encoded = new MemoryStream();
-        if (pixmap is null || !pixmap.Encode(encoded, encoding)) throw InvalidWebp();
-        var converted = encoded.ToArray();
-        var replacement = ReadChunks(converted).Where(c => c.Type is Lossy or Lossless or Alpha).ToArray();
-        var hasAlpha = replacement.Any(c => c.Type == Alpha ||
-            c.Type == Lossless && c.Length >= 5 && (c.Payload(converted)[4] & 0x10) != 0);
+        if (pixmap is null) throw InvalidWebp();
+        if (options.Lossless) return EncodeCopy(new(SKWebpEncoderCompression.Lossless, 85));
+        return options.EncodeWithQuality(source.Length,
+            quality => EncodeCopy(new(SKWebpEncoderCompression.Lossy, (float)quality)), token);
 
-        using var output = new MemoryStream();
-        output.Write(source.AsSpan(0, 12));
-        if (extended == default && replacement.Any(c => c.Type == Alpha))
+        byte[] EncodeCopy(SKWebpEncoderOptions encoding)
         {
-            output.Write("VP8X"u8);
-            output.Write([10, 0, 0, 0, 0x10, 0, 0, 0]);
-            WriteCanvasDimension(output, info.Width);
-            WriteCanvasDimension(output, info.Height);
-        }
+            token.ThrowIfCancellationRequested();
+            using var encoded = new MemoryStream();
+            if (!pixmap.Encode(encoded, encoding)) throw InvalidWebp();
+            var converted = encoded.ToArray();
+            var replacement = ReadChunks(converted).Where(c => c.Type is Lossy or Lossless or Alpha).ToArray();
+            var hasAlpha = replacement.Any(c => c.Type == Alpha ||
+                c.Type == Lossless && c.Length >= 5 && (c.Payload(converted)[4] & 0x10) != 0);
 
-        foreach (var chunk in chunks)
-        {
-            switch (chunk.Type)
+            using var output = new MemoryStream();
+            output.Write(source.AsSpan(0, 12));
+            if (extended == default && replacement.Any(c => c.Type == Alpha))
             {
-                case Extended:
-                    var bytes = chunk.Bytes(source).ToArray();
-                    bytes[8] = (byte)((bytes[8] & ~0x10) | (hasAlpha ? 0x10 : 0));
-                    output.Write(bytes);
-                    break;
-                case Alpha:
-                    break;
-                case Lossy:
-                case Lossless:
-                    foreach (var part in replacement) output.Write(part.Bytes(converted));
-                    break;
-                default:
-                    output.Write(chunk.Bytes(source));
-                    break;
+                output.Write("VP8X"u8);
+                output.Write([10, 0, 0, 0, 0x10, 0, 0, 0]);
+                WriteCanvasDimension(output, info.Width);
+                WriteCanvasDimension(output, info.Height);
             }
+
+            foreach (var chunk in chunks)
+            {
+                switch (chunk.Type)
+                {
+                    case Extended:
+                        var bytes = chunk.Bytes(source).ToArray();
+                        bytes[8] = (byte)((bytes[8] & ~0x10) | (hasAlpha ? 0x10 : 0));
+                        output.Write(bytes);
+                        break;
+                    case Alpha:
+                        break;
+                    case Lossy:
+                    case Lossless:
+                        foreach (var part in replacement) output.Write(part.Bytes(converted));
+                        break;
+                    default:
+                        output.Write(chunk.Bytes(source));
+                        break;
+                }
+            }
+            BinaryPrimitives.WriteInt32LittleEndian(output.GetBuffer().AsSpan(4), checked((int)output.Length - 8));
+            return output.ToArray();
         }
-        BinaryPrimitives.WriteInt32LittleEndian(output.GetBuffer().AsSpan(4), checked((int)output.Length - 8));
-        return output.ToArray();
     }
 
     private static List<Chunk> ReadChunks(ReadOnlySpan<byte> source)

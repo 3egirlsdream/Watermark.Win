@@ -38,10 +38,13 @@ public sealed partial class PhotoWorkspaceWindow
             if (result.Cancelled && result.Copies.Length > 0) message += $"，已生成 {result.Copies.Length} 个副本";
             if (result.Copies.Length > 0)
             {
-                var savedBytes = result.Copies.Sum(copy => copy.OriginalBytes - copy.CompressedBytes);
-                message += savedBytes >= 1024 * 1024 ? $"，节省 {savedBytes / 1048576d:0.#} MB"
-                    : savedBytes >= 1024 ? $"，节省 {savedBytes / 1024d:0.#} KB" : $"，节省 {savedBytes} B";
+                var originalBytes = result.Copies.Sum(copy => copy.OriginalBytes);
+                var savedBytes = originalBytes - result.Copies.Sum(copy => copy.CompressedBytes);
+                var size = savedBytes >= 1024 * 1024 ? $"{savedBytes / 1048576d:0.#} MB"
+                    : savedBytes >= 1024 ? $"{savedBytes / 1024d:0.#} KB" : $"{savedBytes} B";
+                message += $"，缩小 {savedBytes / (double)originalBytes:P1}，节省 {size}";
             }
+            if (result.MissedSizeTarget > 0) message += $"，{result.MissedSizeTarget} 张未达到缩小 2/3 的目标";
             if (result.Unchanged > 0) message += $"，{result.Unchanged} 张未能进一步缩小";
             if (result.Unsupported + unsupported > 0) message += $"，跳过 {result.Unsupported + unsupported} 张不支持的图片";
             if (result.Failed > 0) message += $"，{result.Failed} 张失败。{result.FirstError}";

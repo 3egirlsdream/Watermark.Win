@@ -9,8 +9,9 @@ namespace Watermark.Avalonia.Galleries;
 
 internal sealed class GalleryCompressionDialog : DesktopModalDialog<GalleryCompressionBatch>
 {
-    private static readonly string[] Presets = ["无损优化", "低损 · 高画质", "低损 · 均衡", "低损 · 更小体积", "低损 · 自定义"];
-    private static readonly int[] PresetQuality = [0, 96, GalleryCompressionOptions.DefaultQuality, 84];
+    private const int TargetSizePreset = 4;
+    private static readonly string[] Presets = ["无损优化", "低损 · 高画质", "低损 · 均衡", "压缩 · 更小体积", "高压缩 · 约缩小 2/3", "自定义"];
+    private static readonly int[] PresetQuality = [0, 96, GalleryCompressionOptions.DefaultQuality, 72];
 
     private sealed class CompressionLifetime
     {
@@ -69,10 +70,18 @@ internal sealed class GalleryCompressionDialog : DesktopModalDialog<GalleryCompr
         quality.Track.IsSnapToTickEnabled = false;
         quality.Track.SmallChange = 0.1;
         quality.Track.LargeChange = 1;
+        var targetHint = new TextBlock
+        {
+            Text = "逐张调整 JPEG 和 WebP 的画质，目标体积为原图的三分之一。",
+            Classes = { "settings-description" },
+            TextWrapping = TextWrapping.Wrap,
+            IsVisible = false
+        };
         presets.SelectionChanged += (_, _) =>
         {
             var selected = presets.SelectedIndex;
-            quality.IsVisible = selected > 0;
+            quality.IsVisible = selected > 0 && selected != TargetSizePreset;
+            targetHint.IsVisible = selected == TargetSizePreset;
             if (selected <= 0 || selected >= PresetQuality.Length) return;
             updatingPreset = true;
             value = PresetQuality[selected];
@@ -96,6 +105,7 @@ internal sealed class GalleryCompressionDialog : DesktopModalDialog<GalleryCompr
         body.Children.Add(FKDialogChrome.CreateGroup(
             FKDialogChrome.CreateRow("压缩预设", presets, divider: false, labelWidth: 76, compact: false)));
         body.Children.Add(quality);
+        body.Children.Add(targetHint);
         if (hasLossyPhotos && count > 1)
             body.Children.Add(new TextBlock { Text = "PNG 和 TIFF 始终使用无损压缩。", Classes = { "settings-description" } });
         body.Children.Add(location);
@@ -111,7 +121,7 @@ internal sealed class GalleryCompressionDialog : DesktopModalDialog<GalleryCompr
         async Task CompressAsync()
         {
             quality.CloseEditor();
-            var options = new GalleryCompressionOptions(presets.SelectedIndex == 0, value);
+            var options = new GalleryCompressionOptions(presets.SelectedIndex == 0, value, presets.SelectedIndex == TargetSizePreset);
             presets.IsEnabled = quality.IsEnabled = start.IsEnabled = false;
             cancel.Content = "停止";
             counter.Text = $"正在压缩 0 / {count}";
