@@ -49,7 +49,7 @@ public sealed partial class DesktopMediaStrip : UserControl
     private readonly Button sortBy = new() { Classes = { "secondary", "compact" }, Height = 28, MinHeight = 28, MinWidth = 0, Padding = new Thickness(8, 0) };
     private readonly TextBlock sortCaption = new() { FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
     private readonly ContentControl sortIcon = new() { Width = 14, Height = 14 };
-    private readonly NativeSelect groupBy = new() { MinWidth = 0, Height = 28, MinHeight = 28 };
+    private readonly NativeSelect groupBy = new() { MinWidth = 0, Height = 28, MinHeight = 28, FitPopupToOptions = true };
     private readonly Button info;
     private bool infoVisible;
     private bool syncingOptions;

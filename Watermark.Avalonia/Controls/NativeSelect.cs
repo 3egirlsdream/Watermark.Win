@@ -23,6 +23,7 @@ public sealed class NativeSelect : ComboBox
     public bool ReadOnly { get => GetValue(ReadOnlyProperty); set => SetValue(ReadOnlyProperty,value); }
     public bool TouchStyle { get => GetValue(TouchStyleProperty); set => SetValue(TouchStyleProperty,value); }
     internal bool UseDesktopOptionOutline { get; init; }
+    internal bool FitPopupToOptions { get; init; }
     /// <summary>The original inspector inherits CSS content-box, including its overflowing option rows.</summary>
     public bool ContentBoxLayout { get; init; }
     public bool PreserveTriggerWidthWhenTrimmed
@@ -228,6 +229,14 @@ public sealed class NativeSelect : ComboBox
     private void SizePopup()
     {
         if (!IsDropDownOpen) return;
+        if (FitPopupToOptions)
+        {
+            surface.MinWidth = Bounds.Width;
+            scroll.HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden;
+            scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Hidden;
+            return;
+        }
+
         surface.Width=Math.Max(0,Bounds.Width-(ContentBoxLayout?8:0));surface.MaxHeight=ContentBoxLayout?200:190;
         if (UseDesktopOptionOutline)
         {

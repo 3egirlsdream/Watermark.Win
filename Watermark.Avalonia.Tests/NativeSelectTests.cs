@@ -44,6 +44,61 @@ public sealed class NativeSelectTests
     private static Button Trigger(NativeSelect select)=>select.GetVisualDescendants().OfType<Button>().Single(b=>AutomationProperties.GetAutomationId(b)=="native-select-trigger");
     private static void Click(Button button)=>button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void GalleryGroupingPopup_FitsEveryOptionWithoutScrollBars(bool overflow)
+    {
+        var strip = new DesktopMediaStrip();
+        var window = new Window { Width = overflow ? 900 : 1280, Height = 600, Content = strip };
+        window.Show();
+        Pump(window);
+        try
+        {
+            Visual host = strip;
+            if (overflow)
+            {
+                Tap(strip.GetVisualDescendants().OfType<Button>()
+                    .Single(button => AutomationProperties.GetAutomationId(button) == "desktop-media-more"));
+                host = strip.GetVisualDescendants().OfType<Popup>().Single(popup => popup.IsOpen).Child!;
+            }
+
+            var select = host.GetVisualDescendants().OfType<NativeSelect>()
+                .Single(control => AutomationProperties.GetName(control) == "分组依据");
+            Tap(Trigger(select));
+            Assert.True(select.IsDropDownOpen);
+
+            var popup = Assert.IsAssignableFrom<Control>(select.GetVisualDescendants().OfType<Popup>().Single().Child);
+            var scroll = popup.GetVisualDescendants().OfType<ScrollViewer>().Single();
+            Assert.DoesNotContain(scroll.GetVisualDescendants().OfType<ScrollBar>(), bar => bar.IsEffectivelyVisible);
+            Assert.True(scroll.Extent.Width <= scroll.Viewport.Width + 0.01);
+            Assert.True(scroll.Extent.Height <= scroll.Viewport.Height + 0.01);
+
+            var rows = scroll.GetVisualDescendants().OfType<Button>().ToArray();
+            Assert.Equal(select.Items.Cast<string>(), rows.Select(row => AutomationProperties.GetName(row)));
+            Assert.All(rows, row =>
+            {
+                var label = row.GetVisualDescendants().OfType<NativeCssTextBlock>().Single();
+                Assert.DoesNotContain(label.TextLayout.TextLines, line => line.HasCollapsed);
+            });
+
+            Tap(rows[^1]);
+            Assert.Equal(PhotoGroup.Lens, strip.Options.Group);
+            Assert.False(select.IsDropDownOpen);
+        }
+        finally { window.Close(); }
+
+        void Tap(Control control)
+        {
+            var center = new Point(control.Bounds.Width / 2, control.Bounds.Height / 2);
+            var point = control.TranslatePoint(center, window)!.Value;
+            window.MouseMove(point);
+            window.MouseDown(point, MouseButton.Left);
+            window.MouseUp(point, MouseButton.Left);
+            Pump(window);
+        }
+    }
+
     [AvaloniaFact]
     public void InspectorScrollStyle_CannotCollapsePopupHorizontalTrack()
     {
