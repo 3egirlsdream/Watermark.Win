@@ -2,7 +2,7 @@ using Watermark.Shared.Models;
 
 namespace Watermark.Avalonia.Controls;
 
-public enum PhotoSort { Added, Taken, Created, Modified, Name, Size, Dimensions, Duration, Random }
+public enum PhotoSort { Added, Taken, Created, Modified, Name, Size, Dimensions, Duration, Random, Type }
 public enum PhotoGroup { None, Folder, Type, Day, Month, Year, Rating, Pick, Place, Camera, Lens }
 public enum PhotoPick { None, Accepted, Rejected }
 
@@ -38,7 +38,7 @@ internal static class PhotoListOrdering
 {
     internal static readonly (PhotoSort Key, string Label)[] Sorts = [(PhotoSort.Taken,"拍摄日期"), (PhotoSort.Created,"创建日期"),
         (PhotoSort.Modified,"修改日期"), (PhotoSort.Name,"名称"), (PhotoSort.Size,"大小"), (PhotoSort.Dimensions,"尺寸"),
-        (PhotoSort.Duration,"时长"), (PhotoSort.Random,"随机"), (PhotoSort.Added,"添加顺序")];
+        (PhotoSort.Type,"文件类型"), (PhotoSort.Duration,"时长"), (PhotoSort.Random,"随机"), (PhotoSort.Added,"添加顺序")];
     internal static readonly (PhotoGroup Key, string Label)[] Groups = [(PhotoGroup.None,"不分组"), (PhotoGroup.Folder,"文件夹"),
         (PhotoGroup.Type,"文件类型"), (PhotoGroup.Day,"日"), (PhotoGroup.Month,"月"), (PhotoGroup.Year,"年"), (PhotoGroup.Rating,"评分"),
         (PhotoGroup.Pick,"选片"), (PhotoGroup.Place,"地点"), (PhotoGroup.Camera,"相机"), (PhotoGroup.Lens,"镜头")];
@@ -79,6 +79,9 @@ internal static class PhotoListOrdering
         {
             PhotoSort.Name => options.Descending ? rows.OrderByDescending(r => r.DisplayName, StringComparer.CurrentCultureIgnoreCase)
                 : rows.OrderBy(r => r.DisplayName, StringComparer.CurrentCultureIgnoreCase),
+            PhotoSort.Type => options.Descending
+                ? rows.OrderByDescending(r => r.FileType, StringComparer.CurrentCultureIgnoreCase).ThenBy(r => r.DisplayName, StringComparer.CurrentCultureIgnoreCase)
+                : rows.OrderBy(r => r.FileType, StringComparer.CurrentCultureIgnoreCase).ThenBy(r => r.DisplayName, StringComparer.CurrentCultureIgnoreCase),
             PhotoSort.Created => Numeric(r => r.Facts?.Created),
             PhotoSort.Modified => Numeric(r => r.Facts?.Modified),
             PhotoSort.Taken => Numeric(r => r.Facts?.Photo?.DateTimeOriginal?.Ticks),

@@ -1074,7 +1074,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
 
     private Task SetAllMediaSelectionAsync(bool selected)
     {
-        if (!ShowingGalleryFiles && mediaPane.Filter == PhotoFilter.All)
+        if (!ShowingGalleryFiles && !mediaPane.HasActiveFilters)
         {
             var state = host.Controller.State;
             return CanUseMediaCommands(state) ? host.Controller.SetAllMediaSelectionAsync(selected, state.SessionGeneration) : Task.CompletedTask;
@@ -1200,6 +1200,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         }
         else if (!ShowingGalleryFiles && signature != mediaSignature)
         {
+            SyncPhotoListPreferences();
             var active = previewUrls.Values.OfType<string>().ToHashSet(StringComparer.Ordinal);
             mediaPane.PresentWorkspace(state.Media, state.CurrentMediaId, previewUrls, watermarked.Contains,
                 (row, token) => row.ThumbnailKey is { } url && !closing && !closed
@@ -1208,7 +1209,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
                 row => row.ThumbnailKey is { } url ? thumbnails.TryAcquireCachedPhoto(url, mediaPane.ThumbnailPixels) : null);
             thumbnails.ClearUnused(active.Contains);
             mediaSignature = signature;
-            if (enrichment is null && NeedsMetadata(browser.Ordering) && state.Media.Any(media =>
+            if (enrichment is null && NeedsMetadata(mediaPane.Options) && state.Media.Any(media =>
                 NeedsOriginalMetadata(media) && photoMetadata.Cached(WorkspaceFile(media)) is null))
                 _ = RunAsync(EnrichGalleryAsync);
         }

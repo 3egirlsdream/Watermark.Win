@@ -455,6 +455,7 @@ public sealed partial class PhotoWorkspaceWindow
     private void PresentGalleryFiles()
     {
         if (!ShowingGalleryFiles) return;
+        SyncPhotoListPreferences();
         galleryOverview.IsVisible = ShowingGalleryOverview;
         if (!ReferenceEquals(presentedFiles, galleryFiles))
         {

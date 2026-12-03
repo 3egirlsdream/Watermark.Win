@@ -40,7 +40,7 @@ public sealed partial class DesktopMediaStrip : UserControl
     private readonly TextBlock emptyTitle = Label("暂无素材", 13, StudioTheme.InkSecondary, FontWeight.SemiBold);
     private readonly TextBlock emptyHint = Label("将图片拖到这里，或点击底部导入按钮。", 11, StudioTheme.InkMuted);
     private readonly StackPanel emptyState;
-    private readonly Border listColumnHeader;
+    private readonly DesktopPhotoListHeader listColumnHeader;
     private readonly Button gridModeButton;
     private readonly Button listModeButton;
     private readonly Button selectAll;
@@ -59,18 +59,26 @@ public sealed partial class DesktopMediaStrip : UserControl
     public PhotoListOptions Options => files.Options;
     private readonly Button importButton;
     private readonly Grid viewport;
-    private readonly TextBlock listHeaderSortCaption;
-    private readonly PhotoListFileColumns columnHeadings = new(header: true) { IsVisible = false };
+    private readonly Button clearColumnFilters;
+    public event Action<PhotoListColumnLayout>? ColumnLayoutChanged;
+    public event Action<PhotoListColumnFilters>? ColumnFiltersChanged;
+
     public bool ShowGalleryColumns
     {
         get => files.ShowFileColumns;
-        set { files.SetFileColumns(value); columnHeadings.IsVisible = value; }
+        set
+        {
+            if (files.ShowFileColumns == value) return;
+            listColumnHeader.ResetInteraction();
+            files.SetFileColumns(value);
+        }
     }
 
     public PhotoFilter Filter => files.Filter;
     public IReadOnlyList<DesktopAssetRow> VisibleRows => files.VisibleRows;
     public IEnumerable<DesktopAssetRow> SelectedVisibleRows => files.VisibleRows.Where(files.RowSelected);
-    public bool InFilter(string id) => Filter == PhotoFilter.All || files.ContainsVisibleId(id);
+    public bool HasActiveFilters => files.HasActiveFilters;
+    public bool InFilter(string id) => !HasActiveFilters || files.ContainsVisibleId(id);
     public Func<IEnumerable<string>>? AvailableTags { get; set; }
     public event Action? FilterChanged;
     public event Action? FilterPanelOpened;
@@ -142,44 +150,25 @@ public sealed partial class DesktopMediaStrip : UserControl
         });
         AutomationProperties.SetAutomationId(importButton, "desktop-media-import");
 
-        // FKFinder list-mode column header (visible when List view is active)
-        listHeaderSortCaption = new TextBlock
+        listColumnHeader = new DesktopPhotoListHeader(files) { IsVisible = false };
+        listColumnHeader.SortRequested += sort =>
+            ChooseOptions(Options with { Sort = sort, Descending = Options.Sort == sort && !Options.Descending });
+        listColumnHeader.SelectionRequested += selected =>
         {
-            Text = "文件名",
-            FontSize = 11,
-            FontWeight = FontWeight.SemiBold,
-            Foreground = StudioTheme.InkMuted,
-            VerticalAlignment = VerticalAlignment.Center
+            if (selected) SelectAllRequested?.Invoke();
+            else ClearSelectionRequested?.Invoke();
         };
-        var columnSortBtn = new Button
+        listColumnHeader.LayoutCommitted += layout => ColumnLayoutChanged?.Invoke(layout);
+        listColumnHeader.FiltersChanged += filter =>
         {
-            Classes = { "ghost", "small" },
-            Padding = default, Margin = new Thickness(66, 0, 0, 0),
-            HorizontalAlignment = HorizontalAlignment.Left,
-            Content = listHeaderSortCaption
+            if (filter == files.ColumnFilters) return;
+            files.SetColumnFilters(filter);
+            ColumnFiltersChanged?.Invoke(filter);
+            listColumnHeader.UpdateFilters();
+            RefreshCounts();
+            FilterChanged?.Invoke();
         };
-        columnSortBtn.Click += (_, _) =>
-        {
-            ChooseOptions(Options with { Sort = PhotoSort.Name, Descending = Options.Sort == PhotoSort.Name && !Options.Descending });
-        };
-        var headerCells = new Grid
-        {
-            HorizontalAlignment = HorizontalAlignment.Left, ColumnDefinitions = new("*,Auto"),
-            Margin = new Thickness(8, 0, 0, 0), Children = { columnSortBtn, columnHeadings }
-        };
-        Grid.SetColumn(columnHeadings, 1);
-        columnHeadings.Margin = new Thickness(0, 0, 8, 0);
-        // Match the actual file viewport, including the space taken by the native scrollbar.
-        files.SizeChanged += (_, e) => headerCells.Width = e.NewSize.Width;
-        listColumnHeader = new Border
-        {
-            Height = 30,
-            Background = StudioTheme.PanelSurface,
-            BorderBrush = StudioTheme.Border,
-            BorderThickness = new Thickness(0, 0, 0, 1),
-            IsVisible = false,
-            Child = headerCells
-        };
+        clearColumnFilters = listColumnHeader.ClearFiltersButton();
 
         // FKFinder empty state
         var emptyIcon = new PhosphorIcon("images", "light")
@@ -215,8 +204,7 @@ public sealed partial class DesktopMediaStrip : UserControl
             Margin = new Thickness(20),
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
-            IsHitTestVisible = false,
-            Children = { emptyMedallion, emptyTitle, emptyHint }
+            Children = { emptyMedallion, emptyTitle, emptyHint, clearColumnFilters }
         };
 
         Scroller = new ScrollViewer
@@ -284,14 +272,25 @@ public sealed partial class DesktopMediaStrip : UserControl
 
     private void SetListView(bool listView)
     {
-        if (listView != files.IsListView) CommitAppearance();
+        var changed = listView != files.IsListView;
+        if (changed)
+        {
+            CommitAppearance();
+            listColumnHeader.ResetInteraction();
+        }
         if (listView) photoViewPopup.IsOpen = false;
         files.IsListView = listView;
+        Scroller.HorizontalScrollBarVisibility = listView ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
         var pad = Bounds.Width < 390 ? 12 : 16;
         UpdateStatusLayout(Bounds.Width - pad);
         UpdateThumbnailResolution();
         listColumnHeader.IsVisible = listView;
         UpdateViewModeVisuals();
+        if (changed)
+        {
+            RefreshCounts();
+            if (files.ColumnFilters.IsActive) FilterChanged?.Invoke();
+        }
     }
 
     private void UpdateViewModeVisuals()
@@ -352,25 +351,32 @@ public sealed partial class DesktopMediaStrip : UserControl
         sourceEmptyHint = hint;
     }
 
+    private void RefreshCounts() => UpdateCounts(files.SourceRows.Count(files.RowSelected), files.SourceRows.Count);
+
     private void UpdateCounts(int selection, int total)
     {
-        var filtered = Filter != PhotoFilter.All;
+        var filtered = HasActiveFilters;
         var visible = files.VisibleRows.Count;
         if (filtered) selection = files.VisibleRows.Count(files.RowSelected);
         var summary = filtered ? $"{visible} / {total} 张" : selection == 0 ? $"共 {total} 张" : $"{total} 张";
         count.Text = selection == 0 ? summary : $"{summary} · 已选 {selection}";
         ToolTip.SetTip(count, count.Text);
         selectAll.IsEnabled = selection < visible;
+        listColumnHeader.UpdateSelection(selection, visible);
+        listColumnHeader.RefreshFilterPopup();
         clearSelection.IsEnabled = selection > 0;
         removeSelected.IsEnabled = !ExternalReadOnly && selection > 0;
         var noMatches = filtered && total > 0 && visible == 0;
         emptyTitle.Text = noMatches ? "没有符合条件的图片" : sourceEmptyTitle;
-        emptyHint.Text = noMatches ? "打开底部筛选面板，调整或清除条件。" : sourceEmptyHint;
+        var columnFiltered = IsListView && files.ColumnFilters.IsActive;
+        emptyHint.Text = noMatches ? columnFiltered ? "调整列头筛选条件，或清除列筛选。" : "打开底部筛选面板，调整或清除条件。" : sourceEmptyHint;
+        clearColumnFilters.IsVisible = noMatches && columnFiltered;
         emptyState.IsVisible = visible == 0;
     }
 
     public void CloseMenus()
     {
+        listColumnHeader.ResetInteraction();
         filterPopup.IsOpen = false;
         morePopup.IsOpen = false;
         sortBy.ContextMenu?.Close();
@@ -441,9 +447,19 @@ public sealed partial class DesktopMediaStrip : UserControl
             sortIcon.Content = new PhosphorIcon(value.Descending ? "arrow-down" : "arrow-up") { Width = 14, Height = 14 };
             AutomationProperties.SetHelpText(sortBy, $"{sortCaption.Text} · {(value.Descending ? "降序" : "升序")}");
             groupBy.SelectedIndex = Array.FindIndex(PhotoListOrdering.Groups, o => o.Key == value.Group);
-            listHeaderSortCaption.Text = value.Sort == PhotoSort.Name ? value.Descending ? "文件名 ↓" : "文件名 ↑" : "文件名";
+            listColumnHeader.UpdateSort();
         }
         finally { syncingOptions = false; }
+    }
+
+    public void SetColumnPreferences(PhotoListColumnPreferences preferences, PhotoListOptions defaultOrdering)
+    {
+        listColumnHeader.ResetInteraction();
+        files.SetColumnLayout(preferences.Layout ?? new());
+        files.SetColumnFilters(preferences.Filters ?? new());
+        SetOptions(preferences.Ordering ?? defaultOrdering);
+        listColumnHeader.UpdateFilters();
+        RefreshCounts();
     }
 
     public void SetInfoVisible(bool visible)

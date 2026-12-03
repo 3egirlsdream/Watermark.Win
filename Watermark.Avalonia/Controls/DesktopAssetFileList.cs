@@ -63,6 +63,7 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
     internal PhotoGridAppearance Appearance { get; private set; } = PhotoGridAppearance.SidebarDefault;
 
     private double offset;
+    private double horizontalOffset;
     private Tile? hovered;
     private ContextMenu? openMenu;
     private bool isListView;
@@ -113,6 +114,38 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
     }
 
     internal PhotoListOptions Options { get; private set; } = new();
+    internal PhotoListColumnFilters ColumnFilters { get; private set; } = new();
+    internal bool HasActiveFilters => Filter != PhotoFilter.All || (isListView && ColumnFilters.IsActive);
+    internal PhotoListWidths EffectiveColumns { get; private set; }
+    internal PhotoListColumnLayout ColumnLayout { get; private set; } = new();
+
+    internal void SetColumnFilters(PhotoListColumnFilters value)
+    {
+        if (ColumnFilters == value) return;
+        var wasFiltered = ColumnFilters.IsActive;
+        ColumnFilters = value;
+        if (isListView && (wasFiltered || value.IsActive)) UpdateItems(keepAnchor: false);
+    }
+
+    internal void SetColumnLayout(PhotoListColumnLayout layout)
+    {
+        if (ColumnLayout == layout) return;
+        ColumnLayout = layout;
+        UpdateColumnWidths();
+    }
+
+    private void UpdateColumnWidths(bool notify = true)
+    {
+        if (!isListView) return;
+        var effective = ColumnLayout.Fit(viewport.Width, ShowFileColumns);
+        if (EffectiveColumns == effective) return;
+        EffectiveColumns = effective;
+        foreach (var tile in realized.Values) tile.SetColumnWidths(effective);
+        horizontalOffset = Math.Clamp(horizontalOffset, 0, HorizontalOverflow);
+        InvalidateMeasure();
+        backdropLayer.InvalidateVisual();
+        if (notify) RaiseScrollInvalidated(EventArgs.Empty);
+    }
 
     public bool ShowFileColumns { get; private set; }
 
@@ -121,6 +154,7 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
         if (ShowFileColumns == visible) return;
         ShowFileColumns = visible;
         foreach (var tile in realized.Values) tile.SetFileColumns(visible);
+        UpdateColumnWidths();
     }
 
     internal void SetOptions(PhotoListOptions options)
@@ -139,12 +173,15 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
             if (isListView == value) return;
             EndBoxSelection();
             isListView = value;
+            horizontalOffset = 0;
             if (!value && Appearance.Compact) groups.SetRatios(items, thumbnailRatios);
             CloseMenus();
             ClearRealizedTiles();
             offset = 0;
             StopMorph();
-            ArrangeRows();
+            UpdateColumnWidths();
+            if (ColumnFilters.IsActive) UpdateItems(keepAnchor: false);
+            else ArrangeRows();
             refreshThumbnails = true;
             InvalidateMeasure();
             backdropLayer.InvalidateVisual();
@@ -193,7 +230,11 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
         var oldIndex = VisibleRange().First;
         var anchor = keepAnchor && oldIndex < items.Count ? items[oldIndex].Id : null;
         var remainder = anchor is null ? 0 : -TileBounds(oldIndex).Y;
-        var matches = Filter == PhotoFilter.All ? original : original.Where(Filter.Matches).ToArray();
+        var today = DateTime.Today;
+        var columnFiltered = isListView && ColumnFilters.IsActive;
+        var matches = HasActiveFilters
+            ? original.Where(row => Filter.Matches(row) && (!columnFiltered || ColumnFilters.Matches(row, today))).ToArray()
+            : original;
         items = PhotoListOrdering.Order(matches, Options);
         indices = new Dictionary<string, int>(items.Count, StringComparer.Ordinal);
         for (var index = 0; index < items.Count; index++) indices.Add(items[index].Id, index);
@@ -231,18 +272,25 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
     public bool CanVerticallyScroll { get; set; }
     public bool IsLogicalScrollEnabled => true;
     public Size Viewport => viewport;
-    public Size Extent => new(viewport.Width, groups.Height);
-    public Size ScrollSize => new(0, Math.Max(1, groups.Stride));
-    public Size PageScrollSize => new(0, Math.Max(groups.Stride, viewport.Height - groups.Stride));
+    private double HorizontalOverflow => isListView
+        ? Math.Max(0, EffectiveColumns.Total + PhotoListColumnLayout.SelectionWidth + PhotoListColumnLayout.MenuWidth - viewport.Width)
+        : 0;
+    public Size Extent => new(viewport.Width + HorizontalOverflow, groups.Height);
+    public Size ScrollSize => new(24, Math.Max(1, groups.Stride));
+    public Size PageScrollSize => new(viewport.Width, Math.Max(groups.Stride, viewport.Height - groups.Stride));
     public event EventHandler? ScrollInvalidated;
     public void RaiseScrollInvalidated(EventArgs e) => ScrollInvalidated?.Invoke(this, e);
 
     public Vector Offset
     {
-        get => new(0, offset);
+        get => new(horizontalOffset, offset);
         set
         {
-            if (!SetOffset(value.Y)) return;
+            var x = double.IsFinite(value.X) ? Math.Clamp(value.X, 0, HorizontalOverflow) : 0;
+            var horizontalChanged = Math.Abs(horizontalOffset - x) >= .001;
+            var verticalChanged = SetOffset(value.Y);
+            if (!horizontalChanged && !verticalChanged) return;
+            horizontalOffset = x;
             StopMorph();
             if (RealizationRange() == realizedRange) InvalidateArrange();
             else InvalidateMeasure();
@@ -286,8 +334,8 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
         var previous = offset;
         var top = TileBounds(index).Y + offset;
         var itemHeight = groups.Bounds(index).Height;
-        if (top < offset) Offset = new Vector(0, top);
-        else if (top + itemHeight > offset + viewport.Height) Offset = new Vector(0, top + itemHeight - viewport.Height);
+        if (top < offset) Offset = new Vector(horizontalOffset, top);
+        else if (top + itemHeight > offset + viewport.Height) Offset = new Vector(horizontalOffset, top + itemHeight - viewport.Height);
         return previous != offset;
     }
 
@@ -301,7 +349,11 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
     }
 
     private void ArrangeRows() => groups.Arrange(viewport.Width, Appearance, isListView);
-    private Rect TileBounds(int index) => groups.Bounds(index).Translate(new Vector(0, -offset));
+    private Rect TileBounds(int index)
+    {
+        var bounds = groups.Bounds(index);
+        return new Rect(bounds.X - horizontalOffset, bounds.Y - offset, bounds.Width + HorizontalOverflow, bounds.Height);
+    }
     private (int First, int End) VisibleRange() => groups.Range(offset, offset + viewport.Height);
 
     private (int First, double Y) Anchor()
@@ -460,6 +512,8 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
         viewport = size;
         StopMorph();
         Reflow(anchor);
+        UpdateColumnWidths(notify: false);
+        horizontalOffset = Math.Clamp(horizontalOffset, 0, HorizontalOverflow);
         RaiseScrollInvalidated(EventArgs.Empty);
     }
 
@@ -473,7 +527,7 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
         backdropLayer.Measure(viewport);
         if (selectionLayer.IsVisible) selectionLayer.Measure(viewport);
         foreach (var header in headers.Values) header.Measure(new Size(width, PhotoGroupLayout.HeaderHeight));
-        foreach (var tile in realized.Values) tile.Measure(TileLayoutSize(tile, groups.Bounds(tile.Index).Size));
+        foreach (var tile in realized.Values) tile.Measure(TileLayoutSize(tile, TileBounds(tile.Index).Size));
         return viewport;
     }
 
@@ -812,6 +866,7 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
         private Control? offlinePlaceholder;
         private readonly TextBlock? listNameLabel;
         private readonly PhotoListFileColumns? fileColumns;
+        private readonly Grid? listRowContent;
         private readonly Border? sourceTag;
         private readonly Grid? tags;
         private readonly TextBlock? galleryCaption;
@@ -844,7 +899,7 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
 
             if (listMode)
             {
-                ColumnDefinitions = new ColumnDefinitions("Auto,*");
+                ColumnDefinitions = new ColumnDefinitions { new(PhotoListColumnLayout.SelectionWidth, GridUnitType.Pixel), new(1, GridUnitType.Star) };
                 var icon = new PhosphorIcon("file-image", "light")
                 {
                     Width = 15, Height = 15,
@@ -910,11 +965,17 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
                 };
                 fileColumns = new PhotoListFileColumns();
                 SetFileColumns(list.ShowFileColumns);
-                var rowContent = new Grid
+                var rowContent = listRowContent = new Grid
                 {
-                    ColumnDefinitions = new("Auto,*,Auto"), Margin = new Thickness(4, 0, 8, 0)
+                    ColumnDefinitions = new ColumnDefinitions
+                    {
+                        new(PhotoListColumnLayout.NameInset, GridUnitType.Pixel), new(0, GridUnitType.Pixel),
+                        new(0, GridUnitType.Pixel), new(1, GridUnitType.Star)
+                    },
+                    ClipToBounds = true
                 };
-                thumbFrame.Margin = new Thickness(0, 0, 8, 0);
+                SetColumnWidths(list.EffectiveColumns);
+                thumbFrame.Margin = new Thickness(4, 0, 8, 0);
                 Grid.SetColumn(nameCell, 1);
                 Grid.SetColumn(fileColumns, 2);
                 rowContent.Children.Add(thumbFrame);
@@ -1100,7 +1161,7 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
                 Template = SelectionTemplate(), Classes = { "desktop-media-selection" },
                 HorizontalAlignment = listMode ? HorizontalAlignment.Center : HorizontalAlignment.Right,
                 VerticalAlignment = listMode ? VerticalAlignment.Center : VerticalAlignment.Top,
-                Margin = listMode ? new Thickness(6, 0, 2, 0) : new Thickness(5)
+                Margin = listMode ? default : new Thickness(5)
             };
             AutomationProperties.SetAutomationId(check, "desktop-media-check");
             check.IsCheckedChanged += (_, _) =>
@@ -1196,10 +1257,18 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
             previous?.Dispose();
         }
 
+        public void SetColumnWidths(PhotoListWidths widths)
+        {
+            if (listRowContent is null || fileColumns is null) return;
+            listRowContent.ColumnDefinitions[1].Width = new GridLength(Math.Max(0, widths.Name - PhotoListColumnLayout.NameInset));
+            // The trailing gutter absorbs spare room so layout rounding keeps these columns aligned with the header.
+            listRowContent.ColumnDefinitions[2].Width = new GridLength(widths.Modified + widths.Size + widths.Type);
+            fileColumns.SetWidths(widths);
+        }
+
         public void SetFileColumns(bool visible)
         {
             if (fileColumns is null || tags is null) return;
-            fileColumns.IsVisible = visible;
             DockPanel.SetDock(tags, visible ? Dock.Right : Dock.Bottom);
             tags.Margin = visible ? new Thickness(6, 0, 0, 0) : default;
             sourceTag!.Padding = new Thickness(visible ? 5 : 3, 1);
@@ -1281,7 +1350,7 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
         }
     }
 
-    private static FuncControlTemplate<CheckBox> SelectionTemplate() => new((parent, _) =>
+    internal static FuncControlTemplate<CheckBox> SelectionTemplate() => new((parent, _) =>
     {
         var square = new Border
         {
@@ -1291,13 +1360,16 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
         };
         var mark = new PhosphorIcon("check") { Width = 11, Height = 11, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         TextElement.SetForeground(mark, Brushes.White);
-        var icon = new Grid { Width = 16, Height = 16, Children = { square, mark } };
+        var mixed = new PhosphorIcon("minus") { Width = 11, Height = 11, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        TextElement.SetForeground(mixed, Brushes.White);
+        var icon = new Grid { Width = 16, Height = 16, Children = { square, mark, mixed } };
         AutomationProperties.SetAutomationId(icon, "desktop-media-checkbox-square");
         square.Bind(Border.BackgroundProperty, parent.GetObservable(ToggleButton.IsCheckedProperty, selected =>
-            selected == true ? StudioTheme.Accent : StudioTheme.Brush("#F2FFFFFF")));
+            selected != false ? StudioTheme.Accent : StudioTheme.Brush("#F2FFFFFF")));
         square.Bind(Border.BorderBrushProperty, parent.GetObservable(ToggleButton.IsCheckedProperty, selected =>
-            selected == true ? StudioTheme.Accent : StudioTheme.Brush("#C5CBD6")));
+            selected != false ? StudioTheme.Accent : StudioTheme.Brush("#C5CBD6")));
         mark.Bind(IsVisibleProperty, parent.GetObservable(ToggleButton.IsCheckedProperty, selected => selected == true));
+        mixed.Bind(IsVisibleProperty, parent.GetObservable(ToggleButton.IsCheckedProperty, selected => selected is null));
         var frame = new Border { Child = icon, Background = Brushes.Transparent };
         var outline = new DesktopAccountFocusOutline { TargetCornerRadius = StudioTheme.RadiusSm, SnapToDevicePixels = true, IsHitTestVisible = false };
         return new Grid { Children = { frame, outline } };

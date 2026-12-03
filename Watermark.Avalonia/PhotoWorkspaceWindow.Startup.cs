@@ -30,7 +30,8 @@ public sealed partial class PhotoWorkspaceWindow
             try
             {
                 browser = (await browserStore.ReadAsync()).Normalize();
-                mediaPane.SetOptions(browser.Ordering);
+                photoListScopeInitialized = false;
+                SyncPhotoListPreferences();
                 mediaPane.SetAppearance(browser.Grid ?? new());
                 details.SetKnownTags(browser.TagLibrary);
                 details.SetMode(browser.Histogram);

@@ -16,6 +16,22 @@ internal sealed record PhotoBrowserState(PhotoListOptions Ordering, bool InfoOpe
         return this with { ExternalChecks = checks };
     }
 
+    public PhotoListColumnPreferences FileList { get; init; } = new();
+    public Dictionary<string, PhotoListColumnPreferences> GalleryLists { get; init; } = [];
+
+    public PhotoListColumnPreferences ListPreferences(string? scope) =>
+        scope is null ? FileList : GalleryLists.GetValueOrDefault(scope) ?? new();
+
+    public PhotoBrowserState WithListPreferences(string? scope, Func<PhotoListColumnPreferences, PhotoListColumnPreferences> change)
+    {
+        if (scope is null) return this with { FileList = change(FileList) };
+        var lists = new Dictionary<string, PhotoListColumnPreferences>(GalleryLists)
+        {
+            [scope] = change(ListPreferences(scope))
+        };
+        return this with { GalleryLists = lists };
+    }
+
     public string[] TagLibrary { get; init; } = [];
     public static PhotoBrowserState Empty() => new(new(), false, false, new(PhotoGalleryCatalog.Paths));
 
@@ -65,6 +81,8 @@ internal sealed record PhotoBrowserState(PhotoListOptions Ordering, bool InfoOpe
                 Group = Enum.IsDefined(options.Group) ? options.Group : PhotoGroup.None
             },
             Grid = (Grid ?? new PhotoGridAppearance()).Normalize(),
+            FileList = FileList ?? new(),
+            GalleryLists = GalleryLists ?? [],
             ExternalChecks = ExternalChecks ?? [],
             Notes = notes,
             TagLibrary = CollectTags(notes)

@@ -11,6 +11,8 @@ public sealed partial class PhotoWorkspaceWindow
 {
     private readonly AtomicGalleryJson<PhotoBrowserState> browserStore;
     private PhotoBrowserState browser = PhotoBrowserState.Empty();
+    private string? photoListScope;
+    private bool photoListScopeInitialized;
     private Task browserSave = Task.CompletedTask;
     private readonly GalleryMetadataIndex photoMetadata = new();
     private readonly System.Runtime.CompilerServices.ConditionalWeakTable<WMImageArtifact, GalleryPhotoMetadata> workspaceMetadata = new();
@@ -30,9 +32,13 @@ public sealed partial class PhotoWorkspaceWindow
         mediaPane.ReducePhotoMotion = () => OperatingSystem.IsMacOS() && Platforms.MacOS.MacWindowChrome.PrefersReducedMotion;
         mediaPane.OptionsChanged += options =>
         {
-            UpdateBrowser(state => state with { Ordering = options });
+            var scope = photoListScope;
+            if (scope is null) UpdateBrowser(state => state with { Ordering = options });
+            else UpdateBrowser(state => state.WithListPreferences(scope, value => value with { Ordering = options }));
             _ = RunAsync(EnrichGalleryAsync);
         };
+        mediaPane.ColumnLayoutChanged += layout => UpdatePhotoListPreferences(value => value with { Layout = layout });
+        mediaPane.ColumnFiltersChanged += filters => UpdatePhotoListPreferences(value => value with { Filters = filters.IsActive ? filters : null });
         mediaPane.AvailableTags = () => browser.TagLibrary;
         mediaPane.FilterPanelOpened += () => _ = RunAsync(() => EnrichGalleryAsync(force: true));
         mediaPane.FilterChanged += () =>
@@ -85,6 +91,25 @@ public sealed partial class PhotoWorkspaceWindow
         };
     }
 
+    private void SyncPhotoListPreferences()
+    {
+        var scope = ShowingGalleryFiles && activeTab is { } tab ? $"{tab.Kind}:{tab.Id}" : null;
+        if (photoListScopeInitialized && photoListScope == scope) return;
+        photoListScopeInitialized = true;
+        photoListScope = scope;
+        var preferences = browser.ListPreferences(scope);
+        if (preferences.Ordering is { } ordering &&
+            (!Enum.IsDefined(ordering.Sort) || !Enum.IsDefined(ordering.Group)))
+            preferences = preferences with { Ordering = null };
+        mediaPane.SetColumnPreferences(preferences, browser.Ordering);
+    }
+
+    private void UpdatePhotoListPreferences(Func<PhotoListColumnPreferences, PhotoListColumnPreferences> change)
+    {
+        var scope = photoListScope;
+        UpdateBrowser(state => state.WithListPreferences(scope, change));
+    }
+
     private void UpdateBrowser(Func<PhotoBrowserState, PhotoBrowserState> change)
     {
         browser = change(browser);
@@ -115,7 +140,7 @@ public sealed partial class PhotoWorkspaceWindow
 
     private async Task EnrichGalleryAsync(bool force)
     {
-        if (ExternalOffline || (!force && !NeedsMetadata(browser.Ordering)) || closed || closing) return;
+        if (ExternalOffline || (!force && !NeedsMetadata(mediaPane.Options)) || closed || closing) return;
         var gallery = ShowingGalleryFiles;
         var files = gallery ? galleryFiles : host.Controller.State.Media.Where(NeedsOriginalMetadata).Select(WorkspaceFile).ToArray();
         if (files.Length == 0) return;
@@ -163,7 +188,7 @@ public sealed partial class PhotoWorkspaceWindow
     private bool NeedsOriginalMetadata(WMWorkspaceMedia media)
     {
         if (media.Artifact.Metadata is null) return true;
-        return browser.Ordering.Sort == PhotoSort.Duration && IsAnimationFormat(media.DisplayName);
+        return mediaPane.Options.Sort == PhotoSort.Duration && IsAnimationFormat(media.DisplayName);
     }
 
     private static bool IsAnimationFormat(string name) =>
