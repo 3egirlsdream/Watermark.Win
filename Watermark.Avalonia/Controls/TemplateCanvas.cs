@@ -122,9 +122,10 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         ownsBitmap = next is not null;
         SetNativePresentation(presentation);
         presentedEditorRevision = editorRevision;
-        // If the user already started a new gesture while an older commit finished,
-        // keep the active gesture's bounds untouched; the new gesture's commit will reconcile.
-        if (!IsInteracting || panning || blankViewportDrag)
+        // Keep older commits from moving the active gesture's selection. A frame
+        // for the current draft can update the artwork, selection and guides together.
+        if (!IsInteracting || panning || blankViewportDrag
+            || (editorRevision is { } revision && revision == Editor?.CurrentRevision))
             SetFrame(result.Frame);
         previewLayout = null;
         FitInitialViewport(Bounds.Size);

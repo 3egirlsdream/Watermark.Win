@@ -154,9 +154,10 @@ public sealed class MobileDesignerTests : IDisposable
         Send(end, InputElement.PointerMovedEvent);
         await page.WaitForRenderAsync();
 
-        // Pointer hit testing keeps its starting frame until release.
         var transform = WMControlTree.Find(page.Editor.Draft, "LOGO")!.Style.Transform;
         Assert.Equal(bounds.ParentWidth / 2, CenterX(bounds, transform), 4);
+        var visible = canvas.CurrentFrame!.Layers.Single(layer => layer.NodeId == "LOGO").Bounds;
+        Assert.Equal(bounds.ParentWidth / 2, CenterX(visible, visible.Transform), 4);
         Assert.Equal(1, fixture.Haptic.Calls);
         var preview = page.Metrics!;
         Assert.Equal(before.DecodeCount, preview.DecodeCount);

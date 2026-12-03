@@ -162,7 +162,8 @@ public sealed class MobileTemplateDesignerPage : UserControl, IMobileNavigationG
                 else
                 {
                     using var result = await request!; if (disposed || result is null || result.Version != renderer.LatestVersion) return;
-                    Canvas.Present(result); presentedVersion = result.Version;
+                    Canvas.Present(result, change.Revision);
+                    presentedVersion = result.Version;
                 }
                 status.IsVisible = false;
             }
