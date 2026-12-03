@@ -430,7 +430,7 @@ public sealed partial class PhotoWorkspaceWindow
         if (externalFolderPicker is not null) return await externalFolderPicker(start, title);
         using var initial = start is null ? null : await StorageProvider.TryGetFolderFromPathAsync(start);
         var picked = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = title, SuggestedStartLocation = initial });
-        try { return picked.FirstOrDefault()?.TryGetLocalPath(); }
+        try { return Platforms.MacOS.StoreMembership.RetainGalleryPath(picked.FirstOrDefault()?.TryGetLocalPath()); }
         finally { NativePhotoPicker.ReleaseStorageItems(picked); }
     }
 
@@ -446,7 +446,7 @@ public sealed partial class PhotoWorkspaceWindow
             SuggestedStartLocation = initial,
             AllowMultiple = true
         });
-        try { return picked.Select(item => item.TryGetLocalPath()).OfType<string>().ToArray(); }
+        try { return picked.Select(item => Platforms.MacOS.StoreMembership.RetainGalleryPath(item.TryGetLocalPath())).OfType<string>().ToArray(); }
         finally { NativePhotoPicker.ReleaseStorageItems(picked); }
     }
 

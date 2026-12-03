@@ -139,7 +139,14 @@ internal sealed class StoreMembership : IWMStoreMembership
     [DllImport(Library, EntryPoint = "litograph_gallery_restore")]
     internal static extern void RestoreGalleryFolders();
     [DllImport(Library, EntryPoint = "litograph_gallery_remember")]
-    internal static extern void RememberGalleryFolder([MarshalAs(UnmanagedType.LPUTF8Str)] string path);
+    private static extern void RememberItem([MarshalAs(UnmanagedType.LPUTF8Str)] string path, int directory);
+
+    internal static string? RetainGalleryPath(string? path, bool directory = true)
+    {
+        if (path is not null && NativeDesktopUpdateHost.IsStoreBuild && OperatingSystem.IsMacOS())
+            global::Avalonia.Threading.Dispatcher.UIThread.Invoke(() => RememberItem(path, directory ? 1 : 0));
+        return path;
+    }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern void litograph_store_start(Reply reply);

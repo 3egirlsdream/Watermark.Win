@@ -38,12 +38,36 @@ plutil -replace NSDownloadsFolderUsageDescription -string '轻影读取你在下
 plutil -replace NSDesktopFolderUsageDescription -string '轻影读取你在桌面选取的照片及模板，并可将成片导出到桌面。' "$contents/Info.plist"
 plutil -insert NSFileProviderDomainUsageDescription -string '轻影读取你从 iCloud 云盘等位置选取的照片和模板。' "$contents/Info.plist"
 cp Watermark.Avalonia/Assets/app-macos.icns "$resources/appicon.icns"
+catalog="$work/Store.xcassets"
+mkdir -p "$catalog"
+iconutil -c iconset "$resources/appicon.icns" -o "$work/appicon.iconset"
+mv "$work/appicon.iconset" "$catalog/appicon.appiconset"
+python3 - "$catalog" <<'PYICON'
+import json, pathlib, subprocess, sys
+root = pathlib.Path(sys.argv[1])
+icons = root/'appicon.appiconset'
+info = {'author': 'xcode', 'version': 1}
+images = []
+for size in (16, 32, 128, 256, 512):
+    for scale in (1, 2):
+        name = f"icon_{size}x{size}{'@2x' if scale == 2 else ''}.png"
+        if not (icons/name).is_file():
+            pixels = str(size * scale)
+            subprocess.run(['sips', '-z', pixels, pixels, icons/'icon_128x128@2x.png', '--out', icons/name], check=True)
+        images.append({'idiom':'mac','size':f'{size}x{size}','scale':f'{scale}x','filename':name})
+(root/'Contents.json').write_text(json.dumps({'info':info}))
+(icons/'Contents.json').write_text(json.dumps({'info':info,'images':images}))
+PYICON
+xcrun actool --platform macosx --minimum-deployment-target 12.0 --target-device mac \
+    --app-icon appicon --output-partial-info-plist "$work/icons.plist" --compile "$resources" "$catalog"
+test -s "$resources/Assets.car"
 for rid in osx-arm64 osx-x64; do
     payload="$resources/$rid"
     dotnet publish Watermark.Avalonia/Watermark.Avalonia.csproj -c Release -f net10.0 -r "$rid" --self-contained true \
-        -p:MacDistributionChannel=AppStore -p:UseAppHost=false -p:DebugType=None \
+        -p:MacDistributionChannel=AppStore -p:DebugType=None \
         --artifacts-path "$work/build-$rid" -o "$payload" "${@:4}"
-    rm -f "$payload/createdump"
+    runtime_config=("$payload/"*.runtimeconfig.json)
+    rm -f "$payload/createdump" "$payload/$(basename "${runtime_config[0]}" .runtimeconfig.json)"
     test -s "$payload/libLitographStoreKit.dylib"
     test -s "$payload/runtimes/$rid/native/libWatermark.Imaging.Native.dylib"
 done

@@ -142,6 +142,6 @@ public func storeRequest(_ id: Int64, _ operation: UnsafePointer<CChar>, _ produ
 @MainActor public func galleryRestore() { GalleryScopes.shared.restore() }
 
 @_cdecl("litograph_gallery_remember")
-@MainActor public func galleryRemember(_ path: UnsafePointer<CChar>) {
-    GalleryScopes.shared.remember(URL(fileURLWithPath: String(cString: path), isDirectory: true))
+@MainActor public func galleryRemember(_ path: UnsafePointer<CChar>, _ directory: Int32) {
+    GalleryScopes.shared.remember(URL(fileURLWithPath: String(cString: path), isDirectory: directory != 0))
 }

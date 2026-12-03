@@ -38,6 +38,7 @@ internal sealed class PhotoGalleryCatalog(string directory)
                 if (!GalleryFileLoader.IsPhoto(name)) continue;
                 if (source.LocalPath is { } local)
                 {
+                    Platforms.MacOS.StoreMembership.RetainGalleryPath(local, directory: false);
                     paths.Add(Path.GetFullPath(local));
                     continue;
                 }
