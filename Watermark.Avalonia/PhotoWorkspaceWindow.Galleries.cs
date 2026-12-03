@@ -36,9 +36,11 @@ public sealed partial class PhotoWorkspaceWindow
     private readonly WrapPanel galleryCards = new();
     private readonly TextBlock galleryOverviewCount = new() { FontSize = 11, FontWeight = global::Avalonia.Media.FontWeight.Medium, Foreground = StudioTheme.Accent };
     private readonly ScrollViewer galleryOverview = new() { Background = StudioTheme.WindowBackground, IsVisible = false };
-    private readonly Grid galleryToolbar = new() { ColumnDefinitions = new("*,Auto,Auto"), ColumnSpacing = 6,
+    private readonly Grid galleryToolbar = new() { ColumnDefinitions = new("*,Auto,Auto,Auto"), ColumnSpacing = 6,
         Margin = new Thickness(10, 3), IsEnabled = false };
     private Button galleryImport = null!;
+    private Button galleryAddFolder = null!;
+    private Grid galleryTabGroup = null!;
     private Button galleryReturn = null!;
     private bool galleryMode = true;
     private bool ShowingGalleryFiles => galleryMode || activeTab is not null;
@@ -116,7 +118,7 @@ public sealed partial class PhotoWorkspaceWindow
         galleryImport.MinHeight = galleryImport.Height = 24;
         galleryImport.IsEnabled = false;
         var add = GalleryIconButton("plus", "新建图库", "gallery-add-tab", CreateGalleryAsync, 24);
-        var tabGroup = new Grid
+        galleryTabGroup = new Grid
         {
             ColumnDefinitions = new("*,Auto"),
             ColumnSpacing = 4,
@@ -124,14 +126,18 @@ public sealed partial class PhotoWorkspaceWindow
             VerticalAlignment = VerticalAlignment.Center,
             Children = { galleryTabs, At(add, 1) }
         };
-        galleryToolbar.Children.Add(tabGroup);
+        galleryToolbar.Children.Add(galleryTabGroup);
         galleryToolbar.Children.Add(At(new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center,
             Spacing = 4, Children = { galleryStatus, galleryMetadataStatus } }, 1));
         saveExternal = ToolbarCommand("floppy-disk", "保存到电脑…", SaveExternalAsync, primary: true);
         saveExternal.MinHeight = saveExternal.Height = 24;
         saveExternal.IsVisible = false;
-        galleryToolbar.Children.Add(At(galleryImport, 2));
-        galleryToolbar.Children.Add(At(saveExternal, 2));
+        galleryAddFolder = GalleryIconButton("folder-open", "添加来源文件夹", "gallery-add-folder",
+            AddActiveGalleryFoldersAsync, 24);
+        galleryAddFolder.IsEnabled = false;
+        galleryToolbar.Children.Add(At(galleryAddFolder, 2));
+        galleryToolbar.Children.Add(At(galleryImport, 3));
+        galleryToolbar.Children.Add(At(saveExternal, 3));
         var galleryToolbarBar = new Border
         {
             Background = StudioTheme.TitleBarSurface,
@@ -233,6 +239,7 @@ public sealed partial class PhotoWorkspaceWindow
             .Select((path,index) => (path,index)).ToDictionary(p => p.path, p => (long)p.index, PhotoGalleryCatalog.Paths);
         SyncGalleryTabs();
         galleryImport.IsEnabled = activeGallery is not null;
+        galleryAddFolder.IsEnabled = activeGallery is { External: null };
         UpdateExternalActions();
         galleryManager?.SetGalleries(options, galleryManager.SelectedGallery?.Id);
         galleryOverview.IsVisible = ShowingGalleryOverview;
@@ -456,13 +463,14 @@ public sealed partial class PhotoWorkspaceWindow
         };
         mediaPane.SetEmptyMessage(title, hint);
         mediaPane.PresentGallery(galleryRows, currentPath, LoadGalleryThumbnailAsync, marked.Contains, checkedPaths,
-            row => row.Offline ? null : galleryThumbnails.TryAcquireCachedPhoto(row.ThumbnailKey!, mediaPane.ThumbnailPixels));
+            row => closing || closed || row.Offline ? null : galleryThumbnails.TryAcquireCachedPhoto(row.ThumbnailKey!, mediaPane.ThumbnailPixels));
         removeMedia.IsEnabled = !IsExternal && checkedPaths.Any(mediaPane.InFilter);
         SyncPhotoDetails();
+        if (galleryMode && IsGalleryTourActive) SyncTourWithWorkspaceState();
     }
 
     private Task<NativePreviewBitmapCache.Lease?> LoadGalleryThumbnailAsync(DesktopAssetRow row, CancellationToken token) =>
-        row.Offline || ExternalOffline ? Task.FromResult<NativePreviewBitmapCache.Lease?>(null) :
+        closing || closed || row.Offline || ExternalOffline ? Task.FromResult<NativePreviewBitmapCache.Lease?>(null) :
         galleryThumbnails.AcquirePhotoThumbnailAsync(row.ThumbnailKey!, () => File.OpenRead(row.Id), mediaPane.ThumbnailPixels, token, mediaPane.IsThumbnailViewportMoving);
 
     private Task<NativePreviewBitmapCache.Lease?> LoadWorkspaceThumbnailAsync(string url, CancellationToken token) =>
@@ -720,6 +728,9 @@ public sealed partial class PhotoWorkspaceWindow
         SetGalleryOptions(options, activeTab);
         if (activeGallery?.Id == id) await ReloadGalleryAsync();
     }
+
+    private Task AddActiveGalleryFoldersAsync() =>
+        activeGallery is { External: null } gallery ? AddGalleryFoldersAsync(gallery) : Task.CompletedTask;
 
     private async Task AddGalleryFoldersAsync(PhotoGallery gallery)
     {

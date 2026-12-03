@@ -50,6 +50,11 @@ public sealed partial class PhotoWorkspaceWindow
             if (getTemplate is not null) EnterWatermarkWorkspace(refresh: false);
             PresentGalleryFiles();
             Refresh();
+            if (ShowStartupTour && !browser.HasSeenStartupTour && galleryMode && !libraryPage.IsVisible)
+            {
+                StartGalleryTour();
+                UpdateBrowser(state => state with { HasSeenStartupTour = true });
+            }
             await templateLibrary.Library.RefreshChangedAsync(token);
             token.ThrowIfCancellationRequested();
             RefreshLibrary();

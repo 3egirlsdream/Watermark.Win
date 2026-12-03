@@ -54,6 +54,7 @@ public sealed class DesktopTourOverlay : Grid
     private IReadOnlyList<DesktopTourStep> steps = [];
     private int currentIndex = -1;
     private DesktopTourMode mode = DesktopTourMode.None;
+    private string tourTitle = "新建模板引导";
     private Rect lastTargetRect;
     private Size lastBounds;
     private bool executingPrimary;
@@ -237,11 +238,13 @@ public sealed class DesktopTourOverlay : Grid
         };
     }
 
-    public void ShowTour(IReadOnlyList<DesktopTourStep> tourSteps, int initialStep = 0)
+    public void ShowTour(IReadOnlyList<DesktopTourStep> tourSteps, int initialStep = 0, string title = "新建模板引导")
     {
         ArgumentNullException.ThrowIfNull(tourSteps);
         if (tourSteps.Count == 0) { Dismiss(); return; }
         steps = tourSteps;
+        tourTitle = title;
+        AutomationProperties.SetName(this, title);
         mode = DesktopTourMode.Spotlight;
         IsVisible = true;
         SetStep(Math.Clamp(initialStep, 0, steps.Count - 1));
@@ -251,6 +254,7 @@ public sealed class DesktopTourOverlay : Grid
     {
         ArgumentNullException.ThrowIfNull(hint);
         steps = [hint];
+        AutomationProperties.SetName(this, "模板设计提示");
         mode = DesktopTourMode.Coachmark;
         IsVisible = true;
         SetStep(0);
@@ -268,11 +272,12 @@ public sealed class DesktopTourOverlay : Grid
     public void UpdateSteps(IReadOnlyList<DesktopTourStep> updatedSteps, int activeIndex)
     {
         if (mode == DesktopTourMode.None || updatedSteps.Count == 0) return;
+        var nextIndex = Math.Clamp(activeIndex, 0, updatedSteps.Count - 1);
+        var changed = currentIndex != nextIndex || steps[currentIndex].Id != updatedSteps[nextIndex].Id;
+        var rebuildStepper = changed || !steps.Select(step => step.ShortLabel).SequenceEqual(updatedSteps.Select(step => step.ShortLabel));
         steps = updatedSteps;
-        var nextIndex = Math.Clamp(activeIndex, 0, steps.Count - 1);
-        var changed = currentIndex != nextIndex;
         currentIndex = nextIndex;
-        ApplyCurrentStepContent();
+        ApplyCurrentStepContent(rebuildStepper);
         UpdateGeometry(force: true);
         if (changed) StepChanged?.Invoke(currentIndex, steps[currentIndex].Id);
     }
@@ -295,13 +300,13 @@ public sealed class DesktopTourOverlay : Grid
         Dismissed?.Invoke();
     }
 
-    private void ApplyCurrentStepContent()
+    private void ApplyCurrentStepContent(bool rebuildStepper = true)
     {
         var step = steps[currentIndex];
         var isSpotlight = mode == DesktopTourMode.Spotlight;
         card.Width = isSpotlight ? 332 : 288;
         badgeText.Text = isSpotlight
-            ? $"新建模板引导 · {currentIndex + 1}/{steps.Count}"
+            ? $"{tourTitle} · {currentIndex + 1}/{steps.Count}"
             : "模板设计提示";
         titleText.Text = step.Title;
         descriptionText.Text = step.Description;
@@ -310,7 +315,7 @@ public sealed class DesktopTourOverlay : Grid
         AutomationProperties.SetName(primaryButton, step.PrimaryActionText);
         skipButton.IsVisible = isSpotlight;
         progressRow.IsVisible = isSpotlight && steps.Count > 1;
-        if (progressRow.IsVisible) RebuildStepper();
+        if (progressRow.IsVisible && rebuildStepper) RebuildStepper();
     }
 
     private void RebuildStepper()
@@ -357,7 +362,7 @@ public sealed class DesktopTourOverlay : Grid
                 VerticalAlignment = VerticalAlignment.Center
             };
             item.Children.Add(dot);
-            item.Children.Add(label);
+            if (steps.Count <= 4 || isCurrent) item.Children.Add(label);
             progressRow.Children.Add(item);
 
             if (i < steps.Count - 1)

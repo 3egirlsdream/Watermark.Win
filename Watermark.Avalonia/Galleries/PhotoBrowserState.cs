@@ -7,6 +7,7 @@ internal sealed record PhotoBrowserState(PhotoListOptions Ordering, bool InfoOpe
 {
     public Dictionary<string, string[]> ExternalChecks { get; init; } = [];
     public string? LastSaveDirectory { get; init; }
+    public bool HasSeenStartupTour { get; init; }
 
     public PhotoBrowserState SetChecks(string id, string[]? paths)
     {

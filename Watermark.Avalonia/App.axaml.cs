@@ -20,7 +20,7 @@ public sealed partial class App : Application
 
             var windows = OperatingSystem.IsWindows();
             var mac = OperatingSystem.IsMacOS();
-            var workbench = new PhotoWorkspaceWindow();
+            var workbench = new PhotoWorkspaceWindow { ShowStartupTour = true };
             if (windows)
             {
                 ConfigureWindowsWorkbench(workbench);

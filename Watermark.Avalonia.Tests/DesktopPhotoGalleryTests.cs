@@ -12,6 +12,7 @@ using SkiaSharp;
 using Watermark.Avalonia.Controls;
 using Watermark.Avalonia.Galleries;
 using Watermark.Razor.Workspace;
+using Watermark.Shared.Models;
 using Xunit;
 
 namespace Watermark.Avalonia.Tests;
@@ -19,6 +20,104 @@ namespace Watermark.Avalonia.Tests;
 public sealed class DesktopPhotoGalleryTests : IDisposable
 {
     private readonly string root = Directory.CreateTempSubdirectory("litograph-gallery-").FullName;
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StartupTourOpensGalleryPhotosForWatermarkDesign(bool folderContainsPhoto)
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(root, "来源")).FullName;
+        var path = Path.Combine(folderContainsPhoto ? folder : root, "底图.png");
+        using (var bitmap = new SKBitmap(160, 120))
+        using (var png = bitmap.Encode(SKEncodedImageFormat.Png, 90)) File.WriteAllBytes(path, png.ToArray());
+        var folderPicks = 0;
+        var filePicks = 0;
+        var resources = Path.Combine(root, "resources");
+        var template = new WMCanvas { Name = "图库水印", LayoutSchemaVersion = 2, Path = path };
+        if (folderContainsPhoto)
+        {
+            WMPosterAssetSlots.EnsurePrimary(template);
+            await new WMTemplateStore().SaveAsync(template, Path.Combine(resources, "Templates"));
+        }
+        var window = new PhotoWorkspaceWindow(workingRoot: root, libraryRoot: resources,
+            galleryFolderPicker: () => Task.FromResult(++folderPicks == 1 ? Array.Empty<string>() : [folder]),
+            photoPickerFactory: (_, _) => new PathPicker(++filePicks == 1 ? null : path))
+            { ShowStartupTour = true };
+        window.Show();
+        try
+        {
+            var tour = window.GetVisualDescendants().OfType<DesktopTourOverlay>().Single();
+            var primary = tour.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetAutomationId(b) == "tour-primary-action");
+            Task AtStep(string id) => Until(() => tour.CurrentStepId == id && primary.IsEffectivelyEnabled);
+            await AtStep("gallery");
+            Click(primary);
+            await AtStep("folder");
+            Click(primary);
+            await Until(() => folderPicks == 1 && primary.IsEffectivelyEnabled);
+            Assert.Equal("folder", tour.CurrentStepId);
+            Click(Named<Button>(window, "添加来源文件夹"));
+            await AtStep("gallery-import");
+            if (folderContainsPhoto) await Until(() => AutomationProperties.GetName(primary) == "使用图库照片");
+            else
+            {
+                Click(primary);
+                await Until(() => filePicks == 1 && primary.IsEffectivelyEnabled);
+                Assert.Equal("gallery-import", tour.CurrentStepId);
+            }
+            Click(primary);
+            await AtStep("watermark");
+            Assert.Equal(folderContainsPhoto ? 0 : 2, filePicks);
+            var gallery = Assert.Single(await new PhotoGalleryCatalog(Path.Combine(root, "Galleries")).ReadAsync());
+            Assert.Equal(folder, Assert.Single(gallery.Folders));
+            Assert.Equal(folderContainsPhoto ? Array.Empty<string>() : [path], gallery.Files);
+            if (folderContainsPhoto)
+            {
+                var strip = window.GetVisualDescendants().OfType<DesktopMediaStrip>().Single();
+                var menu = strip.CreateMediaCommands!(path).OfType<MenuItem>().Single(item => Equals(item.Header, "设置水印"));
+                Click(menu.Items.OfType<MenuItem>().Single(item => Equals(item.Header, template.Name)));
+                var host = (WMNativeWorkspaceHost)typeof(PhotoWorkspaceWindow).GetField("host", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(window)!;
+                await Until(() => host.Controller.State.TemplateId == template.ID);
+            }
+            else Click(primary);
+            await AtStep("edit");
+            Click(primary);
+            await AtStep("design");
+            if (folderContainsPhoto)
+            {
+                var canvas = window.GetVisualDescendants().OfType<TemplateCanvas>().Single(c => c.IsEffectivelyVisible);
+                await Until(() => canvas.Editor?.Draft.Name == template.Name);
+            }
+            Click(primary);
+            var palette = window.GetVisualDescendants().OfType<TemplateComponentPalette>().Single();
+            await Until(() => !tour.IsActive && palette.IsExpanded);
+            Assert.True(File.Exists(path));
+        }
+        finally { await CloseGalleryWindowAsync(window); }
+    }
+
+    [AvaloniaFact]
+    public async Task SkippingStartupTourPersistsAcrossLaunches()
+    {
+        var first = new PhotoWorkspaceWindow(workingRoot: root) { ShowStartupTour = true };
+        first.Show();
+        try
+        {
+            var tour = first.GetVisualDescendants().OfType<DesktopTourOverlay>().Single();
+            await Until(() => tour.CurrentStepId == "gallery");
+            Click(Named<Button>(tour, "跳过引导"));
+            Assert.False(tour.IsActive);
+        }
+        finally { await CloseGalleryWindowAsync(first); }
+
+        var next = new PhotoWorkspaceWindow(workingRoot: root) { ShowStartupTour = true };
+        next.Show();
+        try
+        {
+            await Until(() => Named<Button>(next, "新建图库").IsEffectivelyEnabled);
+            Assert.False(next.GetVisualDescendants().OfType<DesktopTourOverlay>().Single().IsActive);
+        }
+        finally { await CloseGalleryWindowAsync(next); }
+    }
 
     [AvaloniaFact]
     public async Task BoxSelectionComparesFirstTwoVisiblePhotosAndWipesWithoutReloading()
@@ -936,12 +1035,12 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
         await Until(() => !window.IsVisible);
     }
 
-    private sealed class PathPicker(string path, bool virtualFile = false) : IWMPhotoPicker
+    private sealed class PathPicker(string? path, bool virtualFile = false) : IWMPhotoPicker
     {
         public int Opens { get; private set; }
         public Task<IReadOnlyList<IWMPhotoImportSource>> PickMultipleAsync(CancellationToken token = default,
             WMPhotoPickerPresentation presentation = default) =>
-            Task.FromResult<IReadOnlyList<IWMPhotoImportSource>>([new WMPhotoImportSource(Path.GetFileName(path),
+            Task.FromResult<IReadOnlyList<IWMPhotoImportSource>>(path is null ? [] : [new WMPhotoImportSource(Path.GetFileName(path),
                 _ => { Opens++; return Task.FromResult<Stream>(File.OpenRead(path)); }, localPath: virtualFile ? null : path)]);
     }
 
