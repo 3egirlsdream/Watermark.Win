@@ -12,8 +12,29 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  raw-fixtures:
+    name: Stage verified RAW samples
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/cache@v4
+        with:
+          path: artifacts/test-results/raw-samples
+          key: raw-camera-fixtures-${{ hashFiles('native/tests/raw-fixtures.json') }}
+      - shell: pwsh
+        run: ./native/tests/fetch-raw-fixtures.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: avalonia-raw-fixtures
+          path: artifacts/test-results/raw-samples
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 2
+
   native-desktop:
     name: Avalonia ${{ matrix.rid }}
+    needs: raw-fixtures
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     strategy:
@@ -81,9 +102,11 @@ jobs:
       - name: Test Avalonia and shared code on .NET 10
         shell: pwsh
         run: ./scripts/test-avalonia.ps1 -Configuration Release
-      - name: Fetch and verify CC0 camera samples explicitly
-        shell: pwsh
-        run: ./native/tests/fetch-raw-fixtures.ps1
+      - name: Download the verified CC0 camera samples
+        uses: actions/download-artifact@v4
+        with:
+          name: avalonia-raw-fixtures
+          path: artifacts/test-results/raw-samples
       - name: Validate four real RAW camera workflows
         run: dotnet run --project Watermark.Avalonia.RawChecks -c Release -- --output artifacts/test-results/native-raw-checks.json
       - name: Publish matching native desktop host

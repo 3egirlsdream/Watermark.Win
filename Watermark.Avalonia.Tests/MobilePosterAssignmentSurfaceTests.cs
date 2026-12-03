@@ -20,7 +20,9 @@ public sealed partial class MobileTemplatesPageTests
     public async Task PosterAssignment_UsesOneFullscreenSurfaceAndCanReorderScrollAndCancelWithoutPhotoProcessing(int width,int height)
     {
         await using var f=await Fixture.CreateAsync(width,height);var canvas=AssignmentCanvas(f.Root,true);await f.Library.Store.SaveAsync(canvas,f.Library.TemplatesRoot);await f.Library.Library.RefreshChangedAsync();await f.Library.Library.EnsurePreviewAsync(canvas.ID);await f.Page.ReloadLocalAsync();
-        f.Shell.ApplySafeArea(new(16,44,20,32));var one=new Source("one.png");var two=new Source("two.png");f.Picker.Pick=()=>Task.FromResult<IReadOnlyList<IWMPhotoImportSource>>([one,two]);var before=f.Host.Metrics.Snapshot();var applying=f.Page.UseLocalAsync(canvas.ID);await Until(()=>f.Shell.Dialogs.Count==1);PumpSurface(f.Window);var form=AssignmentForm(f.Shell);var surface=AssignmentSurface(f.Shell);
+        f.Shell.ApplySafeArea(new(16,44,20,32));var one=new Source("one.png");var two=new Source("two.png");f.Picker.Pick=()=>Task.FromResult<IReadOnlyList<IWMPhotoImportSource>>([one,two]);var before=f.Host.Metrics.Snapshot();var applying=f.Page.UseLocalAsync(canvas.ID);
+        var form = await WaitForAssignmentFormAsync(f);
+        var surface = AssignmentSurface(f.Shell);
         try
         {
             Assert.Equal(16,form.TranslatePoint(default,f.Window)!.Value.X,2);Assert.Equal(44,form.TranslatePoint(default,f.Window)!.Value.Y,2);Assert.Equal(width-36,form.Bounds.Width,2);Assert.Equal(32,surface.Margin.Bottom);Assert.Empty(f.Window.OwnedWindows);
@@ -36,7 +38,9 @@ public sealed partial class MobileTemplatesPageTests
     [AvaloniaFact]
     public async Task PosterAssignment_SafeInsetsApplyOnceAndFollowBottomChangeAndRotation()
     {
-        await using var f=await Fixture.CreateAsync(390,844);var canvas=AssignmentCanvas(f.Root,true);await f.Library.Store.SaveAsync(canvas,f.Library.TemplatesRoot);f.Picker.Pick=()=>Task.FromResult<IReadOnlyList<IWMPhotoImportSource>>([new Source("one"),new Source("two")]);f.Shell.ApplySafeArea(new(18,64,22,48));var applying=f.Page.UseLocalAsync(canvas.ID);await Until(()=>f.Shell.Dialogs.Count==1);PumpSurface(f.Window);var form=AssignmentForm(f.Shell);var surface=AssignmentSurface(f.Shell);
+        await using var f=await Fixture.CreateAsync(390,844);var canvas=AssignmentCanvas(f.Root,true);await f.Library.Store.SaveAsync(canvas,f.Library.TemplatesRoot);f.Picker.Pick=()=>Task.FromResult<IReadOnlyList<IWMPhotoImportSource>>([new Source("one"),new Source("two")]);f.Shell.ApplySafeArea(new(18,64,22,48));var applying=f.Page.UseLocalAsync(canvas.ID);
+        var form = await WaitForAssignmentFormAsync(f);
+        var surface = AssignmentSurface(f.Shell);
         try
         {
             Assert.Equal(18,form.TranslatePoint(default,f.Window)!.Value.X,2);Assert.Equal(64,form.TranslatePoint(default,f.Window)!.Value.Y,2);Assert.Equal(350,form.Bounds.Width,2);Assert.Equal(48,surface.Margin.Bottom);f.Shell.ApplySafeArea(new(18,64,22,72));PumpSurface(f.Window);Assert.Equal(72,surface.Margin.Bottom);
@@ -53,12 +57,7 @@ public sealed partial class MobileTemplatesPageTests
         var response = new TaskCompletionSource<IReadOnlyList<IWMPhotoImportSource>>(TaskCreationOptions.RunContinuationsAsynchronously);
         try
         {
-            await Until(() =>
-            {
-                PumpSurface(f.Window);
-                return f.Shell.GetVisualDescendants().OfType<MobilePosterPhotoAssignment>().Any();
-            });
-            var form = AssignmentForm(f.Shell);
+            var form = await WaitForAssignmentFormAsync(f);
             f.Picker.Pick = () => response.Task;
             var replacing=form.ReplaceAsync(0);Assert.Same(replacing,form.ReplaceAsync(0));Assert.Equal(2,f.Picker.Calls);Assert.True(f.Shell.Dialogs.TryHandleBack());Assert.Equal(1,f.Shell.Dialogs.Count);f.Page.Dispose();Assert.False(f.Page.PendingDisposal.IsCompleted);
             var late=new Source("late");var extra=new Source("extra");response.SetResult([late,extra]);await replacing;await applying;await f.Page.PendingDisposal;Assert.Equal(new[]{1,1,1,1},new[]{one.Disposals,two.Disposals,late.Disposals,extra.Disposals});Assert.Equal(0,one.Opens+two.Opens+late.Opens+extra.Opens);Assert.Empty(f.Opened);Assert.Empty(await f.Host.Sessions.ListRecentAsync());
@@ -69,7 +68,8 @@ public sealed partial class MobileTemplatesPageTests
     [AvaloniaFact]
     public async Task PosterAssignment_ConfirmationUsesReorderedSourcesOnceAndTheCanonicalPosterRenderer()
     {
-        await using var f=await Fixture.CreateAsync();var canvas=AssignmentCanvas(f.Root,false);await f.Library.Store.SaveAsync(canvas,f.Library.TemplatesRoot);var red=new Source("red.png",Solid(SKColors.Red));var blue=new Source("blue.png",Solid(SKColors.Blue));f.Picker.Pick=()=>Task.FromResult<IReadOnlyList<IWMPhotoImportSource>>([red,blue]);var applying=f.Page.UseLocalAsync(canvas.ID);await Until(()=>f.Shell.Dialogs.Count==1);var form=AssignmentForm(f.Shell);
+        await using var f=await Fixture.CreateAsync();var canvas=AssignmentCanvas(f.Root,false);await f.Library.Store.SaveAsync(canvas,f.Library.TemplatesRoot);var red=new Source("red.png",Solid(SKColors.Red));var blue=new Source("blue.png",Solid(SKColors.Blue));f.Picker.Pick=()=>Task.FromResult<IReadOnlyList<IWMPhotoImportSource>>([red,blue]);var applying=f.Page.UseLocalAsync(canvas.ID);
+        var form = await WaitForAssignmentFormAsync(f);
         try
         {
             Assert.True(form.Move(0,1));PumpSurface(f.Window);Click(f.Shell.Dialogs,"生成海报");await applying;Assert.Single(f.Opened);Assert.Equal(new[]{1,1},new[]{red.Opens,blue.Opens});Assert.Equal(new[]{1,1},new[]{red.Disposals,blue.Disposals});
@@ -85,6 +85,14 @@ public sealed partial class MobileTemplatesPageTests
         if(emptySlot){var optional=new WMContainer{ID="OPTIONAL",PNode=new(1,"0"),Style=new(){Position=WMPosition.Absolute,Left=WMStyleLength.Percent(0),Top=WMStyleLength.Percent(0),Width=WMStyleLength.Percent(1),Height=WMStyleLength.Percent(1)}};canvas.Children.Add(optional);WMPosterAssetSlots.Ensure(canvas,optional).Purpose=WMPosterAssetPurpose.Photo;}
         return canvas;
     }
-    private static MobilePosterPhotoAssignment AssignmentForm(Control root)=>root.GetVisualDescendants().OfType<MobilePosterPhotoAssignment>().Single();
+    private static async Task<MobilePosterPhotoAssignment> WaitForAssignmentFormAsync(Fixture fixture)
+    {
+        await Until(() =>
+        {
+            PumpSurface(fixture.Window);
+            return fixture.Shell.GetVisualDescendants().OfType<MobilePosterPhotoAssignment>().Any();
+        });
+        return Assert.Single(fixture.Shell.GetVisualDescendants().OfType<MobilePosterPhotoAssignment>());
+    }
     private static ScrollViewer AssignmentSurface(Control root)=>(ScrollViewer)ControlId(root,"mobile-poster-assignment-surface");
 }

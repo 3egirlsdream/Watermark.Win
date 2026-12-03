@@ -12,7 +12,17 @@ foreach ($Fixture in $Manifest.fixtures) {
     }
     $Temporary = $Path + '.' + [Guid]::NewGuid().ToString('N') + '.tmp'
     try {
-        Invoke-WebRequest -Uri $Fixture.url -OutFile $Temporary -TimeoutSec 600
+        for ($Attempt = 1; $Attempt -le 3; $Attempt++) {
+            try {
+                Invoke-WebRequest -Uri $Fixture.url -OutFile $Temporary -TimeoutSec 600
+                break
+            }
+            catch {
+                if ($Attempt -eq 3) { throw }
+                Write-Warning "Download of $($Fixture.file) failed. Retrying ($Attempt/3): $($_.Exception.Message)"
+                Start-Sleep -Seconds 5
+            }
+        }
         if ((Get-FileHash -LiteralPath $Temporary -Algorithm SHA256).Hash -ine $Fixture.sha256) { throw "Downloaded fixture hash mismatch: $($Fixture.file)" }
         Move-Item -LiteralPath $Temporary -Destination $Path
         Write-Host "Downloaded and verified $($Fixture.file) (CC0, raw.pixls.us #$($Fixture.repositoryId))"
