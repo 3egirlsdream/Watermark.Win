@@ -146,6 +146,8 @@ public sealed partial class DesktopPreviewWorkspaceTests
         var window = fixture.Window;
         var host = fixture.Host;
         var button = Button(window, "应用编辑器模板");
+        // Initialization creates the session before it switches from the gallery into the workbench.
+        await Until(() => !Field<bool>(window, "galleryMode") && button.IsEffectivelyVisible && button.IsEffectivelyEnabled);
         var before = host.Metrics.Snapshot().Calls.OrderBy(pair => pair.Key).ToArray();
         var history = host.Controller.State.History.Count;
 
@@ -182,11 +184,24 @@ public sealed partial class DesktopPreviewWorkspaceTests
 
         async Task<DesktopPosterPhotoAssignmentDialog> Open()
         {
-            window.UpdateLayout();
-            Click(button);
-            await Until(() => Field<DesktopPosterPhotoAssignmentDialog?>(window, "posterAssignmentDialog") is { IsOpen: true });
-            window.UpdateLayout();
-            return Field<DesktopPosterPhotoAssignmentDialog>(window, "posterAssignmentDialog");
+            await Until(() => button.IsEffectivelyVisible && button.IsEffectivelyEnabled);
+            var overlay = window.GetModalOverlayHost(Field<Grid>(window, "overlayRoot"));
+            var opened = new TaskCompletionSource<DesktopPosterPhotoAssignmentDialog>(TaskCreationOptions.RunContinuationsAsynchronously);
+            void OnChildrenChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs args)
+            {
+                if (args.NewItems?.OfType<DesktopPosterPhotoAssignmentDialog>().SingleOrDefault() is { } dialog)
+                    opened.TrySetResult(dialog);
+            }
+            overlay.Children.CollectionChanged += OnChildrenChanged;
+            try
+            {
+                button.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));
+                var dialog = await opened.Task.WaitAsync(TimeSpan.FromSeconds(15));
+                window.UpdateLayout();
+                Assert.True(dialog.IsOpen);
+                return dialog;
+            }
+            finally { overlay.Children.CollectionChanged -= OnChildrenChanged; }
         }
 
         void DragFirstRowToSecond(DesktopPosterPhotoAssignmentDialog modal)

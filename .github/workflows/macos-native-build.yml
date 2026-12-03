@@ -1,0 +1,68 @@
+name: Build macOS imaging library and desktop host
+on:
+  workflow_call:
+    inputs:
+      architecture:
+        type: string
+        required: true
+      sideload:
+        type: boolean
+        default: false
+    outputs:
+      sdk:
+        value: ${{ jobs.build.outputs.sdk }}
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ${{ inputs.architecture == 'x64' && 'macos-15-intel' || 'macos-15' }}
+    timeout-minutes: 60
+    outputs:
+      sdk: ${{ steps.setup.outputs.sdk }}
+    env:
+      RID: osx-${{ inputs.architecture }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/setup-desktop
+        id: setup
+        with:
+          ssh-key: ${{ secrets.SUBMODULE_SSH_KEY }}
+          known-hosts: ${{ secrets.SUBMODULE_KNOWN_HOSTS }}
+      - name: Verify runner architecture
+        run: test "$(uname -m)" = "${{ inputs.architecture == 'x64' && 'x86_64' || 'arm64' }}"
+      - uses: ./.github/actions/build-macos-native
+        with:
+          architecture: ${{ inputs.architecture }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-${{ env.RID }}-${{ github.sha }}
+          path: native/artifacts/${{ env.RID }}/libWatermark.Imaging.Native.dylib
+          if-no-files-found: error
+          overwrite: true
+      - name: Publish desktop host and compare its imaging library with the tested binary
+        env:
+          SIDELOAD: ${{ inputs.sideload }}
+        run: |
+          args=(--self-contained false)
+          if [[ "$SIDELOAD" == true ]]; then
+            args=(--self-contained true -p:MacDistributionChannel=Direct -p:DebugType=None)
+          fi
+          dotnet publish Watermark.Avalonia/Watermark.Avalonia.csproj -c Release -f net10.0 \
+            -r "$RID" "${args[@]}" -o "artifacts/payload/$RID" -m:1
+          cmp "native/artifacts/$RID/libWatermark.Imaging.Native.dylib" \
+            "artifacts/payload/$RID/runtimes/$RID/native/libWatermark.Imaging.Native.dylib"
+          COPYFILE_DISABLE=1 tar -C artifacts/payload -cf "$RID.tar" "$RID"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: host-${{ env.RID }}-${{ github.sha }}
+          path: ${{ env.RID }}.tar
+          if-no-files-found: error
+          overwrite: true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-checks-${{ env.RID }}
+          path: |
+            native/build/wrapper/${{ env.RID }}/Testing/Temporary/**
+            native/artifacts/manifest.json
+          overwrite: true

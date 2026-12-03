@@ -24,6 +24,7 @@ namespace Watermark.Avalonia.Tests;
 public sealed class NativeLayerTreeTests
 {
     [AvaloniaFact]
+    [Trait("Platform", "Windows")]
     public async Task WindowsLayerNamesRenderAndEditOnOneLineWithoutLosingLegacyWhitespace()
     {
         if (!OperatingSystem.IsWindows()) return;
@@ -106,6 +107,7 @@ public sealed class NativeLayerTreeTests
     }
 
     [AvaloniaFact]
+    [Trait("Platform", "Windows")]
     public async Task WindowsLayerRenameRightClickOpensLayerCommandsWithoutCommittingTheDraft()
     {
         if (!OperatingSystem.IsWindows()) return;
@@ -169,6 +171,7 @@ public sealed class NativeLayerTreeTests
     }
 
     [AvaloniaFact]
+    [Trait("Platform", "Windows")]
     public async Task WindowsLayerRenameRevealsTheCaretInsteadOfTheNextGlyph()
     {
         if (!OperatingSystem.IsWindows()) return;
@@ -222,6 +225,7 @@ public sealed class NativeLayerTreeTests
     ];
 
     [Fact]
+    [Trait("Platform", "Windows")]
     public async Task WindowsLayerRename_BundledFontMatchesTheOriginalTabStops()
     {
         if (!OperatingSystem.IsWindows()) return;
@@ -244,6 +248,7 @@ public sealed class NativeLayerTreeTests
 
     [AvaloniaTheory]
     [MemberData(nameof(LayerNamesWithTabs))]
+    [Trait("Platform", "Windows")]
     public async Task WindowsLayerRename_KeepsTabCaretSelectionAndTheOriginalName(string name)
     {
         if (!OperatingSystem.IsWindows()) return;
@@ -285,6 +290,7 @@ public sealed class NativeLayerTreeTests
     }
 
     [AvaloniaFact]
+    [Trait("Platform", "Windows")]
     public async Task WindowsLayerRenameRevealsATextCaretScrolledOutOfTheLayerList()
     {
         if (!OperatingSystem.IsWindows()) return;
@@ -371,6 +377,7 @@ public sealed class NativeLayerTreeTests
     }
 
     [AvaloniaFact]
+    [Trait("Platform", "Windows")]
     public async Task WindowsLayerGripUsesTheCenteredHitAreaAndRestoresTheCursorOnCancellation()
     {
         if (!OperatingSystem.IsWindows()) return;
@@ -423,6 +430,7 @@ public sealed class NativeLayerTreeTests
     }
 
     [AvaloniaFact]
+    [Trait("Platform", "Windows")]
     public async Task WindowsLayerDragKeepsTheFocusedRowThroughCancellationAndReparenting()
     {
         if (!OperatingSystem.IsWindows()) return;
@@ -477,6 +485,7 @@ public sealed class NativeLayerTreeTests
     }
 
     [AvaloniaFact]
+    [Trait("Platform", "Windows")]
     public async Task WindowsLayerDragEscapeKeepsTheInlineRenameDraftAndFocus()
     {
         if (!OperatingSystem.IsWindows()) return;
@@ -848,6 +857,7 @@ public sealed class NativeLayerTreeTests
     }
 
     [AvaloniaFact]
+    [Trait("Platform", "Windows")]
     public async Task WindowsLayerQuickDropPreservesTheCollapsedDestination()
     {
         if (!OperatingSystem.IsWindows()) return;
@@ -904,6 +914,7 @@ public sealed class NativeLayerTreeTests
     [InlineData("fallback")]
     [InlineData("blank")]
     [InlineData("different")]
+    [Trait("Platform", "Windows")]
     public async Task WindowsLayerReleaseUsesTheCurrentOrLastIndicatedDestination(string scenario)
     {
         if (!OperatingSystem.IsWindows()) return;

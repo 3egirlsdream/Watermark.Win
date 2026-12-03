@@ -361,7 +361,7 @@ public sealed class StudioVisualTemplateEditorTests
     }
 
     [AvaloniaFact]
-    public async Task BuildAndVerifyThreeComplexTemplates_UsingVisualTemplateEditor_AndCaptureScreenshots()
+    public async Task BuildAndVerifyThreeComplexTemplates_UsingVisualTemplateEditor()
     {
         EnsureDefaultFontInstalled();
         Directory.CreateDirectory(ShowcaseTemplatesRoot);
@@ -394,9 +394,11 @@ public sealed class StudioVisualTemplateEditorTests
         await VerifyTemplateRenderingAsync("02-gallery-museum-frame", t2Dir, landscapePhoto, portraitPhoto, verifyGlassBlur: false);
         await VerifyTemplateRenderingAsync("03-film-editorial-diptych", t3Dir, landscapePhoto, portraitPhoto, verifyGlassBlur: false);
 
-        // Capture real live screenshots of the redesigned DesktopTemplateDesigner & PhotoWorkspaceWindow!
-        await CaptureDesignerScreenshotAsync(t1Dir, Path.Combine(ShowcasePreviewsRoot, "ui-redesigned-designer.png"));
-        await CaptureWorkspaceScreenshotAsync(Path.Combine(ShowcasePreviewsRoot, "ui-redesigned-workspace.png"));
+        if (Environment.GetEnvironmentVariable("WM_CAPTURE_SHOWCASE") == "1")
+        {
+            await CaptureDesignerScreenshotAsync(t1Dir, Path.Combine(ShowcasePreviewsRoot, "ui-redesigned-designer.png"));
+            await CaptureWorkspaceScreenshotAsync(Path.Combine(ShowcasePreviewsRoot, "ui-redesigned-workspace.png"));
+        }
     }
 
     private static async Task<string> BuildTemplate1_FrostedGlassCardAsync(string defaultPrimary, string logoPng)

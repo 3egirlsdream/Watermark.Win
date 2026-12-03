@@ -74,6 +74,7 @@ public sealed class DesktopStandaloneExportTests
     }
 
     [AvaloniaFact]
+    [Trait("Platform", "Windows")]
     public async Task WindowsWorkbenchCaption_UsesSquareHoverSurfacesWithGaps()
     {
         if (!OperatingSystem.IsWindows()) return;

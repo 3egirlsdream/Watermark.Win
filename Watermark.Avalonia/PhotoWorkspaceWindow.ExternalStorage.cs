@@ -191,7 +191,7 @@ public sealed partial class PhotoWorkspaceWindow
             checkedPaths.UnionWith(paths.Select(p => ExternalGallery.Resolve(e.RelativeBase, p)));
     }
 
-    private async Task RefreshVolumesAsync(bool force = false)
+    internal async Task RefreshVolumesAsync(bool force = false)
     {
         while (volumeRefresh is { IsCompleted: false } previous) { await previous; if (!force) return; }
         if (closed || closing) return;

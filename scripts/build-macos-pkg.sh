@@ -1,10 +1,11 @@
 #!/bin/bash
 # Build both sideload formats from the same signed and stapled Universal app.
-# Invoke from the repository root after building both native imaging dylibs.
+# CI supplies the two published payloads as the second argument. Local builds can publish them here.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
-version=$(dotnet msbuild Watermark.Avalonia/Watermark.Avalonia.csproj -nologo -getProperty:Version)
+version=$(xmllint --xpath 'normalize-space(/Project/PropertyGroup/Version)' Watermark.Avalonia/DesktopVersion.props)
+payload_root=${2:-}
 out=${1:-"$root/deliverables/litograph-$version"}
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
@@ -80,8 +81,12 @@ sign=(--force --timestamp --options runtime --sign "$app_identity" ${keychain_ar
 
 for rid in osx-arm64 osx-x64; do
     payload="$resources/$rid"
-    dotnet publish Watermark.Avalonia/Watermark.Avalonia.csproj -c Release -f net10.0 -r "$rid" \
-        --self-contained true -p:MacDistributionChannel=Direct -p:DebugType=None -o "$payload"
+    if [[ -n "$payload_root" ]]; then
+        ditto "$payload_root/$rid" "$payload"
+    else
+        dotnet publish Watermark.Avalonia/Watermark.Avalonia.csproj -c Release -f net10.0 -r "$rid" \
+            --self-contained true -p:MacDistributionChannel=Direct -p:DebugType=None -o "$payload"
+    fi
     arch=arm64
     [[ "$rid" != osx-x64 ]] || arch=x86_64
     for library in libhostfxr.dylib libcoreclr.dylib libWatermarkMacChrome.dylib "runtimes/$rid/native/libWatermark.Imaging.Native.dylib"; do

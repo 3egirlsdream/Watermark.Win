@@ -8,6 +8,8 @@ function Assert-Rejected([string]$Name, [scriptblock]$Mutation, [string]$Expecte
     $CaseRoot = Join-Path $Root $Name
     New-Item -ItemType Directory -Path $CaseRoot -Force | Out-Null
     Copy-Item -Path (Join-Path $Source '*.trx') -Destination $CaseRoot
+    $Plan = Join-Path $Source 'expected-tests.json'
+    if (Test-Path $Plan) { Copy-Item $Plan $CaseRoot }
     & $Mutation $CaseRoot
     try { & $Verifier -RunDirectory $CaseRoot -Profile $Profile | Out-Null }
     catch {
@@ -34,6 +36,27 @@ try {
     Assert-Rejected 'duplicate' { param($Directory) Copy-Item -LiteralPath (Get-ChildItem -LiteralPath $Directory -Filter '*.trx' | Select-Object -First 1).FullName -Destination (Join-Path $Directory 'duplicate.trx') } 'Unexpected or duplicate test assembly/framework'
     Assert-Rejected 'missing-definitions' { param($Directory) Change-First $Directory { param($Document) $Node = $Document.TestRun.TestDefinitions.UnitTest[0]; $Node.ParentNode.RemoveChild($Node) | Out-Null } } 'Missing test definitions'
     Assert-Rejected 'wrong-framework' { param($Directory) Change-First $Directory { param($Document) $Document.TestRun.TestDefinitions.UnitTest[0].TestMethod.codeBase = 'unknown.dll' } } 'Unexpected or duplicate test assembly/framework'
+    if (Test-Path (Join-Path $Source 'expected-tests.json')) {
+        Assert-Rejected 'missing-discovered-case' {
+            param($Directory)
+            $path = Join-Path $Directory 'expected-tests.json'
+            $plan = Get-Content -Raw $path | ConvertFrom-Json -AsHashtable
+            $plan['Watermark.Avalonia.Tests'] += 'Watermark.Avalonia.Tests.MissingCase'
+            $plan | ConvertTo-Json -Depth 3 | Set-Content $path
+        } 'Executed cases differ from discovery'
+        Assert-Rejected 'overlapping-case' {
+            param($Directory)
+            $first = Join-Path $Directory 'Watermark.Avalonia.Tests.desktop.trx'
+            $second = Join-Path $Directory 'Watermark.Avalonia.Tests.editor.trx'
+            [xml]$a = [IO.File]::ReadAllText($first)
+            [xml]$b = [IO.File]::ReadAllText($second)
+            $old = $b.TestRun.TestDefinitions.UnitTest[0].name
+            $new = $a.TestRun.TestDefinitions.UnitTest[0].name
+            ($b.TestRun.Results.UnitTestResult | Where-Object testName -eq $old).testName = $new
+            $b.TestRun.TestDefinitions.UnitTest[0].name = $new
+            $b.Save($second)
+        } 'Duplicate test case'
+    }
     if ($Profile -eq 'WindowsNet10') {
         Assert-Rejected 'mobile-case' {
             param($Directory)

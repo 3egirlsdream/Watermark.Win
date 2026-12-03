@@ -270,6 +270,7 @@ public sealed class NativeInspectorParametersTests
     [InlineData(-180, 179.9, .1, 0, 36, 179.8, 143.7)]
     [InlineData(1, 100, 1, 40, 50, 100, 89)]
     [InlineData(0, 1, .25, .5, .75, 1, .5)]
+    [Trait("Platform", "Windows")]
     public void WindowsInspectorRange_KeepsWebViewKeyboardStepsAndFullNumericMaximum(
         double minimum, double maximum, double step, double initial, double pageUp, double end, double pageDownFromEnd)
     {
@@ -337,6 +338,7 @@ public sealed class NativeInspectorParametersTests
     [InlineData(.1, 25, .1, 3.05, 3, "3.1", 3.1, 1.35, 1.3, "1.4", 1.2)]
     [InlineData(1, 100, 1, 43.5, 44, "44", 45, 99.49, 99, "99", 98)]
     [InlineData(.1, 4, .01, 4.125, 3.99, "4.13", 4.125, 1.005, 1, "1", .99)]
+    [Trait("Platform", "Windows")]
     public void WindowsInspectorRange_ProjectsStoredAndRefilledValuesWithoutEditingThem(
         double min, double max, double step, double imported, double importedTick, string importedDisplay,
         double afterRight, double refilled, double refilledTick, string refilledDisplay, double afterLeft)

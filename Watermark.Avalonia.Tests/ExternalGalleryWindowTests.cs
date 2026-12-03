@@ -233,6 +233,7 @@ public sealed class ExternalGalleryWindowTests(Xunit.Abstractions.ITestOutputHel
             }
             window = Open();
             await Until(() => Field<bool>(window, "initialized") && Field<Task?>(window, "volumeRefresh") is null);
+            // Exercise one real timer tick for device insertion. Subsequent changes can be delivered immediately.
             devices.Connected = [first];
             await Until(() => window.GetVisualDescendants().OfType<Button>().Any(b => AutomationProperties.GetName(b) == "立即选片"));
             Click(Named<Button>(window, "立即选片"));
@@ -246,6 +247,7 @@ public sealed class ExternalGalleryWindowTests(Xunit.Abstractions.ITestOutputHel
             await Until(() => strip.VisibleRows.Single().Facts?.Notes?.Pick == PhotoPick.Accepted);
             // The old mount still holds a valid decodable photo. A stale path read would succeed.
             devices.Connected = [new("other", first.Name, first.Root)];
+            await window.RefreshVolumesAsync(force: true);
             await Until(() => strip.VisibleRows.SingleOrDefault()?.Offline == true);
             Assert.False(save.IsEnabled);
             Assert.False(strip.CreateMediaCommands!(path).OfType<MenuItem>().Single(m => Equals(m.Header, "水印编辑")).IsEnabled);
@@ -265,6 +267,7 @@ public sealed class ExternalGalleryWindowTests(Xunit.Abstractions.ITestOutputHel
             Assert.Equal(0, Field<GalleryMetadataIndex>(window, "photoMetadata").Count);
             Directory.Move(first.Root, second.Root);
             devices.Connected = [second];
+            await window.RefreshVolumesAsync(force: true);
             await Until(() => strip.SelectedVisibleRows.SingleOrDefault()?.Id == Path.Combine(second.Root, "photo.png") && !strip.VisibleRows.Single().Offline);
             Assert.Equal(PhotoPick.Accepted, strip.SelectedVisibleRows.Single().Facts?.Notes?.Pick);
             await Until(() => Field<NativePreviewBitmapCache>(window, "galleryThumbnails").DecodeCount > 0);
@@ -413,9 +416,11 @@ public sealed class ExternalGalleryWindowTests(Xunit.Abstractions.ITestOutputHel
 
             // Disconnect, move mount point to DriveB, and reconnect: both folders and checks must restore.
             devices.Connected = [];
+            await window.RefreshVolumesAsync(force: true);
             await Until(() => strip.VisibleRows.Count == 2 && strip.VisibleRows.All(r => r.Offline));
             Directory.Move(firstRoot, secondRoot);
             devices.Connected = [volume with { Root = secondRoot }];
+            await window.RefreshVolumesAsync(force: true);
             await Until(() => strip.VisibleRows.Count == 2 && strip.VisibleRows.All(r => !r.Offline && r.Id.StartsWith(secondRoot)));
             Assert.Equal(2, strip.SelectedVisibleRows.Count());
             Assert.All(strip.VisibleRows, r => Assert.Equal(PhotoPick.Accepted, r.Facts?.Notes?.Pick));

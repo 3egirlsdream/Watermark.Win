@@ -17,6 +17,7 @@ public sealed class FontLifetimeTestCollection
 public sealed class NativeFontLifetimeTests
 {
     [Fact]
+    [Trait("Platform", "Windows")]
     public async Task EmbeddedWindowsMiSans_ReusesBundledFacesAcrossUiAliasesAndWeights()
     {
         if (!OperatingSystem.IsWindows()) return;

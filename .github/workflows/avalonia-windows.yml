@@ -1,169 +1,95 @@
 name: Avalonia Windows
-
 on:
   pull_request:
   push:
-    branches: [master, codex/avalonia-next]
+    branches: [codex/avalonia-next]
   workflow_dispatch:
-
-concurrency:
-  # A desktop release waits for the Windows run for its exact master commit.
-  group: avalonia-windows-${{ github.ref }}-${{ github.event_name == 'push' && github.ref == 'refs/heads/master' && github.sha || 'latest' }}
-  cancel-in-progress: true
-
+  workflow_call:
+    inputs:
+      package-only:
+        type: boolean
+        default: false
 permissions:
   contents: read
-
+concurrency:
+  group: avalonia-windows-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'push' && github.ref == 'refs/heads/master' && github.sha || 'latest' }}
+  cancel-in-progress: true
 env:
   DOTNET_NOLOGO: true
   DOTNET_CLI_TELEMETRY_OPTOUT: true
-  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
-
 jobs:
-  windows:
-    name: ${{ matrix.name }}
-    runs-on: ${{ matrix.runner }}
+  regression:
+    if: ${{ !inputs.package-only }}
+    uses: ./.github/workflows/desktop-tests.yml
+    secrets: inherit
+    with:
+      runner: windows-latest
+      rid: win-x64
+
+  packages:
+    if: ${{ !inputs.package-only }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: Windows Avalonia .NET 10 (win-x64)
-            role: regression
-            runner: windows-latest
-            runtime: win-x64
-          - name: Build Windows packages (win-x64)
-            role: package
-            runner: windows-latest
-            runtime: win-x64
-          - name: Windows Avalonia .NET 10 (win-arm64)
-            role: package
-            runner: windows-11-arm
-            runtime: win-arm64
+        rid: [win-x64, win-arm64]
+    runs-on: ${{ matrix.rid == 'win-arm64' && 'windows-11-arm' || 'windows-latest' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v6
+      - uses: ./.github/actions/setup-desktop
         with:
-          fetch-depth: 0
-      - name: Configure SSH for private submodule
-        shell: bash
+          ssh-key: ${{ secrets.SUBMODULE_SSH_KEY }}
+          known-hosts: ${{ secrets.SUBMODULE_KNOWN_HOSTS }}
+      - shell: pwsh
         env:
-          SUBMODULE_SSH_KEY: ${{ secrets.SUBMODULE_SSH_KEY }}
-          SUBMODULE_KNOWN_HOSTS: ${{ secrets.SUBMODULE_KNOWN_HOSTS }}
-        run: |
-          set -euo pipefail
-
-          if [[ -z "$SUBMODULE_SSH_KEY" || -z "$SUBMODULE_KNOWN_HOSTS" ]]; then
-            echo "::error::SUBMODULE_SSH_KEY and SUBMODULE_KNOWN_HOSTS must be configured."
-            exit 1
-          fi
-
-          mkdir -p "$HOME/.ssh"
-          printf '%s\n' "$SUBMODULE_SSH_KEY" > "$HOME/.ssh/watermark_submodule_key"
-          printf '%s\n' "$SUBMODULE_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
-          chmod 600 "$HOME/.ssh/watermark_submodule_key" "$HOME/.ssh/known_hosts"
-
-      - name: Check out Watermark.Shared submodule
-        shell: bash
-        run: |
-          set -euo pipefail
-          git config --global url."git@github.com:".insteadOf "https://github.com/"
-          GIT_SSH_COMMAND="ssh -i $HOME/.ssh/watermark_submodule_key -o BatchMode=yes -o IdentitiesOnly=yes" \
-            git submodule update --init --recursive
-
-      - name: Remove private submodule credential
-        if: always()
-        shell: bash
-        run: |
-          rm -f "$HOME/.ssh/watermark_submodule_key"
-          git config --global --unset-all url."git@github.com:".insteadOf || true
-      - uses: actions/setup-dotnet@v5
-        id: setup-dotnet
+          RID: ${{ matrix.rid }}
+        run: dotnet publish Watermark.Avalonia/Watermark.Avalonia.csproj -c Release -f net10.0 -r $env:RID --self-contained true -o "artifacts/windows-publish/$env:RID"
+      - uses: actions/upload-artifact@v4
         with:
-          dotnet-version: 10.0.x
-      - name: Pin .NET SDK for this run
-        shell: pwsh
-        run: >-
-          dotnet new globaljson
-          --sdk-version "${{ steps.setup-dotnet.outputs.dotnet-version }}"
-          --roll-forward latestPatch
-          --force
-      - name: Restore the Windows test projects for .NET 10
-        if: matrix.role == 'regression'
-        shell: pwsh
-        run: dotnet restore Watermark.Avalonia.slnx -p:TargetFramework=net10.0
-      - name: Test Windows desktop and shared code on .NET 10
-        if: matrix.role == 'regression'
+          name: avalonia-windows-packages-${{ matrix.rid }}
+          path: artifacts/windows-publish/${{ matrix.rid }}
+          if-no-files-found: error
+          retention-days: 14
+          overwrite: true
+
+  aot:
+    strategy:
+      fail-fast: false
+      matrix:
+        rid: ${{ fromJSON(inputs.package-only && '["win-x64"]' || '["win-x64","win-arm64"]') }}
+    runs-on: ${{ matrix.rid == 'win-arm64' && 'windows-11-arm' || 'windows-latest' }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/setup-desktop
+        with:
+          ssh-key: ${{ secrets.SUBMODULE_SSH_KEY }}
+          known-hosts: ${{ secrets.SUBMODULE_KNOWN_HOSTS }}
+      - name: Compile Native AOT
         shell: pwsh
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: |
-          # The mutation tests exercise the TRX reader. Every run still validates its real reports.
-          $testValidator = $true
-          if ($env:BASE_SHA -and $env:BASE_SHA -notmatch '^0+$') {
-            $reportInputs = @(
-              'scripts/Get-AvaloniaTestResults.ps1', 'scripts/Test-AvaloniaResultValidation.ps1',
-              'scripts/test-avalonia.ps1', 'scripts/test-avalonia-windows.ps1',
-              '.github/workflows/avalonia-windows.yml', '.github/workflows/avalonia-macos.yml',
-              'Watermark.Avalonia.slnx', '*.Tests.csproj', '*.runsettings', 'Directory.*.props',
-              'Directory.Build.targets', 'global.json', 'Watermark.Shared'
-            )
-            $changedInputs = @(git diff --name-only $env:BASE_SHA HEAD -- @reportInputs)
-            $testValidator = $LASTEXITCODE -ne 0 -or $changedInputs.Count -gt 0
-          }
-          ./scripts/test-avalonia-windows.ps1 -Configuration Release -NoRestore -TestResultValidator:$testValidator
-      - name: Verify desktop native packaging contracts
-        if: matrix.role == 'regression'
+          RID: ${{ matrix.rid }}
+        run: ./scripts/Publish-AvaloniaWindowsAot.ps1 -Runtime $env:RID -BuildOnly
+      - name: Create the release ZIP from this x64 AOT build
+        if: matrix.rid == 'win-x64'
         shell: pwsh
         run: |
-          $CMakeDirectory = Split-Path (Get-Command cmake -ErrorAction Stop).Source
-          ./native/tests/verify-desktop-packaging.ps1 -CMakeDirectory $CMakeDirectory
-      - name: Build Windows x64 and ARM64 packages
-        if: matrix.role == 'package' && matrix.runtime == 'win-x64'
-        shell: pwsh
-        run: |
-          foreach ($runtime in 'win-x64', 'win-arm64') {
-            $package = "artifacts/windows-publish/$runtime"
-            dotnet publish Watermark.Avalonia/Watermark.Avalonia.csproj --configuration Release --framework net10.0 --runtime $runtime --self-contained true --output $package
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            if ($runtime -eq 'win-x64') {
-              ./scripts/New-AvaloniaWindowsUpdateArchive.ps1 -PackageDirectory $package -BuildOnly
-            }
-          }
-      - name: Build the Native AOT package
-        if: matrix.role == 'package'
-        shell: pwsh
-        run: |
-          $runtime = '${{ matrix.runtime }}'
-          ./scripts/Publish-AvaloniaWindowsAot.ps1 -Runtime $runtime -BuildOnly
-      - name: Upload Windows .NET 10 test results
-        if: always() && matrix.role == 'regression'
-        uses: actions/upload-artifact@v4
+          ./scripts/New-AvaloniaWindowsUpdateArchive.ps1 -PackageDirectory artifacts/windows-aot/win-x64 -BuildOnly
+          $version = ([xml](Get-Content Watermark.Avalonia/DesktopVersion.props -Raw)).Project.PropertyGroup.Version
+          if (!(Test-Path "artifacts/windows-release/Litograph-Windows-$version.zip")) { throw 'Windows version mismatch' }
+      - uses: actions/upload-artifact@v4
+        if: matrix.rid == 'win-x64'
         with:
-          name: avalonia-windows-test-results-${{ matrix.runtime }}
-          path: artifacts/test-results/avalonia-windows-ci/**
+          name: windows-aot-update-${{ github.sha }}
+          path: artifacts/windows-release/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+          overwrite: true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: avalonia-windows-aot-${{ matrix.rid }}
+          path: artifacts/windows-aot/${{ matrix.rid }}
           if-no-files-found: error
           retention-days: 14
-      - name: Upload Windows packages
-        if: matrix.role == 'package' && matrix.runtime == 'win-x64'
-        uses: actions/upload-artifact@v4
-        with:
-          name: avalonia-windows-packages
-          path: artifacts/windows-publish/**
-          if-no-files-found: error
-          retention-days: 14
-      - name: Upload the Windows update archive
-        if: matrix.role == 'package' && matrix.runtime == 'win-x64'
-        uses: actions/upload-artifact@v4
-        with:
-          name: litograph-windows-update
-          path: artifacts/windows-release/Litograph-Windows-*.zip
-          if-no-files-found: error
-          retention-days: 14
-      - name: Upload the Native AOT package
-        if: matrix.role == 'package'
-        uses: actions/upload-artifact@v4
-        with:
-          name: avalonia-windows-aot-${{ matrix.runtime }}
-          path: artifacts/windows-aot/${{ matrix.runtime }}/**
-          if-no-files-found: error
-          retention-days: 14
+          overwrite: true

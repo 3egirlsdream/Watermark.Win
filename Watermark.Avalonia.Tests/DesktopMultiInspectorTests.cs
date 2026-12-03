@@ -34,6 +34,7 @@ public sealed class DesktopMultiInspectorTests
     ];
 
     [Fact]
+    [Trait("Platform", "Windows")]
     public async Task MultiInspector_BundledFontMatchesTheOriginalHintLineBreaks()
     {
         if (!OperatingSystem.IsWindows()) return;

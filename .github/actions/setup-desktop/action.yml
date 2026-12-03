@@ -1,0 +1,32 @@
+name: Set up desktop SDK and shared sources
+description: Check out the pinned shared submodule and select one SDK for the job.
+inputs:
+  ssh-key:
+    description: Read-only shared repository key
+    required: true
+  known-hosts:
+    description: Trusted SSH hosts
+    required: true
+  sdk:
+    description: Requested .NET SDK
+    default: 10.0.x
+outputs:
+  sdk:
+    description: Installed SDK version
+    value: ${{ steps.dotnet.outputs.dotnet-version }}
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        SUBMODULE_SSH_KEY: ${{ inputs.ssh-key }}
+        SUBMODULE_KNOWN_HOSTS: ${{ inputs.known-hosts }}
+      run: bash scripts/release/checkout-shared.sh
+    - uses: actions/setup-dotnet@v5
+      id: dotnet
+      with:
+        dotnet-version: ${{ inputs.sdk }}
+    - shell: bash
+      env:
+        SDK: ${{ steps.dotnet.outputs.dotnet-version }}
+      run: dotnet new globaljson --sdk-version "$SDK" --roll-forward latestPatch --force

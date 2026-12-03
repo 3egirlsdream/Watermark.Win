@@ -18,7 +18,10 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'Avalonia .NET 10 restore failed.' }
     }
     $Arguments = @('test', 'Watermark.Avalonia.slnx', '--configuration', $Configuration, '--framework', 'net10.0', '-m:1', '--verbosity', 'minimal', '--logger', 'trx', '--results-directory', $RunDirectory)
-    if ($ExcludeMobileAccountLogic) { $Arguments += @('--filter', 'Category!=MobileAccountLogic') }
+    $Filters = @()
+    if (!$IsWindows) { $Filters += 'Platform!=Windows' }
+    if ($ExcludeMobileAccountLogic) { $Filters += 'Category!=MobileAccountLogic' }
+    if ($Filters.Count) { $Arguments += @('--filter', $Filters -join '&') }
     $Arguments += '--no-restore'
     & dotnet @Arguments
     if ($LASTEXITCODE -ne 0) { throw "Avalonia solution tests failed. Results: $RunDirectory" }

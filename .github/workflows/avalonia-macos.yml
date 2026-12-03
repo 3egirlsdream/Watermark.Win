@@ -2,7 +2,19 @@ name: Avalonia macOS native parity
 
 on:
   workflow_dispatch:
+    inputs:
+      regression:
+        description: Run both architecture regressions
+        type: boolean
+        default: true
   workflow_call:
+    inputs:
+      sideload:
+        type: boolean
+        default: false
+      regression:
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -13,6 +25,7 @@ concurrency:
 
 jobs:
   raw-fixtures:
+    if: inputs.regression
     name: Stage verified RAW samples
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -29,101 +42,74 @@ jobs:
           name: avalonia-raw-fixtures
           path: artifacts/test-results/raw-samples
           if-no-files-found: error
+          overwrite: true
           compression-level: 0
-          retention-days: 2
+          retention-days: 14
 
-  native-desktop:
-    name: Avalonia ${{ matrix.rid }}
-    needs: raw-fixtures
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: macos-15
-            architecture: arm64
-            machine: arm64
-            rid: osx-arm64
-          - runner: macos-15-intel
-            architecture: x64
-            machine: x86_64
-            rid: osx-x64
-    env:
-      DOTNET_NOLOGO: true
-      DOTNET_CLI_TELEMETRY_OPTOUT: true
-      DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+  build-arm64:
+    uses: ./.github/workflows/macos-native-build.yml
+    secrets: inherit
+    with:
+      architecture: arm64
+      sideload: ${{ inputs.sideload || false }}
+
+  test-arm64:
+    needs: [build-arm64, raw-fixtures]
+    uses: ./.github/workflows/desktop-tests.yml
+    secrets: inherit
+    with:
+      runner: macos-15
+      rid: osx-arm64
+      sdk: ${{ needs.build-arm64.outputs.sdk }}
+
+  build-x64:
+    uses: ./.github/workflows/macos-native-build.yml
+    secrets: inherit
+    with:
+      architecture: x64
+      sideload: ${{ inputs.sideload || false }}
+
+  test-x64:
+    needs: [build-x64, raw-fixtures]
+    uses: ./.github/workflows/desktop-tests.yml
+    secrets: inherit
+    with:
+      runner: macos-15-intel
+      rid: osx-x64
+      sdk: ${{ needs.build-x64.outputs.sdk }}
+
+  sign:
+    if: inputs.sideload
+    needs: [build-arm64, build-x64]
+    runs-on: macos-15
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
-      - name: Configure SSH for private submodule
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: host-osx-*-${{ github.sha }}
+          merge-multiple: true
+          path: slices
+      - name: Assemble the two CI payloads
+        run: |
+          mkdir payload
+          for rid in osx-arm64 osx-x64; do tar -C payload -xf "slices/$rid.tar"; done
+      - name: Sign and notarize universal app and installer
         env:
-          SUBMODULE_SSH_KEY: ${{ secrets.SUBMODULE_SSH_KEY }}
-          SUBMODULE_KNOWN_HOSTS: ${{ secrets.SUBMODULE_KNOWN_HOSTS }}
+          WEBSITE_DEVELOPER_ID_P12_BASE64: ${{ secrets.WEBSITE_DEVELOPER_ID_P12_BASE64 }}
+          WEBSITE_DEVELOPER_ID_P12_PASSWORD: ${{ secrets.WEBSITE_DEVELOPER_ID_P12_PASSWORD }}
+          WEBSITE_NOTARY_KEY_BASE64: ${{ secrets.WEBSITE_NOTARY_KEY_BASE64 }}
+          WEBSITE_NOTARY_KEY_ID: ${{ secrets.WEBSITE_NOTARY_KEY_ID }}
+          WEBSITE_NOTARY_ISSUER_ID: ${{ secrets.WEBSITE_NOTARY_ISSUER_ID }}
         run: |
-          set -euo pipefail
-          if [[ -z "$SUBMODULE_SSH_KEY" || -z "$SUBMODULE_KNOWN_HOSTS" ]]; then
-            echo "::error::SUBMODULE_SSH_KEY and SUBMODULE_KNOWN_HOSTS must be configured."
-            exit 1
-          fi
-          install -m 700 -d "$HOME/.ssh"
-          printf '%s\n' "$SUBMODULE_SSH_KEY" > "$HOME/.ssh/watermark_submodule_key"
-          printf '%s\n' "$SUBMODULE_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
-          chmod 600 "$HOME/.ssh/watermark_submodule_key" "$HOME/.ssh/known_hosts"
-      - name: Check out Watermark.Shared submodule
-        run: |
-          set -euo pipefail
-          GIT_SSH_COMMAND="ssh -i $HOME/.ssh/watermark_submodule_key -o BatchMode=yes -o IdentitiesOnly=yes" \
-            git -c url."git@github.com:".insteadOf="https://github.com/" submodule update --init --recursive
-      - name: Remove private submodule credential
-        if: always()
-        run: rm -f "$HOME/.ssh/watermark_submodule_key"
-      - name: Install .NET 10 SDK
-        uses: actions/setup-dotnet@v5
-        id: dotnet
+          /usr/bin/arch -x86_64 /usr/bin/true || sudo softwareupdate --install-rosetta --agree-to-license
+          bash scripts/build-macos-pkg.sh artifacts/macos-release "$PWD/payload"
+      - uses: actions/upload-artifact@v4
         with:
-          dotnet-version: 10.0.x
-      - name: Pin .NET 10 SDK and verify runner architecture
-        run: |
-          set -euo pipefail
-          test "$(uname -m)" = "${{ matrix.machine }}"
-          dotnet new globaljson --sdk-version "${{ steps.dotnet.outputs.dotnet-version }}" --roll-forward latestPatch --force
-      - uses: ./.github/actions/build-macos-native
-        with:
-          architecture: ${{ matrix.architecture }}
-      - name: Test Avalonia and shared code on .NET 10
-        shell: pwsh
-        run: ./scripts/test-avalonia.ps1 -Configuration Release -ExcludeMobileAccountLogic:('${{ matrix.architecture }}' -eq 'x64')
-      - name: Download the verified CC0 camera samples
-        uses: actions/download-artifact@v4
-        with:
-          name: avalonia-raw-fixtures
-          path: artifacts/test-results/raw-samples
-      - name: Validate four RAW formats and the Olympus editing workflow
-        run: dotnet run --project Watermark.Avalonia.RawChecks -c Release -- --output artifacts/test-results/native-raw-checks.json
-      - name: Publish matching native desktop host
-        run: dotnet publish Watermark.Avalonia/Watermark.Avalonia.csproj -c Release -r ${{ matrix.rid }} --self-contained false -o artifacts/test-results/avalonia-publish -m:1
-      - name: Verify published native artifact hash
-        shell: pwsh
-        run: |
-          $Native = 'runtimes/${{ matrix.rid }}/native/libWatermark.Imaging.Native.dylib'
-          $Source = Join-Path 'native/artifacts/${{ matrix.rid }}' 'libWatermark.Imaging.Native.dylib'
-          $Published = Join-Path 'artifacts/test-results/avalonia-publish' $Native
-          if ((Get-FileHash -LiteralPath $Source).Hash -ne (Get-FileHash -LiteralPath $Published).Hash) {
-            throw 'Published native dylib differs from the tested artifact.'
-          }
-      - name: Upload tests, native artifacts and publish output
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: avalonia-${{ matrix.rid }}-validation
-          path: |
-            artifacts/test-results/avalonia-ci/**
-            artifacts/test-results/native-raw-checks.json
-            artifacts/test-results/avalonia-publish/**
-            native/build/wrapper/${{ matrix.rid }}/Testing/Temporary/**
-            native/artifacts/${{ matrix.rid }}/libWatermark.Imaging.Native.dylib
-            native/artifacts/manifest.json
+          name: macos-sideload-${{ github.sha }}
+          overwrite: true
+          path: artifacts/macos-release/*
           if-no-files-found: error
-          retention-days: 14
