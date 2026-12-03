@@ -59,6 +59,11 @@ Only the regular and light SVG path data listed in scripts/phosphor-icons.txt is
 generated into the shared Watermark.NativeUI icon layer. The complete license text
 is included under wwwroot/vendor/phosphor/LICENSE.
 
+LibJpeg.NET 1.5.324
+Source: https://github.com/BitMiracle/libjpeg.net
+License: BSD 3-Clause with Independent JPEG Group acknowledgement. The complete
+text is included in desktop releases as licenses/LibJpeg.NET.txt.
+
 MetadataExtractor 2.9.1
 Source: https://github.com/drewnoakes/metadata-extractor-dotnet
 License: Apache License 2.0

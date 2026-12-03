@@ -1,0 +1,144 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Media;
+using Watermark.Avalonia.Controls;
+
+namespace Watermark.Avalonia.Galleries;
+
+internal sealed class GalleryCompressionDialog : DesktopModalDialog<GalleryCompressionBatch>
+{
+    private static readonly string[] Presets = ["无损优化", "低损 · 高画质", "低损 · 均衡", "低损 · 更小体积", "低损 · 自定义"];
+    private static readonly int[] PresetQuality = [0, 96, GalleryCompressionOptions.DefaultQuality, 84];
+
+    private sealed class CompressionLifetime
+    {
+        public CancellationTokenSource Cancellation { get; } = new();
+        public Task Pending { get; set; } = Task.CompletedTask;
+
+        public async Task DisposeAsync()
+        {
+            try { await Pending; }
+            finally { Cancellation.Dispose(); }
+        }
+    }
+
+    private readonly CompressionLifetime lifetime;
+
+    internal GalleryCompressionDialog(Window owner, Control background, int count, int unsupported, bool hasLossyPhotos,
+        string? destination, Func<GalleryCompressionOptions, IProgress<int>, CancellationToken, Task<GalleryCompressionBatch>> run)
+        : this(owner, background, count, unsupported, hasLossyPhotos, destination, run, new StackPanel
+        {
+            Margin = new Thickness(16),
+            Spacing = 12
+        }, new CompressionLifetime()) { }
+
+    private GalleryCompressionDialog(Window owner, Control background, int count, int unsupported, bool hasLossyPhotos,
+        string? destination, Func<GalleryCompressionOptions, IProgress<int>, CancellationToken, Task<GalleryCompressionBatch>> run,
+        StackPanel body, CompressionLifetime lifetime)
+        : base(owner, background, new ScrollViewer { Content = body, Padding = default },
+            450, "gallery-compression", "压缩图片", false, lifetime.Cancellation.Cancel, lifetime.DisposeAsync)
+    {
+        this.lifetime = lifetime;
+        var cancellation = lifetime.Cancellation;
+        var summary = new TextBlock
+        {
+            Text = $"压缩 {count} 张图片，保留原尺寸、格式和元数据。"
+                + (unsupported > 0 ? $" 已跳过 {unsupported} 张不支持的图片。" : ""),
+            TextWrapping = TextWrapping.Wrap
+        };
+        var presets = new NativeSelect { ItemsSource = hasLossyPhotos ? Presets : [Presets[0]], SelectedIndex = 0 };
+        AutomationProperties.SetName(presets, "压缩预设");
+        double value = GalleryCompressionOptions.DefaultQuality;
+        bool updatingPreset = false;
+        var quality = new InspectorNumericField(
+            "图片质量", value, GalleryCompressionOptions.MinimumQuality, GalleryCompressionOptions.MaximumQuality, 0.1,
+            next =>
+            {
+                value = next;
+                if (updatingPreset) return;
+                var preset = Array.FindIndex(PresetQuality, q => q == next);
+                presets.SelectedIndex = preset > 0 ? preset : Presets.Length - 1;
+            }, () => { }, () => { }, () => { }, "%")
+        {
+            IsVisible = false
+        };
+        AutomationProperties.SetAutomationId(quality.Track, "gallery-compression-quality-slider");
+        AutomationProperties.SetAutomationId(quality.Number, "gallery-compression-quality-number");
+        quality.Track.IsSnapToTickEnabled = false;
+        quality.Track.SmallChange = 0.1;
+        quality.Track.LargeChange = 1;
+        presets.SelectionChanged += (_, _) =>
+        {
+            var selected = presets.SelectedIndex;
+            quality.IsVisible = selected > 0;
+            if (selected <= 0 || selected >= PresetQuality.Length) return;
+            updatingPreset = true;
+            value = PresetQuality[selected];
+            quality.SetValue(value);
+            updatingPreset = false;
+        };
+
+        var location = new TextBlock
+        {
+            Text = destination is null ? "保存位置：原图所在文件夹" : $"保存位置：{destination}",
+            Classes = { "settings-description" },
+            TextWrapping = TextWrapping.Wrap
+        };
+        var counter = new TextBlock { IsVisible = false };
+        var progress = new ProgressBar { Minimum = 0, Maximum = count, IsVisible = false };
+        var start = FKDialogChrome.CreateActionButton("生成压缩副本", "primary", isDefault: true);
+        var cancel = FKDialogChrome.CreateActionButton("取消", "secondary", RequestClose, isCancel: true);
+        AutomationProperties.SetAutomationId(start, "gallery-compression-start");
+        AutomationProperties.SetAutomationId(cancel, "gallery-compression-cancel");
+        body.Children.Add(summary);
+        body.Children.Add(FKDialogChrome.CreateGroup(
+            FKDialogChrome.CreateRow("压缩预设", presets, divider: false, labelWidth: 76, compact: false)));
+        body.Children.Add(quality);
+        if (hasLossyPhotos && count > 1)
+            body.Children.Add(new TextBlock { Text = "PNG 和 TIFF 始终使用无损压缩。", Classes = { "settings-description" } });
+        body.Children.Add(location);
+        body.Children.Add(counter);
+        body.Children.Add(progress);
+        body.Children.Add(FKDialogChrome.CreateFooter(null, cancel, start));
+        CycleFocus(() => [presets, quality.Track, quality.Number, cancel, start]);
+        start.Click += (_, _) =>
+        {
+            if (lifetime.Pending.IsCompleted && IsOpen) lifetime.Pending = CompressAsync();
+        };
+
+        async Task CompressAsync()
+        {
+            quality.CloseEditor();
+            var options = new GalleryCompressionOptions(presets.SelectedIndex == 0, value);
+            presets.IsEnabled = quality.IsEnabled = start.IsEnabled = false;
+            cancel.Content = "停止";
+            counter.Text = $"正在压缩 0 / {count}";
+            counter.IsVisible = progress.IsVisible = true;
+            try
+            {
+                var updates = new Progress<int>(done =>
+                {
+                    if (!IsOpen || cancellation.IsCancellationRequested) return;
+                    progress.Value = done;
+                    counter.Text = $"正在压缩 {done} / {count}";
+                });
+                Complete(await run(options, updates, cancellation.Token));
+            }
+            catch (Exception error)
+            {
+                if (!IsOpen) return;
+                progress.IsVisible = false;
+                counter.Text = error.Message;
+                cancel.Content = "关闭";
+            }
+        }
+    }
+
+    public override void RequestClose()
+    {
+        if (lifetime.Pending.IsCompleted) base.RequestClose();
+        else lifetime.Cancellation.Cancel();
+    }
+}

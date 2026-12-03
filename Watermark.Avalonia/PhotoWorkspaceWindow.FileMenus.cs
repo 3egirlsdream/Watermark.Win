@@ -68,11 +68,11 @@ public sealed partial class PhotoWorkspaceWindow
         menu.Add(new Separator());
         if (activeGallery is not null && galleryMode && paths.Length == 1 && indexedGalleryFiles.TryGetValue(path, out var file))
             menu.Add(MoreCommand("查看图库来源…", "folders", () => Current() ? ManageGalleriesAsync(file) : Task.CompletedTask));
-        menu.AddRange(CreateFileCommands(paths));
+        menu.AddRange(CreateFileCommands(paths, Current));
         return menu;
     }
 
-    private IEnumerable<Control> CreateFileCommands(string[] paths)
+    private IEnumerable<Control> CreateFileCommands(string[] paths, Func<bool> current)
     {
         var path = paths[0];
         var single = paths.Length == 1;
@@ -93,6 +93,8 @@ public sealed partial class PhotoWorkspaceWindow
             yield return MoreCommand("移动到文件夹…", "folder-open", () => MoveOriginalsAsync(paths));
             yield return MoreCommand("制作副本", "plus-square", () => DuplicateOriginalsAsync(paths));
         }
+        if (paths.Any(GalleryImageCompression.Supports))
+            yield return MoreCommand("压缩图片…", "sliders-horizontal", () => CompressOriginalsAsync(paths, current));
         yield return MoreCommand("复制文件路径", "copy", async () =>
         {
             if (Clipboard is { } clipboard) await clipboard.SetTextAsync(string.Join(Environment.NewLine, paths));
@@ -291,14 +293,15 @@ public sealed partial class PhotoWorkspaceWindow
         try { foreach (var path in paths) copies.Add(await Task.Run(() => GalleryFileActions.Duplicate(path))); }
         finally
         {
-            if (gallery is not null && copies.Count > 0)
-                await ChangeGalleryAsync(gallery.Id, g => g with
-                {
-                    Files = PhotoGalleryCatalog.Include(g.Files, copies.Where(path =>
-                        !PhotoGalleryCatalog.ContainsFolder(g, Path.GetDirectoryName(path)) ||
-                        (File.GetAttributes(path) & GalleryFileLoader.SkippedAttributes) != 0)),
-                    Excluded = g.Excluded.Except(copies, PhotoGalleryCatalog.Paths).ToArray()
-                });
+            if (gallery is not null && copies.Count > 0) await RegisterGalleryCopiesAsync(gallery.Id, copies);
         }
     }
+    private Task RegisterGalleryCopiesAsync(string galleryId, IReadOnlyList<string> copies) =>
+        ChangeGalleryAsync(galleryId, g => g with
+        {
+            Files = PhotoGalleryCatalog.Include(g.Files, copies.Where(path =>
+                !PhotoGalleryCatalog.ContainsFolder(g, Path.GetDirectoryName(path)) ||
+                (File.GetAttributes(path) & GalleryFileLoader.SkippedAttributes) != 0)),
+            Excluded = g.Excluded.Except(copies, PhotoGalleryCatalog.Paths).ToArray()
+        });
 }

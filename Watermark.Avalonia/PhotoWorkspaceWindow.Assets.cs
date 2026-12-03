@@ -89,7 +89,7 @@ public sealed partial class PhotoWorkspaceWindow
         }
         commands.AddRange([comparePhotos, .. organize, new Separator(), open, setWatermark, removeWatermark]);
         if (contextPaths.Length > 0)
-            commands.AddRange([new Separator(), .. CreateFileCommands(contextPaths), new Separator()]);
+            commands.AddRange([new Separator(), .. CreateFileCommands(contextPaths, () => IsWorkspaceContextCurrent(expected) && !ShowingGalleryFiles), new Separator()]);
         else
             commands.Add(MoreCommand("详细信息", "info", () => ShowFileMetadataAsync(id)));
         var clicked = new HashSet<string>(StringComparer.Ordinal) { id };
