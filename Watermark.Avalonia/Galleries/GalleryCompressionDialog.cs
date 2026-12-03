@@ -27,21 +27,19 @@ internal sealed class GalleryCompressionDialog : DesktopModalDialog<GalleryCompr
 
     private readonly CompressionLifetime lifetime;
 
-    internal GalleryCompressionDialog(Window owner, Control background, int count, int unsupported, bool hasLossyPhotos,
+    internal GalleryCompressionDialog(Window owner, Control background, int count, int unsupported, int lossyPhotoCount,
         string? destination, Func<GalleryCompressionOptions, IProgress<int>, CancellationToken, Task<GalleryCompressionBatch>> run)
-        : this(owner, background, count, unsupported, hasLossyPhotos, destination, run, new StackPanel
-        {
-            Margin = new Thickness(16),
-            Spacing = 12
-        }, new CompressionLifetime()) { }
+        : this(owner, background, count, unsupported, lossyPhotoCount, destination, run,
+            new Grid { RowDefinitions = new("*,Auto") }, new CompressionLifetime()) { }
 
-    private GalleryCompressionDialog(Window owner, Control background, int count, int unsupported, bool hasLossyPhotos,
+    private GalleryCompressionDialog(Window owner, Control background, int count, int unsupported, int lossyPhotoCount,
         string? destination, Func<GalleryCompressionOptions, IProgress<int>, CancellationToken, Task<GalleryCompressionBatch>> run,
-        StackPanel body, CompressionLifetime lifetime)
-        : base(owner, background, new ScrollViewer { Content = body, Padding = default },
+        Grid shell, CompressionLifetime lifetime)
+        : base(owner, background, shell,
             450, "gallery-compression", "压缩图片", false, lifetime.Cancellation.Cancel, lifetime.DisposeAsync)
     {
         this.lifetime = lifetime;
+        var body = new StackPanel { Margin = new Thickness(18, 16), Spacing = 12 };
         var cancellation = lifetime.Cancellation;
         var summary = new TextBlock
         {
@@ -49,8 +47,8 @@ internal sealed class GalleryCompressionDialog : DesktopModalDialog<GalleryCompr
                 + (unsupported > 0 ? $" 已跳过 {unsupported} 张不支持的图片。" : ""),
             TextWrapping = TextWrapping.Wrap
         };
-        var presets = new NativeSelect { ItemsSource = hasLossyPhotos ? Presets : [Presets[0]], SelectedIndex = 0 };
-        AutomationProperties.SetName(presets, "压缩预设");
+        var presets = lossyPhotoCount > 0 ? new NativeSelect { ItemsSource = Presets, SelectedIndex = 0 } : null;
+        if (presets is not null) AutomationProperties.SetName(presets, "压缩预设");
         double value = GalleryCompressionOptions.DefaultQuality;
         bool updatingPreset = false;
         var quality = new InspectorNumericField(
@@ -58,7 +56,7 @@ internal sealed class GalleryCompressionDialog : DesktopModalDialog<GalleryCompr
             next =>
             {
                 value = next;
-                if (updatingPreset) return;
+                if (updatingPreset || presets is null) return;
                 var preset = Array.FindIndex(PresetQuality, q => q == next);
                 presets.SelectedIndex = preset > 0 ? preset : Presets.Length - 1;
             }, () => { }, () => { }, () => { }, "%")
@@ -77,7 +75,7 @@ internal sealed class GalleryCompressionDialog : DesktopModalDialog<GalleryCompr
             TextWrapping = TextWrapping.Wrap,
             IsVisible = false
         };
-        presets.SelectionChanged += (_, _) =>
+        if (presets is not null) presets.SelectionChanged += (_, _) =>
         {
             var selected = presets.SelectedIndex;
             quality.IsVisible = selected > 0 && selected != TargetSizePreset;
@@ -102,17 +100,35 @@ internal sealed class GalleryCompressionDialog : DesktopModalDialog<GalleryCompr
         AutomationProperties.SetAutomationId(start, "gallery-compression-start");
         AutomationProperties.SetAutomationId(cancel, "gallery-compression-cancel");
         body.Children.Add(summary);
-        body.Children.Add(FKDialogChrome.CreateGroup(
-            FKDialogChrome.CreateRow("压缩预设", presets, divider: false, labelWidth: 76, compact: false)));
-        body.Children.Add(quality);
-        body.Children.Add(targetHint);
-        if (hasLossyPhotos && count > 1)
-            body.Children.Add(new TextBlock { Text = "PNG 和 TIFF 始终使用无损压缩。", Classes = { "settings-description" } });
+        if (presets is null)
+        {
+            var mode = new TextBlock { Text = "无损压缩", Classes = { "settings-label" } };
+            body.Children.Add(FKDialogChrome.CreateGroup(
+                FKDialogChrome.CreateRow("压缩方式", mode, divider: false, labelWidth: 76, compact: false)));
+            body.Children.Add(new TextBlock { Text = "保留每个像素，文件变小时才生成副本。", Classes = { "settings-description" } });
+        }
+        else
+        {
+            body.Children.Add(FKDialogChrome.CreateGroup(
+                FKDialogChrome.CreateRow("压缩预设", presets, divider: false, labelWidth: 76, compact: false)));
+            body.Children.Add(quality);
+            body.Children.Add(targetHint);
+            if (lossyPhotoCount < count)
+                body.Children.Add(new TextBlock { Text = "PNG 和 TIFF 始终使用无损压缩。", Classes = { "settings-description" } });
+        }
         body.Children.Add(location);
         body.Children.Add(counter);
         body.Children.Add(progress);
-        body.Children.Add(FKDialogChrome.CreateFooter(null, cancel, start));
-        CycleFocus(() => [presets, quality.Track, quality.Number, cancel, start]);
+        shell.Children.Add(new ScrollViewer
+        {
+            Content = body,
+            Padding = default,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
+        });
+        var footer = FKDialogChrome.CreateFooter(leading: null, cancel, start);
+        Grid.SetRow(footer, 1);
+        shell.Children.Add(footer);
+        CycleFocus(() => presets is null ? [cancel, start] : [presets, quality.Track, quality.Number, cancel, start]);
         start.Click += (_, _) =>
         {
             if (lifetime.Pending.IsCompleted && IsOpen) lifetime.Pending = CompressAsync();
@@ -121,8 +137,10 @@ internal sealed class GalleryCompressionDialog : DesktopModalDialog<GalleryCompr
         async Task CompressAsync()
         {
             quality.CloseEditor();
-            var options = new GalleryCompressionOptions(presets.SelectedIndex == 0, value, presets.SelectedIndex == TargetSizePreset);
-            presets.IsEnabled = quality.IsEnabled = start.IsEnabled = false;
+            var selected = presets?.SelectedIndex ?? 0;
+            var options = new GalleryCompressionOptions(selected == 0, value, selected == TargetSizePreset);
+            if (presets is not null) presets.IsEnabled = false;
+            quality.IsEnabled = start.IsEnabled = false;
             cancel.Content = "停止";
             counter.Text = $"正在压缩 0 / {count}";
             counter.IsVisible = progress.IsVisible = true;

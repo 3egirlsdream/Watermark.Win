@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.IO.Compression;
 using System.IO.Hashing;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -101,6 +102,25 @@ public sealed class GalleryCompressionTests
         using var decoded = SKBitmap.Decode(codec);
         Assert.Equal((256, 144), (decoded.Width, decoded.Height));
         Assert.Equal(180, decoded.GetPixel(100, 50).Alpha);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PngImprovesAlreadyDeflatedGradientWhilePreservingPixelsAndMetadata(bool interlaced)
+    {
+        var original = Png(gradient: true, interlaced);
+        var compressed = PngPhotoCompression.Recompress(original);
+        Assert.True(compressed.Length * 3 < original.Length,
+            $"PNG compressed from {original.Length} to {compressed.Length} bytes.");
+        using var before = SKBitmap.Decode(original);
+        using var after = SKBitmap.Decode(compressed);
+        Assert.Equal((384, 192), (after.Width, after.Height));
+        Assert.Equal(before.GetPixelSpan().ToArray(), after.GetPixelSpan().ToArray());
+
+        var marker = original.AsSpan().IndexOf("IDAT"u8) - 4;
+        Assert.True(original.AsSpan(0, marker).SequenceEqual(compressed.AsSpan(0, marker)));
+        Assert.True(original.AsSpan(original.Length - 12).SequenceEqual(compressed.AsSpan(compressed.Length - 12)));
     }
 
     [Fact]
@@ -260,10 +280,12 @@ public sealed class GalleryCompressionTests
         var root = Directory.CreateTempSubdirectory();
         var jpeg = Path.Combine(root.FullName, "qa.jpeg");
         var raw = Path.Combine(root.FullName, "qa.dng");
+        var png = Path.Combine(root.FullName, "gradient.png");
         File.WriteAllBytes(jpeg, Jpeg());
         File.WriteAllBytes(raw, "raw"u8.ToArray());
+        File.WriteAllBytes(png, Png(gradient: true));
         var catalog = new PhotoGalleryCatalog(Path.Combine(root.FullName, "Galleries"));
-        await catalog.UpdateAsync(_ => [PhotoGallery.Create("压缩验收") with { Files = [jpeg, raw] }]);
+        await catalog.UpdateAsync(_ => [PhotoGallery.Create("压缩验收") with { Files = [jpeg, raw, png] }]);
         var window = new PhotoWorkspaceWindow(workingRoot: root.FullName) { Width = 1440, Height = 850 };
         window.Show();
         try
@@ -273,7 +295,7 @@ public sealed class GalleryCompressionTests
             await WaitUntil(() => tabStrip.Items.OfType<GalleryTab>().Any(t => t.Name == "压缩验收"));
             tabStrip.SelectedItem = tabStrip.Items.OfType<GalleryTab>().Single(t => t.Name == "压缩验收");
             var strip = window.GetVisualDescendants().OfType<DesktopMediaStrip>().Single();
-            await WaitUntil(() => strip.VisibleRows.Count == 2);
+            await WaitUntil(() => strip.VisibleRows.Count == 3);
             Assert.DoesNotContain(strip.CreateMediaCommands!(raw).OfType<MenuItem>(), m => Equals(m.Header, "压缩图片…"));
 
             var command = strip.CreateMediaCommands!(jpeg).OfType<MenuItem>().Single(m => Equals(m.Header, "压缩图片…"));
@@ -304,6 +326,28 @@ public sealed class GalleryCompressionTests
             Assert.True(File.Exists(copy));
             Assert.True(new FileInfo(copy).Length * 3 <= new FileInfo(jpeg).Length);
             Assert.False(dialog.IsVisible);
+
+            var pngCommand = strip.CreateMediaCommands!(png).OfType<MenuItem>().Single(m => Equals(m.Header, "压缩图片…"));
+            pngCommand.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            var pngDialog = Assert.Single(window.GetVisualDescendants().OfType<GalleryCompressionDialog>());
+            window.UpdateLayout();
+            await WaitUntil(() => pngDialog.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "无损压缩"));
+            Assert.Empty(pngDialog.GetVisualDescendants().OfType<NativeSelect>());
+
+            var pngSubmit = pngDialog.GetVisualDescendants().OfType<Button>()
+                .Single(c => AutomationProperties.GetAutomationId(c) == "gallery-compression-start");
+            var footer = pngSubmit.GetVisualAncestors().OfType<Border>().Single(b => b.Classes.Contains("fk-dialog-footer"));
+            var frame = footer.GetVisualAncestors().OfType<Border>().Single(b => b.Classes.Contains("fk-dialog-card"));
+            Assert.DoesNotContain(footer.GetVisualAncestors(), element => element is ScrollViewer);
+            Assert.Equal(frame.Bounds.Width - frame.BorderThickness.Left - frame.BorderThickness.Right, footer.Bounds.Width, 3);
+            var position = pngSubmit.TranslatePoint(default, footer)!.Value;
+            Assert.Equal(16, footer.Bounds.Width - position.X - pngSubmit.Bounds.Width, 3);
+            Assert.Equal(12, footer.Bounds.Height - position.Y - pngSubmit.Bounds.Height, 3);
+
+            pngSubmit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var pngCopy = Path.Combine(root.FullName, "gradient 压缩副本.png");
+            await WaitUntil(() => strip.VisibleRows.Any(row => row.Id == pngCopy));
+            Assert.True(new FileInfo(pngCopy).Length * 3 < new FileInfo(png).Length);
         }
         finally
         {
@@ -340,19 +384,49 @@ public sealed class GalleryCompressionTests
         return stream.ToArray();
     }
 
-    private static byte[] Png()
+    private static byte[] Png(bool gradient = false, bool interlaced = false)
     {
+        var width = gradient ? 384 : 64;
+        var height = gradient ? 192 : 48;
         using var stream = new MemoryStream();
         stream.Write(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 });
-        Chunk("IHDR"u8, [0, 0, 0, 64, 0, 0, 0, 48, 8, 2, 0, 0, 0]);
+        var header = new byte[] { 0, 0, 0, 0, 0, 0, 0, 0, 8, (byte)(gradient ? 6 : 2), 0, 0, (byte)(interlaced ? 1 : 0) };
+        BinaryPrimitives.WriteInt32BigEndian(header.AsSpan(0, 4), width);
+        BinaryPrimitives.WriteInt32BigEndian(header.AsSpan(4, 4), height);
+        Chunk("IHDR"u8, header);
         Chunk("tEXt"u8, "Description\0Watermark compression"u8);
         Chunk("eXIf"u8, Exif.AsSpan(6));
         using var image = new MemoryStream();
-        using (var writer = new ZLibStream(image, CompressionLevel.NoCompression, leaveOpen: true))
-            writer.Write(new byte[(64 * 3 + 1) * 48]);
+        using (var writer = new ZLibStream(image, gradient ? CompressionLevel.SmallestSize : CompressionLevel.NoCompression, leaveOpen: true))
+        {
+            if (gradient)
+            {
+                (int X, int Y, int StepX, int StepY)[] passes = interlaced
+                    ? [(0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4), (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2)]
+                    : [(0, 0, 1, 1)];
+                Span<byte> pixel = stackalloc byte[4];
+                foreach (var (startX, startY, stepX, stepY) in passes)
+                for (var y = startY; y < height; y += stepY)
+                {
+                    writer.WriteByte(0);
+                    for (var x = startX; x < width; x += stepX)
+                    {
+                        pixel[0] = (byte)x;
+                        pixel[1] = (byte)y;
+                        pixel[2] = (byte)(x + y);
+                        pixel[3] = (byte)((x + 2 * y) / 4 + 64);
+                        writer.Write(pixel);
+                    }
+                }
+            }
+            else
+            {
+                writer.Write(new byte[(width * 3 + 1) * height]);
+            }
+        }
         var encoded = image.ToArray();
-        Chunk("IDAT"u8, encoded.AsSpan(0, 800));
-        Chunk("IDAT"u8, encoded.AsSpan(800));
+        Chunk("IDAT"u8, encoded.AsSpan(0, encoded.Length / 2));
+        Chunk("IDAT"u8, encoded.AsSpan(encoded.Length / 2));
         Chunk("IEND"u8, []);
         return stream.ToArray();
 
