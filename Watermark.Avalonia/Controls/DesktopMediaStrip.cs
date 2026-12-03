@@ -58,6 +58,7 @@ public sealed partial class DesktopMediaStrip : UserControl
     public Func<WMWorkspaceMedia, PhotoFileFacts>? WorkspaceFacts { get; set; }
     public PhotoListOptions Options => files.Options;
     private readonly Button importButton;
+    private readonly Grid body;
     private readonly Grid viewport;
     public event Action<PhotoListColumnLayout>? ColumnLayoutChanged;
 
@@ -147,7 +148,7 @@ public sealed partial class DesktopMediaStrip : UserControl
         });
         AutomationProperties.SetAutomationId(importButton, "desktop-media-import");
 
-        listColumnHeader = new DesktopPhotoListHeader(files) { IsVisible = false };
+        listColumnHeader = new DesktopPhotoListHeader(files);
         listColumnHeader.SortRequested += sort =>
             ChooseOptions(Options with { Sort = sort, Descending = Options.Sort == sort && !Options.Descending });
         listColumnHeader.SelectionRequested += selected =>
@@ -228,10 +229,10 @@ public sealed partial class DesktopMediaStrip : UserControl
         };
         var footer = CreateStatusBar(viewModeTrack);
         Grid.SetRow(footer, 2);
-        var body = new Grid
+        body = new Grid
         {
             RowDefinitions = new RowDefinitions("Auto,*,Auto"),
-            Children = { listColumnHeader, viewport, footer }
+            Children = { viewport, footer }
         };
         Content = new Border
         {
@@ -264,13 +265,14 @@ public sealed partial class DesktopMediaStrip : UserControl
         {
             CommitAppearance();
             listColumnHeader.ResetInteraction();
+            if (listView) body.Children.Insert(0, listColumnHeader);
+            else body.Children.Remove(listColumnHeader);
         }
         if (listView) photoViewPopup.IsOpen = false;
         files.IsListView = listView;
         var pad = Bounds.Width < 390 ? 12 : 16;
         UpdateStatusLayout(Bounds.Width - pad);
         UpdateThumbnailResolution();
-        listColumnHeader.IsVisible = listView;
         UpdateViewModeVisuals();
     }
 

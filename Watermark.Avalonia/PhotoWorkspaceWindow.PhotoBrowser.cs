@@ -33,8 +33,8 @@ public sealed partial class PhotoWorkspaceWindow
         mediaPane.OptionsChanged += options =>
         {
             var scope = photoListScope;
-            if (scope is null) UpdateBrowser(state => state with { Ordering = options });
-            else UpdateBrowser(state => state.WithListPreferences(scope, value => value with { Ordering = options }));
+            UpdateBrowser(state => (state with { Ordering = options })
+                .WithListPreferences(scope, value => value with { Ordering = options }));
             _ = RunAsync(EnrichGalleryAsync);
         };
         mediaPane.ColumnLayoutChanged += layout => UpdatePhotoListPreferences(value => value with { Layout = layout });

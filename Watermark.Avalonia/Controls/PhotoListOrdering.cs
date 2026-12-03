@@ -80,7 +80,7 @@ internal static class PhotoListOrdering
             PhotoSort.Name => options.Descending ? rows.OrderByDescending(r => r.DisplayName, StringComparer.CurrentCultureIgnoreCase)
                 : rows.OrderBy(r => r.DisplayName, StringComparer.CurrentCultureIgnoreCase),
             PhotoSort.Type => options.Descending
-                ? rows.OrderByDescending(r => r.FileType, StringComparer.CurrentCultureIgnoreCase).ThenBy(r => r.DisplayName, StringComparer.CurrentCultureIgnoreCase)
+                ? rows.OrderByDescending(r => r.FileType, StringComparer.CurrentCultureIgnoreCase).ThenByDescending(r => r.DisplayName, StringComparer.CurrentCultureIgnoreCase)
                 : rows.OrderBy(r => r.FileType, StringComparer.CurrentCultureIgnoreCase).ThenBy(r => r.DisplayName, StringComparer.CurrentCultureIgnoreCase),
             PhotoSort.Created => Numeric(r => r.Facts?.Created),
             PhotoSort.Modified => Numeric(r => r.Facts?.Modified),
