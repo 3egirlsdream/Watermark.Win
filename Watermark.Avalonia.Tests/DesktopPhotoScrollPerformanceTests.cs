@@ -1,4 +1,5 @@
 using System.Collections.Specialized;
+using System.Runtime.ExceptionServices;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -177,7 +178,7 @@ public sealed class DesktopPhotoScrollPerformanceTests
             return data.AsStream();
         }, 160, cancelled.Token, deferColdRead: true);
         cancelled.Cancel();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => discarded);
+        Assert.Null(await discarded);
         Assert.Equal(0, discardedOpens);
 
         using var releaseRead = new ManualResetEventSlim();
@@ -197,6 +198,30 @@ public sealed class DesktopPhotoScrollPerformanceTests
             await Task.Run(warm.Dispose).WaitAsync(TimeSpan.FromSeconds(3));
             Assert.Equal(0, cache.Count);
             var second = cache.AcquirePhotoThumbnailAsync("cold", Open, 160, CancellationToken.None);
+            using var skipped = new CancellationTokenSource();
+            var queued = Enumerable.Range(0, 3).Select(_ =>
+                cache.AcquirePhotoThumbnailAsync("cold", Open, 320, skipped.Token)).ToArray();
+            var unrelated = Enumerable.Range(0, 16).Select(i => $"other-{i}")
+                .First(key => ((uint)key.GetHashCode(StringComparison.Ordinal) % 16) !=
+                    ((uint)"cold".GetHashCode(StringComparison.Ordinal) % 16));
+            using (var other = await cache.AcquirePhotoThumbnailAsync(unrelated, data.AsStream, 160, CancellationToken.None)
+                .WaitAsync(TimeSpan.FromSeconds(3)))
+                Assert.NotNull(other);
+            var cancellationExceptions = 0;
+            var skippedToken = skipped.Token;
+            void CountCancellation(object? sender, FirstChanceExceptionEventArgs args)
+            {
+                if (args.Exception is OperationCanceledException error && error.CancellationToken == skippedToken)
+                    Interlocked.Increment(ref cancellationExceptions);
+            }
+            AppDomain.CurrentDomain.FirstChanceException += CountCancellation;
+            try
+            {
+                skipped.Cancel();
+                Assert.All(await Task.WhenAll(queued).WaitAsync(TimeSpan.FromSeconds(3)), lease => Assert.Null(lease));
+                Assert.Equal(0, cancellationExceptions);
+            }
+            finally { AppDomain.CurrentDomain.FirstChanceException -= CountCancellation; }
             releaseRead.Set();
             using var larger = await first;
             using var smaller = await second;
@@ -204,7 +229,7 @@ public sealed class DesktopPhotoScrollPerformanceTests
             Assert.NotNull(smaller);
             Assert.Same(larger.Bitmap, smaller.Bitmap);
             Assert.Equal(1, opens);
-            Assert.Equal(2, cache.DecodeCount);
+            Assert.Equal(3, cache.DecodeCount);
         }
         finally { releaseRead.Set(); }
     }

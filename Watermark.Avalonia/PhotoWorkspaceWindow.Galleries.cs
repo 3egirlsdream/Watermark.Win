@@ -481,19 +481,19 @@ public sealed partial class PhotoWorkspaceWindow
     }
 
     private Task<NativePreviewBitmapCache.Lease?> LoadGalleryThumbnailAsync(DesktopAssetRow row, CancellationToken token) =>
-        LoadGalleryPhotoAsync(row, mediaPane.ThumbnailPixels, token, mediaPane.IsThumbnailViewportMoving);
+        LoadGalleryPhotoAsync(row, mediaPane.ThumbnailPixels, token);
 
     private Task<NativePreviewBitmapCache.Lease?> LoadGalleryPhotoAsync(DesktopAssetRow row, int edge,
-        CancellationToken token, bool defer = false, bool embeddedOnly = false)
+        CancellationToken token, bool embeddedOnly = false)
     {
         if (closing || closed || row.Offline || ExternalOffline) return Task.FromResult<NativePreviewBitmapCache.Lease?>(null);
         var version = $"{NoteKey(row.Id)}|{row.Facts?.Bytes}|{row.Facts?.Modified}";
         return galleryThumbnails.AcquireDecodedPhotoAsync(row.ThumbnailKey!,
-            () => galleryThumbnailStore.Load(row.Id, version, edge, token, embeddedOnly), edge, token, defer);
+            () => galleryThumbnailStore.Load(row.Id, version, edge, token, embeddedOnly), edge, token);
     }
 
     private Task<NativePreviewBitmapCache.Lease?> LoadWorkspaceThumbnailAsync(string url, CancellationToken token) =>
-        thumbnails.AcquirePhotoThumbnailAsync(url, () => host.Surfaces.OpenRead(url), mediaPane.ThumbnailPixels, token, mediaPane.IsThumbnailViewportMoving);
+        thumbnails.AcquirePhotoThumbnailAsync(url, () => host.Surfaces.OpenRead(url), mediaPane.ThumbnailPixels, token);
 
     private async Task<string?> AskGalleryNameAsync(string title, string initial, Control? folders = null, Action<ExternalGallery?>? use = null)
     {

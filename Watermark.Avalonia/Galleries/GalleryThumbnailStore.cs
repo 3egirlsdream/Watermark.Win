@@ -19,7 +19,7 @@ internal sealed class GalleryThumbnailStore(string directory)
 
     public Bitmap? Load(string path, string version, int edge, CancellationToken token, bool embeddedOnly = false)
     {
-        token.ThrowIfCancellationRequested();
+        if (token.IsCancellationRequested) return null;
         var digest = SHA256.HashData(Encoding.UTF8.GetBytes($"{edge}|{version}"));
         var cached = Path.Combine(directory, Convert.ToHexString(digest) + ".png");
         try
@@ -41,7 +41,7 @@ internal sealed class GalleryThumbnailStore(string directory)
         var smallEdge = 0;
         foreach (var image in index.Images.Distinct().OrderBy(p => p.Length))
         {
-            token.ThrowIfCancellationRequested();
+            if (token.IsCancellationRequested) return null;
             file.Position = image.Offset;
             var bytes = new byte[image.Length];
             file.ReadExactly(bytes);
@@ -66,8 +66,7 @@ internal sealed class GalleryThumbnailStore(string directory)
         }
         if (bitmap is null)
         {
-            token.ThrowIfCancellationRequested();
-            if (embeddedOnly) return null;
+            if (embeddedOnly || token.IsCancellationRequested) return null;
             if (raw && rawDecoder.CanDecode(path))
             {
                 rawWorker.Wait(token);
@@ -76,6 +75,7 @@ internal sealed class GalleryThumbnailStore(string directory)
             }
             if (bitmap is null)
             {
+                if (token.IsCancellationRequested) return null;
                 file.Position = 0;
                 bitmap = NativePreviewBitmapCache.DecodeThumbnail(file, edge);
             }
@@ -85,14 +85,12 @@ internal sealed class GalleryThumbnailStore(string directory)
                 bitmap = NativePreviewBitmapCache.DecodeThumbnail(preview, edge, smallOrigin);
             }
         }
-        if (bitmap is null) return null;
         try
         {
-            token.ThrowIfCancellationRequested();
-            Save(cached, bitmap);
+            if (bitmap is not null && !token.IsCancellationRequested) Save(cached, bitmap);
             return bitmap;
         }
-        catch { bitmap.Dispose(); throw; }
+        catch { bitmap?.Dispose(); throw; }
     }
 
     private Bitmap? DecodeRaw(string path, int edge, CancellationToken token)

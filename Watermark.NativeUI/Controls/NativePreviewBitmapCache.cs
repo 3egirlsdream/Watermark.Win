@@ -44,12 +44,18 @@ public sealed class NativePreviewBitmapCache : IDisposable
     }
 
     // A larger cached photo also serves smaller thumbnails and the details panel.
-    private readonly SemaphoreSlim photoWorkers = new(3);
+    private readonly PhotoSlots photoWorkers = new(3);
     // Serialize misses for the same source without holding the lease/eviction lock during I/O.
-    private readonly object[] photoDecodeLocks = Enumerable.Range(0, 16).Select(_ => new object()).ToArray();
+    private readonly PhotoSlots[] photoDecodeSlots = Enumerable.Range(0, 16).Select(_ => new PhotoSlots(1)).ToArray();
     private static readonly int[] PhotoEdges = [160, 320, 640, 960, 1600];
     public Lease? AcquirePhotoThumbnail(string key, Func<Stream?> open, int edge)
-        => TryAcquireCachedPhoto(key, edge) ?? AcquirePhotoThumbnail(key, () => OpenThumbnail(open, edge), edge, CancellationToken.None);
+    {
+        if (TryAcquireCachedPhoto(key, edge) is { } cached) return cached;
+        var slot = PhotoDecodeSlot(key);
+        slot.TakeAsync(CancellationToken.None).GetAwaiter().GetResult();
+        try { return TryAcquireCachedPhoto(key, edge) ?? DecodePhotoThumbnail(key, () => OpenThumbnail(open, edge), edge); }
+        finally { slot.Release(); }
+    }
 
     public Task<Lease?> AcquirePhotoThumbnailAsync(string key, Func<Stream?> open, int edge, CancellationToken token,
         bool deferColdRead = false) =>
@@ -64,18 +70,85 @@ public sealed class NativePreviewBitmapCache : IDisposable
     public async Task<Lease?> AcquireDecodedPhotoAsync(string key, Func<Bitmap?> decode, int edge, CancellationToken token,
         bool deferColdRead = false)
     {
-        token.ThrowIfCancellationRequested();
+        if (token.IsCancellationRequested) return null;
         if (TryAcquireCachedPhoto(key, edge) is { } cached) return cached;
         // A passing tile can be cancelled before it takes a decoder slot. Warm hits stay immediate.
-        if (deferColdRead) await Task.Delay(75, token).ConfigureAwait(false);
-        await photoWorkers.WaitAsync(token).ConfigureAwait(false);
+        if (deferColdRead)
+            await Task.Delay(75, token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+
+        // Wait for the source before renting a worker so duplicate requests don't occupy decoder slots.
+        var slot = PhotoDecodeSlot(key);
+        if (!await slot.TakeAsync(token).ConfigureAwait(false)) return null;
         try
         {
-            return await Task.Run(() => AcquirePhotoThumbnail(key, decode, edge, token), token).ConfigureAwait(false);
+            if (token.IsCancellationRequested) return null;
+            if (TryAcquireCachedPhoto(key, edge) is { } ready) return ready;
+            if (!await photoWorkers.TakeAsync(token).ConfigureAwait(false)) return null;
+            try
+            {
+                var lease = await Task.Run(() => token.IsCancellationRequested
+                    ? null : DecodePhotoThumbnail(key, decode, edge)).ConfigureAwait(false);
+                if (!token.IsCancellationRequested) return lease;
+                lease?.Dispose();
+                return null;
+            }
+            finally { photoWorkers.Release(); }
         }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { return null; }
         catch (Exception e) when (e is UnauthorizedAccessException or NotSupportedException or InvalidOperationException)
         { return null; }
-        finally { photoWorkers.Release(); }
+        finally { slot.Release(); }
+    }
+
+    private PhotoSlots PhotoDecodeSlot(string key) =>
+        photoDecodeSlots[(uint)key.GetHashCode(StringComparison.Ordinal) % photoDecodeSlots.Length];
+
+    // Cancellation is a cache miss. Remove queued work without throwing on the scrolling path.
+    private sealed class PhotoSlots(int available)
+    {
+        private readonly LinkedList<TaskCompletionSource<bool>> waiters = new();
+
+        public async ValueTask<bool> TakeAsync(CancellationToken token)
+        {
+            LinkedListNode<TaskCompletionSource<bool>> waiter;
+            lock (waiters)
+            {
+                if (token.IsCancellationRequested) return false;
+                if (available > 0)
+                {
+                    available--;
+                    return true;
+                }
+                waiter = waiters.AddLast(new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously));
+            }
+
+            using var registration = token.UnsafeRegister(_ =>
+            {
+                lock (waiters)
+                {
+                    if (waiter.List is null) return;
+                    waiters.Remove(waiter);
+                }
+                waiter.Value.SetResult(false);
+            }, null);
+            return await waiter.Value.Task.ConfigureAwait(false);
+        }
+
+        public void Release()
+        {
+            LinkedListNode<TaskCompletionSource<bool>> waiter;
+            lock (waiters)
+            {
+                if (waiters.First is not { } first)
+                {
+                    available++;
+                    return;
+                }
+                waiter = first;
+                waiters.RemoveFirst();
+            }
+            waiter.Value.SetResult(true);
+        }
     }
 
     public Lease? TryAcquireCachedPhoto(string key, int edge)
@@ -98,31 +171,21 @@ public sealed class NativePreviewBitmapCache : IDisposable
         }
     }
 
-    private Lease? AcquirePhotoThumbnail(string key, Func<Bitmap?> decode, int edge, CancellationToken token)
+    private Lease? DecodePhotoThumbnail(string key, Func<Bitmap?> decode, int edge)
     {
-        lock (photoDecodeLocks[(uint)key.GetHashCode(StringComparison.Ordinal) % photoDecodeLocks.Length])
+        Bitmap? bitmap;
+        try
         {
-            token.ThrowIfCancellationRequested();
-            if (TryAcquireCachedPhoto(key, edge) is { } cached) return cached;
-            Bitmap? bitmap;
-            try
-            {
-                bitmap = decode();
-            }
-            catch (IOException) { return null; }
-            catch (ArgumentException) { return null; }
-            if (bitmap is null) return null;
-            lock (gate)
-            {
-                if (disposed) { bitmap.Dispose(); return null; }
-                var photoKey = $"photo:{edge}:{key}";
-                if (entries.TryGetValue(photoKey, out var existing))
-                {
-                    bitmap.Dispose();
-                    return Borrow(photoKey, existing);
-                }
-                return Borrow(photoKey, Add(photoKey, bitmap, key));
-            }
+            bitmap = decode();
+        }
+        catch (IOException) { return null; }
+        catch (ArgumentException) { return null; }
+        if (bitmap is null) return null;
+        lock (gate)
+        {
+            if (disposed) { bitmap.Dispose(); return null; }
+            var photoKey = $"photo:{edge}:{key}";
+            return Borrow(photoKey, Add(photoKey, bitmap, key));
         }
     }
 

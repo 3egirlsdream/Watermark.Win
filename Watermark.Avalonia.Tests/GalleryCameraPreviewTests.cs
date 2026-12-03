@@ -1,9 +1,11 @@
 using System.Buffers.Binary;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Headless.XUnit;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Media.Imaging;
+using Avalonia.VisualTree;
 using SkiaSharp;
 using Watermark.Avalonia.Controls;
 using Watermark.Avalonia.Galleries;
@@ -130,9 +132,15 @@ public sealed class GalleryCameraPreviewTests
     [AvaloniaFact]
     public async Task ScrollingStartsColdReadsOnlyForTheSettledViewport()
     {
-        var strip = new DesktopMediaStrip { AcquireMovingThumbnail = _ => null };
+        var strip = new DesktopMediaStrip();
         var rows = Enumerable.Range(0, 2000).Select(i => new DesktopAssetRow($"id-{i}", $"{i}.jpg", false)).ToArray();
         var opened = new List<string>();
+        var movingLookups = new List<string>();
+        strip.AcquireMovingThumbnail = row =>
+        {
+            movingLookups.Add(row.Id);
+            return null;
+        };
         var settled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var watching = false;
         strip.PresentGallery(rows, null, (row, _) =>
@@ -159,6 +167,13 @@ public sealed class GalleryCameraPreviewTests
             await settled.Task.WaitAsync(TimeSpan.FromSeconds(5));
             Assert.NotEmpty(opened);
             Assert.Equal(opened.Count, opened.Distinct().Count());
+            Assert.Equal(movingLookups.Count, movingLookups.Distinct().Count());
+            var visibleNames = ((Panel)scroll).Children
+                .Where(tile => AutomationProperties.GetAutomationId(tile) == "desktop-media-tile")
+                .Select(tile => tile.GetVisualDescendants().OfType<Button>()
+                    .Single(button => AutomationProperties.GetAutomationId(button) == "desktop-media-open"))
+                .Select(AutomationProperties.GetName).Order().ToArray();
+            Assert.Equal(visibleNames, rows.Where(row => opened.Contains(row.Id)).Select(row => row.DisplayName).Order());
         }
         finally { window.Close(); }
     }
