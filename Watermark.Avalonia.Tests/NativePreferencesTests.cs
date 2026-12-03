@@ -350,14 +350,37 @@ public sealed partial class NativePreferencesTests
     [AvaloniaFact]
     public async Task Preferences_ConnectsUpdateAndHelpCommands_ToTheExistingServices()
     {
-        var updates = new Updates(); var external = new External(); using var view = Preferences(updates: updates, external: external); var window = new Window { Content = view, Width = 1100, Height = 900 }; window.Show();
+        var download = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var updates = new Updates { Download = download.Task }; var external = new External(); using var view = Preferences(updates: updates, external: external); var window = new Window { Content = view, Width = 1100, Height = 900 }; window.Show();
         try
         {
-            await view.LoadAsync(); Click(view, "检查更新"); await WaitAsync(() => view.GetVisualDescendants().OfType<Button>().Any(button => AutomationProperties.GetName(button) == "获取版本 1.2.27"));
-            Click(view, "获取版本 1.2.27"); Assert.Equal(1, updates.Started); Click(view, "交流群：836325187"); Assert.Equal("836325187", Assert.Single(external.Copied));
+            await view.LoadAsync();
+            var action = Button(view, "检查更新");
+            var progress = Assert.Single(view.GetVisualDescendants().OfType<ProgressBar>(), bar =>
+                AutomationProperties.GetAutomationId(bar) == "settings-version-progress");
+            Click(action);
+            await WaitAsync(() => AutomationProperties.GetName(action) == "立即更新");
+            Assert.Same(action, Button(view, "立即更新"));
+            Assert.DoesNotContain(view.GetVisualDescendants().OfType<Button>(), button =>
+                AutomationProperties.GetName(button)?.StartsWith("获取版本", StringComparison.Ordinal) == true);
+            Assert.False(progress.IsVisible);
+
+            Click(action);
+            await WaitAsync(() => progress.IsVisible);
+            Assert.Equal(1, updates.Started);
+            Assert.False(action.IsEnabled);
+            Assert.True(progress.IsIndeterminate);
+            updates.SetDownloadProgress(40);
+            await WaitAsync(() => progress.Value == 40);
+            Assert.False(progress.IsIndeterminate);
+            download.SetResult();
+            await view.PendingAction;
+            await WaitAsync(() => !progress.IsVisible);
+
+            Click(view, "交流群：836325187"); Assert.Equal("836325187", Assert.Single(external.Copied));
             Click(view, "用户协议"); Assert.Equal("https://thankful.top/protocol", Assert.Single(external.Opened));
         }
-        finally { window.Close(); }
+        finally { download.TrySetResult(); window.Close(); }
     }
 
     [AvaloniaFact]
@@ -680,8 +703,22 @@ public sealed partial class NativePreferencesTests
     private sealed class Updates : IWMAppUpdateService
     {
         public WMUpdateState State { get; private set; } = new("1.2.26"); public int Started; public event Action? Changed;
+        public Task Download { get; init; } = Task.CompletedTask;
         public Task<WMUpdateState> CheckAsync(CancellationToken token = default) { State = State with { HasChecked = true, UpdateAvailable = true, AvailableVersion = "1.2.27" }; Changed?.Invoke(); return Task.FromResult(State); }
-        public Task<WMResourceResult> StartUpdateAsync(CancellationToken token = default) { Started++; return Task.FromResult(new WMResourceResult(true, "已打开")); }
+        public async Task<WMResourceResult> StartUpdateAsync(CancellationToken token = default)
+        {
+            Started++;
+            SetDownloadProgress(0);
+            await Download.WaitAsync(token);
+            State = State with { IsDownloading = false, DownloadProgress = 100, Message = "已打开" };
+            Changed?.Invoke();
+            return new WMResourceResult(true, "已打开");
+        }
+        public void SetDownloadProgress(int progress)
+        {
+            State = State with { IsDownloading = true, DownloadProgress = progress, Message = $"正在下载更新… {progress}%" };
+            Changed?.Invoke();
+        }
     }
     private sealed class Resources : IWMResourceLibraryService
     {

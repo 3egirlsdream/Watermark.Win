@@ -31,6 +31,12 @@ public sealed class PreferencesControls : Grid, IDisposable, IAsyncDisposable
     private readonly StackPanel storageBody = new();
     private readonly Dictionary<WMCacheArea, (Button Button, TextBlock Size)> cacheRows = [];
     private readonly StackPanel versionBody = new();
+    private readonly TextBlock versionCaption = Label("", 13.5, "#1D1D1F", 600);
+    private readonly TextBlock versionMessage = Label("", 11.5, "#737A86");
+    private readonly NativeCssTextBlock versionActionLabel = new() { LineHeight = 17, VerticalAlignment = VerticalAlignment.Center };
+    private readonly ProgressBar versionProgress = new() { Maximum = 100, Height = 4, Foreground = StudioTheme.Accent };
+    private readonly Button versionAction;
+    private readonly Border versionRow;
     private readonly CheckBox enhancedExif = new() { Padding = new Thickness(18, 15), VerticalContentAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Stretch, Classes = { "settings-checkbox" } };
     private readonly NumericUpDown threads = new() { Minimum = 1, Maximum = 1, Value = 1, Increment = 1, ShowButtonSpinner = false, Width = 28, MinWidth = 0, Height = 22, MinHeight = 22, Padding = new(0), BorderThickness = new(0), Background = Brushes.Transparent, Foreground = StudioTheme.Accent, FontSize = 12, FontWeight = FontWeight.SemiBold, HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, Classes = { "settings-thread-input" } };
     private readonly Slider threadSlider = new() { Minimum = 1, Maximum = 1, Value = 1, TickFrequency = 1, SmallChange = 1, LargeChange = 1, IsSnapToTickEnabled = true, Height = 28, MinHeight = 0, ClipToBounds = false, Classes = { "settings-slider" } };
@@ -166,6 +172,9 @@ public sealed class PreferencesControls : Grid, IDisposable, IAsyncDisposable
         Grid.SetRow(storage, 1);
         cards.Children.Add(storage);
 
+        versionAction = Command("检查更新", null, RunVersionActionAsync);
+        versionRow = BuildVersionRow();
+        BuildHelpRows();
         var version = Card("version", "版本与帮助", "版本更新与服务支持", "arrows-clockwise", "#F2F4F7", "#475467", versionBody);
         Grid.SetRow(version, 1);
         Grid.SetColumn(version, 1);
@@ -229,6 +238,12 @@ public sealed class PreferencesControls : Grid, IDisposable, IAsyncDisposable
         loadingPanel.IsVisible = false;
         loadingSpinner.Classes.Remove("diagnostic-spinner");
         savingSpinner.Classes.Remove("diagnostic-spinner");
+    }
+
+    public void RevealVersion()
+    {
+        UpdateLayout();
+        if (versionRow.IsEffectivelyVisible) versionRow.BringIntoView();
     }
 
     private void ViewportChanged(object? sender, SizeChangedEventArgs e) => ResizeCards();
@@ -429,46 +444,77 @@ public sealed class PreferencesControls : Grid, IDisposable, IAsyncDisposable
         }
     }
 
-    private void RenderVersion()
+    private Border BuildVersionRow()
     {
-        versionBody.Children.Clear(); var state = updates.State;
-        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(18, 12), ColumnSpacing = 12 };
+        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 12 };
         var copy = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center };
-        copy.Children.Add(Label("轻影 " + state.CurrentVersion, 13.5, "#1D1D1F", 600));
-        copy.Children.Add(Label(state.Message ?? "当前桌面版本", 11.5, "#737A86"));
-        row.Children.Add(copy);
-
-        var check = Command("检查更新", null, async () => { var result = await updates.CheckAsync(lifetime.Token); Report(result.Message ?? "检查完成。", result.HasError); });
-        check.Classes.Add("settings-pill");
-        check.FontSize = 12;
-        check.FontWeight = FontWeight.Medium;
-        check.Padding = new Thickness(12, 0);
-        check.MinHeight = 0;
-        check.MinWidth = 0;
-        check.Height = 30;
-        check.CornerRadius = new CornerRadius(7);
-        check.BorderThickness = default;
-        check.VerticalAlignment = VerticalAlignment.Center;
-        check.IsEnabled = !state.IsChecking && !state.IsDownloading;
-        check.Background = StudioTheme.AccentSoft;
-        check.Foreground = StudioTheme.Accent;
-        Grid.SetColumn(check, 1);
-        row.Children.Add(check);
-
-        var version = new Border { MinHeight = 60, Child = row, BorderBrush = Brush("#F0F2F5"), BorderThickness = new(0, 0, 0, 1) };
-        AutomationProperties.SetAutomationId(version, "settings-version-row");
-        versionBody.Children.Add(version);
-
+        versionMessage.TextWrapping = TextWrapping.Wrap;
+        copy.Children.Add(versionCaption);
+        copy.Children.Add(versionMessage);
         if (FontManager.Current.DefaultFontFamily == WindowsUiFont.Family)
             copy.Children.Add(Label("界面使用小米 MiSans 字体", 11.5, "#737A86"));
+        row.Children.Add(copy);
 
-        if (state.UpdateAvailable)
+        versionAction.Content = versionActionLabel;
+        versionAction.Classes.Add("settings-pill");
+        versionAction.FontSize = 12;
+        versionAction.FontWeight = FontWeight.Medium;
+        versionAction.Padding = new Thickness(12, 0);
+        versionAction.MinHeight = 0;
+        versionAction.MinWidth = 0;
+        versionAction.Height = 30;
+        versionAction.CornerRadius = new CornerRadius(7);
+        versionAction.BorderThickness = default;
+        versionAction.VerticalAlignment = VerticalAlignment.Center;
+        versionAction.Background = StudioTheme.AccentSoft;
+        versionAction.Foreground = StudioTheme.Accent;
+        Grid.SetColumn(versionAction, 1);
+        row.Children.Add(versionAction);
+        AutomationProperties.SetAutomationId(versionAction, "settings-version-action");
+
+        AutomationProperties.SetAutomationId(versionProgress, "settings-version-progress");
+        AutomationProperties.SetName(versionProgress, "更新下载进度");
+        var content = new StackPanel { Margin = new Thickness(18, 12), Spacing = 8, Children = { row, versionProgress } };
+        var version = new Border { MinHeight = 60, Child = content, BorderBrush = Brush("#F0F2F5"), BorderThickness = new(0, 0, 0, 1) };
+        AutomationProperties.SetAutomationId(version, "settings-version-row");
+        versionBody.Children.Add(version);
+        return version;
+    }
+
+    private void RenderVersion()
+    {
+        var state = updates.State;
+        versionCaption.Text = "轻影 " + state.CurrentVersion;
+        versionMessage.Text = state.Message ?? "当前桌面版本";
+        versionMessage.Foreground = state.HasError ? StudioTheme.Danger : Brush("#737A86");
+        ToolTip.SetTip(versionMessage, state.IsDownloading ? null : state.ReleaseNotes);
+        AutomationProperties.SetHelpText(versionMessage, state.IsDownloading ? null : state.ReleaseNotes);
+
+        var label = state switch
         {
-            var start = Row("获取版本 " + state.AvailableVersion, "arrow-square-out", async () => { var result = await updates.StartUpdateAsync(lifetime.Token); Report(result.Message, !result.Succeeded); });
-            start.IsEnabled = !state.IsDownloading;
-            MarkPrimary(start);
-            versionBody.Children.Add(start);
-        }
+            { IsDownloading: true } => "下载中…",
+            { IsChecking: true } => "检查中…",
+            { UpdateAvailable: true } => "立即更新",
+            _ => "检查更新"
+        };
+        versionActionLabel.Text = label;
+        AutomationProperties.SetName(versionAction, label);
+        versionAction.IsEnabled = !state.IsChecking && !state.IsDownloading;
+        versionProgress.IsVisible = state.IsDownloading;
+        versionProgress.Value = state.DownloadProgress;
+        versionProgress.IsIndeterminate = state.IsDownloading && state.DownloadProgress == 0;
+    }
+
+    private async Task RunVersionActionAsync()
+    {
+        var state = updates.State;
+        if (state.IsChecking || state.IsDownloading) return;
+        if (state.UpdateAvailable) await updates.StartUpdateAsync(lifetime.Token);
+        else await updates.CheckAsync(lifetime.Token);
+    }
+
+    private void BuildHelpRows()
+    {
         versionBody.Children.Add(Row("用户协议", "arrow-square-out", () => external.OpenUrlAsync("https://thankful.top/protocol")));
         versionBody.Children.Add(Row("隐私协议", "arrow-square-out", () => external.OpenUrlAsync("https://thankful.top/private")));
         versionBody.Children.Add(Row("交流群：836325187", "copy", async () => { await external.CopyTextAsync("836325187"); Report("群号已复制。"); }));

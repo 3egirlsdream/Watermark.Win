@@ -1,5 +1,9 @@
+using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Avalonia.VisualTree;
 using Watermark.Avalonia.Controls;
 using Watermark.Razor.Workspace;
@@ -13,7 +17,7 @@ public sealed partial class NativePreferencesTests
     [AvaloniaTheory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task WindowsStartupUpdate_ChecksOnceOnTheOriginalScheduleAndUsesTheOwnedPrompt(bool accept)
+    public async Task DesktopStartupUpdate_ChecksOnceInBackgroundAndOffersSettingsInAToast(bool accept)
     {
         var root = Path.Combine(Path.GetTempPath(), "watermark-startup-update", Guid.NewGuid().ToString("N"));
         var response = new TaskCompletionSource<API<WMClientVersion>>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -25,36 +29,52 @@ public sealed partial class NativePreferencesTests
             return response.Task;
         }));
         var window = StartupUpdateWorkbench(root, updates, external);
+        window.Height = 500;
         window.Show();
         try
         {
-            await window.CheckStartupUpdateAsync(new DateTime(2026, 1, 2));
+            var startup = window.CheckStartupUpdateAsync(TimeSpan.FromMilliseconds(200));
             Assert.Empty(requests);
-            var startup = window.CheckStartupUpdateAsync(new DateTime(2026, 1, 3));
-            await window.CheckStartupUpdateAsync(new DateTime(2026, 1, 3));
+            await window.CheckStartupUpdateAsync(TimeSpan.Zero);
+            await WaitAsync(() => requests.Count == 1);
             Assert.Contains("Client=WatermarkV3", Assert.Single(requests));
             const string notes = "新增功能与修复\n更新说明保留换行。";
             response.SetResult(new API<WMClientVersion>
             {
                 success = true, data = new() { VERSION = "1.2.27", MEMO = notes, PATH = "https://example.test/update" }
             });
-            await WaitAsync(() => window.OwnedWindows.Any());
-            var prompt = Assert.Single(window.OwnedWindows);
-            prompt.UpdateLayout();
-            Assert.Equal("软件更新", prompt.Title);
-            var text = prompt.GetVisualDescendants().OfType<TextBlock>().Select(block => block.Text);
-            Assert.Contains("发现新版本 V1.2.27", text);
-            Assert.Contains(notes, text);
-            Assert.True(Button(prompt, "立即查看").IsDefault);
-            Assert.True(Button(prompt, "下次再说").IsCancel);
-
-            Click(prompt, accept ? "立即查看" : "下次再说");
             await startup;
             Assert.Empty(window.OwnedWindows);
+            var toast = Assert.Single(window.GetVisualDescendants().OfType<NativeToast>(), toast => toast.IsEffectivelyVisible);
+            var message = Assert.Single(toast.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "发现新版本 1.2.27");
+            Assert.True(Button(toast, "查看更新").IsEnabled);
+            if (accept)
+            {
+                window.UpdateLayout();
+                var center = message.TranslatePoint(new Point(message.Bounds.Width / 2, message.Bounds.Height / 2), window)!.Value;
+                window.MouseDown(center, MouseButton.Left);
+                window.MouseUp(center, MouseButton.Left);
+            }
+            else Click(toast, "忽略");
+            var page = Assert.Single(window.GetVisualDescendants().OfType<PreferencesControls>());
+            await page.PendingLoad;
             Assert.Equal(accept, window.GetVisualDescendants().OfType<PreferencesControls>().Any(page => page.IsEffectivelyVisible));
+            Assert.False(toast.IsVisible);
+            if (accept)
+            {
+                window.UpdateLayout();
+                var scroll = Assert.Single(page.GetVisualDescendants().OfType<ScrollViewer>(), view =>
+                    AutomationProperties.GetAutomationId(view) == "settings-scroll");
+                var action = Button(page, "立即更新");
+                var point = action.TranslatePoint(default, scroll);
+                Assert.NotNull(point);
+                Assert.InRange(point.Value.Y, 0, scroll.Bounds.Height - action.Bounds.Height);
+                Assert.Equal(notes, AutomationProperties.GetHelpText(page.GetVisualDescendants().OfType<TextBlock>()
+                    .Single(text => text.Text == "发现新版本 1.2.27")));
+            }
             Assert.Empty(external.Opened);
             Assert.True(updates.State.UpdateAvailable);
-            await window.CheckStartupUpdateAsync(new DateTime(2026, 1, 3));
+            await window.CheckStartupUpdateAsync(TimeSpan.Zero);
             Assert.Single(requests);
         }
         finally
@@ -69,7 +89,7 @@ public sealed partial class NativePreferencesTests
     [AvaloniaTheory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task WindowsStartupUpdate_SkipsThePromptWhenTheResultIsCurrentOrTheOwnerClosed(bool closeFirst)
+    public async Task DesktopStartupUpdate_SkipsTheToastWhenTheResultIsCurrentOrTheOwnerClosed(bool closeFirst)
     {
         var root = Path.Combine(Path.GetTempPath(), "watermark-startup-update", Guid.NewGuid().ToString("N"));
         var response = new TaskCompletionSource<API<WMClientVersion>>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -79,7 +99,8 @@ public sealed partial class NativePreferencesTests
         window.Show();
         try
         {
-            var startup = window.CheckStartupUpdateAsync(new DateTime(2026, 1, 3));
+            var toast = Assert.Single(window.GetVisualDescendants().OfType<NativeToast>());
+            var startup = window.CheckStartupUpdateAsync(TimeSpan.Zero);
             if (closeFirst)
             {
                 window.Close();
@@ -90,6 +111,7 @@ public sealed partial class NativePreferencesTests
                 success = true, data = new() { VERSION = closeFirst ? "1.2.27" : "1.2.26", PATH = "https://example.test/update" }
             });
             await startup;
+            Assert.False(toast.IsVisible);
             Assert.Empty(window.OwnedWindows);
             Assert.Empty(external.Opened);
         }

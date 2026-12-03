@@ -93,7 +93,7 @@ Windows Native AOT 使用 .NET 10 SDK、Visual Studio 的「使用 C++ 的桌面
 检查覆盖原生包架构、图片处理库校验、V2 模板保存与读取、旧模板读取、工作台恢复和批量 JPEG 导出。
 模板和服务 JSON 使用 System.Text.Json 源生成。发布脚本保留 SkiaSharp 的已知裁剪警告，并拒绝其他 AOT 或裁剪警告。
 
-在同架构 Windows 桌面上可为校验命令追加 `-Launch`，用独立临时配置验证工作台启动、创建会话和正常关闭。出现启动更新提示时，校验会关闭该提示再关闭工作台。可用 `-ReportPath` 保存检查结果。升级旧版时，可用模板设计器的打开或导入入口读取原安装目录 `Templates` 下的配置。
+在同架构 Windows 桌面上可为校验命令追加 `-Launch`，用独立临时配置验证工作台启动、创建会话和正常关闭。可用 `-ReportPath` 保存检查结果。升级旧版时，可用模板设计器的打开或导入入口读取原安装目录 `Templates` 下的配置。
 
 ### 桌面侧载发布
 
@@ -104,7 +104,7 @@ Windows Native AOT 使用 .NET 10 SDK、Visual Studio 的「使用 C++ 的桌面
 | 平台 | 用户下载 | 应用内升级 |
 | --- | --- | --- |
 | Windows x64 | 官网沿用 `Watermark.Win.Update.exe`。原生 Win32 安装器无需安装 .NET 或 VC++ 运行库，打开后自动安装到 EXE 所在目录。 | 更新器固定使用应用已确认的版本和安装目录，下载、校验并暂存 ZIP 后才请求应用退出。覆盖失败会恢复已替换的原文件。安装成功后三秒自动打开轻影。 |
-| macOS Intel / Apple Silicon | 官网沿用 `Litograph.pkg`，两种架构共用 Developer ID 签名、公证的安装包。 | `WatermarkMac` 返回对应版本的应用 ZIP。客户端校验签名团队、Bundle ID、版本和架构，试运行后等待旧应用退出，替换并重启。无目录写权限时打开同版本 PKG。 |
+| macOS Intel / Apple Silicon | 官网沿用 `Litograph.pkg`，两种架构共用 Developer ID 签名、公证的安装包。 | `WatermarkMac` 返回对应版本的应用 ZIP。客户端校验签名团队、Bundle ID、版本和架构，等待旧应用退出后替换，再通过 macOS 启动。无目录写权限时打开同版本 PKG。 |
 
 Windows 安装器用 Visual Studio C++ 工具构建，在用户机器上用 Windows 自带工具解压。官网入口读取 `WatermarkV3` 渠道，应用内更新传入已确认的应用版本。安装器从该版本的 ZIP 下载地址读取对应的 SHA-256 文件。两个入口共用固定安装器、更新包格式和覆盖安装流程。
 

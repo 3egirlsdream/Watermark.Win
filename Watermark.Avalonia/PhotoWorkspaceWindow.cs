@@ -526,7 +526,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
             if (closing || editingApplied) return;
             if (externalDialog is not null || galleryNameOpen || galleryManager is { IsOpen: true } || choosingImportGallery || confirmationDialog is { IsOpen: true }) return;
             if (OwnedWindows.FirstOrDefault(dialog => dialog.IsVisible &&
-                dialog is NativeDialogs.DesktopConfirmationWindow or DesktopStartupUpdateWindow) is { } nativeModal)
+                dialog is NativeDialogs.DesktopConfirmationWindow) is { } nativeModal)
             {
                 nativeModal.Activate();
                 return;

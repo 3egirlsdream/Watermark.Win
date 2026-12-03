@@ -54,7 +54,10 @@ public sealed class NativeDesktopUpdateHost(
 #endif
         if (Client == "WatermarkV3")
         {
-            await (windowsInstaller ?? Platforms.Windows.WindowsSideloadUpdate.StartAsync)(UpdateVersion);
+            if (windowsInstaller is null)
+                await Platforms.Windows.WindowsSideloadUpdate.StartAsync(UpdateVersion, progress).ConfigureAwait(false);
+            else
+                await windowsInstaller(UpdateVersion).ConfigureAwait(false);
             UpdateCompletionMessage = "已打开轻影安装器，将更新到当前安装目录。";
         }
         else await external.OpenUrlAsync(LinkPath);

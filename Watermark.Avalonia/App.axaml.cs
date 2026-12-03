@@ -21,15 +21,14 @@ public sealed partial class App : Application
             var windows = OperatingSystem.IsWindows();
             var mac = OperatingSystem.IsMacOS();
             var workbench = new PhotoWorkspaceWindow { ShowStartupTour = true };
+            if (windows || (mac && !NativeDesktopUpdateHost.IsStoreBuild))
+                workbench.Opened += async (_, _) => await workbench.CheckStartupUpdateAsync();
             if (windows)
             {
                 ConfigureWindowsWorkbench(workbench);
-                workbench.Opened += async (_, _) => await workbench.CheckStartupUpdateAsync(DateTime.Today);
             }
             else if (mac)
             {
-                if (!NativeDesktopUpdateHost.IsStoreBuild)
-                    workbench.Opened += async (_, _) => await workbench.CheckStartupUpdateAsync(DateTime.Today);
                 workbench.Title = "轻影 Litograph";
                 workbench.WindowStartupLocation = WindowStartupLocation.CenterScreen;
                 NativeMenu.SetMenu(this, ApplicationMenu.Create(

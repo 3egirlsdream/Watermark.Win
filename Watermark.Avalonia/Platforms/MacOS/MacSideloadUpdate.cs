@@ -40,21 +40,7 @@ internal static class MacSideloadUpdate
         try
         {
             var archive = Path.Combine(work, "update.zip");
-            using var response = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false);
-            response.EnsureSuccessStatusCode();
-            await using (var source = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
-            await using (var target = File.Create(archive))
-            {
-                var buffer = new byte[81920];
-                long received = 0;
-                int count;
-                while ((count = await source.ReadAsync(buffer).ConfigureAwait(false)) != 0)
-                {
-                    await target.WriteAsync(buffer.AsMemory(0, count)).ConfigureAwait(false);
-                    received += count;
-                    progress(received, response.Content.Headers.ContentLength ?? 0);
-                }
-            }
+            await DesktopUpdateDownload.DownloadAsync(Http, url, archive, progress).ConfigureAwait(false);
 
             // The release ZIP contains regular files and directories only. .NET confines
             // extraction to this directory and restores the Unix permissions from the archive.
@@ -69,11 +55,9 @@ internal static class MacSideloadUpdate
                 throw new InvalidDataException("更新包的应用标识、主程序或版本与当前更新不符。");
             var architecture = RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? "arm64" : "x86_64";
             await RunAsync("/usr/bin/lipo", Path.Combine(staged, "Contents/MacOS/Litograph"), "-verify_arch", architecture);
-            await RunAsync("/usr/sbin/spctl", "--assess", "--type", "execute", staged);
 
-            var executable = Path.Combine(staged, "Contents/MacOS/Litograph");
-            if (await RunAsync(executable, "--version") != version)
-                throw new InvalidDataException("更新包中的程序无法在当前系统运行，或版本不匹配。");
+            // The released bundle is notarized and assessed in CI. Its first launch on this
+            // Mac goes through Launch Services after the rollback-capable bundle replacement.
             var helper = Path.Combine(bundle.FullName, "Contents/Resources/apply-update.sh");
             using var handoff = Process.Start(StartInfo("/bin/bash", helper, Environment.ProcessId.ToString(),
                 bundle.FullName, work, await ReadPlistAsync(Path.Combine(bundle.FullName, "Contents/Info.plist"), "CFBundleShortVersionString")));

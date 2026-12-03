@@ -1,9 +1,11 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 
 namespace Watermark.Avalonia.Controls;
 
@@ -47,8 +49,10 @@ public sealed class NativeToast : Border, IDisposable
         MirrorEdges = true,
         IsHitTestVisible = false
     };
-    private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(5) };
+    private static readonly TimeSpan DefaultDuration = TimeSpan.FromSeconds(5);
+    private readonly DispatcherTimer timer = new();
     private Action? onAction;
+    private bool invokeFromBody;
     private long version;
 
     public NativeToast()
@@ -74,16 +78,26 @@ public sealed class NativeToast : Border, IDisposable
         var padded = new Border { Padding = new Thickness(12, 8, 14, 8), Child = contentRow };
         Child = new Grid { Children = { blur, padded } };
         timer.Tick += (_, _) => Hide();
+        Tapped += (_, e) =>
+        {
+            if (!invokeFromBody || e.Source is not Visual origin
+                || origin.GetSelfAndVisualAncestors().OfType<Button>().Any()) return;
+            InvokeAction();
+            e.Handled = true;
+        };
     }
 
     public void Show(string message, bool error = false) => Show(message, error, null, null);
 
-    public void Show(string message, bool error, string? actionLabel, Action? action, bool dismissible = false)
+    public void Show(string message, bool error, string? actionLabel, Action? action, bool dismissible = false,
+        TimeSpan? duration = null, bool clickBody = false)
     {
         if (active?.TryGetTarget(out var previous) == true && !ReferenceEquals(previous, this)) previous.Hide();
         active = new WeakReference<NativeToast>(this);
         var requested = ++version;
         onAction = action;
+        invokeFromBody = clickBody && action is not null;
+        Cursor = invokeFromBody ? new Cursor(StandardCursorType.Hand) : null;
 
         while (contentRow.Children.Count > 2) contentRow.Children.RemoveAt(2);
 
@@ -120,9 +134,7 @@ public sealed class NativeToast : Border, IDisposable
             link.Click += (_, _) =>
             {
                 if (!IsVisible || requested != version) return;
-                var invoke = onAction;
-                Hide();
-                invoke?.Invoke();
+                InvokeAction();
             };
             Grid.SetColumn(link, 2);
             contentRow.Children.Add(link);
@@ -154,7 +166,15 @@ public sealed class NativeToast : Border, IDisposable
         text.Text = message;
         IsVisible = true;
         timer.Stop();
+        timer.Interval = duration ?? DefaultDuration;
         timer.Start();
+    }
+
+    private void InvokeAction()
+    {
+        var invoke = onAction;
+        Hide();
+        invoke?.Invoke();
     }
 
     private void Hide()
@@ -162,6 +182,7 @@ public sealed class NativeToast : Border, IDisposable
         IsVisible = false;
         timer.Stop();
         onAction = null;
+        invokeFromBody = false;
         version++;
     }
 

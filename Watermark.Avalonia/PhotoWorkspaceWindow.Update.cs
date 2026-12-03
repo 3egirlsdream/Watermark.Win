@@ -1,22 +1,28 @@
-using Avalonia.Controls;
 using Watermark.Razor.Workspace;
 
 namespace Watermark.Avalonia;
 
 public sealed partial class PhotoWorkspaceWindow
 {
+    private static readonly TimeSpan StartupUpdateDelay = TimeSpan.FromSeconds(10);
     private bool startupUpdateStarted;
 
-    internal async Task CheckStartupUpdateAsync(DateTime localDate)
+    internal async Task CheckStartupUpdateAsync(TimeSpan? delay = null)
     {
         var updates = application.Updates;
-        if (startupUpdateStarted || closing || closed || !IsVisible || localDate.DayOfYear % 3 != 0
-            || updates.State is { HasChecked: true } or { IsChecking: true } or { IsDownloading: true }) return;
+        if (startupUpdateStarted || closing || closed || !IsVisible) return;
         startupUpdateStarted = true;
 
+        using var lifetime = new CancellationTokenSource();
+        void CancelOnClose(object? sender, EventArgs args) => lifetime.Cancel();
+        Closed += CancelOnClose;
         try
         {
-            var state = await updates.CheckAsync();
+            await Task.Delay(delay ?? StartupUpdateDelay, lifetime.Token);
+            if (closing || closed || !IsVisible
+                || updates.State is { HasChecked: true } or { IsChecking: true } or { IsDownloading: true }) return;
+
+            var state = await updates.CheckAsync(lifetime.Token).WaitAsync(lifetime.Token);
             if (closing || closed || !IsVisible) return;
             if (state.HasError)
             {
@@ -24,25 +30,10 @@ public sealed partial class PhotoWorkspaceWindow
                 return;
             }
             if (!ReferenceEquals(state, updates.State) || !state.UpdateAvailable
-                || state.AvailableVersion is not { Length: > 0 } version || StartupUpdateIsObstructed()) return;
+                || state.AvailableVersion is not { Length: > 0 } version) return;
 
-            var prompt = new DesktopStartupUpdateWindow(version, state.ReleaseNotes ?? "");
-            void RestorePrompt(object? sender, EventArgs args)
-            {
-                if (prompt.IsVisible && prompt.WindowState == WindowState.Minimized)
-                {
-                    prompt.WindowState = WindowState.Normal;
-                    prompt.Activate();
-                }
-            }
-
-            Activated += RestorePrompt;
-            try
-            {
-                if (await prompt.ShowDialog<bool>(this) && !closing && !closed)
-                    await ShowPreferencesAsync();
-            }
-            finally { Activated -= RestorePrompt; }
+            toast.Show($"发现新版本 {version}", false, "查看更新",
+                () => _ = RunAsync(ShowUpdateSettingsAsync), dismissible: true, duration: TimeSpan.FromSeconds(15), clickBody: true);
         }
         catch (OperationCanceledException)
         {
@@ -51,24 +42,19 @@ public sealed partial class PhotoWorkspaceWindow
         {
             if (!closed && !closing) await RecordStartupUpdateFailureAsync(ex.Message);
         }
+        finally { Closed -= CancelOnClose; }
     }
-
-    private bool StartupUpdateIsObstructed() => recovering || editingApplied || OwnedWindows.Any(window => window.IsVisible)
-        || confirmationDialog is { IsOpen: true } || directTemplateExitDialog is { IsOpen: true }
-        || accountDialog is { IsOpen: true } || membershipDialog is { IsOpen: true }
-        || templateUploadDialog is { IsOpen: true } || commonImageDialog is { IsOpen: true }
-        || posterAssignmentDialog is { IsOpen: true } || tourOverlay.IsActive;
 
     private async Task RecordStartupUpdateFailureAsync(string message)
     {
         try
         {
             await host.Traces.RecordLogAsync(new WMDiagnosticLogEvent(DateTime.UtcNow, WMDiagnosticLogLevel.Warning,
-                "Application.WindowsUpdate", "windows-auto-update-check-failed", message));
+                "Application.Update", "startup-update-check-failed", message));
         }
         catch (Exception exception)
         {
-            System.Diagnostics.Trace.TraceWarning("Failed to record the Windows update check: {0}", exception.Message);
+            System.Diagnostics.Trace.TraceWarning("Failed to record the startup update check: {0}", exception.Message);
         }
     }
 }

@@ -9,7 +9,7 @@ internal static class WindowsSideloadUpdate
     // The first installer that accepts the pinned version and application PID.
     private static readonly Version MinimumInstallerVersion = new(2, 0, 1);
 
-    internal static async Task StartAsync(string version)
+    internal static async Task StartAsync(string version, Action<long, long> progress)
     {
         var expected = Version.Parse(version);
         var directory = Path.Combine(NativeApplicationPaths.DataRoot, "Cache", "updates");
@@ -18,12 +18,13 @@ internal static class WindowsSideloadUpdate
         var partial = Path.Combine(directory, $"{Guid.NewGuid():N}.part");
         try
         {
-            await DownloadAsync(InstallerUrl, partial).ConfigureAwait(false);
+            await DesktopUpdateDownload.DownloadAsync(Http, InstallerUrl, partial, progress).ConfigureAwait(false);
             if (!SupportsPinnedUpdate(partial))
             {
                 // The fixed CDN URL can briefly serve an older cached installer.
                 var fallback = $"https://cdn.thankful.top/releases/windows/{MinimumInstallerVersion}/Watermark.Win.Update.exe";
-                await DownloadAsync(fallback, partial).ConfigureAwait(false);
+                progress(0, 0);
+                await DesktopUpdateDownload.DownloadAsync(Http, fallback, partial, progress).ConfigureAwait(false);
                 if (!SupportsPinnedUpdate(partial))
                     throw new InvalidDataException("下载的轻影安装器不支持应用内更新。");
             }
@@ -39,14 +40,6 @@ internal static class WindowsSideloadUpdate
             using var process = Process.Start(info) ?? throw new IOException("无法启动轻影安装器。");
         }
         finally { File.Delete(partial); }
-    }
-
-    private static async Task DownloadAsync(string source, string destination)
-    {
-        using var response = await Http.GetAsync(source, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
-        await using var file = File.Create(destination);
-        await response.Content.CopyToAsync(file).ConfigureAwait(false);
     }
 
     private static bool SupportsPinnedUpdate(string path)

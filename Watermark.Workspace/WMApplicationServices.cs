@@ -837,7 +837,13 @@ public sealed class WMAppUpdateService : IWMAppUpdateService
 
     public async Task<WMUpdateState> CheckAsync(CancellationToken token = default)
     {
-        token.ThrowIfCancellationRequested();
+        if (!await updateGate.WaitAsync(0, token).ConfigureAwait(false)) return State;
+        try { return await CheckCoreAsync().ConfigureAwait(false); }
+        finally { updateGate.Release(); }
+    }
+
+    private async Task<WMUpdateState> CheckCoreAsync()
+    {
         if (client.UsesAppStore)
         {
             try
@@ -851,7 +857,6 @@ public sealed class WMAppUpdateService : IWMAppUpdateService
             }
             return State;
         }
-        if (State.IsDownloading) return State;
         SetState(State with { IsChecking = true, Message = "正在检查更新…", HasError = false });
         try
         {
@@ -896,12 +901,12 @@ public sealed class WMAppUpdateService : IWMAppUpdateService
             await CheckAsync(token).ConfigureAwait(false);
             return new WMResourceResult(!State.HasError, State.Message ?? "请在 App Store 查看更新。");
         }
-        if (!State.UpdateAvailable || string.IsNullOrWhiteSpace(client.LinkPath))
-            return new WMResourceResult(false, "请先检查并确认有可用的新版本。");
         if (!await updateGate.WaitAsync(0, token).ConfigureAwait(false))
-            return new WMResourceResult(false, "更新正在下载中，请稍候。");
+            return new WMResourceResult(false, "正在检查或下载更新，请稍候。");
         try
         {
+            if (!State.UpdateAvailable || string.IsNullOrWhiteSpace(client.LinkPath))
+                return new WMResourceResult(false, "请先检查并确认有可用的新版本。");
             SetState(State with
             {
                 IsDownloading = true,

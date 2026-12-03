@@ -20,6 +20,14 @@ public sealed partial class PhotoWorkspaceWindow
     private Task ShowMarketFavoritesAsync() => NavigateAuxiliaryAsync(DesktopAuxiliarySection.Favorites);
     private Task ShowResourcesAsync() => NavigateAuxiliaryAsync(DesktopAuxiliarySection.Resources);
     private Task ShowPreferencesAsync() => NavigateAuxiliaryAsync(DesktopAuxiliarySection.Settings);
+
+    private async Task ShowUpdateSettingsAsync()
+    {
+        if (!preferencesPage.IsVisible) await ShowPreferencesAsync();
+        else await preferencesPage.PendingLoad;
+        if (!closed && !closing && preferencesPage.IsEffectivelyVisible) preferencesPage.RevealVersion();
+    }
+
     private Task ShowDiagnosticsAsync() => NavigateAuxiliaryAsync(DesktopAuxiliarySection.Diagnostics);
     private Task ShowAdminAsync() => NavigateAuxiliaryAsync(DesktopAuxiliarySection.Admin);
 

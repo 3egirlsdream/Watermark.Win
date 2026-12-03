@@ -60,6 +60,25 @@ public sealed class WMAppUpdateServiceTests
     }
 
     [Fact]
+    public async Task BackgroundCheckAndManualActionsShareOneUpdateOperation()
+    {
+        var response = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var requests = 0;
+        var client = new UpdateClient { CheckResponse = () => { requests++; return response.Task; } };
+        var service = new WMAppUpdateService(client);
+
+        var startup = service.CheckAsync();
+        Assert.True((await service.CheckAsync()).IsChecking);
+        Assert.False((await service.StartUpdateAsync()).Succeeded);
+        Assert.Equal(1, requests);
+        Assert.False(client.UpdateCalled);
+
+        response.SetResult(true);
+        Assert.True((await startup).UpdateAvailable);
+        Assert.True((await service.StartUpdateAsync()).Succeeded);
+    }
+
+    [Fact]
     public void AndroidInstaller_UsesAnInternalUpdatesProviderAndAsyncStreamingDownload()
     {
         var manifest = Read("Watermark.Avalonia.Android/Properties/AndroidManifest.xml");
@@ -94,6 +113,7 @@ public sealed class WMAppUpdateServiceTests
     {
         public bool IsMacAppStore { get; init; }
         public Exception? CheckFailure { get; init; }
+        public Func<Task<bool>>? CheckResponse { get; init; }
         public bool UpdateCalled { get; private set; }
         public string UpdateMessage { get; set; } = "更新内容";
         public string UpdateVersion { get; set; } = "2.0.0";
@@ -106,7 +126,7 @@ public sealed class WMAppUpdateServiceTests
         public Task<string> PickAsync() => Task.FromResult(string.Empty);
         public Version GetVersion() => new(1, 0, 0);
         public Task<bool> CheckUpdate(string platform = "WatermarkAndroid") =>
-            CheckFailure is null ? Task.FromResult(true) : Task.FromException<bool>(CheckFailure);
+            CheckFailure is null ? CheckResponse?.Invoke() ?? Task.FromResult(true) : Task.FromException<bool>(CheckFailure);
         public Task SetTextAsync(string uri) => Task.CompletedTask;
         public Task OpenExternalUrlAsync(string url) => Task.CompletedTask;
         public Task<API<string>> AliPays(decimal cost, string tradeName) =>

@@ -124,6 +124,7 @@ ZIP_FILE="$zip" EXTRACT_DIR="$work/extracted" pwsh -NoProfile -Command \
     '[IO.Compression.ZipFile]::ExtractToDirectory($env:ZIP_FILE, $env:EXTRACT_DIR)'
 codesign --verify --deep --strict --all-architectures -R "=$requirement" "$work/extracted/Litograph.app"
 xcrun stapler validate "$work/extracted/Litograph.app"
+spctl --assess --type execute "$work/extracted/Litograph.app"
 pkgutil --expand "$pkg" "$work/receipt"
 test "$(xmllint --xpath 'string(/pkg-info/@identifier)' "$work/receipt/PackageInfo")" = "$pkg_id"
 test "$(xmllint --xpath 'string(/pkg-info/@install-location)' "$work/receipt/PackageInfo")" = /Applications
