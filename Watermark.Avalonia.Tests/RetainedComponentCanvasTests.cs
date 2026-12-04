@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
@@ -17,6 +18,101 @@ namespace Watermark.Avalonia.Tests;
 
 public sealed class RetainedComponentCanvasTests
 {
+    [AvaloniaFact]
+    public void QueuedCanvasFrameKeepsItsSkiaImagesUntilTheCompositorReleasesIt()
+    {
+        using var engine = new WMComponentDesignEngine(isPreview: true);
+        var draft = WMCollageTemplate.Create();
+        var node = WMCollageTemplate.AddFrame(draft);
+        node.BackgroundColor = "#1D4ED8FF";
+        engine.Sync(draft);
+        using var canvas = new TemplateCanvas();
+        var window = new Window { Width = 320, Height = 240, Content = canvas };
+        try
+        {
+            var first = engine.CreatePresentation()!;
+            var image = first.Layers[node.ID];
+            canvas.PresentScene(first);
+            window.Show();
+            using (var displayed = window.CaptureRenderedFrame()) Assert.NotNull(displayed);
+            node.BackgroundColor = "#32A86FFF";
+            engine.Sync(draft);
+            canvas.PresentScene(engine.CreatePresentation()!);
+            // The UI has published a new scene, but the compositor still owns the old draw list.
+            Assert.NotEqual(IntPtr.Zero, image.Handle);
+            using (var displayed = window.CaptureRenderedFrame()) Assert.NotNull(displayed);
+            Assert.Equal(IntPtr.Zero, image.Handle);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(WMPosterAssetFit.Cover, false)]
+    [InlineData(WMPosterAssetFit.Cover, true)]
+    [InlineData(WMPosterAssetFit.Contain, false)]
+    [InlineData(WMPosterAssetFit.Contain, true)]
+    public async Task PanningCollagePhotoShowsTheCurrentCropOnEveryFrame(WMPosterAssetFit fit, bool preview)
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"collage-drag-{Guid.NewGuid():N}.png");
+        using (var gradient = new SKBitmap(240, 80))
+        {
+            for (var y = 0; y < gradient.Height; y++)
+            for (var x = 0; x < gradient.Width; x++)
+                gradient.SetPixel(x, y, new SKColor((byte)x, 0, 255));
+            using var data = gradient.Encode(SKEncodedImageFormat.Png, 100);
+            File.WriteAllBytes(path, data.ToArray());
+        }
+
+        var draft = WMCollageTemplate.Create();
+        draft.CanvasSizing.SetRatio(4, 3, 320);
+        var box = WMCollageTemplate.AddFrame(draft);
+        WMCollageTemplate.Assign(draft, box, path);
+        var slot = WMPosterAssetSlots.Find(draft, box)!;
+        slot.Fit = fit;
+        if (fit == WMPosterAssetFit.Contain) slot.ContainedPhotoView = new(3);
+        var editor = WMTemplateEditorState.Create(draft, false);
+        using var canvas = new TemplateCanvas { Editor = editor, DesktopDesignerViewport = true, CollagePhotoPreview = preview };
+        using var host = new ComponentDesignHost();
+        var window = new Window { Width = 500, Height = 360, Content = canvas };
+        try
+        {
+            window.Show();
+            host.Attach(editor, canvas);
+            await host.WaitForIdleAsync();
+            Dispatcher.UIThread.RunJobs();
+            canvas.Fit();
+            var bounds = canvas.CurrentFrame!.Layers.Single().Bounds;
+            var center = new Point(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2).Transform(canvas.ViewTransform);
+            var point = canvas.TranslatePoint(center, window)!.Value;
+            window.MouseDown(point, MouseButton.Left);
+            var previous = RedAtCenter();
+            for (var offset = 8; offset <= 40; offset += 4)
+            {
+                window.MouseMove(point + new Vector(offset, 0), RawInputModifiers.LeftMouseButton);
+                var current = RedAtCenter();
+                Assert.True(current < previous, $"Drag {offset}: previous red {previous}, current {current}");
+                previous = current;
+            }
+            window.MouseUp(point + new Vector(40, 0), MouseButton.Left);
+            Assert.Equal(previous, RedAtCenter());
+            Assert.True(editor.Undo());
+            Assert.InRange(RedAtCenter(), (byte)117, (byte)122);
+
+            byte RedAtCenter()
+            {
+                using var captured = window.CaptureRenderedFrame()!;
+                using var buffer = new MemoryStream();
+                captured.Save(buffer);
+                using var rendered = SKBitmap.Decode(buffer.ToArray());
+                var color = rendered.GetPixel((int)(point.X * window.RenderScaling), (int)(point.Y * window.RenderScaling));
+                Assert.Equal(0, color.Green);
+                Assert.Equal(255, color.Blue);
+                return color.Red;
+            }
+        }
+        finally { canvas.CancelGesture(); window.Close(); File.Delete(path); }
+    }
+
     [AvaloniaFact]
     public async Task DraggingRotatedBackgroundedContainer_MovesChromeAndChildrenTogetherInRealTimeWithZeroMidDragRenders()
     {

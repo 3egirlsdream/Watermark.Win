@@ -26,11 +26,8 @@ public sealed partial class TemplateCanvas
 
     private sealed class LayeredCanvasPresentation : IDisposable
     {
-        private readonly WMNativeScenePresentation source;
-
         public LayeredCanvasPresentation(WMNativeScenePresentation source)
         {
-            this.source = source;
             Artwork = new ResizeSceneArtwork(source);
             Frame = source.Frame;
             HasLayersAboveSelection = source.Frame.Layers.Any(WMNativeDesignerSession.IsAboveDesktopSelection);
@@ -46,11 +43,7 @@ public sealed partial class TemplateCanvas
         public ResizeSceneArtwork Artwork { get; }
         public ResizeSceneArtwork PrepareArtwork() => Artwork;
 
-        public void Dispose()
-        {
-            Artwork.Dispose();
-            source.Dispose();
-        }
+        public void Dispose() => Artwork.Dispose();
     }
 
     private sealed class ResizePresentation(Bitmap? bitmap, WMDesignSceneFrame frame,
