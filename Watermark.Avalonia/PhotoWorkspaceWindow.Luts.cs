@@ -26,7 +26,7 @@ public sealed partial class PhotoWorkspaceWindow
                 menu.Items.Add(new MenuItem { Header = group.Key ? "内置风格" : "我的风格", IsEnabled = false });
                 foreach (var preset in group)
                 {
-                    var item = MoreCommand(preset.Name, "sliders-horizontal", () => current()
+                    var item = MoreCommand(preset.Name, new FilmPresetIcon(preset.Id), () => current()
                         ? OpenImageToolAsync(true, pathsOverride: targets, presetId: preset.Id) : Task.CompletedTask);
                     menu.Items.Add(item);
                 }

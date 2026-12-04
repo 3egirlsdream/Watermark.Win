@@ -120,6 +120,11 @@ public sealed partial class PhotoWorkspaceWindow
     {
         var symbol = new PhosphorIcon(icon) { Width = 15, Height = 15 };
         TextElement.SetForeground(symbol, StudioTheme.InkSecondary);
+        return MoreCommand(label, symbol, command, gesture);
+    }
+
+    private MenuItem MoreCommand(string label, Control symbol, Func<Task>? command, KeyGesture? gesture = null)
+    {
         var item = new MenuItem
         {
             Header = label,

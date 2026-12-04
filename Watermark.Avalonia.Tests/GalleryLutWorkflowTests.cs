@@ -1,8 +1,10 @@
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
 using SkiaSharp;
 using Watermark.Avalonia.Controls;
@@ -56,6 +58,19 @@ public sealed class GalleryLutWorkflowTests
             await Wait(() => lut.Items.OfType<MenuItem>().Any(m => Equals(m.Header, custom.Name)));
             var choices = lut.Items.OfType<MenuItem>().Where(m => m.IsEnabled).ToArray();
             Assert.Equal(11, choices.Length);
+            await Wait(() => choices.All(choice => choice.Icon is Control { Bounds.Width: > 0 }));
+            var drawings = new HashSet<string>();
+            foreach (var choice in choices)
+            {
+                var icon = Assert.IsType<FilmPresetIcon>(choice.Icon);
+                Assert.False(icon.IsHitTestVisible);
+                Assert.Equal(choice.Header, AutomationProperties.GetName(choice));
+                using var iconBitmap = new RenderTargetBitmap(PixelSize.FromSize(icon.Bounds.Size, 1));
+                iconBitmap.Render(icon);
+                using var png = new MemoryStream();
+                iconBitmap.Save(png);
+                Assert.True(drawings.Add(Convert.ToBase64String(png.ToArray())), $"重复的菜单标识：{choice.Header}");
+            }
             var labels = WMFilmLooks.CreatePresets().Select(p => p.Name).ToArray();
             Assert.All(labels, name => Assert.Contains(choices, choice => Equals(choice.Header, name)));
             choices.Single(m => Equals(m.Header, custom.Name)).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
