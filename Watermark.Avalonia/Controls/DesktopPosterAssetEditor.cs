@@ -16,6 +16,7 @@ namespace Watermark.Avalonia.Controls;
 public sealed partial class DesktopPosterAssetEditor : Grid, IAsyncDisposable
 {
     private readonly WMTemplateEditorState editor;
+    private readonly bool collageFrame;
     private readonly IWMPosterAssetLibrary library;
     private readonly Func<string, Stream?> openPreview;
     private readonly IAsyncDisposable? ownedLibrary;
@@ -56,6 +57,7 @@ public sealed partial class DesktopPosterAssetEditor : Grid, IAsyncDisposable
         Func<string, Stream?> openPreview, IAsyncDisposable? ownedLibrary)
     {
         this.editor = editor;
+        collageFrame = WMCollageTemplate.IsFrame(editor.Draft, target);
         this.library = library;
         this.openPreview = openPreview;
         this.ownedLibrary = ownedLibrary;
@@ -92,12 +94,31 @@ public sealed partial class DesktopPosterAssetEditor : Grid, IAsyncDisposable
         session = WMPosterAssetSelectionSession.Begin(editor, target);
     }
 
-    public void Start() => RequestItems(WMPosterAssetSource.Recent);
-    public void FocusEntry() => drawerBack.Focus();
+    public void Start()
+    {
+        if (!collageFrame || WMControlTree.Find(editor.Draft, TargetControlId) is not WMContainer frame || !File.Exists(frame.Path))
+        {
+            RequestItems(WMPosterAssetSource.Recent);
+            return;
+        }
+        using var codec = WMImageBitmap.OpenCodec(frame.Path);
+        if (codec is null) return;
+        var swap = (int)codec.EncodedOrigin >= 5;
+        session.SelectCurrent(new WMPosterAssetReference(frame.ID, WMPosterAssetSource.Device, "image/*",
+            Path.GetFileName(frame.Path), frame.Path, "", new FileInfo(frame.Path).Length,
+            swap ? codec.Info.Height : codec.Info.Width, swap ? codec.Info.Width : codec.Info.Height));
+        BeginCrop();
+    }
+    public void FocusEntry() { if (crop.IsVisible) complete.Focus(); else drawerBack.Focus(); }
 
     public void Back()
     {
         if (closing) return;
+        if (collageFrame && crop.IsVisible)
+        {
+            CloseRequested?.Invoke();
+            return;
+        }
         if (crop.IsVisible)
         {
             crop.IsVisible = false;

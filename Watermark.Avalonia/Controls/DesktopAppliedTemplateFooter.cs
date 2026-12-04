@@ -75,13 +75,12 @@ public sealed class DesktopAppliedTemplateFooter : Border
         saveTemplate.Click += (_, _) => SaveTemplateRequested?.Invoke();
         apply.Click += (_, _) => ApplyRequested?.Invoke();
         Grid.SetColumn(saveTemplate, 1);
-        Grid.SetRow(apply, 1);
-        Grid.SetColumnSpan(apply, 2);
-        var actions = new Grid
+        var secondary = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("*,*"), RowDefinitions = new RowDefinitions("34,38"),
-            ColumnSpacing = 8, RowSpacing = 8, Children = { cancel, saveTemplate, apply }
+            ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = 8,
+            Children = { cancel, saveTemplate }
         };
+        var actions = new StackPanel { Spacing = 8, Children = { secondary, apply } };
         Id(actions, "applied-actions");
         var headerSlot = new Grid { Children = { scope, libraryStatus } };
         Child = new StackPanel { Spacing = 10, Children = { headerSlot, actions } };
@@ -101,6 +100,7 @@ public sealed class DesktopAppliedTemplateFooter : Border
         AutomationProperties.SetName(cancel, ExitPreviewText);
         saveTemplateLabel.Text = "保存为模板";
         AutomationProperties.SetName(saveTemplate, "保存为模板");
+        apply.IsVisible = true;
         applyLabel.Text = selection == WMApplyScope.Selected && selectedCount > 0
             ? $"应用模板到 {selectedCount} 张图片"
             : "应用模板到当前图片";
@@ -110,18 +110,19 @@ public sealed class DesktopAppliedTemplateFooter : Border
         saveTemplate.IsEnabled = apply.IsEnabled = ready && !busy;
     }
 
-    public void PresentLibraryTemplate(bool ready, bool busy, bool isDirty)
+    public void PresentLibraryTemplate(bool ready, bool busy, bool isDirty, bool collagePreview = false, bool newTemplate = false)
     {
         scope.IsVisible = false;
         libraryStatus.IsVisible = true;
         libraryStatusDot.Background = isDirty ? StudioTheme.Warning : StudioTheme.Success;
-        libraryStatusLabel.Text = isDirty ? "正在编辑模板源文件 · 有未保存修改" : "正在编辑模板源文件 · 已保存";
-        cancelLabel.Text = "退出编辑";
-        AutomationProperties.SetName(cancel, "退出编辑");
+        libraryStatusLabel.Text = collagePreview ? "拼图预览" : newTemplate ? "新模板 · 尚未保存" : isDirty ? "正在编辑模板源文件 · 有未保存修改" : "正在编辑模板源文件 · 已保存";
+        cancelLabel.Text = collagePreview ? "退出预览" : "退出编辑";
+        AutomationProperties.SetName(cancel, cancelLabel.Text);
         saveTemplateLabel.Text = "另存为新模板";
         AutomationProperties.SetName(saveTemplate, "另存为新模板");
+        apply.IsVisible = !collagePreview;
         applyLabel.Text = "保存模板";
-        AutomationProperties.SetName(apply, "保存模板");
+        AutomationProperties.SetName(apply, applyLabel.Text);
         cancel.IsEnabled = !busy;
         saveTemplate.IsEnabled = apply.IsEnabled = ready && !busy;
     }

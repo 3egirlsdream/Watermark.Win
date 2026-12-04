@@ -60,6 +60,7 @@ public sealed partial class DesktopPosterAssetEditor
     {
         if (session.Fit != fit) session.PreviewFit(fit);
         RefreshFit();
+        RefreshCrop();
     });
 
     private void ChangeCrop(WMCropSettings settings) => Report(() =>
@@ -94,9 +95,10 @@ public sealed partial class DesktopPosterAssetEditor
     {
         var settings = session.CropSettings;
         var asset = session.SelectedAsset!;
-        cropTools.IsEnabled = asset.PixelWidth > 0 && asset.PixelHeight > 0;
+        cropTools.IsEnabled = asset.PixelWidth > 0 && asset.PixelHeight > 0 && (!collageFrame || session.Fit == WMPosterAssetFit.Cover);
+        CropView.IsEnabled = cropTools.IsEnabled;
         cropTools.Present(settings, asset.PixelWidth, asset.PixelHeight);
-        CropView.SetSettings(settings);
+        CropView.SetSettings(collageFrame && session.Fit == WMPosterAssetFit.Contain ? WMCropSettings.Identity : settings);
     }
 
     private void Complete()
@@ -105,7 +107,7 @@ public sealed partial class DesktopPosterAssetEditor
         Report(() =>
         {
             session.Confirm();
-            Track(RememberAsync(asset));
+            if (!collageFrame) Track(RememberAsync(asset));
             CloseRequested?.Invoke();
         });
     }
@@ -122,12 +124,15 @@ public sealed partial class DesktopPosterAssetEditor
         var step = new Border { CornerRadius = new(24), Background = Brush("#f0f0f1"), Padding = new Thickness(9, 5),
             VerticalAlignment = VerticalAlignment.Center, Child = Copy("2 / 2", 10, 15, "#73747a", 720) };
         AutomationProperties.SetName(step, "第 2 步，共 2 步");
-        layout.Children.Add(Header("裁剪与适配", $"调整 {targetName} · 完成后记入一次撤销", "返回素材资源库", step, out _));
+        step.IsVisible = !collageFrame;
+        layout.Children.Add(Header("裁剪与适配", $"调整 {targetName} · 完成后记入一次撤销",
+            collageFrame ? "返回拼图" : "返回素材资源库", step, out _));
 
-        var fitButtons = new Grid { ColumnDefinitions = new("*,*,*"), ColumnSpacing = 7 };
-        for (var i = 0; i < Fits.Length; i++)
+        var options = collageFrame ? Fits[..2] : Fits;
+        var fitButtons = new Grid { ColumnDefinitions = new(collageFrame ? "*,*" : "*,*,*"), ColumnSpacing = 7 };
+        for (var i = 0; i < options.Length; i++)
         {
-            var option = Fits[i];
+            var option = options[i];
             var icon = Icon(option.Icon, "#66676d");
             var label = Copy(option.Label, 11, 13.2, "#34353a", 700);
             var descriptions = new StackPanel { Children = { label, Copy(option.Description, 9, 11.7, "#8a8b90") } };

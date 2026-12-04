@@ -36,6 +36,16 @@ public sealed partial class DesignerLayerTree
             || !changesOrder || GetFrame() is not { } frame) return false;
         try
         {
+            if (ReorderPhotoAssignments && Find(controlId) is { } source && IsPhotoFrame(source))
+            {
+                var draft = editor!.Draft;
+                var destination = draft.Children[index].ID;
+                editor.Mutate("调整照片顺序", () => WMCollageTemplate.MovePhoto(draft, controlId, destination),
+                    WMTemplateChangeKind.Resource | WMTemplateChangeKind.Paint);
+                editor.Select(destination);
+                Refresh(true);
+                return true;
+            }
             var moved = false;
             var convertToFlow = joinFlow && parentId is not null;
             editor!.Mutate(convertToFlow ? "移入流式布局" : "移动图层", () =>
@@ -77,6 +87,20 @@ public sealed partial class DesignerLayerTree
         if (editor is null || Find(id) is not { IsLocked: false } node || !WMControlTree.CanMove(editor.Draft, id, parent, out _)) return false;
         var target = parent is null ? editor.Draft.Children : ((WMContainer)Find(parent)!).Controls;
         if (rawIndex < 0 || rawIndex > target.Count) return false;
+        if (ReorderPhotoAssignments && IsPhotoFrame(node))
+        {
+            // Interpret the tree's insertion marker among photo rows, leaving all frame geometry in place.
+            if (parent is not null || node is not WMContainer source || string.IsNullOrEmpty(source.Path)) return false;
+            var frames = target.Where(IsPhotoFrame).ToList();
+            var from = frames.IndexOf(node);
+            var to = target.Take(rawIndex).Count(IsPhotoFrame);
+            if (from < to) to--;
+            if (from < 0 || to < 0 || to >= frames.Count
+                || frames.GetRange(Math.Min(from, to), Math.Abs(to - from) + 1).Any(f => f.IsLocked)) return false;
+            index = target.IndexOf(frames[to]);
+            changesOrder = from != to;
+            return true;
+        }
         var sourceIndex = target.IndexOf(node);
         if (sourceIndex >= 0 && sourceIndex < rawIndex) index--;
         changesOrder = sourceIndex != index;
@@ -187,7 +211,7 @@ public sealed partial class DesignerLayerTree
         {
             if (row.View.TranslatePoint(default, this) is not { } origin || !new Rect(origin, row.View.Bounds.Size).Contains(point)) continue;
             var fraction = (point.Y - origin.Y) / Math.Max(1, row.View.Bounds.Height);
-            if (Find(id) is WMContainer container && fraction is >= .3 and <= .7)
+            if (Find(id) is WMContainer container && !IsPhotoFrame(container) && fraction is >= .3 and <= .7)
                 return new(row.View, id, container.Controls.Count, id, false);
             return new(row.View, row.Parent, row.Index + (fraction > .5 ? 1 : 0), null, fraction > .5);
         }

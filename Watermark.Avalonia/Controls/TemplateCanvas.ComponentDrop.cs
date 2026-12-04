@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Input;
+using Watermark.Razor.Workspace;
 
 namespace Watermark.Avalonia.Controls;
 
@@ -19,16 +20,16 @@ public sealed partial class TemplateCanvas
 
     private void OnComponentDragOver(object? sender, DragEventArgs e)
     {
-        if (!TemplateComponentDrag.TryRead(e.DataTransfer, out _)) return;
+        if (!TemplateComponentDrag.TryRead(e.DataTransfer, out var type)) return;
         e.Handled = true;
-        e.DragEffects = CanDropComponent(e, out _) ? DragDropEffects.Copy : DragDropEffects.None;
+        e.DragEffects = CanDropComponent(e, type, out _) ? DragDropEffects.Copy : DragDropEffects.None;
     }
 
     private async void OnComponentDrop(object? sender, DragEventArgs e)
     {
         if (!TemplateComponentDrag.TryRead(e.DataTransfer, out var type)) return;
         e.Handled = true;
-        if (ComponentDropRequested is not { } drop || !CanDropComponent(e, out var position))
+        if (ComponentDropRequested is not { } drop || !CanDropComponent(e, type, out var position))
         {
             e.DragEffects = DragDropEffects.None;
             return;
@@ -40,12 +41,12 @@ public sealed partial class TemplateCanvas
         await drop(type, position);
     }
 
-    private bool CanDropComponent(DragEventArgs e, out Point contentPercent)
+    private bool CanDropComponent(DragEventArgs e, Type type, out Point contentPercent)
     {
         contentPercent = default;
         if (disposed || !UsesDesktopCursor || ComponentDropRequested is null || IsInteracting
             || !IsEffectivelyEnabled || !IsEffectivelyVisible || !IsHitTestVisible
-            || Editor is not { IsTransactionActive: false }
+            || Editor is not { IsTransactionActive: false } owner || !WMControlTree.CanAdd(owner.Draft, type, null)
             || frame is not { CanvasWidth: > 0, CanvasHeight: > 0 } current
             || (e.DragEffects & DragDropEffects.Copy) == 0)
             return false;

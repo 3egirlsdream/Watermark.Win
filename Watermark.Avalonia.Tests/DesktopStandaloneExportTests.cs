@@ -44,7 +44,7 @@ public sealed class DesktopStandaloneExportTests
 
             var templateBtn = ById<Button>(window, "desktop-titlebar-menu-templates");
             var templateHeaders = templateBtn.ContextMenu!.Items.OfType<MenuItem>().Select(m => m.Header as string).ToArray();
-            Assert.Contains("新建模板", templateHeaders);
+            Assert.Contains("新建水印模板", templateHeaders);
             Assert.DoesNotContain("编辑当前模板", templateHeaders);
             Assert.Contains("导入模板…", templateHeaders);
             Assert.Contains("我的模板", templateHeaders);

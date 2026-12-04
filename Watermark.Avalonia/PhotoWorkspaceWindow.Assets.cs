@@ -122,7 +122,7 @@ public sealed partial class PhotoWorkspaceWindow
         {
             if (args.Property == MenuItem.IsSubMenuOpenProperty && !setWatermark.IsSubMenuOpen) HideAssetHover();
         };
-        var templates = templateLibrary.Library.Templates.OrderBy(item => item.Canvas.Name, StringComparer.CurrentCulture).ToArray();
+        var templates = templateLibrary.Library.Templates.Where(item => item.Canvas.PosterManifest.Kind != WMTemplateKind.Collage).OrderBy(item => item.Canvas.Name, StringComparer.CurrentCulture).ToArray();
         foreach (var template in templates)
         {
             var item = new MenuItem

@@ -62,6 +62,7 @@ public sealed partial class PhotoWorkspaceWindow
         ExportPhotos: () => RunFromMenu(() => OpenExportDialogAsync(), allowTool: true),
         CloseWindow: () => RunSyncFromMenu(Close),
         NewTemplate: () => RunFromMenu(StartNewTemplateFlowAsync),
+        NewCollageTemplate: () => RunFromMenu(() => OpenCollageDesignerAsync(null, use: false)),
         ImportTemplate: () => RunFromMenu(ImportTemplateAsync),
         ShowMyTemplates: () => RunFromMenu(() => { ShowLibrary(true); return Task.CompletedTask; }),
         ShowTemplateMarket: () => RunFromMenu(ShowMarketAsync),
@@ -180,7 +181,8 @@ public sealed partial class PhotoWorkspaceWindow
 
         // 2. 模板 (Templates)
         var templateMenu = CreateDropdownMenu("desktop-menu-templates");
-        templateMenu.Items.Add(MoreCommand("新建模板", ICONS.Pencil, StartNewTemplateFlowAsync));
+        templateMenu.Items.Add(MoreCommand("新建水印模板", ICONS.Pencil, StartNewTemplateFlowAsync));
+        templateMenu.Items.Add(MoreCommand("新建拼图模板", "squares-four", () => OpenCollageDesignerAsync(null, use: false)));
         templateMenu.Items.Add(MoreCommand("导入模板…", "file-arrow-down", ImportTemplateAsync));
         templateMenu.Items.Add(new Separator());
         templateMenu.Items.Add(MoreCommand("我的模板", ICONS.Star, () => { ShowLibrary(true); return Task.CompletedTask; }));

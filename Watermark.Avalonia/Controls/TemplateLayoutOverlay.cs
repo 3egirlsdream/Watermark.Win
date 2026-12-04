@@ -149,6 +149,7 @@ public sealed class TemplateLayoutOverlay : Grid, IDisposable
         if (editor is null) return;
         var node = editor.SelectedControlId is { } id ? WMControlTree.Find(editor.Draft, id) : null;
         summary.Text = node is not null ? TemplateLayoutPanel.DescribeLayout(editor.Draft, node)
+            : editor.Draft.PosterManifest.Kind == WMTemplateKind.Collage ? WMCollageTemplate.AspectLabel(editor.Draft.CanvasSizing)
             : editor.Draft.CanvasSizing.Mode == WMCanvasSizingMode.FollowPrimary ? "跟随主图" : "固定画布";
         ToolTip.SetTip(trigger, summary.Text);
     }

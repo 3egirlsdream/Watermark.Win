@@ -10,6 +10,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Styling;
+using Watermark.Razor.Workspace;
 using Watermark.Shared.Models;
 
 namespace Watermark.Avalonia.Controls;
@@ -35,7 +36,7 @@ public sealed class DesignerToolbar : Border
         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
     };
     private readonly Button backButton, undo, redo, zoomOut, zoomIn, zoomPresetBtn, snapToggle, save, exportBtn;
-    private readonly Button addContainer, addText, addLogo, addLine;
+    private readonly Button addContainer, addText, addLogo, addLine, addPhotoFrame;
     private readonly TextBlock saveText = new()
     {
         FontFamily = StudioTheme.UiFont, FontSize = 12, FontWeight = FontWeight.SemiBold,
@@ -58,7 +59,7 @@ public sealed class DesignerToolbar : Border
     private bool snapEnabled = true;
     private bool attached, isSaving;
 
-    public DesignerToolbar(bool instanceMode = false)
+    public DesignerToolbar(bool instanceMode = false, string? primaryAction = null)
     {
         Height = 50;
         Background = StudioTheme.ChromeSurface;
@@ -111,6 +112,9 @@ public sealed class DesignerToolbar : Border
         insertBar.Children.Add(addText);
         insertBar.Children.Add(addLogo);
         insertBar.Children.Add(addLine);
+        addPhotoFrame = QuickAddButton("image-square", "图片占位", StudioTheme.Accent, typeof(WMCollageTemplate));
+        addPhotoFrame.IsVisible = false;
+        insertBar.Children.Add(addPhotoFrame);
         var insertGroup = new Border
         {
             Child = insertBar, Background = StudioTheme.SubtleSurface, BorderBrush = StudioTheme.Border,
@@ -166,7 +170,7 @@ public sealed class DesignerToolbar : Border
         moreButton.Click += (_, _) => OpenMoreMenu(moreButton);
         trailing.Children.Add(moreButton);
 
-        saveLabel = instanceMode ? "完成" : "保存";
+        saveLabel = primaryAction ?? (instanceMode ? "完成" : "保存");
         saveText.Text = saveLabel;
         var saveContent = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, VerticalAlignment = VerticalAlignment.Center };
         TextElement.SetForeground(saveIcon, Brushes.White);
@@ -182,7 +186,7 @@ public sealed class DesignerToolbar : Border
         save.Styles.Add(new Style(s => s.OfType<Button>().Class(":pointerover")) { Setters = { new Setter(BackgroundProperty, StudioTheme.AccentHover) } });
         save.Styles.Add(new Style(s => s.OfType<Button>().Class(":pressed")) { Setters = { new Setter(BackgroundProperty, StudioTheme.AccentPressed) } });
         DisabledStyle(save);
-        AutomationProperties.SetName(save, instanceMode ? "应用到工作台" : "保存");
+        AutomationProperties.SetName(save, primaryAction ?? (instanceMode ? "应用到工作台" : "保存"));
         ToolTip.SetTip(save, instanceMode ? "应用到工作台 (Ctrl+S)" : "保存模板 (Ctrl+S)");
         save.Click += (_, _) => SaveRequested?.Invoke();
         trailing.Children.Add(new Border { Child = save, CornerRadius = new CornerRadius(7), BoxShadow = StudioTheme.PrimaryButtonShadow });
@@ -192,6 +196,8 @@ public sealed class DesignerToolbar : Border
         Child = grid;
         Present("未命名模板", false, false, false, 1);
     }
+
+    public void ShowCollageComponent(bool collage) => addPhotoFrame.IsVisible = collage;
 
     public void SetBackButtonVisible(bool visible) => backButton.IsVisible = visible;
 
@@ -209,7 +215,7 @@ public sealed class DesignerToolbar : Border
         zoomLabel.Text = $"{Math.Round(scale * 100):0}%";
         zoomOut.IsEnabled = scale > TemplateCanvas.MinimumZoom;
         zoomIn.IsEnabled = scale < TemplateCanvas.MaximumZoom;
-        addContainer.IsEnabled = addText.IsEnabled = addLogo.IsEnabled = addLine.IsEnabled = !saving;
+        addContainer.IsEnabled = addText.IsEnabled = addLogo.IsEnabled = addLine.IsEnabled = addPhotoFrame.IsEnabled = !saving;
         exportBtn.IsEnabled = !saving;
         UpdateSnapAppearance();
         save.IsEnabled = !saving;

@@ -9,7 +9,8 @@ public enum DesktopExportScenarioKind
 {
     Watermark,
     StarTrail,
-    ColorGrade
+    ColorGrade,
+    Collage
 }
 
 /// <summary>A single exportable media item or synthesized result shown in the export queue.</summary>

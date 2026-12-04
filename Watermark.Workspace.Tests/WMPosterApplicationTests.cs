@@ -43,6 +43,7 @@ public sealed class WMPosterApplicationTests
         Assert.DoesNotContain("\"FixImage\"", json, StringComparison.Ordinal);
         Assert.DoesNotContain("\"CoverPhoto\"", json, StringComparison.Ordinal);
         Assert.Equal(WMCanvasSizingMode.Fixed, restored.CanvasSizing.Mode);
+        Assert.Null(restored.PosterManifest.Kind);
         Assert.Equal((4200, 6000), (
             restored.CanvasSizing.ReferenceWidth,
             restored.CanvasSizing.ReferenceHeight));
@@ -98,6 +99,12 @@ public sealed class WMPosterApplicationTests
 
         var restored = Global.ReadConfig(json);
 
+        Assert.Equal(WMTemplateKind.Collage, restored.PosterManifest.Kind);
+        Assert.Single(WMCollageTemplate.Frames(restored));
+        var reopened = Global.ReadConfig(Global.CanvasSerializeTemplateFile(restored));
+        Assert.Empty(Assert.Single(WMCollageTemplate.Frames(reopened)).Path);
+        Assert.Equal("photo.jpg", Assert.Single(WMCollageTemplate.Frames(restored)).Path);
+        Assert.Equal(restored.PosterManifest.AssetSlots[0].Id, Global.ReadConfig(json).PosterManifest.AssetSlots[0].Id);
         Assert.Equal(WMCanvasSizingMode.Fixed, restored.CanvasSizing.Mode);
         Assert.Equal((1200, 800), (
             restored.CanvasSizing.ReferenceWidth,
@@ -108,6 +115,77 @@ public sealed class WMPosterApplicationTests
             WMPosterAssetPurpose.Photo,
             WMPosterAssetSlots.Find(restored, replaceable)?.Purpose);
         Assert.Null(WMPosterAssetSlots.Find(restored, fixedLayer));
+    }
+
+    [Fact]
+    public void LegacyFrameChildrenKeepTheirLocalCoordinatesAboveAllPhotos()
+    {
+        var canvas = new WMCanvas { ID = "old-collage" };
+        var frame = new WMContainer { ID = "photo", WidthPercent = 50, HeightPercent = 75 };
+        frame.Controls.Add(new WMText { ID = "caption", Name = "水印" });
+        canvas.Children.Add(frame);
+        var json = LegacyJson(canvas, CanvasType.Split, 400, 600);
+        var migrated = Global.ReadConfig(json);
+        var owner = Assert.Single(WMCollageTemplate.Frames(migrated));
+        var overlay = Assert.Single(migrated.RootContainers, c => c != owner);
+        Assert.Empty(owner.Controls);
+        Assert.True(owner.Style.ZIndex < overlay.Style.ZIndex);
+        Assert.Equal(owner.Style.Width.Value, overlay.Style.Width.Value);
+        Assert.Equal(owner.Style.Top?.Value, overlay.Style.Top?.Value);
+        Assert.Equal(overlay.ID, Assert.Single(overlay.Controls).PNode.PID);
+        Assert.Equal("caption", Assert.Single(overlay.Controls).ID);
+        Assert.Equal(Global.CanvasSerializeTemplateFile(migrated), Global.CanvasSerializeTemplateFile(Global.ReadConfig(json)));
+    }
+
+    [Fact]
+    public void CollagePhotoOrderMovesAssignmentsAndKeepsFrameCropsAndGeometry()
+    {
+        var canvas = WMCollageTemplate.Create();
+        var first = WMCollageTemplate.AddFrame(canvas);
+        var second = WMCollageTemplate.AddFrame(canvas);
+        first.Path = "a.jpg";
+        canvas.Exif[first.ID] = new() { ["Make"] = "Camera A" };
+        var slot = WMPosterAssetSlots.Find(canvas, second)!;
+        slot.Fit = WMPosterAssetFit.Contain;
+        slot.SetCropSettings(WMCropSettings.Identity with { CenterX = .3, VisibleWidth = .4 }, 120, 80);
+        var settings = slot.Crop.Settings;
+        var left = second.Style.Left;
+
+        WMCollageTemplate.MovePhoto(canvas, first.ID, second.ID);
+
+        Assert.Empty(first.Path);
+        Assert.Equal("a.jpg", second.Path);
+        Assert.Equal("Camera A", canvas.Exif[second.ID]["Make"]);
+        Assert.False(canvas.Exif.ContainsKey(first.ID));
+        Assert.Equal(left, second.Style.Left);
+        Assert.Equal(settings, slot.Crop.Settings);
+        Assert.Equal(WMPosterAssetFit.Contain, slot.Fit);
+        Assert.Equal([first.ID, second.ID], WMCollageTemplate.Frames(canvas).Select(f => f.ID));
+    }
+
+    [Fact]
+    public void CollageLayerOrderPersistsForBatchAssignmentAndFramesStayRootLeaves()
+    {
+        var canvas = WMCollageTemplate.Create();
+        var first = WMCollageTemplate.AddFrame(canvas);
+        var decoration = WMControlTree.Add(canvas, typeof(WMContainer), null);
+        var logoSlot = WMPosterAssetSlots.Ensure(canvas, decoration, "水印");
+        var second = WMCollageTemplate.AddFrame(canvas);
+        var logoIndex = canvas.PosterManifest.AssetSlots.IndexOf(logoSlot);
+        Assert.False(WMControlTree.CanAdd(canvas, typeof(WMCollageTemplate), decoration.ID));
+        Assert.False(WMControlTree.CanAdd(canvas, typeof(WMLogo), first.ID));
+        Assert.Throws<InvalidOperationException>(() => WMControlTree.Add(canvas, typeof(WMLogo), first.ID));
+        Assert.False(WMControlTree.Move(canvas, first.ID, decoration.ID, 0));
+        Assert.False(WMControlTree.Move(canvas, decoration.ID, first.ID, 0));
+        Assert.False(WMControlTree.CanAdd(new WMCanvas(), typeof(WMCollageTemplate), null));
+
+        Assert.True(WMControlTree.Move(canvas, second.ID, null, 0));
+        var copy = WMControlTree.Duplicate(canvas, second.ID);
+        var inserted = WMControlTree.Add(canvas, typeof(WMCollageTemplate), null, 1);
+        Assert.Equal(logoIndex, canvas.PosterManifest.AssetSlots.IndexOf(logoSlot));
+        var saved = Global.ReadConfig(Global.CanvasSerializeTemplateFile(canvas));
+        Assert.Equal([second.ID, inserted.ID, copy.ID, first.ID], WMCollageTemplate.Frames(saved).Select(f => f.ID));
+        Assert.All(WMCollageTemplate.Frames(saved), frame => { Assert.Empty(frame.Controls); Assert.Equal(int.MinValue, frame.Style.ZIndex); });
     }
 
     [Fact]

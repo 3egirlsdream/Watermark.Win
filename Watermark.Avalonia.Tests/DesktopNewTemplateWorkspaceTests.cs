@@ -50,7 +50,7 @@ public sealed partial class DesktopPreviewWorkspaceTests
         var tour = Field<DesktopTourOverlay>(window, "tourOverlay");
 
         // Trigger new template from sidebar "+" while a photo is already selected -> enters inline design + non-blocking coachmark.
-        DesktopMenuTestAccess.Invoke(window, "desktop-titlebar-menu-templates", "新建模板");
+        DesktopMenuTestAccess.Invoke(window, "desktop-titlebar-menu-templates", "新建水印模板");
         await Until(() => canvas is { CurrentFrame: not null, IsEffectivelyVisible: true, IsHitTestVisible: true }
             && host.Controller.State.Activity == WMWorkspaceActivity.PreviewReady);
         await Until(() => tour.IsActive && tour.Mode == DesktopTourMode.Coachmark);
@@ -211,7 +211,7 @@ public sealed partial class DesktopPreviewWorkspaceTests
             var palette = Assert.Single(window.GetVisualDescendants().OfType<TemplateComponentPalette>());
             window.UpdateLayout();
             var beforeMetrics = host.Metrics.Snapshot();
-            DesktopMenuTestAccess.Invoke(window, "desktop-titlebar-menu-templates", "新建模板");
+            DesktopMenuTestAccess.Invoke(window, "desktop-titlebar-menu-templates", "新建水印模板");
             await Until(() => tour.IsActive && tour.Mode == DesktopTourMode.Spotlight && tour.CurrentStepId == "import");
             Assert.Empty(window.OwnedWindows);
             Assert.Empty(window.GetVisualDescendants().OfType<DesktopTemplateDesigner>());
@@ -222,7 +222,7 @@ public sealed partial class DesktopPreviewWorkspaceTests
             Assert.Equal(beforeMetrics.Calls.OrderBy(p => p.Key), host.Metrics.Snapshot().Calls.OrderBy(p => p.Key));
 
             // Walk through all 4 steps: 导入图片 -> 选择图片 -> 编辑 -> 触发模板设计.
-            DesktopMenuTestAccess.Invoke(window, "desktop-titlebar-menu-templates", "新建模板");
+            DesktopMenuTestAccess.Invoke(window, "desktop-titlebar-menu-templates", "新建水印模板");
             await Until(() => tour.IsActive && tour.CurrentStepId == "import");
 
             // Step 1: 导入图片
@@ -265,7 +265,7 @@ public sealed partial class DesktopPreviewWorkspaceTests
         var templateMenuButton = Assert.Single(window.GetVisualDescendants().OfType<Button>(),
             button => AutomationProperties.GetAutomationId(button) == "desktop-titlebar-menu-templates");
         var headers = templateMenuButton.ContextMenu!.Items.OfType<MenuItem>().Select(item => item.Header as string).ToArray();
-        Assert.Equal(new[] { "新建模板", "导入模板…", "我的模板", "模板市场", "模板收藏", "图标库" }, headers);
+        Assert.Equal(new[] { "新建水印模板", "新建拼图模板", "导入模板…", "我的模板", "模板市场", "模板收藏", "图标库" }, headers);
         Assert.DoesNotContain("模板设计器", headers);
         Assert.DoesNotContain("空白模板编辑器", headers);
         Assert.DoesNotContain("单独打开当前模板编辑器", headers);

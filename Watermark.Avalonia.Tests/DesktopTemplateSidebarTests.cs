@@ -52,7 +52,7 @@ public sealed class DesktopTemplateSidebarTests
         void Click(Button button){var point=button.TranslatePoint(new Point(button.Bounds.Width/2,button.Bounds.Height/2),window)!.Value;window.MouseDown(point,MouseButton.Left);window.MouseUp(point,MouseButton.Left);}
         try
         {
-            foreach(var name in new[]{"新建模板","我的模板","模板市场"})Click(Named(name));Assert.Equal(new[]{"create","library","market"},events);
+            foreach(var name in new[]{"新建水印模板","我的模板","模板市场"})Click(Named(name));Assert.Equal(new[]{"create","library","market"},events);
             var edit=Named("编辑模板 00 海报模板");Click(edit);Assert.Same(items[0],edited);Assert.Null(applied);
             var apply=Named("应用模板 00 海报模板");var image=view.GetVisualDescendants().OfType<Image>().First();var scroll=view.GetVisualDescendants().OfType<ScrollViewer>().Single(c=>AutomationProperties.GetAutomationId(c)=="template-sidebar-scroll");scroll.Offset=new Vector(0,70);window.UpdateLayout();
             view.Present(items,"template-1",_=>pixels);window.UpdateLayout();Assert.Equal(70,scroll.Offset.Y);Assert.Same(image,view.GetVisualDescendants().OfType<Image>().First());Assert.Same(pixels,image.Source);Assert.Equal(global::Avalonia.Media.Stretch.UniformToFill,image.Stretch);
@@ -60,7 +60,7 @@ public sealed class DesktopTemplateSidebarTests
             view.Present(items.Skip(1).ToArray(),null,_=>pixels);applied=null;edited=null;apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));edit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Assert.Null(applied);Assert.Null(edited);
             var search=view.GetVisualDescendants().OfType<TextBox>().Single();search.Text="11 ";await Task.Delay(20);window.UpdateLayout();Assert.Single(view.GetVisualDescendants().OfType<Button>(),b=>AutomationProperties.GetName(b)?.StartsWith("应用模板 ")==true);
             view.Present(items,null,_=>pixels,true);view.SetMutationBusy(true);Assert.False(Named("撤销删除").IsEnabled);view.SetMutationBusy(false);Named("撤销删除").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Assert.Equal("undo",events[^1]);
-            view.IsVisible=false;Named("新建模板").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Assert.Equal("undo",events[^1]);
+            view.IsVisible=false;Named("新建水印模板").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Assert.Equal("undo",events[^1]);
         }
         finally{window.Close();}
         using var saved=new MemoryStream();pixels.Save(saved);Assert.True(saved.Length>0);

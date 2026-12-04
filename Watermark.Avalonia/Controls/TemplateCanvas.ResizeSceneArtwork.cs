@@ -18,7 +18,28 @@ public sealed partial class TemplateCanvas
     /// </summary>
     private sealed class ResizeSceneArtwork(WMNativeScenePresentation source) : IDisposable
     {
-        public WMNativeScenePresentation Source { get; } = source;
+        private WMNativeScenePresentation Source => source;
+        private int references = 1;
+        private bool retired;
+
+        private ResizeSceneArtwork Retain()
+        {
+            // Recording runs on the UI thread while the canvas still owns this artwork.
+            Interlocked.Increment(ref references);
+            return this;
+        }
+
+        private void Release()
+        {
+            if (Interlocked.Decrement(ref references) == 0) source.Dispose();
+        }
+
+        public void Dispose()
+        {
+            if (retired) return;
+            retired = true;
+            Release();
+        }
 
         public void Draw(
             DrawingContext context,
@@ -28,69 +49,53 @@ public sealed partial class TemplateCanvas
             WMSceneLiveOverrides? liveOverrides,
             Action? drawSelection)
         {
-            if (drawSelection is null)
+            if (drawSelection is null) DrawPass(WMSceneCompositePass.All);
+            else
             {
-                using (context.PushTransform(view))
-                    context.Custom(new SceneCompositeOperation(
-                        surface,
-                        effectiveFrame,
-                        Source.Background,
-                        Source.Layers,
-                        liveOverrides,
-                        WMSceneCompositePass.All));
-                return;
+                DrawPass(WMSceneCompositePass.BelowSelection);
+                drawSelection();
+                DrawPass(WMSceneCompositePass.AboveSelection);
             }
 
-            using (context.PushTransform(view))
-                context.Custom(new SceneCompositeOperation(
-                    surface,
-                    effectiveFrame,
-                    Source.Background,
-                    Source.Layers,
-                    liveOverrides,
-                    WMSceneCompositePass.BelowSelection));
-
-            drawSelection();
-
-            using (context.PushTransform(view))
-                context.Custom(new SceneCompositeOperation(
-                    surface,
-                    effectiveFrame,
-                    Source.Background,
-                    Source.Layers,
-                    liveOverrides,
-                    WMSceneCompositePass.AboveSelection));
-        }
-
-        public void Dispose()
-        {
-            // Ownership of Source stays with LayeredCanvasPresentation.
+            void DrawPass(WMSceneCompositePass pass)
+            {
+                using (context.PushTransform(view))
+                    context.Custom(new SceneCompositeOperation(surface, effectiveFrame, this, liveOverrides, pass));
+            }
         }
 
         private sealed class SceneCompositeOperation(
             Rect bounds,
             WMDesignSceneFrame frame,
-            SKImage background,
-            IReadOnlyDictionary<string, SKImage> layers,
+            ResizeSceneArtwork artwork,
             WMSceneLiveOverrides? liveOverrides,
             WMSceneCompositePass pass) : ICustomDrawOperation
         {
+            // The compositor may replay this operation after the UI has published a newer crop.
+            private ResizeSceneArtwork? lease = artwork.Retain();
             public Rect Bounds => bounds;
             public bool HitTest(Point p) => false;
             public bool Equals(ICustomDrawOperation? other) => ReferenceEquals(this, other);
-            public void Dispose() { }
+            public void Dispose()
+            {
+                Interlocked.Exchange(ref lease, null)?.Release();
+                GC.SuppressFinalize(this);
+            }
+
+            // Immediate drawing contexts can render an operation without calling Dispose.
+            ~SceneCompositeOperation() => Interlocked.Exchange(ref lease, null)?.Release();
 
             public void Render(ImmediateDrawingContext context)
             {
                 var feature = context.TryGetFeature<ISkiaSharpApiLeaseFeature>();
-                if (feature is null) return;
-                using var lease = feature.Lease();
+                if (feature is null || lease is not { } owner) return;
+                using var skia = feature.Lease();
                 WMDesignSceneCompositor.Draw(
-                    lease.SkCanvas,
-                    lease.SkSurface,
+                    skia.SkCanvas,
+                    skia.SkSurface,
                     frame,
-                    background,
-                    layers,
+                    owner.Source.Background,
+                    owner.Source.Layers,
                     liveOverrides,
                     pass,
                     mirrorBackdropEdges: true);

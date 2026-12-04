@@ -75,6 +75,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
 
     public TemplateCanvas()
     {
+        wheelTimer.Tick += (_, _) => FinishWheelZoom();
         Focusable = true;
         ClipToBounds = true;
         DragDrop.AddDragEnterHandler(this, OnComponentDragOver);
@@ -216,7 +217,15 @@ public sealed partial class TemplateCanvas : Control, IDisposable
     {
         frame = next;
         desktopHitOrder = [];
-        if (!DesktopDesignerViewport || MobileStyle || next is null) return;
+        collageFrameNumbers.Clear();
+        if (next is null) return;
+        if (Editor?.Draft.PosterManifest.Kind == WMTemplateKind.Collage)
+        {
+            var frames = WMCollageTemplate.Frames(Editor.Draft);
+            for (var i = 0; i < frames.Count; i++) collageFrameNumbers[frames[i].ID] = i;
+        }
+
+        if (!DesktopDesignerViewport || MobileStyle) return;
 
         // The original overlays nest under their parents. A child's Z index
         // orders siblings within that branch; it cannot move the branch forward.
@@ -311,7 +320,12 @@ public sealed partial class TemplateCanvas : Control, IDisposable
 
     private void FinishLayerGesture(bool commit)
     {
+        wheelTimer.Stop();
+        wheelZoom = false;
+        movingFromGrip = false;
         var owner = gestureEditor;
+        var reframe = photoPan is not null;
+        photoPan = null;
         var rotated = handle == "rotate";
         var flowDrop = pendingFlowDrop;
         var flowBounds = pendingFlowBounds;
@@ -335,7 +349,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
                 ApplyDeferredFlowResize(owner);
                 committed = owner.CommitTransaction(
                     rotated ? WMTemplateChangeKind.Paint : flowDrop is not null ? WMTemplateChangeKind.Layout | WMTemplateChangeKind.Order : WMTemplateChangeKind.None,
-                    publishUnchangedAsCanceled: preparedTranslation);
+                    publishUnchangedAsCanceled: preparedTranslation, reuseLatestPreview: reframe);
             }
             else owner.CancelTransaction();
         }
@@ -430,13 +444,14 @@ public sealed partial class TemplateCanvas : Control, IDisposable
                 ? new WMSceneLiveOverrides { BoundsByNodeId = held.LiveBounds }
                 : null;
             source.Artwork.Draw(context, surface, view, effectiveFrame, liveOverrides, splitOverlay ? DrawOverlay : null);
-            if (splitOverlay) return;
+            if (splitOverlay) { DrawCollageRulers(context); return; }
         }
         else if ((held?.Bitmap ?? bitmap) is { } flatBitmap)
         {
             using (context.PushTransform(view)) context.DrawImage(flatBitmap, surface);
         }
         DrawOverlay();
+        DrawCollageRulers(context);
 
         void DrawOverlay()
         {
@@ -558,6 +573,15 @@ public sealed partial class TemplateCanvas : Control, IDisposable
             e.Pointer.Capture(this);
             if (touches.Count == 2)
             {
+                var contactPoints = touches.Values.Select(item => item.Position).ToArray();
+                if (photoPan is not null && gestureBounds is { } photoBounds && HitLayer(point, false)?.NodeId == photoBounds.ControlId)
+                {
+                    RebasePhotoPan();
+                    pinch = new(zoom, pan, Midpoint(contactPoints[0], contactPoints[1]),
+                        Math.Max(1, ((Vector)(contactPoints[1] - contactPoints[0])).Length));
+                    activePointer = null;
+                    return;
+                }
                 // Match the original mobile designer: a second finger switches to
                 // viewport manipulation and rolls back the unfinished layer drag.
                 var expectedEditor = Editor;
@@ -601,6 +625,13 @@ public sealed partial class TemplateCanvas : Control, IDisposable
                         e.Handled = true;
                         return;
                     }
+                    if (dblControl is WMContainer && WMCollageTemplate.IsFrame(Editor.Draft, dblControl) && PickCollagePhotoRequested is not null)
+                    {
+                        Editor.Select(dblHit.NodeId);
+                        PickCollagePhotoRequested.Invoke(dblHit.NodeId);
+                        e.Handled = true;
+                        return;
+                    }
                     if (dblControl is WMLogo && EditAssetRequested is not null)
                     {
                         Editor.Select(dblHit.NodeId);
@@ -632,7 +663,9 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         var selected = frame.Layers.FirstOrDefault(layer => layer.NodeId == Editor.SelectedControlId);
         handle = selected is not null && IsLayerVisible(selected) && !IsLocked(selected)
             ? HitHandle(selected.Bounds, point, pointer.Type == PointerType.Touch) : null;
+        movingFromGrip = handle == "move";
         var hit = handle is not null ? selected : HitLayer(point, pointer.Type == PointerType.Touch);
+        if (movingFromGrip) handle = null;
         if (hit is null && UsesDesktopCursor && AllowViewportPan && pointer.Type == PointerType.Mouse)
         {
             // A blank click clears the selection. A drag keeps it selected and moves the viewport.
@@ -675,6 +708,12 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         gestureBounds = hit.Bounds;
         if (UsesDesktopSelectionShadow) InvalidateVisual();
         var control = LiveControl(hit.NodeId);
+        if (IsCollage && !movingFromGrip && handle is null)
+        {
+            if (control is WMContainer container && WMCollageTemplate.IsFrame(owner.Draft, container))
+                BeginPhotoPan(owner, container, hit.Bounds);
+            return;
+        }
         var text = control as WMText;
         if (DesktopDesignerViewport && !MobileStyle && activePointer is { Type: not PointerType.Touch } && handle?.Length == 1
             && control is (WMContainer or WMLogo) && control.Style.Position == WMPosition.Absolute
@@ -752,6 +791,11 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         if (pinch is not { } initial || touches.Count != 2) return;
         var points = touches.Values.Select(item => item.Position).ToArray();
         var midpoint = Midpoint(points[0], points[1]);
+        if (photoPan is not null)
+        {
+            UpdatePhotoView(initial.Midpoint, midpoint, Math.Max(1, ((Vector)(points[1] - points[0])).Length) / initial.Distance);
+            return;
+        }
         var next = Math.Clamp(initial.Zoom * Math.Max(1, ((Vector)(points[1] - points[0])).Length) / initial.Distance, MinimumZoom, MaximumZoom);
         var factor = next / initial.Zoom; var center = new Point(Bounds.Width / 2, Bounds.Height / 2);
         pan = initial.Pan * factor + (Vector)(center - initial.Midpoint) * (factor - 1) + (Vector)(midpoint - initial.Midpoint);
@@ -839,6 +883,12 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         if (gestureBounds is not { } b || Editor is not { } owner) return;
         var control = WMControlTree.Find(owner.Draft, b.ControlId);
         if (control is null) return;
+        if (photoPan is not null)
+        {
+            if (photoPanMoved || ((Vector)(point - origin)).Length >= TapDistance) UpdatePhotoView(origin, point, 1);
+            return;
+        }
+        if (gestureEditor is null) return;
         var move = (point, modifiers, CanSnap);
         if (nestedSideResize?.LastMove == move) return;
         var inverse = gestureParentView.Invert();
@@ -998,6 +1048,13 @@ public sealed partial class TemplateCanvas : Control, IDisposable
                     })
                     : MacCanvasResize.Apply(control, b, resize,
                         textCornerInset, normalizeParentLimit: DesktopDesignerViewport, resizeViewportScale, projectedOrigin);
+                if (IsCollage && control is not WMLine)
+                {
+                    if ((handle.Contains('w') || handle.Contains('e')) && !control.Style.Width.IsAuto)
+                        control.Style.Width.Value = Math.Clamp(Math.Round(control.Style.Width.Value), 1, 100);
+                    if ((handle.Contains('n') || handle.Contains('s')) && collageFrameNumbers.ContainsKey(control.ID) && !control.Style.Height.IsAuto)
+                        control.Style.Height.Value = Math.Clamp(Math.Round(control.Style.Height.Value), 1, 100);
+                }
                 if (control.Style.Position == WMPosition.Static
                     && b.ParentId is not null
                     && frame is not null
@@ -1213,7 +1270,8 @@ public sealed partial class TemplateCanvas : Control, IDisposable
             if (touches.Count == 1)
             {
                 var remaining = touches.Values.Single();
-                activePointer = remaining.Pointer; origin = remaining.Position; panning = true;
+                activePointer = remaining.Pointer; origin = remaining.Position; panning = photoPan is null;
+                if (photoPan is not null) { RebasePhotoPan(); lastDragMove = null; }
             }
         }
         else if (ReferenceEquals(activePointer, e.Pointer))
@@ -1249,7 +1307,11 @@ public sealed partial class TemplateCanvas : Control, IDisposable
                 : pointerType != PointerType.Touch && point != origin;
             if (useRelease) UpdateLayerGesture(point, modifiers);
         }
+        var pick = !movingFromGrip && handle is null && CollagePhotoPreview && gestureBounds is { } target && collageFrameNumbers.ContainsKey(target.ControlId)
+            && LiveControl(target.ControlId) is WMContainer { IsLocked: false } empty && string.IsNullOrEmpty(empty.Path)
+            && ((Vector)(point - origin)).Length < TapDistance ? target.ControlId : null;
         FinishLayerGesture(true);
+        if (pick is not null) PickCollagePhotoRequested?.Invoke(pick);
     }
 
     private void MoveViewport(Point point)
@@ -1310,6 +1372,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
     {
         if (disposed || !IsEffectivelyEnabled || IsInteracting || e.Delta == default) return;
+        if (WheelPhoto(e)) { e.Handled = true; return; }
         if (DesktopDesignerViewport)
         {
             // One Windows wheel notch is 100 CSS pixels in the original host.

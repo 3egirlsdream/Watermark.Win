@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Watermark.Razor.Workspace;
 using Watermark.Shared.Models;
 
 namespace Watermark.Avalonia.Controls;
@@ -64,6 +65,30 @@ public sealed partial class TemplateInspector
         if (Selected is null && PrimarySourceSize() is { Width: > 0, Height: > 0 } primary) return primary;
         var path = Selected switch { WMLogo logo => logo.Path, WMContainer container => container.Path, _ => editor.Draft.Path };
         return cropDimensions.Read(path, editor.Draft.CanvasSizing.ReferenceWidth, editor.Draft.CanvasSizing.ReferenceHeight);
+    }
+
+    public bool CanvasImageActions { get; set; }
+
+    public Task ChooseContainerBackgroundAsync()
+    {
+        if (Selected is not WMContainer { IsLocked: false } container || WMCollageTemplate.IsFrame(editor.Draft, container))
+            return Task.CompletedTask;
+        return PickForCurrentAsync(InspectorResourceKind.Image, "选择背景图片", path =>
+        {
+            container.Path = path;
+            container.ContainerProperties.Show = true;
+            if (WMPosterAssetSlots.Find(editor.Draft, container) is { } slot) slot.DefaultAssetId = $"template:{container.ID}";
+        });
+    }
+
+    public void ClearContainerBackground()
+    {
+        if (Selected is not WMContainer { IsLocked: false } container || WMCollageTemplate.IsFrame(editor.Draft, container)) return;
+        Write("清除背景图片", () =>
+        {
+            container.Path = "";
+            if (WMPosterAssetSlots.Find(editor.Draft, container) is { } slot) slot.DefaultAssetId = null;
+        }, WMTemplateChangeKind.Resource | LayoutPaint, true);
     }
 
     private async Task PickForCurrentAsync(InspectorResourceKind kind, string label, Action<string> set)

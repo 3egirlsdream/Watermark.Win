@@ -18,17 +18,27 @@ public sealed partial class TemplateLayoutPanel
         var sizing = canvas.CanvasSizing;
         var current = CurrentContext();
         var syncing = false;
-        string Ratio() => FormattableString.Invariant($"{sizing.ReferenceWidth}:{sizing.ReferenceHeight}");
-        var width = CreateCanvasSizingField("宽度（像素）", sizing.ReferenceWidth.ToString(CultureInfo.InvariantCulture));
-        var height = CreateCanvasSizingField("高度（像素）", sizing.ReferenceHeight.ToString(CultureInfo.InvariantCulture));
+        var collage = canvas.PosterManifest.Kind == WMTemplateKind.Collage;
+        string Ratio() => collage ? WMCollageTemplate.AspectLabel(sizing)
+            : FormattableString.Invariant($"{sizing.ReferenceWidth}:{sizing.ReferenceHeight}");
+        TextBox? width = null, height = null;
         var ratio = CreateCanvasSizingField("画布比例", Ratio(), "例如 3:2");
         var ratioError = new TextBlock { IsVisible = false, FontSize = 10, Foreground = Brush("#BA3346"), TextWrapping = TextWrapping.Wrap };
         ratio.View.Children.Add(ratioError);
-        var dimensions = new Grid { ColumnDefinitions = new("*,*"), ColumnSpacing = 8, UseLayoutRounding = false };
-        dimensions.Children.Add(width.View);
-        Grid.SetColumn(height.View, 1);
-        dimensions.Children.Add(height.View);
-        AddField(dimensions, "尺寸");
+        if (!collage)
+        {
+            var widthField = CreateCanvasSizingField("宽度（像素）", sizing.ReferenceWidth.ToString(CultureInfo.InvariantCulture));
+            var heightField = CreateCanvasSizingField("高度（像素）", sizing.ReferenceHeight.ToString(CultureInfo.InvariantCulture));
+            width = widthField.Input;
+            height = heightField.Input;
+            var dimensions = new Grid { ColumnDefinitions = new("*,*"), ColumnSpacing = 8, UseLayoutRounding = false };
+            dimensions.Children.Add(widthField.View);
+            Grid.SetColumn(heightField.View, 1);
+            dimensions.Children.Add(heightField.View);
+            AddField(dimensions, "尺寸");
+            BindDimension(width, "修改画布宽度", () => sizing.ReferenceWidth, value => sizing.ReferenceWidth = value);
+            BindDimension(height, "修改画布高度", () => sizing.ReferenceHeight, value => sizing.ReferenceHeight = value);
+        }
         AddField(ratio.View, "画布比例");
         inputErrors.Add(ratioError);
 
@@ -38,8 +48,6 @@ public sealed partial class TemplateLayoutPanel
             ratioError.IsVisible = false;
         }
 
-        BindDimension(width.Input, "修改画布宽度", () => sizing.ReferenceWidth, value => sizing.ReferenceWidth = value);
-        BindDimension(height.Input, "修改画布高度", () => sizing.ReferenceHeight, value => sizing.ReferenceHeight = value);
         inputCommits.Add(CommitRatio);
         ratio.Input.LostFocus += (_, _) => CommitRatio();
         ratio.Input.AddHandler(InputElement.KeyDownEvent, (_, args) =>
@@ -127,14 +135,15 @@ public sealed partial class TemplateLayoutPanel
             }
             Write("修改画布比例", () =>
             {
-                sizing.SetRatio(parsed.Width, parsed.Height);
+                if (collage) WMCollageTemplate.SetAspect(sizing, parsed);
+                else sizing.SetRatio(parsed.Width, parsed.Height);
                 WMPosterTemplateMigration.SynchronizeCompatibilityProperties(canvas);
             }, WMTemplateChangeKind.Canvas);
             syncing = true;
             try
             {
-                width.Input.Text = sizing.ReferenceWidth.ToString(CultureInfo.InvariantCulture);
-                height.Input.Text = sizing.ReferenceHeight.ToString(CultureInfo.InvariantCulture);
+                if (width is not null) width.Text = sizing.ReferenceWidth.ToString(CultureInfo.InvariantCulture);
+                if (height is not null) height.Text = sizing.ReferenceHeight.ToString(CultureInfo.InvariantCulture);
                 PresentRatio();
             }
             finally { syncing = false; }

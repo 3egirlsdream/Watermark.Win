@@ -15,10 +15,20 @@ public sealed partial class TemplateInspector
 {
     private void BuildContainer(WMContainer container)
     {
+        if (WMCollageTemplate.IsFrame(editor.Draft, container))
+        {
+            Section("图片占位框");
+            if (!CanvasImageActions) Resource("照片", container.Path, value => WMCollageTemplate.Assign(editor.Draft, container, value),
+                () => WMCollageTemplate.Assign(editor.Draft, container, null));
+            var slot = WMPosterAssetSlots.Find(editor.Draft, container)!;
+            Options("图片适配", slot.Fit, new[] { (WMPosterAssetFit.Cover, "裁切填满"), (WMPosterAssetFit.Contain, "全部显示") },
+                value => slot.Fit = value, WMTemplateChangeKind.Paint | WMTemplateChangeKind.Resource);
+            return;
+        }
         Section("容器");
         if (!MobileStyle)
         {
-            Resource("背景图片", container.Path, value => { container.Path = value; container.ContainerProperties.Show = true; }, () => container.Path = "");
+            if (!CanvasImageActions) Resource("背景图片", container.Path, value => { container.Path = value; container.ContainerProperties.Show = true; }, () => container.Path = "");
             BuildAssetSlot(container);
             ColorField("背景颜色", container.BackgroundColor, value => container.BackgroundColor = value);
         }
@@ -40,7 +50,7 @@ public sealed partial class TemplateInspector
     {
         Section("容器效果");
         InspectorSwitchGrid? cards = null;
-        if (Show(WMTemplateMobileInspectorSection.ContainerImage))
+        if ((!CanvasImageActions || !string.IsNullOrEmpty(container.Path)) && Show(WMTemplateMobileInspectorSection.ContainerImage))
         {
             cards = Switches("容器图片操作");
             Toggle("显示图片", container.ContainerProperties.Show, value => container.ContainerProperties.Show = value, cards: cards);
@@ -86,12 +96,12 @@ public sealed partial class TemplateInspector
         if (!MobileStyle || sectionFilter is null) Resource("图片素材", logo.Path, value => { logo.Path = value; logo.AutoSetLogo = false; }, () => logo.Path = "");
         var cards = Switches("图片操作");
         if (MobileStyle) BuildAssetSlot(logo, cards);
-        else Toggle("可替换图片槽", WMPosterAssetSlots.Find(editor.Draft, logo) is not null,
+        else if (editor.Draft.PosterManifest.Kind is null && (!WatermarkToolsOnly || WMPosterAssetSlots.Find(editor.Draft, logo) is not null)) Toggle("可替换图片槽", WMPosterAssetSlots.Find(editor.Draft, logo) is not null,
             value => WMPosterAssetSlots.SetReplaceable(editor.Draft, logo, value), WMTemplateChangeKind.Resource | LayoutPaint,
             cards: cards, caption: "允许作为可替换图片槽");
         Toggle("白色转透明", logo.White2Transparent, value => logo.White2Transparent = value, WMTemplateChangeKind.Resource | LayoutPaint, cards: cards);
         Toggle("自动识别品牌 Logo", logo.AutoSetLogo, value => logo.AutoSetLogo = value, WMTemplateChangeKind.Resource | LayoutPaint, cards: cards);
-        if (!MobileStyle && WMPosterAssetSlots.Find(editor.Draft, logo) is { } logoSlot) BuildDesktopAssetSlot(logo, logoSlot);
+        if (!MobileStyle && editor.Draft.PosterManifest.Kind is null && WMPosterAssetSlots.Find(editor.Draft, logo) is { } logoSlot) BuildDesktopAssetSlot(logo, logoSlot);
         // Interaction preferences are not template mutations and do not add undo entries.
         Toggle("角点调整保持图片比例", editor.IsLogoAspectRatioLocked(logo.ID),
             value => editor.SetLogoAspectRatioLocked(logo.ID, value), WMTemplateChangeKind.Selection);
@@ -258,6 +268,7 @@ public sealed partial class TemplateInspector
 
     private void BuildAssetSlot(IWMControl node, InspectorSwitchGrid? cards = null)
     {
+        if (!MobileStyle && (editor.Draft.PosterManifest.Kind is not null || WatermarkToolsOnly && WMPosterAssetSlots.Find(editor.Draft, node) is null)) return;
         var slot = WMPosterAssetSlots.Find(editor.Draft, node);
         Toggle("可替换图片槽", slot is not null, value => WMPosterAssetSlots.SetReplaceable(editor.Draft, node, value), WMTemplateChangeKind.Resource | LayoutPaint, cards: cards, caption: "允许作为可替换图片槽");
         if (slot is null) return;

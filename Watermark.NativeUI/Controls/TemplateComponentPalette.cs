@@ -18,6 +18,9 @@ public sealed class TemplateComponentPalette : Grid
     private readonly Button trigger;
     private readonly Border panel;
     private readonly UniformGrid tiles;
+    private readonly ComponentButton photoFrame;
+    private readonly TextBlock componentHeading = new() { Text = "水印组件", FontSize = 13, FontWeight = FontWeight.SemiBold, Foreground = StudioTheme.InkPrimary };
+
     private readonly ScrollViewer? layoutScroll;
     private readonly DispatcherTimer dismissTimer = new() { Interval = TimeSpan.FromMilliseconds(180) };
     private bool pinned;
@@ -68,13 +71,14 @@ public sealed class TemplateComponentPalette : Grid
 
         tiles = new UniformGrid { Columns = 4, ColumnSpacing = 5, RowSpacing = 5 };
         foreach (var component in TemplateComponentDrag.Components)
-            tiles.Children.Add(new ComponentButton(this, component));
+            if (component != TemplateComponentDrag.PhotoFrame) tiles.Children.Add(new ComponentButton(this, component));
+        photoFrame = new ComponentButton(this, TemplateComponentDrag.PhotoFrame);
         var tools = new StackPanel
         {
             Spacing = 7, Margin = new Thickness(10, 9, 10, 10),
             Children =
             {
-                new TextBlock { Text = "组件", FontSize = 13, FontWeight = FontWeight.SemiBold, Foreground = StudioTheme.InkPrimary },
+                componentHeading,
                 tiles
             }
         };
@@ -135,6 +139,15 @@ public sealed class TemplateComponentPalette : Grid
         LostFocus += (_, _) => ScheduleDismiss();
     }
 
+    public void ShowCollageComponents(bool collage)
+    {
+        if (tiles.Children.Contains(photoFrame) == collage) return;
+        if (collage) tiles.Children.Add(photoFrame);
+        else tiles.Children.Remove(photoFrame);
+        componentHeading.Text = collage ? "组件" : "水印组件";
+        InvalidateMeasure();
+    }
+
     public bool TryClose()
     {
         if (!IsExpanded || IsBusyInteracting) return false;
@@ -162,7 +175,9 @@ public sealed class TemplateComponentPalette : Grid
         var hasLayout = layoutScroll is not null;
         panel.Width = Math.Min(hasLayout ? 610 : 276, availableSize.Width);
         panel.Height = hasLayout ? Math.Min(510, availablePanelHeight * .72) : Math.Min(315, availablePanelHeight);
-        tiles.Columns = hasLayout && panel.Width < 450 ? 2 : 4;
+        tiles.Columns = hasLayout && panel.Width < 450 ? 2
+            : hasLayout && panel.Width < 570 && tiles.Children.Count == 5 ? 3
+            : tiles.Children.Count;
         return base.MeasureOverride(availableSize);
     }
 
@@ -231,7 +246,7 @@ public sealed class TemplateComponentPalette : Grid
                 Children =
                 {
                     new PhosphorIcon(component.Icon) { Width = 17, Height = 17, HorizontalAlignment = HorizontalAlignment.Center },
-                    new TextBlock { Text = component.Name, FontSize = 11, TextAlignment = TextAlignment.Center }
+                    new TextBlock { Text = component.Name, FontSize = component == TemplateComponentDrag.PhotoFrame ? 10 : 11, TextAlignment = TextAlignment.Center }
                 }
             };
             Height = 45; MinWidth = 0; MinHeight = 0; Padding = default;

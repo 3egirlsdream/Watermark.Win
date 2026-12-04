@@ -139,6 +139,7 @@ python3 .agents/skills/watermark-template-v2/scripts/validate_template_v2.py /ab
 - 所有根节点必须是 Absolute；Flow 节点必须是 Static。
 - 海报行为只由 `CanvasSizing`、可选主图和有序素材槽三个独立维度决定，不得重新引入互斥的 Normal/Split 执行入口。
 - `FollowPrimary` 必须有主图槽和默认主图；`Fixed` 必须有正数参考尺寸，但可以没有任何图片。
+- 桌面拼图用 `PosterManifest.Kind=Collage` 标记，根容器对应的照片槽设 `IsCollageFrame=true`，全部位于装饰层下方。保存裁切位置、完整显示或裁切模式。用当前照片合成上传封面，模板包只保存空框配置与固定装饰资源。
 - 主图槽必须是照片槽并排在照片槽首位；普通照片槽按数组顺序自动填充，图形槽不得被照片批量选择覆盖。
 - 空槽只跳过图片层，保留容器背景色、布局、裁切和子节点；固定资源不声明槽位。
 - Flow 节点 Transform 必须保持默认值；缩放、旋转和平移只用于 Absolute。

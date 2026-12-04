@@ -67,7 +67,7 @@ public sealed class NativeTemplateLibraryPageTests
             var search = page.GetVisualDescendants().OfType<TextBox>().Single(); search.Text = "  海报 2  "; await Task.Delay(20); window.UpdateLayout();
             foreach (var prefix in new[] { "编辑模板", "上传模板", "删除模板" }) Click(Button(page, prefix + " 海报 2"));
             Assert.Equal(new[] { "edit", "upload", "delete" }, seen.Select(entry => entry.Item1)); Assert.All(seen, entry => Assert.Same(items[2], entry.Item2));
-            foreach (var label in new[] { "刷新", "新建模板", "撤销删除" }) Click(Button(page, label)); Assert.Equal(new[] { "refresh", "create", "undo" }, commands);
+            foreach (var label in new[] { "刷新", "新建水印模板", "撤销删除" }) Click(Button(page, label)); Assert.Equal(new[] { "refresh", "create", "undo" }, commands);
             search.Text = "不存在"; await Task.Delay(20); window.UpdateLayout();
             Assert.Contains(page.GetVisualDescendants().OfType<TextBlock>(), text => text.IsEffectivelyVisible && text.Text == "没有匹配的模板");
             Assert.Contains(page.GetVisualDescendants().OfType<TextBlock>(), text => text.IsEffectivelyVisible && text.Text == "创建模板后，可在工作台中直接应用到照片。");
@@ -106,7 +106,7 @@ public sealed class NativeTemplateLibraryPageTests
             var point = RectIn(preview, window).Center;
             window.MouseDown(point, MouseButton.Left); window.MouseUp(point, MouseButton.Left);
             Assert.False(applied);
-            Assert.True(Button(page, "新建模板").Focus());
+            Assert.True(Button(page, "新建水印模板").Focus());
             window.KeyPressQwerty(PhysicalKey.Tab, RawInputModifiers.None); window.KeyReleaseQwerty(PhysicalKey.Tab, RawInputModifiers.None);
             Assert.True(Button(page, "上传模板 海报 0").IsFocused);
         }
@@ -175,7 +175,7 @@ public sealed class NativeTemplateLibraryPageTests
         try
         {
             window.UpdateLayout();
-            foreach (var name in new[] { "新建模板", "上传模板 海报 0", "编辑模板 海报 0", "删除模板 海报 0" })
+            foreach (var name in new[] { "新建水印模板", "上传模板 海报 0", "编辑模板 海报 0", "删除模板 海报 0" })
             {
                 var button = Button(page, name);
                 window.MouseMove(RectIn(button, window).Center);

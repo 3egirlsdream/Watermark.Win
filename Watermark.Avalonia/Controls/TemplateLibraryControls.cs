@@ -37,6 +37,8 @@ public sealed partial class TemplateLibraryControls : UserControl
     private bool mutationBusy;
     private readonly List<Button> headingMutations = [];
     private readonly Dictionary<(string Id, string Path), PageCard> pageCards = [];
+    public WMTemplateKind Category { get; private set; } = WMTemplateKind.Watermark;
+    public event Action<WMTemplateList>? PickCollagePhotosRequested;
     public event Action? CreateRequested;
     public event Action? RefreshRequested;
     public event Action? OpenLibraryRequested;
@@ -91,14 +93,39 @@ public sealed partial class TemplateLibraryControls : UserControl
         searchContent.Children.Add(Icon("magnifying-glass", 15, "#64748B"));
         Grid.SetColumn(search, 1); searchContent.Children.Add(search);
         pageSearch = new Border { Child = searchContent, MinWidth = 220, MaxWidth = 320, HorizontalAlignment = HorizontalAlignment.Left, Padding = new Thickness(10, 0), Background = StudioTheme.PanelSurface, BorderBrush = StudioTheme.BorderStrong, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8) };
-        var hint = new NativeCssTextBlock { Text = "编辑后自动同步到工作台预设栏", FontSize = 11, Foreground = StudioTheme.InkMuted, LineHeight = 16, VerticalAlignment = VerticalAlignment.Center };
-        var leftBar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, VerticalAlignment = VerticalAlignment.Center, Children = { pageSearch, hint } };
+        var createWatermark = CreateButton("新建水印模板");
+        var createCollage = CreateButton("新建拼图模板");
+        createCollage.IsVisible = false;
+        Button watermark = null!, collage = null!;
+        watermark = PageCommand("image", "水印模板", () => SelectCategory(WMTemplateKind.Watermark), true);
+        collage = PageCommand("squares-four", "拼图模板", () => SelectCategory(WMTemplateKind.Collage), true);
+        var leftBar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center, Children = { watermark, collage, pageSearch } };
+        void SelectCategory(WMTemplateKind kind)
+        {
+            Category = kind;
+            createWatermark.IsVisible = kind == WMTemplateKind.Watermark;
+            createCollage.IsVisible = kind == WMTemplateKind.Collage;
+            watermark.Background = kind == WMTemplateKind.Watermark ? StudioTheme.SubtleSurface : Brushes.White;
+            collage.Background = kind == WMTemplateKind.Collage ? StudioTheme.SubtleSurface : Brushes.White;
+            Rebuild();
+        }
+        watermark.Background = StudioTheme.SubtleSurface;
         pageActions = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,Auto"), ColumnSpacing = 8, VerticalAlignment = VerticalAlignment.Center };
         var refresh = PageCommand("arrows-clockwise", "刷新", () => RefreshRequested?.Invoke(), true);
         AddHeadingMutation(refresh);
-        var create = PageCommand("plus", "新建模板", () => CreateRequested?.Invoke(), true);
-        create.Background = StudioTheme.Accent; create.BorderBrush = StudioTheme.Accent; create.Foreground = Brushes.White;
-        pageActions.Children.Add(refresh); Grid.SetColumn(create, 1); pageActions.Children.Add(create);
+        pageActions.Children.Add(refresh);
+        pageActions.Children.Add(createWatermark);
+        pageActions.Children.Add(createCollage);
+
+        Button CreateButton(string title)
+        {
+            var button = PageCommand("plus", title, () => CreateRequested?.Invoke(), true);
+            button.Background = StudioTheme.Accent;
+            button.BorderBrush = StudioTheme.Accent;
+            button.Foreground = Brushes.White;
+            Grid.SetColumn(button, 1);
+            return button;
+        }
         Grid.SetColumn(undo, 2); pageActions.Children.Add(undo);
         pageHeading = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), RowDefinitions = new RowDefinitions("Auto"), ColumnSpacing = 16 };
         pageHeading.Children.Add(leftBar); Grid.SetColumn(pageActions, 1); pageHeading.Children.Add(pageActions);
@@ -109,7 +136,7 @@ public sealed partial class TemplateLibraryControls : UserControl
         string? selectedConfigPath = null, Func<string, NativePreviewBitmapCache.Lease?>? thumbnailProvider = null,
         Action<string>? previewRequested = null)
     {
-        templates = items;
+        templates = sidebar ? items.Where(item => item.Canvas.PosterManifest.Kind != WMTemplateKind.Collage).ToArray() : items;
         image = imageProvider;
         acquireThumbnail = thumbnailProvider;
         requestPreview = previewRequested;
@@ -141,7 +168,8 @@ public sealed partial class TemplateLibraryControls : UserControl
     private void Rebuild()
     {
         var keyword = search.Text?.Trim();
-        filteredTemplates = templates.Where(item => string.IsNullOrEmpty(keyword) || (item.Canvas.Name ?? "").Contains(keyword, StringComparison.OrdinalIgnoreCase))
+        filteredTemplates = templates.Where(item => (item.Canvas.PosterManifest.Kind ?? WMTemplateKind.Watermark) == Category)
+            .Where(item => string.IsNullOrEmpty(keyword) || (item.Canvas.Name ?? "").Contains(keyword, StringComparison.OrdinalIgnoreCase))
             .ToArray();
         empty.IsVisible = emptyState.IsVisible = filteredTemplates.Length == 0;
         empty.Text = string.IsNullOrEmpty(keyword) ? "还没有本地模板" : "没有匹配的模板";
@@ -266,6 +294,14 @@ public sealed partial class TemplateLibraryControls : UserControl
                 && ReferenceEquals(card, current.Root) && current.Item is { } item)
                 action?.Invoke(item);
         }
+        if (Category == WMTemplateKind.Collage)
+        {
+            var choices = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4,
+                VerticalAlignment = VerticalAlignment.Bottom, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(4) };
+            choices.Children.Add(PageCommand("images", "选图使用", () => Dispatch(PickCollagePhotosRequested), true));
+            choices.Children.Add(PageCommand("squares-four", "直接进入", () => Dispatch(ApplyRequested), true));
+            preview.Children.Add(choices);
+        }
         var actions = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,34") };
         var upload = PageCommand("cloud-arrow-up", "上传", () => Dispatch(UploadRequested, mutation: true)); upload.Foreground = Brush("#477088");
         var edit = PageCommand("pencil", "编辑", () => Dispatch(EditRequested)); edit.Background = Brush("#EDF4FD"); edit.Foreground = Brush("#1769D2");
@@ -287,7 +323,7 @@ public sealed partial class TemplateLibraryControls : UserControl
         {
             card.Name.Text = item.Canvas.Name;
             ToolTip.SetTip(card.Name, item.Canvas.Name);
-            card.Kind.Text = item.Canvas.CanvasSizing.Mode == WMCanvasSizingMode.FollowPrimary ? "跟随主图" : "固定画布";
+            card.Kind.Text = item.Canvas.PosterManifest.Kind == WMTemplateKind.Collage ? "拼图模板" : item.Canvas.CanvasSizing.Mode == WMCanvasSizingMode.FollowPrimary ? "跟随主图" : "固定画布";
             var slots = WMPosterAssetSlots.OrderedPhotoSlots(item.Canvas).Count;
             card.Description.Text = slots == 0 ? "纯文字 / 图形海报" : $"{slots} 个照片素材槽";
             AutomationProperties.SetName(card.Upload, "上传模板 " + item.Canvas.Name);

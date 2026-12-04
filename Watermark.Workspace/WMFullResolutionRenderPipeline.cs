@@ -68,8 +68,8 @@ public sealed class WMFastJpegExportService
             TryDelete(cachePath);
 
             var estimatedSize = GetTargetSize(
-                request.Plan.BaseArtifact.Width,
-                request.Plan.BaseArtifact.Height,
+                request.Plan.CollageSource?.CanvasSizing.ReferenceWidth ?? request.Plan.BaseArtifact.Width,
+                request.Plan.CollageSource?.CanvasSizing.ReferenceHeight ?? request.Plan.BaseArtifact.Height,
                 request.Resolution);
             var estimatedMemory = Math.Max(
                 64L * 1024 * 1024,
@@ -110,43 +110,17 @@ public sealed class WMFastJpegExportService
         ParallelOptions parallelOptions,
         CancellationToken cancellationToken)
     {
-        progress?.Report(new WMOperationProgress(0, 1, "正在解码 JPEG 快速导出源图…",
-            WMOperationStage.Decoding, ItemPercentage: 5));
-        using var codec = WMImageBitmap.OpenCodec(request.Plan.BaseArtifact.FilePath)
-            ?? throw new InvalidOperationException("无法读取导出源图。");
-        SKBitmap decoded;
-        using (metrics.Measure(WMWorkspaceMetricStage.Decode))
-            decoded = SKBitmap.Decode(codec)
-                ?? throw new InvalidOperationException("无法解码导出源图。");
-        using var decodedOwner = decoded;
-        var oriented = WatermarkHelper.AutoOrient(codec, decoded);
-        using var orientedOwner = ReferenceEquals(oriented, decoded) ? null : oriented;
-        using var srgb = WMImageBitmap.NormalizeToSrgb(oriented);
-        var firstCrop = request.Plan.Steps.FirstOrDefault()?.Operation.Kind == WMImageOperationKind.Crop
-            ? request.Plan.Steps[0].Operation
-            : null;
         SKBitmap current;
         var firstReplayIndex = 0;
-        if (firstCrop is not null)
+        if (request.Plan.CollageSource is { } collage)
         {
-            using var replay = metrics.Measure(WMWorkspaceMetricStage.Replay);
-            var cropSettings = (WMCropSettings)WMFullResolutionRenderPipeline.DeserializeSettings(firstCrop);
-            var nativePlan = WMCropPlanner.CreatePlan(cropSettings, srgb.Width, srgb.Height);
-            var cropTarget = GetTargetSize(nativePlan.OutputWidth, nativePlan.OutputHeight, request.Resolution);
-            using (metrics.Measure(WMWorkspaceMetricStage.Crop))
-                current = WMCropProcessor.Apply(srgb, cropSettings, Math.Max(cropTarget.Width, cropTarget.Height));
-            firstReplayIndex = 1;
+            // Fixed collages read their bound originals. The renderer requires a primary surface
+            // only for its uniform interface. No generated preview is decoded or resampled.
+            using var empty = new SKBitmap(1, 1);
+            using (metrics.Measure(WMWorkspaceMetricStage.Replay))
+                current = templateRenderer.RenderBitmap(collage, empty, cancellationToken);
         }
-        else
-        {
-            var target = GetTargetSize(srgb.Width, srgb.Height, request.Resolution);
-            if (target.Width != srgb.Width || target.Height != srgb.Height)
-            {
-                using (metrics.Measure(WMWorkspaceMetricStage.Scale))
-                    current = ResizeIfNeeded(srgb, target.Width, target.Height);
-            }
-            else current = ResizeIfNeeded(srgb, target.Width, target.Height);
-        }
+        else current = DecodeExportSource(request, progress, out firstReplayIndex);
         try
         {
             for (var index = firstReplayIndex; index < request.Plan.Steps.Count; index++)
@@ -242,6 +216,45 @@ public sealed class WMFastJpegExportService
         return source.Resize(new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul, SKColorSpace.CreateSrgb()),
                    SKFilterQuality.Medium)
                ?? throw new InvalidOperationException("无法缩放 JPEG 快速导出图像。");
+    }
+
+    private SKBitmap DecodeExportSource(WMFullResolutionRenderRequest request,
+        IProgress<WMOperationProgress>? progress, out int firstReplayIndex)
+    {
+        progress?.Report(new WMOperationProgress(0, 1, "正在解码 JPEG 快速导出源图…",
+            WMOperationStage.Decoding, ItemPercentage: 5));
+        using var codec = WMImageBitmap.OpenCodec(request.Plan.BaseArtifact.FilePath)
+            ?? throw new InvalidOperationException("无法读取导出源图。");
+        SKBitmap decoded;
+        using (metrics.Measure(WMWorkspaceMetricStage.Decode))
+            decoded = SKBitmap.Decode(codec)
+                ?? throw new InvalidOperationException("无法解码导出源图。");
+        using var decodedOwner = decoded;
+        var oriented = WatermarkHelper.AutoOrient(codec, decoded);
+        using var orientedOwner = ReferenceEquals(oriented, decoded) ? null : oriented;
+        using var srgb = WMImageBitmap.NormalizeToSrgb(oriented);
+        var firstCrop = request.Plan.Steps.FirstOrDefault()?.Operation.Kind == WMImageOperationKind.Crop
+            ? request.Plan.Steps[0].Operation
+            : null;
+        SKBitmap current;
+        firstReplayIndex = 0;
+        if (firstCrop is not null)
+        {
+            using var replay = metrics.Measure(WMWorkspaceMetricStage.Replay);
+            var cropSettings = (WMCropSettings)WMFullResolutionRenderPipeline.DeserializeSettings(firstCrop);
+            var nativePlan = WMCropPlanner.CreatePlan(cropSettings, srgb.Width, srgb.Height);
+            var cropTarget = GetTargetSize(nativePlan.OutputWidth, nativePlan.OutputHeight, request.Resolution);
+            using (metrics.Measure(WMWorkspaceMetricStage.Crop))
+                current = WMCropProcessor.Apply(srgb, cropSettings, Math.Max(cropTarget.Width, cropTarget.Height));
+            firstReplayIndex = 1;
+        }
+        else
+        {
+            var target = GetTargetSize(srgb.Width, srgb.Height, request.Resolution);
+            using var measure = target.Width != srgb.Width || target.Height != srgb.Height ? metrics.Measure(WMWorkspaceMetricStage.Scale) : null;
+            current = ResizeIfNeeded(srgb, target.Width, target.Height);
+        }
+        return current;
     }
 
     private static string CreateCacheKey(WMFullResolutionRenderRequest request)
@@ -472,11 +485,18 @@ public sealed class WMFullResolutionRenderPipeline
         IProgress<WMOperationProgress>? progress, CancellationToken cancellationToken)
     {
         var committedPath = request.Plan.CurrentArtifact.HighPrecision?.FilePath;
-        var useCommittedVersion = request.Plan.HasCommittedHighPrecision
+        var useCommittedVersion = request.Plan.CollageSource is null && request.Plan.HasCommittedHighPrecision
                                   && !string.IsNullOrWhiteSpace(committedPath)
                                   && File.Exists(committedPath);
         var basePath = useCommittedVersion ? committedPath : request.Plan.BaseArtifact.HighPrecision?.FilePath;
-        if (string.IsNullOrWhiteSpace(basePath) || !File.Exists(basePath))
+        if (request.Plan.CollageSource is { } collage)
+        {
+            var output = Path.Combine(renderDirectory, "collage.wm16");
+            using (metrics.Measure(WMWorkspaceMetricStage.Replay))
+                basePath = (await scheduler.RunAsync(_ => highPrecisionTemplateRenderer.Render(null, output, collage, cancellationToken),
+                    request.Execution, (long)collage.CanvasSizing.ReferenceWidth * collage.CanvasSizing.ReferenceHeight * 24, cancellationToken)).FilePath;
+        }
+        else if (string.IsNullOrWhiteSpace(basePath) || !File.Exists(basePath))
         {
             basePath = Path.Combine(renderDirectory, "base.wm16");
             progress?.Report(new WMOperationProgress(0, request.Plan.Steps.Count + 1,

@@ -66,8 +66,13 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
     public DesktopTemplateDesigner(WMCanvas? document = null, string? configPath = null, string? defaultTemplatesRoot = null,
         Func<WMCanvas, Task>? applyInstance = null, IWMResourceLibraryService? resources = null, NativeTemplateInstancePresenter? instancePreview = null,
         Func<WMCanvas, string, Task>? saveTemplate = null, IWMPosterAssetLibrary? posterAssets = null,
-        Func<string, Stream?>? openAssetPreview = null, WMNativeTemplateLibraryHost? templateLibrary = null, IWMTemplateRenderer? exportRenderer = null)
+        Func<string, Stream?>? openAssetPreview = null, WMNativeTemplateLibraryHost? templateLibrary = null, IWMTemplateRenderer? exportRenderer = null,
+        Func<string, bool, IWMPhotoPicker>? collagePhotoPicker = null)
     {
+        collagePhotos = new CollagePhotoPicker(() => editor, () => !disposing && !closing && !saving && !pickingResource
+            && assetEditor is null && !canvas.IsInteracting,
+            collagePhotoPicker ?? ((title, multiple) => NativePhotoPicker.ForWindow(HostWindow, title, multiple)),
+            busy => { pickingResource = busy; RefreshToolbar(); }, ShowToast);
         this.exportRenderer = exportRenderer ?? new WMTemplateRenderer(new WatermarkHelper());
         this.instancePreview = instancePreview;
         applyInstance ??= instancePreview is null ? null : draft => instancePreview.CommitDirectAsync(draft);
@@ -130,6 +135,7 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
         layers.ConfirmDeleteAsync = (name, descendants) => ConfirmLayerDeleteAsync(name, descendants, fromInspector: false);
         layers.Failed += message => ShowToast(message, true);
         layers.BusyChanged += OnLayerBusyChanged;
+        layers.PickCollagePhotosRequested = collagePhotos.PickAsync;
         work.Children.Add(layers);
         var leftSplitter = CreateStudioSplitter();
         work.Children.Add(At(leftSplitter, 0, 1));
@@ -160,6 +166,7 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
         {
             if (WMControlTree.Find(editor.Draft, id) is { IsLocked: false } node) OpenAssetEditor(node);
         };
+        canvas.PickCollagePhotoRequested += id => _ = collagePhotos.PickAsync(id);
         canvas.CanvasContextRequested += ShowCanvasContextMenu;
         inspector.GetFrame = () => canvas.CurrentFrame;
         inspector.PickResourceAsync = async kind =>
@@ -218,10 +225,10 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
 
     private WMContainer? ToolbarInsertContainer(Type type)
     {
-        if (editor.SelectedControlId is not { } selection) return null;
+        if (type == typeof(WMCollageTemplate) || editor.SelectedControlId is not { } selection) return null;
         var container = WMControlTree.Find(editor.Draft, selection) as WMContainer
             ?? WMControlTree.FindParent(editor.Draft, selection);
-        if (container is null || container.IsLocked) return null;
+        if (container is null || WMCollageTemplate.IsFrame(editor.Draft, container) || container.IsLocked) return null;
         return type == typeof(WMContainer) && WMControlTree.FindParent(editor.Draft, container.ID) is not null
             ? null : container;
     }
@@ -251,9 +258,11 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
         {
             if (node is WMText && !node.IsLocked)
                 menu.Items.Add(MenuCommand("pencil", "编辑文字内容 / EXIF", () => EditTextContentAsync(node.ID)));
-            if (node is WMLogo or WMContainer && !node.IsLocked)
+            if (WMCollageTemplate.IsFrame(editor.Draft, node) && !node.IsLocked)
+                menu.Items.Add(MenuCommand("image-square", "选择照片", () => collagePhotos.PickAsync(node.ID)));
+            else if (node is WMLogo or WMContainer && !node.IsLocked)
                 menu.Items.Add(MenuCommand("image", "替换素材图片", () => { OpenAssetEditor(node); return Task.CompletedTask; }));
-            if (node is WMContainer { IsLocked: false })
+            if (node is WMContainer { IsLocked: false } && !WMCollageTemplate.IsFrame(editor.Draft, node))
                 AddLayerMenuItems(menu, node.ID);
             if (!node.IsLocked && node.Style.Position == WMPosition.Absolute)
             {
@@ -271,16 +280,19 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
                     Edit("垂直居中", () => TemplateLayoutPanel.AlignToParent(node, vertical: global::Avalonia.Layout.VerticalAlignment.Center, bounds: bounds));
                     return Task.CompletedTask;
                 }));
-                menu.Items.Add(MenuCommand("arrow-up", "置于顶层 (Z+1)", () =>
+                if (!WMCollageTemplate.IsFrame(editor.Draft, node))
                 {
-                    Edit("上移层级", () => node.Style.ZIndex = Math.Min(20, node.Style.ZIndex + 1));
-                    return Task.CompletedTask;
-                }));
-                menu.Items.Add(MenuCommand("arrow-down", "置于底层 (Z-1)", () =>
-                {
-                    Edit("下移层级", () => node.Style.ZIndex = Math.Max(-20, node.Style.ZIndex - 1));
-                    return Task.CompletedTask;
-                }));
+                    menu.Items.Add(MenuCommand("arrow-up", "置于顶层 (Z+1)", () =>
+                    {
+                        Edit("上移层级", () => node.Style.ZIndex = Math.Min(20, node.Style.ZIndex + 1));
+                        return Task.CompletedTask;
+                    }));
+                    menu.Items.Add(MenuCommand("arrow-down", "置于底层 (Z-1)", () =>
+                    {
+                        Edit("下移层级", () => node.Style.ZIndex = Math.Max(-20, node.Style.ZIndex - 1));
+                        return Task.CompletedTask;
+                    }));
+                }
             }
             menu.Items.Add(new Separator());
             menu.Items.Add(MenuCommand("copy", "复制图层 (Ctrl+D)", () => { layers.Duplicate(node.ID); return Task.CompletedTask; }));
@@ -378,6 +390,7 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
             try { await designHost.WaitForIdleAsync(); } catch { }
             designHost.Dispose();
             if (instanceDisposal is not null) await instanceDisposal;
+            collagePhotos.ReleaseFiles();
             canvas.Dispose(); toast.Dispose(); closeApproved = true; IsVisible = false;
             closedCompletion.TrySetResult(); Closed?.Invoke();
         }
@@ -418,17 +431,20 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
     {
         if (editor is null) return;
         var sizing = editor.Draft.CanvasSizing;
-        var modeText = sizing.Mode == WMCanvasSizingMode.FollowPrimary
+        var collage = editor.Draft.PosterManifest.Kind == WMTemplateKind.Collage;
+        var modeText = collage ? WMCollageTemplate.AspectLabel(sizing) : sizing.Mode == WMCanvasSizingMode.FollowPrimary
             ? "跟随主图"
             : $"固定 {sizing.ReferenceWidth}×{sizing.ReferenceHeight}";
         var layerCount = WMControlTree.Flatten(editor.Draft).Count;
+        statusHints.Text = collage ? "拖动右上角移动组件 · 拖动照片调整取景 · 滚轮或双指缩放照片"
+            : "拖动图层编辑 · 拖动空白处平移 · 滚轮缩放 · 双击文字编辑 · Alt临时关闭吸附";
         statusCanvasInfo.Text = $"{modeText}  ·  {layerCount} 图层  ·  缩放 {Math.Round(canvas.Zoom * 100):0}%";
         if (editor.SelectedControlId is { } selectedId && WMControlTree.Find(editor.Draft, selectedId) is { } selected)
         {
             var posKind = selected.Style.Position == WMPosition.Absolute ? "自由" : "流式";
             var lockText = selected.IsLocked ? " · 已锁定" : "";
             var bounds = canvas.CurrentFrame?.Layers.FirstOrDefault(l => l.NodeId == selectedId)?.Bounds;
-            var geom = bounds is not null ? $"  ({bounds.Width:0}×{bounds.Height:0}px)" : "";
+            var geom = !collage && bounds is not null ? $"  ({bounds.Width:0}×{bounds.Height:0}px)" : "";
             statusSelectionInfo.Text = $"已选：{TemplateLayerCommands.DisplayName(selected)} [{posKind}{lockText}]{geom}";
         }
         else
@@ -460,18 +476,26 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
 
     private static WMCanvas NewCanvas() => new()
     {
-        Name = "未命名模板", LayoutSchemaVersion = WMLayoutMigration.CurrentSchemaVersion,
+        Name = "未命名模板", PosterManifest = new WMPosterTemplateManifest { Kind = WMTemplateKind.Watermark }, LayoutSchemaVersion = WMLayoutMigration.CurrentSchemaVersion,
         CanvasSizing = new WMCanvasSizing { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = 1600, ReferenceHeight = 1200 },
         ImageProperties = new WMImage { Show = false }, BackgroundColor = "#FFFFFFFF"
     };
 
-    private void LoadDocument(WMCanvas document) =>
-        SetEditor(WMTemplateEditorState.Create(document, trackDefaultPrimary: applyInstance is null));
+    private readonly CollagePhotoPicker collagePhotos;
+
+    private void LoadDocument(WMCanvas document)
+    {
+        var loaded = WMTemplateEditorState.Create(document, trackDefaultPrimary: applyInstance is null);
+        collagePhotos.StageLegacyPhotos(loaded, templateDirectory);
+        SetEditor(loaded);
+    }
 
     private void SetEditor(WMTemplateEditorState loaded)
     {
         if (editor is not null) editor.Changed -= OnEditorChanged;
         editor = loaded;
+        inspector.WatermarkToolsOnly = editor.Draft.PosterManifest.Kind != WMTemplateKind.Collage;
+        layoutOverlay.Margin = editor.Draft.PosterManifest.Kind == WMTemplateKind.Collage ? new Thickness(20, 20, 0, 0) : default;
         designHost.Detach(clearCanvas: false);
         instanceSourceCts?.Cancel();
         instanceSourceCts?.Dispose();
@@ -531,6 +555,8 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
     private void RebuildPanels()
     {
         RefreshToolbar();
+        toolbar.ShowCollageComponent(editor.Draft.PosterManifest.Kind == WMTemplateKind.Collage);
+        layers.ReorderPhotoAssignments = applyInstance is not null && editor.Draft.PosterManifest.Kind == WMTemplateKind.Collage;
         layers.Present(editor);
         inspector.Display(editor);
         layoutOverlay.Display(editor);
@@ -572,7 +598,7 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
     private async Task NewAsync()
     {
         if (!CanSwitchDocument) return;
-        await SwitchDocumentAsync(++documentSwitchVersion, NewCanvas(), null);
+        await SwitchDocumentAsync(++documentSwitchVersion, editor.Draft.PosterManifest.Kind == WMTemplateKind.Collage ? WMCollageTemplate.Create() : NewCanvas(), null);
     }
 
     private async Task OpenAsync()
@@ -602,8 +628,8 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
         if (!IsCurrentDocumentSwitch(request)) return;
         await designHost.WaitForIdleAsync();
         if (!IsCurrentDocumentSwitch(request) || !await ConfirmLeaveAsync() || !IsCurrentDocumentSwitch(request)) return;
-        LoadDocument(document);
         templateDirectory = directory;
+        LoadDocument(document);
     }
 
     private async Task SaveAsync()
@@ -697,6 +723,26 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
     {
         if (assetEditor is not null) return;
         var requestedEditor = editor;
+        if (requestedEditor.Draft.PosterManifest.Kind == WMTemplateKind.Collage)
+        {
+            canvas.CommitKeyboardMove();
+            if (canvas.IsInteracting || !inspector.CommitPendingInputs() || !layoutOverlay.CommitPendingInputs()) return;
+            if (!WMCollageTemplate.Frames(requestedEditor.Draft).Any(frame => !string.IsNullOrEmpty(frame.Path)))
+            { ShowToast("请先为占位框选择照片。"); return; }
+            var root = Directory.CreateTempSubdirectory("Litograph-CollageExport-").FullName;
+            try
+            {
+                await using var host = new WMNativeWorkspaceHost(root, templateRenderer: exportRenderer, watermarkOnly: true);
+                await host.CreateAsync();
+                if (!OwnsExport()) return;
+                var owner = HostWindow;
+                var adapter = new Export.CollageDesktopExportAdapter(host, new NativeExternalActions(() => owner), requestedEditor.Draft);
+                await using var dialog = new DesktopExportDialog(adapter);
+                await dialog.ShowForAsync(owner);
+            }
+            finally { WMTemplateStore.TryDeleteDirectory(root); }
+            return;
+        }
         using var file = await HostWindow.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
         { Title = "导出当前预览", SuggestedFileName = requestedEditor.Draft.Name + (instancePreview is null ? ".jpg" : ".png"), DefaultExtension = instancePreview is null ? "jpg" : "png" });
         if (file is null || !OwnsExport()) return;

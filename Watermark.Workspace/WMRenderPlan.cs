@@ -17,7 +17,8 @@ public sealed record WMRenderPlan(
     string? GraphFingerprint = null)
 {
     public WMImageArtifact ColorInputArtifact => BaseArtifact with { ContentHash = ColorInputFingerprint ?? BaseArtifact.ContentHash };
-    public bool RequiresReplay => Steps.Count > 0;
+    public WMCanvas? CollageSource { get; init; }
+    public bool RequiresReplay => Steps.Count > 0 || CollageSource is not null;
 
     public bool HasCommittedHighPrecision =>
         !string.Equals(CurrentArtifact.Id, BaseArtifact.Id, StringComparison.Ordinal)
@@ -55,7 +56,9 @@ public sealed record WMCompiledRenderPlan(
     string? ColorInputFingerprint = null)
 {
     public WMImageArtifact ColorInputArtifact => BaseArtifact with { ContentHash = ColorInputFingerprint ?? BaseArtifact.ContentHash };
-    public WMRenderPlan ToRenderPlan() => new(BaseArtifact, Steps, BaseArtifact, ColorInputFingerprint, GraphFingerprint);
+    public WMCanvas? CollageSource { get; init; }
+    public WMRenderPlan ToRenderPlan() => new(BaseArtifact, Steps, BaseArtifact, ColorInputFingerprint, GraphFingerprint)
+        { CollageSource = CollageSource };
 }
 
 public sealed record WMRenderedArtifact(
@@ -186,6 +189,13 @@ public sealed class WMRenderPlanCompiler(bool watermarkOnly = false) : IWMRender
         }
 
         var (fingerprint, colorInputFingerprint) = await CreateGraphFingerprintAsync(artifact, steps, token).ConfigureAwait(false);
+        var collage = ResolveExportCollage(session, artifact, target);
+        if (collage is not null)
+        {
+            var sourceKey = await WMPosterApplicationProcessor.CreateFingerprintAsync(collage.ID, collage, token).ConfigureAwait(false);
+            fingerprint = Hash(new StringBuilder(fingerprint).Append('|').Append(sourceKey));
+            colorInputFingerprint = Hash(new StringBuilder(colorInputFingerprint).Append('|').Append(sourceKey));
+        }
         return new WMCompiledRenderPlan(
             artifact,
             steps,
@@ -197,7 +207,25 @@ public sealed class WMRenderPlanCompiler(bool watermarkOnly = false) : IWMRender
                     ? null
                     : Math.Clamp(target.MaximumLongEdge.Value, 320, 16384),
                 Quality = Math.Clamp(target.Quality, 60, 100)
-            }, colorInputFingerprint);
+            }, colorInputFingerprint) { CollageSource = collage };
+    }
+
+    private static WMCanvas? ResolveExportCollage(WMWorkspaceSession session, WMImageArtifact artifact, WMRenderTarget target)
+    {
+        if (target.Purpose != WMRenderPurpose.Export || target.MaximumLongEdge is not int edge
+            || artifact.SourceOperation != WMImageOperationKind.Template || artifact.CanvasSnapshotJson is not { } snapshot
+            || Math.Clamp(edge, 320, 16384) == Math.Max(artifact.Width, artifact.Height)
+            || Global.ReadConfig(snapshot).PosterManifest.Kind != WMTemplateKind.Collage) return null;
+
+        var operation = session.Operations.FirstOrDefault(item => item.Id == artifact.OperationId)
+            ?? session.Transactions.SelectMany(t => t.EffectiveOperations).FirstOrDefault(item => item.Id == artifact.OperationId);
+        if (operation is null) return null;
+        var output = JsonSerializer.Deserialize(operation.ParametersJson, WMWorkspaceOperationJsonContext.Default.WMPosterOutputPlan);
+        if (output?.Bindings is null || string.IsNullOrEmpty(output.CanvasJson)) return null;
+        var collage = WMPosterRuntimeCanvasResolver.Resolve(output, session.Artifacts.ToDictionary(item => item.Id));
+        var sizing = collage.CanvasSizing;
+        sizing.SetRatio(sizing.ReferenceWidth, sizing.ReferenceHeight, Math.Clamp(edge, 320, 16384));
+        return collage;
     }
 
     private static WMImageOperation CreateOperation<TSettings>(

@@ -50,7 +50,7 @@ public sealed partial class PhotoWorkspaceWindow
         mediaPaneHost.Child = tool.Inputs;
         mediaPaneVisible = true;
         previewPane.SetImageToolContent(tool.PreviewSurface);
-        appliedComponents.IsVisible = appliedCanvas.IsVisible = recoveryControls.IsVisible = false;
+        appliedComponents.IsVisible = canvasPhotoActions.IsVisible = appliedCanvas.IsVisible = recoveryControls.IsVisible = false;
         watermarkPanel.IsVisible = appliedSettings.IsVisible = false;
         workspaceInspector.Children.Add(tool);
         tool.AvailabilityChanged += PresentImageTool;

@@ -66,6 +66,14 @@ public sealed class WMPosterAssetSelectionSession
         return new WMPosterAssetSelectionSession(editor, target.ID);
     }
 
+    public void SelectCurrent(WMPosterAssetReference asset)
+    {
+        EnsureActive();
+        if (ResolveTarget() is not WMContainer frame || frame.Path != asset.ResourcePath)
+            throw new InvalidOperationException("照片已更换。");
+        SelectedAsset = asset;
+    }
+
     public void Preview(WMPosterAssetReference asset)
     {
         ArgumentNullException.ThrowIfNull(asset);
@@ -93,6 +101,8 @@ public sealed class WMPosterAssetSelectionSession
                 }
 
                 var slot = WMPosterAssetSlots.Ensure(editor.Draft, target);
+                if (editor.Draft.PosterManifest.Kind is not null && !slot.IsCollageFrame)
+                    slot.Purpose = WMPosterAssetPurpose.Graphic;
                 slot.DefaultAssetId = asset.Id;
                 if (asset.PixelWidth > 0 && asset.PixelHeight > 0)
                 {

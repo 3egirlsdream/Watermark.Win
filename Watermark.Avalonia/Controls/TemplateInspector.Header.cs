@@ -107,6 +107,7 @@ public sealed partial class TemplateInspector
     private string HeaderControlName(IWMControl node) => string.IsNullOrWhiteSpace(node.Name) ? HeaderTypeName(node) : node.Name;
     private string HeaderTypeName(IWMControl node) => node switch
     {
+        WMContainer when WMCollageTemplate.IsFrame(editor.Draft, node) => "图片占位框",
         WMContainer when MobileStyle => "容器",
         WMContainer when WMPosterAssetSlots.Find(editor.Draft, node) is not null => "图片槽",
         WMContainer => "容器",

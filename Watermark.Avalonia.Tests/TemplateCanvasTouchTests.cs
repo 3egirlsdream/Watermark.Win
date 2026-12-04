@@ -256,7 +256,44 @@ public sealed class TemplateCanvasTouchTests : IDisposable
                 : new PointerEventArgs(routedEvent, fixture.Canvas, pointer, fixture.Window, point, 1, properties, KeyModifiers.None));
     }
 
-    private async Task<Fixture> CreateAsync(string kind)
+    [AvaloniaTheory]
+    [InlineData(WMPosterAssetFit.Cover)]
+    [InlineData(WMPosterAssetFit.Contain)]
+    public async Task CollagePinchScalesPhotoAndMoveGripTranslatesFrame(WMPosterAssetFit fit)
+    {
+        await using var fixture = await CreateAsync("collage", fit);
+        var canvas = fixture.Canvas;
+        var owner = fixture.Editor;
+        var frame = Assert.Single(WMCollageTemplate.Frames(owner.Draft));
+        var slot = WMPosterAssetSlots.Find(owner.Draft, frame)!;
+        var center = Center(fixture);
+        using var first = Finger();
+        using var second = Finger(false);
+        var a = center - new Vector(12, 0);
+        var b = center + new Vector(12, 0);
+        Touch(fixture, first, a, InputElement.PointerPressedEvent);
+        Touch(fixture, second, b, InputElement.PointerPressedEvent);
+        Touch(fixture, second, b + new Vector(20, 0), InputElement.PointerMovedEvent);
+        Touch(fixture, second, b + new Vector(20, 0), InputElement.PointerReleasedEvent);
+        Touch(fixture, first, a, InputElement.PointerReleasedEvent);
+        Assert.Equal(1, canvas.Zoom);
+        Assert.Equal(2, owner.HistoryCount);
+        Assert.Equal(0, frame.Style.Transform.OffsetXPercent);
+        if (fit == WMPosterAssetFit.Cover) Assert.True(slot.GetCropSettings(120, 80).VisibleWidth < .9);
+        else Assert.True(slot.ContainedPhotoView?.Zoom > 1.5);
+
+        var bounds = canvas.CurrentFrame!.Layers.Single().Bounds;
+        var grip = new Point(bounds.X + bounds.Width, bounds.Y).Transform(canvas.ViewTransform) + new Vector(-19, 19);
+        Touch(fixture, first, grip, InputElement.PointerPressedEvent);
+        Touch(fixture, first, grip + new Vector(22, 14), InputElement.PointerMovedEvent);
+        Touch(fixture, first, grip + new Vector(22, 14), InputElement.PointerReleasedEvent);
+        Assert.Equal(3, owner.HistoryCount);
+        Assert.NotEqual(0, frame.Style.Transform.OffsetXPercent);
+        Assert.True(owner.Undo());
+        Assert.Equal(0, WMCollageTemplate.Frames(owner.Draft)[0].Style.Transform.OffsetXPercent);
+    }
+
+    private async Task<Fixture> CreateAsync(string kind, WMPosterAssetFit fit = WMPosterAssetFit.Cover)
     {
         Directory.CreateDirectory(root); var path = Path.Combine(root, "logo.png");
         using (var bitmap = new SKBitmap(120, 80)) { bitmap.Erase(SKColors.Blue); using var encoded = bitmap.Encode(SKEncodedImageFormat.Png, 100); File.WriteAllBytes(path, encoded.ToArray()); }
@@ -269,9 +306,18 @@ public sealed class TemplateCanvasTouchTests : IDisposable
             _ => new WMContainer { ID = "NODE", BackgroundColor = "#0040FFFF", Style = style }
         };
         if (node is WMText or WMLine) node.Style.Height = WMStyleLength.Auto();
-        var editor = WMTemplateEditorState.Create(new WMCanvas { LayoutSchemaVersion = 2, BackgroundColor = "#FFFFFFFF", ImageProperties = new() { Show = false },
-            CanvasSizing = new() { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = 400, ReferenceHeight = 300 }, Children = [node] },
-            trackDefaultPrimary: false);
+        var draft = new WMCanvas { LayoutSchemaVersion = 2, BackgroundColor = "#FFFFFFFF", ImageProperties = new() { Show = false },
+            CanvasSizing = new() { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = 400, ReferenceHeight = 300 }, Children = [node] };
+        if (kind == "collage")
+        {
+            draft.PosterManifest.Kind = WMTemplateKind.Collage;
+            var photo = (WMContainer)node;
+            var slot = WMPosterAssetSlots.Ensure(draft, photo, "照片");
+            slot.IsCollageFrame = true;
+            slot.Fit = fit;
+            WMCollageTemplate.Assign(draft, photo, path);
+        }
+        var editor = WMTemplateEditorState.Create(draft, trackDefaultPrimary: false);
         var renderer = new WMNativeDesignerSession(new WMDesignSceneRenderer(new WatermarkHelper()));
         using var frame = await renderer.RenderAsync(editor.Draft, WMTemplateChangeSet.Initial());
         var canvas = new TemplateCanvas { Editor = editor }; canvas.Present(frame!);

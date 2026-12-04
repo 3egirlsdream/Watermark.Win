@@ -88,6 +88,7 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
         foreach (var field in colorFields) field.Dispose(); colorFields.Clear(); inputCommits.Clear(); inputErrors.Clear();
     }
     public Func<InspectorResourceKind, Task<string?>> PickResourceAsync { get; set; } = _ => Task.FromResult<string?>(null);
+    public bool WatermarkToolsOnly { get; set; }
     public Action<string> ReportError { get; set; } = _ => { };
     public Func<WMDesignSceneFrame?> GetFrame { get; set; } = () => null;
     public Func<string, Task>? DeleteRequested { get; set; }
@@ -178,7 +179,7 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
                 if (MobileStyle)
                 {
                     BuildMobileLayout(node);
-                    if (node.Style.Position == WMPosition.Absolute) BuildMobileTransform(node);
+                    if (node.Style.Position == WMPosition.Absolute && !WMCollageTemplate.IsFrame(editor.Draft, node)) BuildMobileTransform(node);
                 }
             }
             foreach (var section in body.Children.OfType<Border>()) section.IsEnabled = !locked;

@@ -22,7 +22,11 @@ public sealed partial class TemplateCanvas
     public event Action<string>? DeleteRequested;
     public event Action? SaveRequested;
 
-    public void CommitKeyboardMove() => FinishKeyboardMove(true);
+    public void CommitKeyboardMove()
+    {
+        FinishWheelZoom();
+        FinishKeyboardMove(true);
+    }
 
     private void FinishKeyboardMove(bool commit)
     {
@@ -70,7 +74,7 @@ public sealed partial class TemplateCanvas
             && e.Key is not (Key.LeftCtrl or Key.RightCtrl or Key.LeftAlt or Key.RightAlt or Key.LWin or Key.RWin))
             SetDesktopFocusVisible(true);
         if (e.Key is Key.LeftAlt or Key.RightAlt) { snapAltPressed = true; ClearSnapGuides(); e.Handled = true; return; }
-        if (e.Key == Key.Escape && IsInteracting) { CancelGesture(); e.Handled = true; return; }
+        if (e.Key == Key.Escape && (IsInteracting || wheelZoom)) { CancelGesture(); e.Handled = true; return; }
         if (e.Key is Key.Left or Key.Right or Key.Up or Key.Down)
         { MoveSelected(e.Key, e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? 10 : 1); e.Handled = true; return; }
         CommitKeyboardMove();

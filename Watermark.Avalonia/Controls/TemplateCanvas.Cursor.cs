@@ -97,9 +97,10 @@ public sealed partial class TemplateCanvas
             if (panning) return PointerCursor.Grabbing;
             if (gestureBounds is { } active)
             {
+                if (photoPan is not null) return PointerCursor.Grabbing;
                 if (handle == "rotate") return PointerCursor.Grabbing;
                 if (handle is not null) return CursorForHandle(handle, VisualRotationAngle(active));
-                return PointerCursor.Move;
+                return IsCollage && !movingFromGrip ? PointerCursor.Default : PointerCursor.Move;
             }
         }
         if (!pointerIsInside) return PointerCursor.Default;
@@ -107,7 +108,9 @@ public sealed partial class TemplateCanvas
 
         if (hoveredGrip is not null && SelectionLayer() is { } selectedForCursor)
             return CursorForHandle(hoveredGrip, VisualRotationAngle(selectedForCursor.Bounds));
-        return hit is not null && !IsLocked(hit) ? PointerCursor.Move : PointerCursor.Default;
+        if (IsCollage && hit is not null && !IsLocked(hit) && collageFrameNumbers.ContainsKey(hit.NodeId))
+            return LiveControl(hit.NodeId) is WMContainer container && !string.IsNullOrEmpty(container.Path) ? PointerCursor.Grab : PointerCursor.Default;
+        return !IsCollage && hit is not null && !IsLocked(hit) ? PointerCursor.Move : PointerCursor.Default;
     }
 
     private double VisualRotationAngle(WMDesignBounds bounds)
@@ -119,6 +122,7 @@ public sealed partial class TemplateCanvas
 
     private static PointerCursor CursorForHandle(string grip, double rotationDegrees = 0)
     {
+        if (grip == "move") return PointerCursor.Move;
         if (grip == "rotate") return PointerCursor.Grab;
         var baseAngle = grip switch
         {
