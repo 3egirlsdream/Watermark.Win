@@ -34,6 +34,7 @@ public sealed partial class TemplateLayoutPanel
                 }, CanvasLayout);
         }
 
+        if (canvas.PosterManifest.Kind == WMTemplateKind.Collage) return;
         if (canvas.CanvasSizing.Mode == WMCanvasSizingMode.FollowPrimary && PrimarySourceSize() is { Width: > 0, Height: > 0 } source)
             AddField(new TextBlock { Text = $"当前主图 {source.Width} × {source.Height} 像素", FontSize = 11, Foreground = StudioTheme.InkSecondary }, "当前主图尺寸");
 

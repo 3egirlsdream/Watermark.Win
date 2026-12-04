@@ -12,6 +12,7 @@ public sealed partial class TemplateCanvas
     private static readonly IBrush selectionBrush = new SolidColorBrush(global::Avalonia.Media.Color.Parse("#2563EB"));
     private static readonly IBrush lockedBrush = new SolidColorBrush(global::Avalonia.Media.Color.Parse("#F59E0B"));
     private static readonly Pen lockedSelectionPen = new(lockedBrush, 1.5, new DashStyle([4, 3], 0));
+    private static readonly Pen collageFramePen = new(StudioTheme.Accent, 1.5, new DashStyle([5, 3], 0));
     private static readonly Pen emptyContainerPen = new(new SolidColorBrush(global::Avalonia.Media.Color.Parse("#7094A3B8")), 1, new DashStyle([4, 4], 0));
     private static readonly IBrush stageDotBrush = new SolidColorBrush(global::Avalonia.Media.Color.Parse("#1FFFFFFF"));
     private static readonly IBrush checkerLightBrush = new SolidColorBrush(global::Avalonia.Media.Color.Parse("#F8FAFC"));
@@ -40,6 +41,7 @@ public sealed partial class TemplateCanvas
 
     private string? HitHandle(WMDesignBounds bounds, Point point, bool touch)
     {
+        if (CollagePhotoPreview && collageFrameNumbers.ContainsKey(bounds.ControlId)) return null;
         bounds = DesktopOverlayBounds(bounds);
         var matrix = SelectionMatrix(bounds);
         var useVisibleGrip = DesktopDesignerViewport && !MobileStyle && !touch;
@@ -160,6 +162,7 @@ public sealed partial class TemplateCanvas
             DrawLockedBadge(context, corners);
             return;
         }
+        if (CollagePhotoPreview && collageFrameNumbers.ContainsKey(selected.NodeId)) return;
         Point? rotationCenter = null;
         var desktopGuides = HasDesktopAlignmentGuides;
         var showGripHover = lastDragMove is null;
@@ -266,13 +269,21 @@ public sealed partial class TemplateCanvas
             var corners = ProjectCorners(bounds, World(bounds, useOverlayBounds: true) * view);
             if (frameNumber >= 0)
             {
-                var label = new FormattedText($"照片 {frameNumber + 1}", CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
+                var width = bounds.Width * zoom;
+                var height = bounds.Height * zoom;
+                var hint = width >= 128 && height >= 46 ? (CollagePhotoPreview ? " · 点击选图" : " · 双击选图") : "";
+                var label = new FormattedText($"照片 {frameNumber + 1}{hint}", CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
                     new Typeface(StudioTheme.UiFont), 12, StudioTheme.InkSecondary);
                 var center = new Point(corners.Average(c => c.X), corners.Average(c => c.Y));
-                context.DrawText(label, center - new Vector(label.Width / 2, label.Height / 2));
+                if (width >= label.Width + 12 && height >= label.Height + 8)
+                {
+                    var badge = new Rect(center.X - label.Width / 2 - 6, center.Y - label.Height / 2 - 4, label.Width + 12, label.Height + 8);
+                    context.DrawRectangle(StudioTheme.AccentSoft, null, badge, 5, 5);
+                    context.DrawText(label, badge.TopLeft + new Vector(6, 4));
+                }
             }
             for (var i = 0; i < 4; i++)
-                context.DrawLine(emptyContainerPen, corners[i], corners[(i + 1) % 4]);
+                context.DrawLine(frameNumber >= 0 ? collageFramePen : emptyContainerPen, corners[i], corners[(i + 1) % 4]);
         }
     }
 

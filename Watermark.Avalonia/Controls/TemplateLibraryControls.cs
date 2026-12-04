@@ -93,6 +93,9 @@ public sealed partial class TemplateLibraryControls : UserControl
         searchContent.Children.Add(Icon("magnifying-glass", 15, "#64748B"));
         Grid.SetColumn(search, 1); searchContent.Children.Add(search);
         pageSearch = new Border { Child = searchContent, MinWidth = 220, MaxWidth = 320, HorizontalAlignment = HorizontalAlignment.Left, Padding = new Thickness(10, 0), Background = StudioTheme.PanelSurface, BorderBrush = StudioTheme.BorderStrong, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8) };
+        var createWatermark = CreateButton("新建水印模板");
+        var createCollage = CreateButton("新建拼图模板");
+        createCollage.IsVisible = false;
         Button watermark = null!, collage = null!;
         watermark = PageCommand("image", "水印模板", () => SelectCategory(WMTemplateKind.Watermark), true);
         collage = PageCommand("squares-four", "拼图模板", () => SelectCategory(WMTemplateKind.Collage), true);
@@ -100,6 +103,8 @@ public sealed partial class TemplateLibraryControls : UserControl
         void SelectCategory(WMTemplateKind kind)
         {
             Category = kind;
+            createWatermark.IsVisible = kind == WMTemplateKind.Watermark;
+            createCollage.IsVisible = kind == WMTemplateKind.Collage;
             watermark.Background = kind == WMTemplateKind.Watermark ? StudioTheme.SubtleSurface : Brushes.White;
             collage.Background = kind == WMTemplateKind.Collage ? StudioTheme.SubtleSurface : Brushes.White;
             Rebuild();
@@ -108,9 +113,19 @@ public sealed partial class TemplateLibraryControls : UserControl
         pageActions = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,Auto"), ColumnSpacing = 8, VerticalAlignment = VerticalAlignment.Center };
         var refresh = PageCommand("arrows-clockwise", "刷新", () => RefreshRequested?.Invoke(), true);
         AddHeadingMutation(refresh);
-        var create = PageCommand("plus", "新建模板", () => CreateRequested?.Invoke(), true);
-        create.Background = StudioTheme.Accent; create.BorderBrush = StudioTheme.Accent; create.Foreground = Brushes.White;
-        pageActions.Children.Add(refresh); Grid.SetColumn(create, 1); pageActions.Children.Add(create);
+        pageActions.Children.Add(refresh);
+        pageActions.Children.Add(createWatermark);
+        pageActions.Children.Add(createCollage);
+
+        Button CreateButton(string title)
+        {
+            var button = PageCommand("plus", title, () => CreateRequested?.Invoke(), true);
+            button.Background = StudioTheme.Accent;
+            button.BorderBrush = StudioTheme.Accent;
+            button.Foreground = Brushes.White;
+            Grid.SetColumn(button, 1);
+            return button;
+        }
         Grid.SetColumn(undo, 2); pageActions.Children.Add(undo);
         pageHeading = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), RowDefinitions = new RowDefinitions("Auto"), ColumnSpacing = 16 };
         pageHeading.Children.Add(leftBar); Grid.SetColumn(pageActions, 1); pageHeading.Children.Add(pageActions);

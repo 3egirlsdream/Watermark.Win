@@ -145,7 +145,7 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
         {
             var node = nodes[index]; if (!visited.Add(node)) continue;
             AddSlot(parent, index, depth); AddRow(node, parent, index, depth);
-            if (node is WMContainer container && !collapsed.Contains(node.ID)) Append(container.Controls, node.ID, depth + 1, visited);
+            if (node is WMContainer container && !IsPhotoFrame(node) && !collapsed.Contains(node.ID)) Append(container.Controls, node.ID, depth + 1, visited);
         }
         AddSlot(parent, nodes.Count, depth);
     }
@@ -178,7 +178,7 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
         AutomationProperties.SetAutomationId(row, "layer-row-" + id); AutomationProperties.SetName(row, displayName);
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions(MobileStyle ? "28,22,24,*,Auto" : "18,16,18,*,Auto"), ColumnSpacing = 3 };
         Button? toggle = null;
-        if (node is WMContainer)
+        if (node is WMContainer && !IsPhotoFrame(node))
         {
             var isCollapsed = collapsed.Contains(id);
             var label = MobileStyle ? "折叠或展开容器" : isCollapsed ? "展开容器" : "收起容器";
@@ -200,7 +200,7 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
         else drag.PointerPressed += (_, e) => StartDrag(id, drag, e);
         AutomationProperties.SetAutomationId(drag, "drag-" + id); AutomationProperties.SetName(drag, node.IsLocked ? "图层已锁定" : "拖动图层");
         Grid.SetColumn(drag, 1); grid.Children.Add(drag);
-        var symbol = new PhosphorIcon(NodeIcon(node)) { Width = 15, Height = 15, VerticalAlignment = VerticalAlignment.Center, Opacity = node.Enabled ? 1 : .48 };
+        var symbol = new PhosphorIcon(IsPhotoFrame(node) ? "image" : NodeIcon(node)) { Width = 15, Height = 15, VerticalAlignment = VerticalAlignment.Center, Opacity = node.Enabled ? 1 : .48 };
         if (!MobileStyle) symbol.HorizontalAlignment = HorizontalAlignment.Left;
         TextElement.SetForeground(symbol, selected ? StudioTheme.Accent : NodeTint(node));
         Grid.SetColumn(symbol, 2); grid.Children.Add(symbol);
@@ -290,7 +290,7 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
             if (e.Source is TextBox) return;
             if (e.Key == Key.F2) { BeginRename(id); e.Handled = true; }
             else if (e.Key is Key.Delete or Key.Back) { e.Handled = true; await DeleteAsync(id); }
-            else if (e.Key is Key.Left or Key.Right && node is WMContainer) { SetCollapsed(id, e.Key == Key.Left); e.Handled = true; }
+            else if (e.Key is Key.Left or Key.Right && node is WMContainer && !IsPhotoFrame(node)) { SetCollapsed(id, e.Key == Key.Left); e.Handled = true; }
             else if (e.Key is Key.Enter or Key.Space) { editor?.Select(id); e.Handled = true; }
         };
         row.ContextRequested += (_, e) => { ShowContext(id); e.Handled = true; };
@@ -425,7 +425,7 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
             items.Add(ContextCommand(node.IsLocked ? "lock-open" : "lock", node.IsLocked ? "解锁图层" : "锁定图层",
                 () => { ToggleLock(id); return Task.CompletedTask; }));
         }
-        if (node is WMContainer { IsLocked: false })
+        if (node is WMContainer { IsLocked: false } && !IsPhotoFrame(node))
         {
             if (WMControlTree.FindParent(editor!.Draft, id) is null)
                 items.Add(ContextCommand("folder", "添加子容器到此容器", () => AddAsync(typeof(WMContainer), id)));
@@ -479,6 +479,8 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
     private static Button Icon(string icon, string label, string id, Action action, int size = 24)
     { var button = ActionButton(icon, null, label, action); button.Width = button.Height = button.MinHeight = size; AutomationProperties.SetAutomationId(button, id); return button; }
     private static string DisplayName(IWMControl node) => TemplateLayerCommands.DisplayName(node);
+    private bool IsPhotoFrame(IWMControl node) => editor is not null && WMCollageTemplate.IsFrame(editor.Draft, node);
+
     private static string NodeIcon(IWMControl node) => node switch { WMContainer => "folder", WMText => "text-t", WMLogo => "image", _ => "minus" };
     private static IBrush NodeTint(IWMControl node) => node switch
     {

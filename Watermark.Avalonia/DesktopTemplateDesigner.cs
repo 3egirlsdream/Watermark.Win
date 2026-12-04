@@ -69,7 +69,10 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
         Func<string, Stream?>? openAssetPreview = null, WMNativeTemplateLibraryHost? templateLibrary = null, IWMTemplateRenderer? exportRenderer = null,
         Func<string, bool, IWMPhotoPicker>? collagePhotoPicker = null)
     {
-        this.collagePhotoPicker = collagePhotoPicker;
+        collagePanel = new CollagePhotoControls(() => editor, () => !disposing && !closing && !saving && !pickingResource
+            && assetEditor is null && !canvas.IsInteracting,
+            collagePhotoPicker ?? ((title, multiple) => NativePhotoPicker.ForWindow(HostWindow, title, multiple)),
+            busy => { pickingResource = busy; RefreshToolbar(); }, ShowToast) { MaxHeight = 220 };
         this.exportRenderer = exportRenderer ?? new WMTemplateRenderer(new WatermarkHelper());
         this.instancePreview = instancePreview;
         applyInstance ??= instancePreview is null ? null : draft => instancePreview.CommitDirectAsync(draft);
@@ -166,6 +169,7 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
         {
             if (WMControlTree.Find(editor.Draft, id) is { IsLocked: false } node) OpenAssetEditor(node);
         };
+        canvas.PickCollagePhotoRequested += id => _ = collagePanel.PickAsync(id);
         canvas.CanvasContextRequested += ShowCanvasContextMenu;
         inspector.GetFrame = () => canvas.CurrentFrame;
         inspector.PickResourceAsync = async kind =>
@@ -387,7 +391,7 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
             try { await designHost.WaitForIdleAsync(); } catch { }
             designHost.Dispose();
             if (instanceDisposal is not null) await instanceDisposal;
-            if (pickedPhotoDirectory is not null) WMTemplateStore.TryDeleteDirectory(pickedPhotoDirectory);
+            collagePanel.ReleaseFiles();
             canvas.Dispose(); toast.Dispose(); closeApproved = true; IsVisible = false;
             closedCompletion.TrySetResult(); Closed?.Invoke();
         }
@@ -475,28 +479,12 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
         ImageProperties = new WMImage { Show = false }, BackgroundColor = "#FFFFFFFF"
     };
 
+    private readonly CollagePhotoControls collagePanel;
+
     private void LoadDocument(WMCanvas document)
     {
         var loaded = WMTemplateEditorState.Create(document, trackDefaultPrimary: applyInstance is null);
-        // A legacy package may still contain source photos. Saving replaces that folder with
-        // the portable template, so keep session-owned copies for preview, undo and generation.
-        if (document.PosterManifest.Kind == WMTemplateKind.Collage && templateDirectory is not null)
-        {
-            var copies = new Dictionary<string, string>(OperatingSystem.IsWindows()
-                ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
-            foreach (var frame in WMCollageTemplate.Frames(loaded.Draft))
-            {
-                if (string.IsNullOrWhiteSpace(frame.Path) || copies.ContainsKey(frame.Path) || !File.Exists(frame.Path)) continue;
-                var relative = Path.GetRelativePath(templateDirectory, frame.Path);
-                if (Path.IsPathRooted(relative) || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal)) continue;
-                pickedPhotoDirectory ??= Directory.CreateTempSubdirectory("Litograph-Collage-").FullName;
-                var copy = Path.Combine(pickedPhotoDirectory, Guid.NewGuid().ToString("N"), Path.GetFileName(relative));
-                Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
-                File.Copy(frame.Path, copy);
-                copies.Add(frame.Path, copy);
-            }
-            if (copies.Count > 0) loaded.MarkSavedWithResources(copies);
-        }
+        collagePanel.StageLegacyPhotos(loaded, templateDirectory);
         SetEditor(loaded);
     }
 
@@ -565,7 +553,7 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
     private void RebuildPanels()
     {
         RefreshToolbar();
-        RefreshCollagePanel();
+        collagePanel.Refresh();
         layers.Present(editor);
         inspector.Display(editor);
         layoutOverlay.Display(editor);

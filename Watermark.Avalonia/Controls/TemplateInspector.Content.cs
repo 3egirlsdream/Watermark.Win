@@ -18,19 +18,19 @@ public sealed partial class TemplateInspector
         if (WMCollageTemplate.IsFrame(editor.Draft, container))
         {
             Section("图片占位框");
-            Resource("照片", container.Path, value => WMCollageTemplate.Assign(editor.Draft, container, value),
+            if (!CanvasImageActions) Resource("照片", container.Path, value => WMCollageTemplate.Assign(editor.Draft, container, value),
                 () => WMCollageTemplate.Assign(editor.Draft, container, null));
             var slot = WMPosterAssetSlots.Find(editor.Draft, container)!;
             Options("图片适配", slot.Fit, new[] { (WMPosterAssetFit.Cover, "裁切填满"), (WMPosterAssetFit.Contain, "全部显示") },
                 value => slot.Fit = value, WMTemplateChangeKind.Paint | WMTemplateChangeKind.Resource);
-            if (slot.Fit == WMPosterAssetFit.Cover && !string.IsNullOrEmpty(container.Path))
+            if (!CanvasImageActions && slot.Fit == WMPosterAssetFit.Cover && !string.IsNullOrEmpty(container.Path))
                 Button("调整裁切位置", "crop", () => { EditAssetRequested?.Invoke(container); return Task.CompletedTask; });
             return;
         }
         Section("容器");
         if (!MobileStyle)
         {
-            Resource("背景图片", container.Path, value => { container.Path = value; container.ContainerProperties.Show = true; }, () => container.Path = "");
+            if (!CanvasImageActions) Resource("背景图片", container.Path, value => { container.Path = value; container.ContainerProperties.Show = true; }, () => container.Path = "");
             BuildAssetSlot(container);
             ColorField("背景颜色", container.BackgroundColor, value => container.BackgroundColor = value);
         }
@@ -52,7 +52,7 @@ public sealed partial class TemplateInspector
     {
         Section("容器效果");
         InspectorSwitchGrid? cards = null;
-        if (Show(WMTemplateMobileInspectorSection.ContainerImage))
+        if ((!CanvasImageActions || !string.IsNullOrEmpty(container.Path)) && Show(WMTemplateMobileInspectorSection.ContainerImage))
         {
             cards = Switches("容器图片操作");
             Toggle("显示图片", container.ContainerProperties.Show, value => container.ContainerProperties.Show = value, cards: cards);

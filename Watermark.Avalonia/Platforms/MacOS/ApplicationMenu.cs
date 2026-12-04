@@ -18,6 +18,7 @@ internal sealed record MacMainMenuActions(
     Action ExportPhotos,
     Action CloseWindow,
     Action NewTemplate,
+    Action NewCollageTemplate,
     Action ImportTemplate,
     Action ShowMyTemplates,
     Action ShowTemplateMarket,
@@ -72,7 +73,8 @@ internal static class ApplicationMenu
             Item("关闭窗口", actions.CloseWindow, new KeyGesture(Key.W, KeyModifiers.Meta))));
 
         bar.Add(Submenu("模板",
-            Item("新建模板", actions.NewTemplate),
+            Item("新建水印模板", actions.NewTemplate),
+            Item("新建拼图模板", actions.NewCollageTemplate),
             Item("导入模板…", actions.ImportTemplate),
             new NativeMenuItemSeparator(),
             Item("我的模板", actions.ShowMyTemplates),

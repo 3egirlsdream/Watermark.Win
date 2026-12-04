@@ -10,32 +10,31 @@ using Watermark.Shared.Models;
 
 namespace Watermark.Avalonia;
 
-public sealed partial class DesktopTemplateDesigner
+internal sealed class CollagePhotoControls(
+    Func<WMTemplateEditorState?> getEditor, Func<bool> canEdit, Func<string, bool, IWMPhotoPicker> picker,
+    Action<bool> setBusy, Action<string, bool> notice) : Grid
 {
-    private readonly StackPanel collagePanel = new() { Spacing = 6, Margin = new Thickness(8), IsVisible = false };
-    private readonly Func<string, bool, IWMPhotoPicker>? collagePhotoPicker;
+    private WMTemplateEditorState editor => getEditor()!;
     private string? pickedPhotoDirectory;
     private static readonly DataFormat<string> FrameDragFormat =
         DataFormat.CreateStringApplicationFormat("com.3egirlsdream.watermark.collage-frame");
-    private bool CanEditCollage => !disposing && !closing && !saving && !pickingResource && assetEditor is null
-        && !editor.IsTransactionActive && !canvas.IsInteracting && editor.Draft.PosterManifest.Kind == WMTemplateKind.Collage;
+    private bool CanEditCollage => canEdit() && getEditor() is { IsTransactionActive: false } current
+        && current.Draft.PosterManifest.Kind == WMTemplateKind.Collage;
 
-    private void RefreshCollagePanel()
+    private readonly ScrollViewer list = new();
+    private Button? batch;
+    private WMTemplateEditorState? displayed;
+
+    public void Refresh()
     {
-        collagePanel.Children.Clear();
-        collagePanel.IsVisible = editor.Draft.PosterManifest.Kind == WMTemplateKind.Collage;
-        if (!collagePanel.IsVisible) return;
-        var actions = new WrapPanel();
-        actions.Children.Add(ActionButton("添加占位框", () =>
-        {
-            if (!CanEditCollage) return;
-            WMContainer? frame = null;
-            editor.Mutate("添加图片占位框", () => frame = WMCollageTemplate.AddFrame(editor.Draft));
-            editor.Select(frame!.ID);
-        }));
-        actions.Children.Add(ActionButton("批量选图", () => _ = RunCommandAsync(() => PickCollagePhotosAsync())));
-        collagePanel.Children.Add(actions);
+        var current = getEditor();
+        IsVisible = current?.Draft.PosterManifest.Kind == WMTemplateKind.Collage;
+        if (!ReferenceEquals(displayed, current)) list.Offset = default;
+        displayed = current;
+        if (!IsVisible) { list.Content = null; return; }
+        if (batch is null) BuildPane();
         var frames = WMCollageTemplate.Frames(editor.Draft);
+        batch!.IsEnabled = frames.Any(f => !f.IsLocked && string.IsNullOrEmpty(f.Path));
         var rows = new StackPanel { Spacing = 2 };
         for (var i = 0; i < frames.Count; i++)
         {
@@ -72,7 +71,7 @@ public sealed partial class DesktopTemplateDesigner
             ToolTip.SetTip(select, $"{frame.Name} · {fileName}");
             if (frame.ID == editor.SelectedControlId) select.Background = StudioTheme.SubtleSurface;
             Grid.SetColumn(select, 1); row.Children.Add(select);
-            var choose = ActionButton("选图", () => _ = RunCommandAsync(() => PickCollagePhotosAsync(frame.ID)));
+            var choose = ActionButton("选图", () => _ = PickAsync(frame.ID));
             choose.IsEnabled = !frame.IsLocked;
             Grid.SetColumn(choose, 2); row.Children.Add(choose);
             DragDrop.SetAllowDrop(row, true);
@@ -94,7 +93,34 @@ public sealed partial class DesktopTemplateDesigner
             });
             rows.Children.Add(row);
         }
-        collagePanel.Children.Add(new ScrollViewer { Content = rows, MaxHeight = 190 });
+        list.Content = rows;
+    }
+
+    private void BuildPane()
+    {
+        RowDefinitions = new RowDefinitions("Auto,Auto,*");
+        RowSpacing = 9;
+        Margin = new Thickness(12);
+        Children.Add(new TextBlock { Text = "拼图照片", FontWeight = FontWeight.SemiBold, FontSize = 15,
+            Foreground = StudioTheme.InkPrimary });
+        var actions = new WrapPanel { ItemSpacing = 5, LineSpacing = 4 };
+        var addFrame = ActionButton("添加占位框", () =>
+        {
+            if (!CanEditCollage) return;
+            WMContainer? frame = null;
+            editor.Mutate("添加图片占位框", () => frame = WMCollageTemplate.AddFrame(editor.Draft));
+            editor.Select(frame!.ID);
+        });
+        addFrame.Background = StudioTheme.AccentSoft;
+        addFrame.Foreground = StudioTheme.Accent;
+        actions.Children.Add(addFrame);
+        batch = ActionButton("批量选图", () => _ = PickAsync());
+        actions.Children.Add(batch);
+        Grid.SetRow(actions, 1);
+        Children.Add(actions);
+        AutomationProperties.SetName(list, "照片顺序");
+        Grid.SetRow(list, 2);
+        Children.Add(list);
     }
 
     private static Button ActionButton(string label, Action action)
@@ -112,22 +138,48 @@ public sealed partial class DesktopTemplateDesigner
             WMTemplateChangeKind.Resource | WMTemplateChangeKind.Paint);
     }
 
-    internal Task PickInitialCollagePhotosAsync() => RunCommandAsync(() => PickCollagePhotosAsync());
+    public void ReleaseFiles()
+    {
+        if (pickedPhotoDirectory is not null) WMTemplateStore.TryDeleteDirectory(pickedPhotoDirectory);
+        pickedPhotoDirectory = null;
+    }
 
-    private async Task PickCollagePhotosAsync(string? target = null)
+    public void StageLegacyPhotos(WMTemplateEditorState loaded, string? templateDirectory)
+    {
+        // A legacy package may still contain source photos. Saving replaces that folder with
+        // the portable template, so keep session-owned copies for preview, undo and generation.
+        if (loaded.Draft.PosterManifest.Kind == WMTemplateKind.Collage && templateDirectory is not null)
+        {
+            var copies = new Dictionary<string, string>(OperatingSystem.IsWindows()
+                ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+            foreach (var frame in WMCollageTemplate.Frames(loaded.Draft))
+            {
+                if (string.IsNullOrWhiteSpace(frame.Path) || copies.ContainsKey(frame.Path) || !File.Exists(frame.Path)) continue;
+                var relative = Path.GetRelativePath(templateDirectory, frame.Path);
+                if (Path.IsPathRooted(relative) || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal)) continue;
+                pickedPhotoDirectory ??= Directory.CreateTempSubdirectory("Litograph-Collage-").FullName;
+                var copy = Path.Combine(pickedPhotoDirectory, Guid.NewGuid().ToString("N"), Path.GetFileName(relative));
+                Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+                File.Copy(frame.Path, copy);
+                copies.Add(frame.Path, copy);
+            }
+            if (copies.Count > 0) loaded.MarkSavedWithResources(copies);
+        }
+    }
+
+    public async Task PickAsync(string? target = null)
     {
         if (!CanEditCollage) return;
         var current = editor;
         var frames = WMCollageTemplate.Frames(editor.Draft).Where(f => !f.IsLocked
             && (target is null ? string.IsNullOrEmpty(f.Path) : f.ID == target)).ToArray();
-        if (frames.Length == 0) { ShowToast("请先添加空占位框，或点击某一框的「选图」替换照片。"); return; }
-        pickingResource = true;
-        RefreshToolbar();
+        if (frames.Length == 0) { notice("请先添加空占位框，或点击某一框的「选图」替换照片。", false); return; }
+        setBusy(true);
         try
         {
-            await using var selection = new WMNativePhotoSelection(await (collagePhotoPicker?.Invoke("选择拼图照片", target is null) ?? NativePhotoPicker.ForWindow(HostWindow, "选择拼图照片", target is null)).PickMultipleAsync());
+            await using var selection = new WMNativePhotoSelection(await picker("选择拼图照片", target is null).PickMultipleAsync());
             if (selection.Sources.Count == 0) return;
-            if (selection.Sources.Count > frames.Length) { ShowToast($"本次最多可填入 {frames.Length} 张照片。", true); return; }
+            if (selection.Sources.Count > frames.Length) { notice($"本次最多可填入 {frames.Length} 张照片。", true); return; }
             var paths = new List<string>();
             foreach (var source in selection.Sources)
             {
@@ -140,12 +192,13 @@ public sealed partial class DesktopTemplateDesigner
                 using var codec = WMImageBitmap.OpenCodec(path) ?? throw new InvalidDataException($"无法读取拼图照片：{source.DisplayName}");
                 paths.Add(path);
             }
-            if (disposing || !ReferenceEquals(current, editor)) return;
+            if (!ReferenceEquals(current, getEditor())) return;
             editor.Mutate("填入拼图照片", () =>
             {
                 for (var i = 0; i < paths.Count; i++) WMCollageTemplate.Assign(editor.Draft, frames[i], paths[i]);
             }, WMTemplateChangeKind.Resource | WMTemplateChangeKind.Paint, frames.Take(paths.Count).Select(f => f.ID).ToArray());
         }
-        finally { pickingResource = false; RefreshToolbar(); }
+        catch (Exception ex) { notice(ex.Message, true); }
+        finally { setBusy(false); }
     }
 }

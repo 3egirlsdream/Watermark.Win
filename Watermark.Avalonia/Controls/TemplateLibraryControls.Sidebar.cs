@@ -27,8 +27,8 @@ public sealed partial class TemplateLibraryControls
         var kicker = SidebarText("TEMPLATES", 11, 16.5, "#7B8492", 760);
         var title = SidebarText("预设", 16, 19.2, "#182131", 760); copy.Children.Add(kicker); copy.Children.Add(title);
         var createIcon = Icon("plus", 16, "#253247");
-        var create = SidebarButton("新建模板", createIcon, () => CreateRequested?.Invoke()); create.Width = create.Height = 28; create.Background = Brush("#EEF2F7"); create.CornerRadius = new(7); SidebarHover(create);
-        ToolTip.SetTip(create, "新建模板");
+        var create = SidebarButton("新建水印模板", createIcon, () => CreateRequested?.Invoke()); create.Width = create.Height = 28; create.Background = Brush("#EEF2F7"); create.CornerRadius = new(7); SidebarHover(create);
+        ToolTip.SetTip(create, "新建水印模板");
         create.IsVisible = showSidebarActions;
         var heading = new Grid { ColumnDefinitions = new("*,Auto") }; heading.Children.Add(copy); Grid.SetColumn(create,1); heading.Children.Add(create);
         var header = new Border { Child = heading, Padding = showSidebarActions ? new Thickness(14,16,14,10) : new Thickness(14,12,14,8) }; root.Children.Add(header);

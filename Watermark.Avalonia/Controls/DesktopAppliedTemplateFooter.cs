@@ -110,18 +110,18 @@ public sealed class DesktopAppliedTemplateFooter : Border
         saveTemplate.IsEnabled = apply.IsEnabled = ready && !busy;
     }
 
-    public void PresentLibraryTemplate(bool ready, bool busy, bool isDirty)
+    public void PresentLibraryTemplate(bool ready, bool busy, bool isDirty, bool collagePreview = false, bool newTemplate = false)
     {
         scope.IsVisible = false;
         libraryStatus.IsVisible = true;
         libraryStatusDot.Background = isDirty ? StudioTheme.Warning : StudioTheme.Success;
-        libraryStatusLabel.Text = isDirty ? "正在编辑模板源文件 · 有未保存修改" : "正在编辑模板源文件 · 已保存";
+        libraryStatusLabel.Text = collagePreview ? "拼图预览" : newTemplate ? "新模板 · 尚未保存" : isDirty ? "正在编辑模板源文件 · 有未保存修改" : "正在编辑模板源文件 · 已保存";
         cancelLabel.Text = "退出编辑";
         AutomationProperties.SetName(cancel, "退出编辑");
         saveTemplateLabel.Text = "另存为新模板";
         AutomationProperties.SetName(saveTemplate, "另存为新模板");
-        applyLabel.Text = "保存模板";
-        AutomationProperties.SetName(apply, "保存模板");
+        applyLabel.Text = collagePreview ? "生成拼图" : "保存模板";
+        AutomationProperties.SetName(apply, applyLabel.Text);
         cancel.IsEnabled = !busy;
         saveTemplate.IsEnabled = apply.IsEnabled = ready && !busy;
     }

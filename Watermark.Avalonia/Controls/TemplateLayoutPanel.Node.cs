@@ -145,6 +145,7 @@ public sealed partial class TemplateLayoutPanel
                 LayoutPaint | WMTemplateChangeKind.Order, unit: "");
         }
 
+        if (WMCollageTemplate.IsFrame(canvas, node)) return;
         AddHeading("间距（相对画布短边）");
         var margin = style.Margin;
         Number("上外边距", margin.Top, -25, 25, .1, value => margin.Top = value);

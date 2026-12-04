@@ -319,6 +319,8 @@ public sealed partial class TemplateCanvas : Control, IDisposable
     private void FinishLayerGesture(bool commit)
     {
         var owner = gestureEditor;
+        var reframe = photoPan is not null;
+        photoPan = null;
         var rotated = handle == "rotate";
         var flowDrop = pendingFlowDrop;
         var flowBounds = pendingFlowBounds;
@@ -342,7 +344,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
                 ApplyDeferredFlowResize(owner);
                 committed = owner.CommitTransaction(
                     rotated ? WMTemplateChangeKind.Paint : flowDrop is not null ? WMTemplateChangeKind.Layout | WMTemplateChangeKind.Order : WMTemplateChangeKind.None,
-                    publishUnchangedAsCanceled: preparedTranslation);
+                    publishUnchangedAsCanceled: preparedTranslation, reuseLatestPreview: reframe);
             }
             else owner.CancelTransaction();
         }
@@ -609,6 +611,13 @@ public sealed partial class TemplateCanvas : Control, IDisposable
                         e.Handled = true;
                         return;
                     }
+                    if (dblControl is WMContainer && WMCollageTemplate.IsFrame(Editor.Draft, dblControl) && PickCollagePhotoRequested is not null)
+                    {
+                        Editor.Select(dblHit.NodeId);
+                        PickCollagePhotoRequested.Invoke(dblHit.NodeId);
+                        e.Handled = true;
+                        return;
+                    }
                     if (dblControl is WMLogo && EditAssetRequested is not null)
                     {
                         Editor.Select(dblHit.NodeId);
@@ -683,6 +692,11 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         gestureBounds = hit.Bounds;
         if (UsesDesktopSelectionShadow) InvalidateVisual();
         var control = LiveControl(hit.NodeId);
+        if (CollagePhotoPreview && control is WMContainer container && WMCollageTemplate.IsFrame(owner.Draft, container))
+        {
+            BeginPhotoPan(owner, container, hit.Bounds);
+            return;
+        }
         var text = control as WMText;
         if (DesktopDesignerViewport && !MobileStyle && activePointer is { Type: not PointerType.Touch } && handle?.Length == 1
             && control is (WMContainer or WMLogo) && control.Style.Position == WMPosition.Absolute
@@ -847,6 +861,11 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         if (gestureBounds is not { } b || Editor is not { } owner) return;
         var control = WMControlTree.Find(owner.Draft, b.ControlId);
         if (control is null) return;
+        if (CollagePhotoPreview && collageFrameNumbers.ContainsKey(b.ControlId))
+        {
+            if (photoPan is not null) UpdatePhotoPan(owner, b, point);
+            return;
+        }
         var move = (point, modifiers, CanSnap);
         if (nestedSideResize?.LastMove == move) return;
         var inverse = gestureParentView.Invert();
@@ -1257,7 +1276,11 @@ public sealed partial class TemplateCanvas : Control, IDisposable
                 : pointerType != PointerType.Touch && point != origin;
             if (useRelease) UpdateLayerGesture(point, modifiers);
         }
+        var pick = CollagePhotoPreview && gestureBounds is { } target && collageFrameNumbers.ContainsKey(target.ControlId)
+            && LiveControl(target.ControlId) is WMContainer { IsLocked: false } empty && string.IsNullOrEmpty(empty.Path)
+            && ((Vector)(point - origin)).Length < TapDistance ? target.ControlId : null;
         FinishLayerGesture(true);
+        if (pick is not null) PickCollagePhotoRequested?.Invoke(pick);
     }
 
     private void MoveViewport(Point point)

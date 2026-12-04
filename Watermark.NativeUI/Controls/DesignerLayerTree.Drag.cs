@@ -187,7 +187,7 @@ public sealed partial class DesignerLayerTree
         {
             if (row.View.TranslatePoint(default, this) is not { } origin || !new Rect(origin, row.View.Bounds.Size).Contains(point)) continue;
             var fraction = (point.Y - origin.Y) / Math.Max(1, row.View.Bounds.Height);
-            if (Find(id) is WMContainer container && fraction is >= .3 and <= .7)
+            if (Find(id) is WMContainer container && !IsPhotoFrame(container) && fraction is >= .3 and <= .7)
                 return new(row.View, id, container.Controls.Count, id, false);
             return new(row.View, row.Parent, row.Index + (fraction > .5 ? 1 : 0), null, fraction > .5);
         }

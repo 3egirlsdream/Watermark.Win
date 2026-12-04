@@ -97,6 +97,7 @@ public sealed partial class TemplateCanvas
             if (panning) return PointerCursor.Grabbing;
             if (gestureBounds is { } active)
             {
+                if (photoPan is not null) return PointerCursor.Grabbing;
                 if (handle == "rotate") return PointerCursor.Grabbing;
                 if (handle is not null) return CursorForHandle(handle, VisualRotationAngle(active));
                 return PointerCursor.Move;
@@ -107,6 +108,9 @@ public sealed partial class TemplateCanvas
 
         if (hoveredGrip is not null && SelectionLayer() is { } selectedForCursor)
             return CursorForHandle(hoveredGrip, VisualRotationAngle(selectedForCursor.Bounds));
+        if (CollagePhotoPreview && hit is not null && !IsLocked(hit) && collageFrameNumbers.ContainsKey(hit.NodeId))
+            return LiveControl(hit.NodeId) is WMContainer container && !string.IsNullOrEmpty(container.Path)
+                && WMPosterAssetSlots.Find(Editor.Draft, container)?.Fit == WMPosterAssetFit.Cover ? PointerCursor.Grab : PointerCursor.Default;
         return hit is not null && !IsLocked(hit) ? PointerCursor.Move : PointerCursor.Default;
     }
 

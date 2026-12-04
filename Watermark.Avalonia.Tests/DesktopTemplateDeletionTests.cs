@@ -150,7 +150,7 @@ public sealed partial class DesktopTemplateDeletionTests
         Assert.True(confirmation.IsOpen);
         Assert.Contains(confirmation.GetVisualDescendants().OfType<TextBlock>(), text => text.Text?.Contains("甲模板") == true);
         Assert.False(button.IsEnabled); Assert.False(Button(fixture.Page, "上传模板 乙模板").IsEnabled); Assert.False(Button(fixture.Page, "刷新").IsEnabled);
-        Assert.True(Button(fixture.Page, "编辑模板 乙模板").IsEnabled); Assert.True(Button(fixture.Page, "新建模板").IsEnabled);
+        Assert.True(Button(fixture.Page, "编辑模板 乙模板").IsEnabled); Assert.True(Button(fixture.Page, "新建水印模板").IsEnabled);
         fixture.Answer(confirm); await UntilAsync(() => fixture.Confirmations().Length == 0);
         if (confirm) await UntilAsync(() => !File.Exists(fixture.Config("DELETE-A")) && fixture.Toast.IsVisible);
         else

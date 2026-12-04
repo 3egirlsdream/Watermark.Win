@@ -74,7 +74,7 @@ public sealed class TemplateComponentPalette : Grid
             Spacing = 7, Margin = new Thickness(10, 9, 10, 10),
             Children =
             {
-                new TextBlock { Text = "组件", FontSize = 13, FontWeight = FontWeight.SemiBold, Foreground = StudioTheme.InkPrimary },
+                new TextBlock { Text = "水印组件", FontSize = 13, FontWeight = FontWeight.SemiBold, Foreground = StudioTheme.InkPrimary },
                 tiles
             }
         };
