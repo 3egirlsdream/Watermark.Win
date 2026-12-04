@@ -135,7 +135,14 @@ public sealed partial class PhotoWorkspaceWindow
             SetDirectTemplateEditor(editor, resolvedPath);
             Refresh();
             appliedCanvas.Focus();
-            if (collage && !mediaPaneVisible) ToggleMediaPane();
+            if (collage)
+            {
+                mediaPaneBeforeCollage = mediaPaneVisible;
+                StopMediaPaneAnimation();
+                mediaPaneVisible = false;
+                ApplyGalleryLayout();
+                if (!use) appliedComponents.ExpandPinned();
+            }
             if (pickFirst) await collagePhotos.PickAsync();
         }
         finally { openingDesigner = false; }
@@ -160,6 +167,13 @@ public sealed partial class PhotoWorkspaceWindow
         directTemplateConfigPath = null;
         previewCollage = false;
         returnCollageToLibrary = false;
+        if (mediaPaneBeforeCollage is { } previous)
+        {
+            mediaPaneBeforeCollage = null;
+            StopMediaPaneAnimation();
+            mediaPaneVisible = previous;
+            ApplyGalleryLayout();
+        }
         collagePhotos.ReleaseFiles();
     }
 

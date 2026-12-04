@@ -10,6 +10,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Styling;
+using Watermark.Razor.Workspace;
 using Watermark.Shared.Models;
 
 namespace Watermark.Avalonia.Controls;
@@ -35,7 +36,7 @@ public sealed class DesignerToolbar : Border
         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
     };
     private readonly Button backButton, undo, redo, zoomOut, zoomIn, zoomPresetBtn, snapToggle, save, exportBtn;
-    private readonly Button addContainer, addText, addLogo, addLine;
+    private readonly Button addContainer, addText, addLogo, addLine, addPhotoFrame;
     private readonly TextBlock saveText = new()
     {
         FontFamily = StudioTheme.UiFont, FontSize = 12, FontWeight = FontWeight.SemiBold,
@@ -111,6 +112,9 @@ public sealed class DesignerToolbar : Border
         insertBar.Children.Add(addText);
         insertBar.Children.Add(addLogo);
         insertBar.Children.Add(addLine);
+        addPhotoFrame = QuickAddButton("image-square", "图片占位", StudioTheme.Accent, typeof(WMCollageTemplate));
+        addPhotoFrame.IsVisible = false;
+        insertBar.Children.Add(addPhotoFrame);
         var insertGroup = new Border
         {
             Child = insertBar, Background = StudioTheme.SubtleSurface, BorderBrush = StudioTheme.Border,
@@ -193,6 +197,8 @@ public sealed class DesignerToolbar : Border
         Present("未命名模板", false, false, false, 1);
     }
 
+    public void ShowCollageComponent(bool collage) => addPhotoFrame.IsVisible = collage;
+
     public void SetBackButtonVisible(bool visible) => backButton.IsVisible = visible;
 
     public void Present(string templateName, bool isDirty, bool canUndo, bool canRedo, double scale,
@@ -209,7 +215,7 @@ public sealed class DesignerToolbar : Border
         zoomLabel.Text = $"{Math.Round(scale * 100):0}%";
         zoomOut.IsEnabled = scale > TemplateCanvas.MinimumZoom;
         zoomIn.IsEnabled = scale < TemplateCanvas.MaximumZoom;
-        addContainer.IsEnabled = addText.IsEnabled = addLogo.IsEnabled = addLine.IsEnabled = !saving;
+        addContainer.IsEnabled = addText.IsEnabled = addLogo.IsEnabled = addLine.IsEnabled = addPhotoFrame.IsEnabled = !saving;
         exportBtn.IsEnabled = !saving;
         UpdateSnapAppearance();
         save.IsEnabled = !saving;

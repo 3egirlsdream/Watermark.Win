@@ -12,7 +12,8 @@ namespace Watermark.Avalonia;
 
 public sealed partial class PhotoWorkspaceWindow
 {
-    private readonly CollagePhotoControls collagePhotos;
+    private readonly CollagePhotoPicker collagePhotos;
+    private bool? mediaPaneBeforeCollage;
     private bool previewCollage;
     private bool returnCollageToLibrary;
 
@@ -41,7 +42,7 @@ public sealed partial class PhotoWorkspaceWindow
         {
             photoActionsQueued = false;
             if (closed || closing) return;
-            collagePhotos.Refresh();
+            if (appliedComponents.IsExpanded) appliedLayers.Present(ActiveTemplateEditor);
             RefreshCanvasPhotoActions();
         });
     }

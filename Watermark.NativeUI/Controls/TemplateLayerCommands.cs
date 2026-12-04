@@ -27,12 +27,13 @@ public static class TemplateLayerCommands
         {
             added = WMControlTree.Add(editor.Draft, type, parent, insertionIndex);
             added.EnsureTransform();
-            added.Name = type == typeof(WMContainer) ? "新容器" : type == typeof(WMText) ? "新文字" : type == typeof(WMLogo) ? "新图标" : "新分割线";
+            if (type != typeof(WMCollageTemplate))
+                added.Name = type == typeof(WMContainer) ? "新容器" : type == typeof(WMText) ? "新文字" : type == typeof(WMLogo) ? "新图标" : "新分割线";
             if (added is WMText text && !string.IsNullOrWhiteSpace(fallbackFont))
                 text.FontFamily = fallbackFont;
             if (canvasPositionPercent is { } drop)
-                PlaceOnCanvas(added, drop);
-            else if (added is WMContainer container && parent is null)
+                PlaceOnCanvas(added, drop, keepFrameSize: type == typeof(WMCollageTemplate));
+            else if (type == typeof(WMContainer) && added is WMContainer container && parent is null)
             {
                 var index = editor.Draft.Children.OfType<WMContainer>().Count() - 1;
                 if (index > 0) container.Style.Top = WMStyleLength.Percent(Math.Min(75, index * 14));
@@ -46,11 +47,11 @@ public static class TemplateLayerCommands
             && WMControlTree.CanAdd(editor.Draft, type, parent, insertionIndex);
     }
 
-    private static void PlaceOnCanvas(IWMControl added, Point position)
+    private static void PlaceOnCanvas(IWMControl added, Point position, bool keepFrameSize)
     {
         var style = added.Style;
         // A free-positioned container needs horizontal room to follow the drop point.
-        if (added is WMContainer) style.Width = WMStyleLength.Percent(30);
+        if (added is WMContainer && !keepFrameSize) style.Width = WMStyleLength.Percent(30);
         style.Left = PositionInset(position.X, style.Width);
         style.Top = PositionInset(position.Y, style.Height);
 

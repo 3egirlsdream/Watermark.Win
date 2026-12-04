@@ -164,6 +164,31 @@ public sealed class WMPosterApplicationTests
     }
 
     [Fact]
+    public void CollageLayerOrderPersistsForBatchAssignmentAndFramesStayRootLeaves()
+    {
+        var canvas = WMCollageTemplate.Create();
+        var first = WMCollageTemplate.AddFrame(canvas);
+        var decoration = WMControlTree.Add(canvas, typeof(WMContainer), null);
+        var logoSlot = WMPosterAssetSlots.Ensure(canvas, decoration, "水印");
+        var second = WMCollageTemplate.AddFrame(canvas);
+        var logoIndex = canvas.PosterManifest.AssetSlots.IndexOf(logoSlot);
+        Assert.False(WMControlTree.CanAdd(canvas, typeof(WMCollageTemplate), decoration.ID));
+        Assert.False(WMControlTree.CanAdd(canvas, typeof(WMLogo), first.ID));
+        Assert.Throws<InvalidOperationException>(() => WMControlTree.Add(canvas, typeof(WMLogo), first.ID));
+        Assert.False(WMControlTree.Move(canvas, first.ID, decoration.ID, 0));
+        Assert.False(WMControlTree.Move(canvas, decoration.ID, first.ID, 0));
+        Assert.False(WMControlTree.CanAdd(new WMCanvas(), typeof(WMCollageTemplate), null));
+
+        Assert.True(WMControlTree.Move(canvas, second.ID, null, 0));
+        var copy = WMControlTree.Duplicate(canvas, second.ID);
+        var inserted = WMControlTree.Add(canvas, typeof(WMCollageTemplate), null, 1);
+        Assert.Equal(logoIndex, canvas.PosterManifest.AssetSlots.IndexOf(logoSlot));
+        var saved = Global.ReadConfig(Global.CanvasSerializeTemplateFile(canvas));
+        Assert.Equal([second.ID, inserted.ID, copy.ID, first.ID], WMCollageTemplate.Frames(saved).Select(f => f.ID));
+        Assert.All(WMCollageTemplate.Frames(saved), frame => { Assert.Empty(frame.Controls); Assert.Equal(int.MinValue, frame.Style.ZIndex); });
+    }
+
+    [Fact]
     public void Planner_CoversTemplateFirstAndImagesFirstCardinality()
     {
         var noPhotos = FixedCanvas();

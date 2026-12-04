@@ -404,8 +404,7 @@ public sealed partial class PhotoWorkspaceWindow
             sidebarTogglePaneFill.IsVisible = mediaPaneVisible;
         if (sidebarTogglePaneDivider is not null)
             sidebarTogglePaneDivider.IsVisible = !mediaPaneVisible;
-        var pane = ActiveTemplateEditor?.Draft.PosterManifest.Kind == Watermark.Shared.Models.WMTemplateKind.Collage ? "拼图照片" : "素材库";
-        var label = (mediaPaneVisible ? "收起" : "展开") + pane;
+        var label = mediaPaneVisible ? "收起素材库" : "展开素材库";
         if (toggleMediaPaneMenuItem is not null)
         {
             var menuLabel = galleryMode && imageTool is null ? "进入水印工作台" : label;

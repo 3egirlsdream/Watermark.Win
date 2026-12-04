@@ -37,6 +37,10 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
     public event Action? BusyChanged;
     public event Action? InteractionEnded;
     public event Action<string>? Failed;
+    private readonly Button pickPhotos;
+    public Func<string?, Task>? PickCollagePhotosRequested { get; set; }
+    public bool ReorderPhotoAssignments { get; set; }
+
     public Func<Type, string?, Task>? AddRequested { get; set; }
     public Func<string, int, Task<bool>> ConfirmDeleteAsync { get; set; } = (_, _) => Task.FromResult(false);
     public Func<WMDesignSceneFrame?> GetFrame { get; set; } = () => null;
@@ -51,7 +55,7 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
             UseLayoutRounding = false;
             TextElement.SetFontFamily(this, DesktopColorTypography.Family);
         }
-        var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(mobileStyle ? 16 : 14, 0, 10, 0) };
+        var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), Margin = new Thickness(mobileStyle ? 16 : 14, 0, 10, 0) };
         var title = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7, VerticalAlignment = VerticalAlignment.Center };
         var heading = new TextBlock { Text = "图层", FontSize = 13, FontWeight = MobileStyle ? FontWeight.Bold : (FontWeight)750 };
         if (!MobileStyle)
@@ -62,6 +66,10 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
             count.Margin = new Thickness(0, 1, 0, 0);
         }
         title.Children.Add(heading); title.Children.Add(count); header.Children.Add(title);
+        pickPhotos = ActionButton("images", "批量选图", "批量选图", () => _ = PickPhotosAsync(null));
+        pickPhotos.IsVisible = false;
+        Grid.SetColumn(pickPhotos, 1);
+        header.Children.Add(pickPhotos);
         if (showAddMenu)
         {
             var add = ActionButton("plus", "添加", "添加图层", () => { }); add.Padding = new Thickness(7, 0); add.Height = add.MinHeight = 30;
@@ -69,7 +77,7 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
                 ("image", "图标", typeof(WMLogo)), ("minus", "分割线", typeof(WMLine)) };
             if (MobileStyle) add.Click += (_, _) => OpenMobileMenu(add, commands.Select(item => (item.Item1, item.Item2, (Func<Task>)(() => AddAsync(item.Item3, null)))));
             else ConfigureDesktopAdd(add, commands.Select(item => Menu(item.Item1, item.Item2, () => AddAsync(item.Item3, null))));
-            Grid.SetColumn(add, 1); header.Children.Add(add);
+            Grid.SetColumn(add, 2); header.Children.Add(add);
         }
         Children.Add(new Border { Child = header, BorderBrush = Brush("#DCE1E8"), BorderThickness = new Thickness(0, 0, 0, 1) });
         scroll = new ScrollViewer { Content = body, HorizontalScrollBarVisibility = global::Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
@@ -103,12 +111,21 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
                 count.Text = "0";
             }
         }
+        pickPhotos.IsVisible = state?.Draft.PosterManifest.Kind == WMTemplateKind.Collage && PickCollagePhotosRequested is not null;
+        pickPhotos.IsEnabled = pickPhotos.IsVisible && WMCollageTemplate.Frames(state!.Draft).Any(f => !f.IsLocked && string.IsNullOrEmpty(f.Path));
         Refresh(changedDocument, preserveRename: true);
     }
 
     // A drop belongs to the draft at pointer-down. Undo/redo and other edits
     // must release its capture before the old pointer-up can move a new draft.
     private void CancelDocumentDrag() { if (dragPointer is not null) EndDrag(); }
+
+    private async Task PickPhotosAsync(string? target)
+    {
+        if (!CanEdit || PickCollagePhotosRequested is not { } pick) return;
+        try { await pick(target); }
+        catch (Exception ex) { Failed?.Invoke(ex.Message); }
+    }
 
     private bool CanEdit => !disposed && editor is not null && !IsBusy && !editor.IsTransactionActive && IsEffectivelyEnabled;
     private IWMControl? Find(string id) => editor is null ? null : WMControlTree.Find(editor.Draft, id);
@@ -172,13 +189,16 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
     {
         var id = node.ID; var selected = editor!.SelectedControlId == id;
         var displayName = DisplayName(node);
-        var row = new Border { Height = MobileStyle ? 44 : 32, Padding = new Thickness(3 + depth * 14, 0, 3, 0), CornerRadius = new CornerRadius(5),
+        var photo = node is WMContainer frame && IsPhotoFrame(node)
+            ? string.IsNullOrEmpty(frame.Path) ? "空框" : Path.GetFileName(frame.Path)
+            : null;
+        var row = new Border { Height = MobileStyle ? 44 : photo is null ? 32 : 40, Padding = new Thickness(3 + depth * 14, 0, 3, 0), CornerRadius = new CornerRadius(5),
             Background = Brush(selected ? "#DFEAFA" : "#00FFFFFF"), Focusable = true };
         if (!MobileStyle) SetDesktopRowFocusStyle(row);
         AutomationProperties.SetAutomationId(row, "layer-row-" + id); AutomationProperties.SetName(row, displayName);
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions(MobileStyle ? "28,22,24,*,Auto" : "18,16,18,*,Auto"), ColumnSpacing = 3 };
         Button? toggle = null;
-        if (node is WMContainer && !IsPhotoFrame(node))
+        if (node is WMContainer && photo is null)
         {
             var isCollapsed = collapsed.Contains(id);
             var label = MobileStyle ? "折叠或展开容器" : isCollapsed ? "展开容器" : "收起容器";
@@ -200,7 +220,7 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
         else drag.PointerPressed += (_, e) => StartDrag(id, drag, e);
         AutomationProperties.SetAutomationId(drag, "drag-" + id); AutomationProperties.SetName(drag, node.IsLocked ? "图层已锁定" : "拖动图层");
         Grid.SetColumn(drag, 1); grid.Children.Add(drag);
-        var symbol = new PhosphorIcon(IsPhotoFrame(node) ? "image" : NodeIcon(node)) { Width = 15, Height = 15, VerticalAlignment = VerticalAlignment.Center, Opacity = node.Enabled ? 1 : .48 };
+        var symbol = new PhosphorIcon(photo is not null ? "image-square" : NodeIcon(node)) { Width = 15, Height = 15, VerticalAlignment = VerticalAlignment.Center, Opacity = node.Enabled ? 1 : .48 };
         if (!MobileStyle) symbol.HorizontalAlignment = HorizontalAlignment.Left;
         TextElement.SetForeground(symbol, selected ? StudioTheme.Accent : NodeTint(node));
         Grid.SetColumn(symbol, 2); grid.Children.Add(symbol);
@@ -236,7 +256,17 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
                 VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, Opacity = node.Enabled ? 1 : .48 };
             if (!MobileStyle) name.Height = name.LineHeight = 18;
             if (UsesWindowsDesktopStyle) name.FontFamily = WindowsLayerNameFont;
-            ToolTip.SetTip(name, displayName); name.DoubleTapped += (_, e) => { BeginRename(id); e.Handled = true; }; Grid.SetColumn(name, 3); grid.Children.Add(name);
+            Control title = name;
+            if (photo is not null)
+            {
+                var detail = new TextBlock { Text = photo, FontSize = 10, Foreground = StudioTheme.InkSecondary,
+                    TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 1, Opacity = node.Enabled ? 1 : .48 };
+                title = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { name, detail } };
+                AutomationProperties.SetName(row, $"{displayName} · {photo}");
+            }
+            ToolTip.SetTip(title, photo is null ? displayName : $"{displayName} · {photo}");
+            title.DoubleTapped += (_, e) => { BeginRename(id); e.Handled = true; };
+            Grid.SetColumn(title, 3); grid.Children.Add(title);
         }
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
         var copy = Icon("copy", "复制图层", "copy-" + id, () => Duplicate(id));
@@ -425,6 +455,8 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
             items.Add(ContextCommand(node.IsLocked ? "lock-open" : "lock", node.IsLocked ? "解锁图层" : "锁定图层",
                 () => { ToggleLock(id); return Task.CompletedTask; }));
         }
+        if (node is WMContainer { IsLocked: false } photo && IsPhotoFrame(node) && PickCollagePhotosRequested is not null)
+            items.Add(ContextCommand("image-square", string.IsNullOrEmpty(photo.Path) ? "选择照片" : "更换照片", () => PickPhotosAsync(id)));
         if (node is WMContainer { IsLocked: false } && !IsPhotoFrame(node))
         {
             if (WMControlTree.FindParent(editor!.Draft, id) is null)
@@ -491,7 +523,7 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
     };
     private static IBrush Brush(string color) => new SolidColorBrush(global::Avalonia.Media.Color.Parse(color));
     private sealed record LayerRow(Border View, string? Parent, int Index, int Depth, Action<bool> Select);
-    private sealed record RowStamp(string Id, string? Parent, Type Kind, string? Name, bool Visible, bool Locked);
+    private sealed record RowStamp(string Id, string? Parent, Type Kind, string? Name, bool Visible, bool Locked, string? Photo);
     private static IReadOnlyList<RowStamp> SnapshotRows(WMCanvas canvas)
     {
         var result = new List<RowStamp>(); var seen = new HashSet<IWMControl>(ReferenceEqualityComparer.Instance);
@@ -500,7 +532,8 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
             foreach (var node in nodes)
             {
                 if (!seen.Add(node)) continue;
-                result.Add(new(node.ID, parent, node.GetType(), node.Name, node.Enabled, node.IsLocked));
+                result.Add(new(node.ID, parent, node.GetType(), node.Name, node.Enabled, node.IsLocked,
+                    node is WMContainer frame && WMCollageTemplate.IsFrame(canvas, node) ? frame.Path ?? "" : null));
                 if (node is WMContainer container) Append(container.Controls, node.ID);
             }
         }

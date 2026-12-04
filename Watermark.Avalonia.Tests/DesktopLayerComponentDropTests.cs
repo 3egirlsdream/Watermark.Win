@@ -41,6 +41,7 @@ public sealed class DesktopLayerComponentDropTests
             Dispatcher.UIThread.RunJobs();
 
             var rootSlot = BorderWithId("layer-drop-slot-root-0");
+            Assert.Equal(DragDropEffects.None, Drag(DragDrop.DropEvent, rootSlot, typeof(WMCollageTemplate)));
             var insertionLine = Assert.IsType<Border>(rootSlot.Child);
             Assert.Equal(DragDropEffects.Copy, Drag(DragDrop.DragOverEvent, rootSlot, typeof(WMLine)));
             Assert.NotNull(insertionLine.Background);

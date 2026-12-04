@@ -345,7 +345,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         previewPane.ExifRequested += async () => await RunAsync(ShowPhotoMetadataAsync);
         previewPane.DesignTemplateRequested += async () => await RunAsync(EditCurrentPhotoTemplateAsync);
         stage.Children.Add(previewPane);
-        collagePhotos = new CollagePhotoControls(() => ActiveTemplateEditor, () => CanEditApplied, photoPickers,
+        collagePhotos = new CollagePhotoPicker(() => ActiveTemplateEditor, () => CanEditApplied, photoPickers,
             busy => { editingApplied = busy; if (!closed) Refresh(); }, ShowToast);
         appliedComponents = new TemplateComponentPalette(appliedLayers, appliedLayout) { IsVisible = false };
         appliedComponents.AddRequested = type => RunAsync(() => AddAppliedLayerAsync(type, parent: null));
@@ -489,6 +489,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         appliedInspector.DeleteRequested = id => RunAsync(() => DeleteAppliedLayerAsync(id));
         appliedInspector.EditTextContentRequested = id => RunAsync(() => EditAppliedTextAsync(id));
         appliedInspector.EditAssetRequested = OpenAppliedAssetEditor;
+        appliedLayers.PickCollagePhotosRequested = collagePhotos.PickAsync;
         appliedLayers.AddRequested = (type, parent) => AddAppliedLayerAsync(type, parent);
         appliedLayers.ComponentDropRequested = (type, parent, index) => RunAsync(() => AddAppliedLayerAsync(type, parent, insertionIndex: index));
         appliedCanvas.ComponentDropRequested = (type, position) => RunAsync(() => AddAppliedLayerAsync(type, parent: null, canvasPositionPercent: position));
@@ -1493,12 +1494,8 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
             appliedCanvas.CollagePhotoPreview = previewCollage;
             appliedCanvas.Editor = editor;
             RefreshCanvasPhotoActions();
-            collagePhotos.Refresh();
-            if (editor?.Draft.PosterManifest.Kind == WMTemplateKind.Collage)
-                mediaPaneHost.Child = collagePhotos;
-            else if (ReferenceEquals(mediaPaneHost.Child, collagePhotos))
-                mediaPaneHost.Child = galleryPane;
-            UpdateSidebarToggleVisual();
+            appliedComponents.ShowCollageComponents(editor?.Draft.PosterManifest.Kind == WMTemplateKind.Collage);
+            appliedLayers.ReorderPhotoAssignments = previewCollage;
             appliedLayers.Present(editor);
             if (editor is null) appliedInspector.Clear(); else appliedInspector.Display(editor);
         }
@@ -1511,7 +1508,6 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         appliedCanvas.IsVisible = active && (isDirect || !state.IsComparingOriginal) && appliedAssetEditor?.CropView.IsVisible != true;
         appliedComponents.IsVisible = appliedCanvas.IsVisible && appliedAssetEditor is null && (isDirect || !browsingWatermarkTemplates);
         canvasPhotoActions.IsVisible = appliedComponents.IsVisible && canvasPhotoActions.Children.Count > 0;
-        collagePhotos.IsEnabled = !editingApplied && !appliedLayers.IsBusy && !appliedSession.IsBusy && appliedAssetEditor is null;
         canvasPhotoActions.IsEnabled = !editingApplied && !appliedLayers.IsBusy && !appliedSession.IsBusy;
         if (!appliedComponents.IsVisible) appliedComponents.Reset();
         UpdateAppliedGeometryAvailability();

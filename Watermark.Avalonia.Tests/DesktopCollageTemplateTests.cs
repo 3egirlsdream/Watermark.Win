@@ -31,10 +31,14 @@ public sealed partial class DesktopPreviewWorkspaceTests
         try
         {
             Assert.Empty(window.GetVisualDescendants().OfType<DesktopTemplateDesigner>());
-            Click(Button(window, "添加占位框"));
+            Assert.False(Field<Border>(window, "mediaPaneHost").IsEffectivelyVisible);
+            Assert.True(Button(window, "添加图片占位").IsEffectivelyVisible);
+            Click(Button(window, "添加图片占位"));
             await Until(() => HasAction("选择照片"));
             Assert.DoesNotContain(inspector.GetVisualDescendants(), c => c is InspectorResourceField);
             Assert.False(HasAction("选择背景图片"));
+            var tree = Field<DesignerLayerTree>(window, "appliedLayers");
+            Assert.Contains(tree.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "空框" && text.IsEffectivelyVisible);
             Field<TemplateComponentPalette>(window, "appliedComponents").ExpandPinned();
             Click(Button(window, "添加容器"));
             await Until(() => HasAction("选择背景图片"));
@@ -99,8 +103,9 @@ public sealed partial class DesktopPreviewWorkspaceTests
             var designer = window;
             var canvas = Field<TemplateCanvas>(window, "appliedCanvas");
             await Until(() => Field<TemplateComponentPalette>(window, "appliedComponents").IsEnabled);
-            Click(Button(designer, "添加占位框"));
-            Click(Button(designer, "添加占位框"));
+            Click(Button(designer, "添加图片占位"));
+            Click(Button(designer, "添加图片占位"));
+            await Until(() => Button(designer, "批量选图").IsEffectivelyEnabled);
             Click(Button(designer, "批量选图"));
             await Until(() => WMCollageTemplate.Frames(canvas.Editor!.Draft).All(f => File.Exists(f.Path)));
             var frames = WMCollageTemplate.Frames(canvas.Editor!.Draft);
@@ -181,11 +186,17 @@ public sealed partial class DesktopPreviewWorkspaceTests
             window.UpdateLayout();
             frames = WMCollageTemplate.Frames(canvas.Editor!.Draft);
             var firstPhoto = frames[0].Path;
-            var handle = designer.GetVisualDescendants().OfType<Border>().Single(b => AutomationProperties.GetName(b) == "拖动第 2 张照片");
-            using var transfer = new DataTransfer();
-            var format = DataFormat.CreateStringApplicationFormat("com.3egirlsdream.watermark.collage-frame");
-            transfer.Add(DataTransferItem.Create(format, frames[0].ID));
-            handle.RaiseEvent(new DragEventArgs(DragDrop.DropEvent, transfer, handle, default, KeyModifiers.None));
+            Field<TemplateComponentPalette>(window, "appliedComponents").ExpandPinned();
+            window.UpdateLayout();
+            var tree = Field<DesignerLayerTree>(window, "appliedLayers");
+            Assert.Contains(tree.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == Path.GetFileName(firstPhoto));
+            var handle = tree.GetVisualDescendants().OfType<Border>().Single(b => AutomationProperties.GetAutomationId(b) == "drag-" + frames[0].ID);
+            var tail = tree.GetVisualDescendants().OfType<Border>().Single(b => AutomationProperties.GetAutomationId(b) == "layer-drop-slot-root-2");
+            var destination = tail.TranslatePoint(new Rect(tail.Bounds.Size).Center, window)!.Value;
+            var grip = handle.TranslatePoint(new Rect(handle.Bounds.Size).Center, window)!.Value;
+            window.MouseDown(grip, MouseButton.Left);
+            window.MouseMove(destination, RawInputModifiers.LeftMouseButton);
+            window.MouseUp(destination, MouseButton.Left);
             Assert.Equal(firstPhoto, frames[1].Path);
             Assert.Equal(secondSlot.Crop.Settings, WMPosterAssetSlots.Find(canvas.Editor.Draft, frames[1])!.Crop.Settings);
             Click(Button(designer, "生成拼图"));

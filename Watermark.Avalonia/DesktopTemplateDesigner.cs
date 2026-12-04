@@ -69,10 +69,10 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
         Func<string, Stream?>? openAssetPreview = null, WMNativeTemplateLibraryHost? templateLibrary = null, IWMTemplateRenderer? exportRenderer = null,
         Func<string, bool, IWMPhotoPicker>? collagePhotoPicker = null)
     {
-        collagePanel = new CollagePhotoControls(() => editor, () => !disposing && !closing && !saving && !pickingResource
+        collagePhotos = new CollagePhotoPicker(() => editor, () => !disposing && !closing && !saving && !pickingResource
             && assetEditor is null && !canvas.IsInteracting,
             collagePhotoPicker ?? ((title, multiple) => NativePhotoPicker.ForWindow(HostWindow, title, multiple)),
-            busy => { pickingResource = busy; RefreshToolbar(); }, ShowToast) { MaxHeight = 220 };
+            busy => { pickingResource = busy; RefreshToolbar(); }, ShowToast);
         this.exportRenderer = exportRenderer ?? new WMTemplateRenderer(new WatermarkHelper());
         this.instancePreview = instancePreview;
         applyInstance ??= instancePreview is null ? null : draft => instancePreview.CommitDirectAsync(draft);
@@ -135,11 +135,8 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
         layers.ConfirmDeleteAsync = (name, descendants) => ConfirmLayerDeleteAsync(name, descendants, fromInspector: false);
         layers.Failed += message => ShowToast(message, true);
         layers.BusyChanged += OnLayerBusyChanged;
-        var left = new Grid { RowDefinitions = new RowDefinitions("Auto,*") };
-        left.Children.Add(collagePanel);
-        Grid.SetRow(layers, 1);
-        left.Children.Add(layers);
-        work.Children.Add(left);
+        layers.PickCollagePhotosRequested = collagePhotos.PickAsync;
+        work.Children.Add(layers);
         var leftSplitter = CreateStudioSplitter();
         work.Children.Add(At(leftSplitter, 0, 1));
         layoutOverlay = new TemplateLayoutOverlay(canvas) { ReportError = message => ShowToast(message, true) };
@@ -169,7 +166,7 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
         {
             if (WMControlTree.Find(editor.Draft, id) is { IsLocked: false } node) OpenAssetEditor(node);
         };
-        canvas.PickCollagePhotoRequested += id => _ = collagePanel.PickAsync(id);
+        canvas.PickCollagePhotoRequested += id => _ = collagePhotos.PickAsync(id);
         canvas.CanvasContextRequested += ShowCanvasContextMenu;
         inspector.GetFrame = () => canvas.CurrentFrame;
         inspector.PickResourceAsync = async kind =>
@@ -228,7 +225,7 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
 
     private WMContainer? ToolbarInsertContainer(Type type)
     {
-        if (editor.SelectedControlId is not { } selection) return null;
+        if (type == typeof(WMCollageTemplate) || editor.SelectedControlId is not { } selection) return null;
         var container = WMControlTree.Find(editor.Draft, selection) as WMContainer
             ?? WMControlTree.FindParent(editor.Draft, selection);
         if (container is null || WMCollageTemplate.IsFrame(editor.Draft, container) || container.IsLocked) return null;
@@ -391,7 +388,7 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
             try { await designHost.WaitForIdleAsync(); } catch { }
             designHost.Dispose();
             if (instanceDisposal is not null) await instanceDisposal;
-            collagePanel.ReleaseFiles();
+            collagePhotos.ReleaseFiles();
             canvas.Dispose(); toast.Dispose(); closeApproved = true; IsVisible = false;
             closedCompletion.TrySetResult(); Closed?.Invoke();
         }
@@ -479,12 +476,12 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
         ImageProperties = new WMImage { Show = false }, BackgroundColor = "#FFFFFFFF"
     };
 
-    private readonly CollagePhotoControls collagePanel;
+    private readonly CollagePhotoPicker collagePhotos;
 
     private void LoadDocument(WMCanvas document)
     {
         var loaded = WMTemplateEditorState.Create(document, trackDefaultPrimary: applyInstance is null);
-        collagePanel.StageLegacyPhotos(loaded, templateDirectory);
+        collagePhotos.StageLegacyPhotos(loaded, templateDirectory);
         SetEditor(loaded);
     }
 
@@ -553,7 +550,8 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
     private void RebuildPanels()
     {
         RefreshToolbar();
-        collagePanel.Refresh();
+        toolbar.ShowCollageComponent(editor.Draft.PosterManifest.Kind == WMTemplateKind.Collage);
+        layers.ReorderPhotoAssignments = applyInstance is not null && editor.Draft.PosterManifest.Kind == WMTemplateKind.Collage;
         layers.Present(editor);
         inspector.Display(editor);
         layoutOverlay.Display(editor);

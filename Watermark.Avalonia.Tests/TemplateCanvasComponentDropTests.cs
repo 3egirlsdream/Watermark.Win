@@ -14,10 +14,12 @@ namespace Watermark.Avalonia.Tests;
 
 public sealed class TemplateCanvasComponentDropTests
 {
-    [AvaloniaFact]
-    public void PannedAndZoomedCanvas_DropsAtContentCoordinatesInOneUndoableChange()
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PannedAndZoomedCanvas_DropsAtContentCoordinatesInOneUndoableChange(bool photoFrame)
     {
-        var editor = WMTemplateEditorState.Create(new WMCanvas { LayoutSchemaVersion = 2 });
+        var editor = WMTemplateEditorState.Create(photoFrame ? WMCollageTemplate.Create() : new WMCanvas { LayoutSchemaVersion = 2 });
         using var bitmap = new RenderTargetBitmap(new PixelSize(480, 360));
         using var canvas = new TemplateCanvas
         {
@@ -34,7 +36,7 @@ public sealed class TemplateCanvasComponentDropTests
             window.MouseWheel(new Point(310, 255), new Vector(.22, -.15));
             var paperPosition = new Point(content.X + content.Width * .31, content.Y + content.Height * .64);
             var target = canvas.TranslatePoint(paperPosition.Transform(canvas.ViewTransform), window)!.Value;
-            using var drag = TemplateComponentDrag.Create(typeof(WMLine));
+            using var drag = TemplateComponentDrag.Create(photoFrame ? typeof(WMCollageTemplate) : typeof(WMLine));
             var observed = DragDropEffects.None;
             canvas.AddHandler(DragDrop.DropEvent, (_, e) => observed = e.DragEffects, handledEventsToo: true);
 
@@ -46,10 +48,16 @@ public sealed class TemplateCanvasComponentDropTests
 
             Drop(target, DragDropEffects.Copy);
             Assert.Equal(DragDropEffects.Copy, observed);
-            var layer = Assert.IsType<WMLine>(Assert.Single(editor.Draft.Children));
+            var layer = Assert.Single(editor.Draft.Children);
+            if (photoFrame)
+            {
+                Assert.True(WMCollageTemplate.IsFrame(editor.Draft, layer));
+                Assert.Equal(44, layer.Style.Width.Value);
+            }
+            else Assert.IsType<WMLine>(layer);
             Assert.Equal(WMPosition.Absolute, layer.Style.Position);
             Assert.Equal(31, layer.Style.Left!.Value, 7);
-            Assert.Equal(64, layer.Style.Top!.Value, 7);
+            Assert.Equal(photoFrame ? 56 : 64, layer.Style.Top!.Value, 7);
             Assert.Equal(layer.ID, editor.SelectedControlId);
             Assert.Equal(2, editor.HistoryCount);
             Assert.True(editor.Undo());

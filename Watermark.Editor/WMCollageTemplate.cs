@@ -26,10 +26,12 @@ public static class WMCollageTemplate
             .SelectMany(slot => owners[slot.Id]).ToArray();
     }
 
-    public static WMContainer AddFrame(WMCanvas canvas)
+    public static WMContainer AddFrame(WMCanvas canvas, int? insertionIndex = null)
     {
+        if (canvas.PosterManifest.Kind != WMTemplateKind.Collage) throw new InvalidOperationException("请在拼图模板中添加图片占位。");
         var index = Frames(canvas).Count;
-        var frame = (WMContainer)WMControlTree.Add(canvas, typeof(WMContainer), null, index);
+        var rootIndex = insertionIndex ?? (canvas.Children.FindLastIndex(node => IsFrame(canvas, node)) + 1);
+        var frame = (WMContainer)WMControlTree.Add(canvas, typeof(WMContainer), null, rootIndex);
         frame.Name = $"照片框 {index + 1}";
         frame.Style.Left = WMStyleLength.Percent(5 + index % 2 * 46);
         frame.Style.Top = WMStyleLength.Percent(5 + index / 2 % 2 * 46);
@@ -39,7 +41,21 @@ public static class WMCollageTemplate
         frame.BackgroundColor = null;
         frame.ContainerProperties.Show = true;
         WMPosterAssetSlots.Ensure(canvas, frame, frame.Name).IsCollageFrame = true;
+        SynchronizeFrameOrder(canvas);
         return frame;
+    }
+
+    internal static void SynchronizeFrameOrder(WMCanvas canvas)
+    {
+        // Watermark assets may share this manifest. Only replace positions belonging to root photo frames.
+        var slots = canvas.PosterManifest.AssetSlots;
+        var ordered = canvas.RootContainers.Select(frame => WMPosterAssetSlots.Find(canvas, frame))
+            .OfType<WMPosterAssetSlot>().Where(slot => slot.IsCollageFrame).ToArray();
+        var owners = ordered.ToHashSet();
+        if (owners.Count != ordered.Length) return;
+        var next = 0;
+        for (var i = 0; i < slots.Count; i++)
+            if (owners.Contains(slots[i])) slots[i] = ordered[next++];
     }
 
     public static void Assign(WMCanvas canvas, WMContainer frame, string? path)
@@ -54,7 +70,7 @@ public static class WMCollageTemplate
 
     public static IReadOnlyList<string> MovePhoto(WMCanvas canvas, string sourceId, string targetId)
     {
-        var frames = Frames(canvas).ToList();
+        var frames = canvas.RootContainers.Where(frame => IsFrame(canvas, frame)).ToList();
         var from = frames.FindIndex(f => f.ID == sourceId);
         var to = frames.FindIndex(f => f.ID == targetId);
         if (from < 0 || to < 0 || from == to || string.IsNullOrEmpty(frames[from].Path)) return [];

@@ -114,6 +114,7 @@ public static class WMControlTree
             transform.OffsetYPercent = 0;
         }
         SynchronizeParentMetadata(canvas);
+        if (WMCollageTemplate.IsFrame(canvas, control)) WMCollageTemplate.SynchronizeFrameOrder(canvas);
 
         return true;
     }
@@ -308,6 +309,7 @@ public static class WMControlTree
         }
 
         SynchronizeParentMetadata(canvas);
+        if (WMCollageTemplate.IsFrame(canvas, copy)) WMCollageTemplate.SynchronizeFrameOrder(canvas);
         return copy;
     }
 
@@ -323,6 +325,9 @@ public static class WMControlTree
 
     public static bool CanAdd(WMCanvas canvas, Type controlType, string? parentId, int? insertionIndex = null)
     {
+        if (controlType == typeof(WMCollageTemplate))
+            return canvas.PosterManifest.Kind == WMTemplateKind.Collage && parentId is null
+                && (insertionIndex is null || insertionIndex >= 0 && insertionIndex <= canvas.Children.Count);
         if (controlType != typeof(WMContainer) && controlType != typeof(WMText)
             && controlType != typeof(WMLogo) && controlType != typeof(WMLine)) return false;
         var parent = parentId is null ? null : Find(canvas, parentId) as WMContainer;
@@ -336,6 +341,12 @@ public static class WMControlTree
     {
         ArgumentNullException.ThrowIfNull(canvas);
         ArgumentNullException.ThrowIfNull(controlType);
+        if (controlType == typeof(WMCollageTemplate))
+        {
+            if (!CanAdd(canvas, controlType, preferredParentId, insertionIndex))
+                throw new InvalidOperationException("图片占位只能添加到拼图模板的根节点。");
+            return WMCollageTemplate.AddFrame(canvas, insertionIndex);
+        }
         IWMControl control = controlType == typeof(WMContainer) ? new WMContainer()
             : controlType == typeof(WMText) ? new WMText()
             : controlType == typeof(WMLogo) ? new WMLogo()
@@ -364,6 +375,8 @@ public static class WMControlTree
         var parent = preferredParentId == null ? null : Find(canvas, preferredParentId) as WMContainer;
         if (preferredParentId is not null && parent is null)
             throw new ArgumentException("目标容器不存在。", nameof(preferredParentId));
+        if (parent is not null && (WMCollageTemplate.IsFrame(canvas, parent) || WMCollageTemplate.IsFrame(canvas, control)))
+            throw new InvalidOperationException("图片占位只能作为根节点，且不能包含子节点。");
         if (control is WMContainer container && !CanAddContainer(canvas, parent, ContainerDepth(container)))
             throw new InvalidOperationException("容器只能保留根级和一层嵌套，共两级。");
         var siblings = parent?.Controls ?? canvas.Children;
