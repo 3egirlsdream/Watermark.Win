@@ -413,7 +413,8 @@ public sealed class DesktopStandaloneExportTests
             var edit = strip.CreateMediaCommands!(exportedMaster).OfType<MenuItem>().Single(m => Equals(m.Header, "水印编辑"));
             edit.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             var watermark = Host(window).Controller;
-            await UntilAsync(() => watermark.State.CurrentMedia?.OriginalReference == exportedMaster);
+            await UntilAsync(() => watermark.State.CurrentMedia?.OriginalReference == exportedMaster
+                && !Field<bool>(window, "openingGalleryPhotos"));
             Assert.Equal(WMImageOperationKind.Source, Assert.Single(watermark.State.Media).Artifact.SourceOperation);
             dialog = await ExportDialogAsync();
             Assert.Equal("导出水印图片", dialog.Title);
