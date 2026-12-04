@@ -36,7 +36,7 @@ Windows x64 实拍验收重跑 DNG、NEF、CR3、ORF，各只打开/解码原片
 ./scripts/test-avalonia-ios.ps1 -LaunchSimulator
 ```
 
-CI 文件为 `.github/workflows/avalonia-ios.yml`，固定 SDK/workload set 10.0.401、Xcode 26.6 与 macOS 26 runner。它复用已有私有子模块密钥配置。脚本完整构建三个 RID 的无发行签名 `.app`，检查架构、实际链接的 RAW/OCIO/TIFF 原生符号、包标识与六份许可证；另建一个隔离模拟器，安装并启动 arm64 包，检查进程存活并保存首屏截图，然后仅删除自己创建的模拟器。不选择隐私同意、不登录、不触发相册权限、支付或上传。
+CI 文件为 `.github/workflows/avalonia-ios.yml`，固定 SDK/workload set 10.0.401、Xcode 26.6 与 macOS 26 runner。它复用已有私有子模块密钥配置。脚本从 SDK 的默认构建目录收集三个 RID 的应用包，检查可执行文件架构、实际链接的 RAW/OCIO/TIFF 原生符号、包标识及许可证。启动模拟器前会验证测试副本的签名，需要时使用本机临时签名。随后在独立模拟器安装 arm64 包、核对进程与首屏截图，再删除本次测试创建的模拟器。不选择隐私同意、不登录、不触发相册权限、支付或上传。
 
 固定组合依据 [.NET iOS 发布说明](https://github.com/dotnet/macios/releases/tag/dotnet-10.0.1xx-xcode26.5-10318) 和 [官方 macOS 26 runner 镜像清单](https://github.com/actions/runner-images/blob/main/images/macos/macos-26-Readme.md)。框架代理与文件选择行为依据 [Avalonia 11.3.23 应用代理](https://github.com/AvaloniaUI/Avalonia/blob/11.3.23/src/iOS/Avalonia.iOS/AvaloniaAppDelegate.cs) 和 [同版本系统存储实现](https://github.com/AvaloniaUI/Avalonia/blob/11.3.23/src/iOS/Avalonia.iOS/Storage/IOSStorageProvider.cs)。
 

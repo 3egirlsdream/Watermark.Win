@@ -1,15 +1,21 @@
 param(
     [ValidateSet('Debug', 'Release')][string]$Configuration = 'Release',
+    [ValidateSet('ios-arm64', 'iossimulator-arm64', 'iossimulator-x64')]
     [string[]]$RuntimeIdentifiers = @('ios-arm64', 'iossimulator-arm64', 'iossimulator-x64'),
     [switch]$ManagedOnly,
-    [switch]$LaunchSimulator
+    [switch]$LaunchSimulator,
+    [string]$ResultsDirectory
 )
 $ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $false
 if (-not $IsMacOS -and -not $ManagedOnly) { throw 'Native iOS linking requires macOS with the workload-matched Xcode. On Windows, explicitly use -ManagedOnly for C# and reference validation.' }
 if ($LaunchSimulator -and ($ManagedOnly -or 'iossimulator-arm64' -notin $RuntimeIdentifiers)) { throw 'Simulator launch requires a native iossimulator-arm64 build on an Apple Silicon Mac.' }
 $Repository = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-$RunDirectory = Join-Path $Repository ('artifacts/test-results/ios-host/' + [Guid]::NewGuid().ToString('N'))
+if (-not $ResultsDirectory) { $ResultsDirectory = Join-Path $Repository 'artifacts/test-results/ios-host' }
+$ResultsDirectory = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ResultsDirectory)
+$RunDirectory = Join-Path $ResultsDirectory ([Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $RunDirectory -Force | Out-Null
+Write-Host "iOS validation results: $RunDirectory"
 $Manifest = Get-Content (Join-Path $Repository 'native/artifacts/manifest.json') -Raw | ConvertFrom-Json
 $Artifacts = foreach ($Name in @('iosDevice', 'iosSimulator')) {
     $Record = $Manifest.artifacts.$Name
@@ -22,27 +28,44 @@ $Groups = @()
 Push-Location $Repository
 try {
     foreach ($Rid in $RuntimeIdentifiers) {
-        if ($Rid -notin @('ios-arm64', 'iossimulator-arm64', 'iossimulator-x64')) { throw "Unsupported iOS runtime: $Rid" }
         $Output = Join-Path $RunDirectory $Rid
-        $Arguments = @('build', 'Watermark.Avalonia.Mobile/Watermark.Avalonia.Mobile.csproj', '-f', 'net10.0-ios', '-p:WatermarkMobilePlatform=ios', '-c', $Configuration, '-r', $Rid, '-m:1', '-o', $Output, '-p:EnableCodeSigning=false', '-p:BuildIpa=false')
-        & dotnet @Arguments *> (Join-Path $RunDirectory "$Rid-build.log")
-        if ($LASTEXITCODE -ne 0) { throw "iOS $Rid build failed. See $RunDirectory" }
-        if (-not (Test-Path (Join-Path $Output 'Watermark.Avalonia.Mobile.dll'))) { throw "Managed iOS output is missing: $Rid" }
+        $Arguments = @('build', 'Watermark.Avalonia.Mobile/Watermark.Avalonia.Mobile.csproj', '-f', 'net10.0-ios', '-p:WatermarkMobilePlatform=ios', '-c', $Configuration, '-r', $Rid, '-m:1', '-p:EnableCodeSigning=false', '-p:BuildIpa=false')
+        $BuildOutput = Join-Path $Repository "Watermark.Avalonia.Mobile/bin/$Configuration/net10.0-ios/$Rid"
+        if ($ManagedOnly) {
+            $Arguments += @('-o', $Output)
+            $BuildOutput = $Output
+        }
+        # Let the iOS SDK assemble the native bundle under bin. A cross-directory -o can leave the .app without its linked executable.
+        $BuildLog = Join-Path $RunDirectory "$Rid-build.log"
+        & dotnet @Arguments *> $BuildLog
+        if ($LASTEXITCODE -ne 0) { throw "iOS $Rid build failed. See $BuildLog" }
+        $ManagedAssembly = Join-Path $BuildOutput 'Watermark.Avalonia.Mobile.dll'
+        if (-not (Test-Path -LiteralPath $ManagedAssembly -PathType Leaf)) { throw "Managed iOS output is missing: $ManagedAssembly. See $BuildLog" }
         $Assets = Get-Content 'Watermark.Avalonia.Mobile/obj/project.assets.json' -Raw | ConvertFrom-Json -AsHashtable
         if (@($Assets.libraries.Keys | Where-Object { $_ -match '^Microsoft\.Maui\.' }).Count -gt 0) { throw 'Native iOS host unexpectedly depends on MAUI runtime assemblies.' }
         $Bundle = $null
+        $BuildBundle = $null
+        $ExecutableName = $null
         if (-not $ManagedOnly) {
+            $BuildBundle = Join-Path $BuildOutput 'Watermark.Avalonia.Mobile.app'
+            if (-not (Test-Path -LiteralPath (Join-Path $BuildBundle 'Info.plist') -PathType Leaf)) { throw "Native iOS bundle is missing: $BuildBundle. See $BuildLog" }
+            New-Item -ItemType Directory -Path $Output | Out-Null
             $Bundle = Join-Path $Output 'Watermark.Avalonia.Mobile.app'
+            $CopyLog = Join-Path $RunDirectory "$Rid-copy.log"
+            & /usr/bin/ditto $BuildBundle $Bundle *> $CopyLog
+            if ($LASTEXITCODE -ne 0) { throw "Could not copy iOS bundle to $Bundle. See $CopyLog" }
             $Info = Join-Path $Bundle 'Info.plist'
-            if (-not (Test-Path $Info)) { throw "Native iOS bundle is missing: $Rid" }
             $Identity = & /usr/bin/plutil -extract CFBundleIdentifier raw -o - $Info
             if ($LASTEXITCODE -ne 0 -or $Identity -ne 'com.top.thankful.watermark.andorid') { throw "iOS bundle identity mismatch: $Rid" }
             $ExecutableName = & /usr/bin/plutil -extract CFBundleExecutable raw -o - $Info
-            if ($LASTEXITCODE -ne 0) { throw "iOS bundle executable is not declared: $Rid" }
+            if ($LASTEXITCODE -ne 0 -or -not $ExecutableName) { throw "iOS bundle executable is not declared: $Info" }
             $Executable = Join-Path $Bundle $ExecutableName
+            if (-not (Test-Path -LiteralPath $Executable -PathType Leaf)) { throw "The linked iOS executable is missing: $Executable. See $BuildLog" }
             $Architecture = if ($Rid -eq 'iossimulator-x64') { 'x86_64' } else { 'arm64' }
-            & xcrun lipo -verify_arch $Architecture $Executable
-            if ($LASTEXITCODE -ne 0) { throw "Native iOS executable architecture mismatch: $Rid" }
+            $ArchitectureLog = Join-Path $RunDirectory "$Rid-architecture.log"
+            & xcrun lipo $Executable -verify_arch $Architecture *> $ArchitectureLog
+            if ($LASTEXITCODE -ne 0) { throw "Native iOS executable architecture mismatch: $Rid. See $ArchitectureLog" }
+            & xcrun lipo -archs $Executable *>> $ArchitectureLog
             $Symbols = & xcrun nm -gU $Executable
             if ($LASTEXITCODE -ne 0) { throw "Cannot inspect linked iOS symbols: $Rid" }
             $Symbols | Set-Content (Join-Path $RunDirectory "$Rid-symbols.txt")
@@ -53,39 +76,69 @@ try {
                 if (-not (Test-Path (Join-Path $Bundle $License))) { throw "iOS bundle is missing $License" }
             }
         }
-        $Groups += [pscustomobject]@{ runtime = $Rid; managedCompiled = $true; nativeLinked = -not $ManagedOnly; bundle = $Bundle; signedForDistribution = $false }
+        $Groups += [pscustomobject]@{ runtime = $Rid; managedCompiled = $true; nativeLinked = -not $ManagedOnly; sdkBundle = $BuildBundle; bundle = $Bundle; executable = $ExecutableName; signedForDistribution = $false }
     }
     $Smoke = $null
     if ($LaunchSimulator) {
+        $Simulator = $Groups | Where-Object runtime -eq 'iossimulator-arm64'
+        $SimulatorApp = $Simulator.bundle
+        $SigningLog = Join-Path $RunDirectory 'simulator-signing.log'
+        & /usr/bin/codesign --verify --deep --strict --verbose=2 $SimulatorApp *> $SigningLog
+        $AdHocSigned = $LASTEXITCODE -ne 0
+        if ($AdHocSigned) {
+            # Sign nested code first, then seal this simulator-only copy of the bundle.
+            $NestedCode = Get-ChildItem -LiteralPath $SimulatorApp -Recurse |
+                Where-Object Extension -In '.dylib', '.framework', '.appex' |
+                Sort-Object { $_.FullName.Length } -Descending
+            foreach ($Component in $NestedCode) {
+                & /usr/bin/codesign --force --sign - --timestamp=none $Component.FullName *>> $SigningLog
+                if ($LASTEXITCODE -ne 0) { throw "Could not sign simulator component $($Component.FullName). See $SigningLog" }
+            }
+            & /usr/bin/codesign --force --sign - --timestamp=none $SimulatorApp *>> $SigningLog
+            if ($LASTEXITCODE -ne 0) { throw "Could not sign the simulator bundle. See $SigningLog" }
+            & /usr/bin/codesign --verify --deep --strict --verbose=2 $SimulatorApp *>> $SigningLog
+            if ($LASTEXITCODE -ne 0) { throw "The simulator bundle signature did not verify. See $SigningLog" }
+        }
         $RuntimeList = & xcrun simctl list runtimes --json | ConvertFrom-Json
         $Runtime = $RuntimeList.runtimes | Where-Object { $_.isAvailable -and $_.identifier -match '\.iOS-' } | Sort-Object { [version]$_.version } -Descending | Select-Object -First 1
         if (-not $Runtime) { throw 'No available iOS simulator runtime.' }
-        $DeviceTypes = & xcrun simctl list devicetypes --json | ConvertFrom-Json
-        $DeviceType = $DeviceTypes.devicetypes | Where-Object { $_.productFamily -eq 'iPhone' -and $_.name -match '^iPhone 16$' } | Select-Object -First 1
-        if (-not $DeviceType) { throw 'The pinned Xcode image is missing the iPhone 16 simulator device type.' }
+        $DeviceType = $Runtime.supportedDeviceTypes | Where-Object name -Like 'iPhone *' | Select-Object -First 1
+        if (-not $DeviceType) { throw "No compatible iPhone simulator device type for $($Runtime.identifier)." }
         $CreatedSimulator = & xcrun simctl create ('Litograph-native-qa-' + [Guid]::NewGuid().ToString('N')) $DeviceType.identifier $Runtime.identifier
         if ($LASTEXITCODE -ne 0 -or $CreatedSimulator -notmatch '^[0-9A-Fa-f-]{36}$') { throw 'Could not create an isolated iOS simulator.' }
         try {
             & xcrun simctl boot $CreatedSimulator
             if ($LASTEXITCODE -ne 0) { throw 'Could not boot the isolated simulator.' }
-            & xcrun simctl bootstatus $CreatedSimulator -b
-            if ($LASTEXITCODE -ne 0) { throw 'Simulator boot did not complete.' }
-            $SimulatorApp = ($Groups | Where-Object runtime -eq 'iossimulator-arm64').bundle
+            $BootLog = Join-Path $RunDirectory 'simulator-boot.log'
+            & xcrun simctl bootstatus $CreatedSimulator -b *> $BootLog
+            if ($LASTEXITCODE -ne 0) { throw "Simulator boot did not complete. See $BootLog" }
             & xcrun simctl install $CreatedSimulator $SimulatorApp
             if ($LASTEXITCODE -ne 0) { throw 'Simulator installation failed.' }
-            $Launched = & xcrun simctl launch $CreatedSimulator 'com.top.thankful.watermark.andorid'
-            if ($LASTEXITCODE -ne 0 -or $Launched -notmatch ': (?<process>[0-9]+)$') { throw 'Native iOS host did not launch.' }
+            $BundleId = 'com.top.thankful.watermark.andorid'
+            $InstalledBundle = & xcrun simctl get_app_container $CreatedSimulator $BundleId app
+            if ($LASTEXITCODE -ne 0 -or -not $InstalledBundle) { throw 'Cannot locate the installed simulator bundle.' }
+            $ExecutableHash = (Get-FileHash -LiteralPath (Join-Path $SimulatorApp $Simulator.executable)).Hash
+            if ((Get-FileHash -LiteralPath (Join-Path $InstalledBundle $Simulator.executable)).Hash -ne $ExecutableHash) { throw 'Installed simulator executable does not match the verified bundle.' }
+            $LaunchLog = Join-Path $RunDirectory 'simulator-launch.log'
+            $StdoutLog = Join-Path $RunDirectory 'simulator-app-stdout.log'
+            $StderrLog = Join-Path $RunDirectory 'simulator-app-stderr.log'
+            $Launched = & xcrun simctl launch "--stdout=$StdoutLog" "--stderr=$StderrLog" $CreatedSimulator $BundleId 2>&1
+            $LaunchExit = $LASTEXITCODE
+            $Launched | Set-Content $LaunchLog
+            if ($LaunchExit -ne 0 -or ($Launched | Select-Object -Last 1) -notmatch ': (?<process>[0-9]+)$') { throw "Native iOS host did not launch. See $LaunchLog" }
             $AppProcessId = [int]$Matches.process
-            Start-Sleep -Seconds 5
-            $null = Get-Process -Id $AppProcessId -ErrorAction Stop
+            $ObservationSeconds = 15
+            Start-Sleep -Seconds $ObservationSeconds
+            if (-not (Get-Process -Id $AppProcessId -ErrorAction SilentlyContinue)) { throw "Native iOS host exited during startup (PID $AppProcessId). See $StderrLog" }
             $Screenshot = Join-Path $RunDirectory 'ios-first-launch.png'
             & xcrun simctl io $CreatedSimulator screenshot $Screenshot
             if ($LASTEXITCODE -ne 0 -or -not (Test-Path $Screenshot)) { throw 'iOS first-launch screenshot failed.' }
-            $Smoke = [pscustomobject]@{ runtime = $Runtime.identifier; processSurvivedStartup = $true; screenshot = $Screenshot; privacyConsentChanged = $false; systemPickerOrExportExercised = $false }
+            $Smoke = [pscustomobject]@{ runtime = $Runtime.identifier; deviceType = $DeviceType.name; simulatorId = $CreatedSimulator; adHocSigned = $AdHocSigned; executableSha256 = $ExecutableHash; processId = $AppProcessId; observationSeconds = $ObservationSeconds; processSurvivedStartup = $true; screenshot = $Screenshot; privacyConsentChanged = $false; systemPickerOrExportExercised = $false }
         }
         finally {
             & xcrun simctl shutdown $CreatedSimulator *> (Join-Path $RunDirectory 'simulator-shutdown.log')
             & xcrun simctl delete $CreatedSimulator *> (Join-Path $RunDirectory 'simulator-delete.log')
+            if ($LASTEXITCODE -ne 0) { Write-Warning "Could not delete the temporary simulator $CreatedSimulator. See $RunDirectory/simulator-delete.log" }
         }
     }
     $Summary = [pscustomobject]@{ sdk = (& dotnet --version); configuration = $Configuration; managedOnly = [bool]$ManagedOnly; artifacts = @($Artifacts); groups = $Groups; runtimeExecuted = [bool]$LaunchSimulator; startupSmoke = $Smoke }
