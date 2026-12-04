@@ -42,7 +42,22 @@ internal sealed class DesktopGalleryImageTool : Grid, IAsyncDisposable
     private int refreshQueued, initialCursor;
     private readonly CancellationTokenSource lifetime = new();
     public WMNativeWorkspaceHost Host => host;
+    private int inputCount;
     public bool Ready { get; private set; }
+
+    public WMMediaImportState ImportProgress
+    {
+        get
+        {
+            var import = controller.State.MediaImport;
+            if (Ready || import.IsBusy) return import;
+            if (import.Stage == WMOperationStage.Completed)
+                return import with { IsBusy = true, Progress = 98, Stage = WMOperationStage.Writing,
+                    Message = IsColor ? "正在准备调色预览…" : "正在准备星轨帧列表…" };
+            return new(true, 0, inputCount, 0, WMOperationStage.Staging,
+                IsColor ? "正在检查调色素材…" : "正在检查星轨素材…", -1);
+        }
+    }
     public bool CanOpenExport => Ready && !applyingColor && !generating && !controller.State.MultiFrameTool.IsBusy && !controller.State.ColorGradeTool.IsBusy;
     public bool IsColor => color is not null;
     public string ToolTitle => IsColor ? "照片调色" : "星轨合成";
@@ -175,6 +190,7 @@ internal sealed class DesktopGalleryImageTool : Grid, IAsyncDisposable
         Func<DesktopAssetRow, CancellationToken, Task<NativePreviewBitmapCache.Lease?>> load,
         Func<DesktopAssetRow, NativePreviewBitmapCache.Lease?> cached)
     {
+        inputCount = rows.Length;
         presentInputs = (current, selected) => Inputs.PresentGallery(rows, current, load, _ => false, selected, cached);
     }
 
@@ -196,6 +212,15 @@ internal sealed class DesktopGalleryImageTool : Grid, IAsyncDisposable
     public async Task InitializeAsync(string[] paths)
     {
         var token = lifetime.Token;
+        await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
+        await Task.Run(() =>
+        {
+            foreach (var path in paths)
+            {
+                token.ThrowIfCancellationRequested();
+                if (!File.Exists(path)) throw new FileNotFoundException($"找不到照片「{Path.GetFileName(path)}」，请刷新图库。", path);
+            }
+        }, token);
         var id = await host.Sessions.CreateEmptyAsync(mode: IsColor ? WMWorkspaceMode.ColorGrade : WMWorkspaceMode.MultiFrame, token: token);
         if (!await host.OpenAsync(id, token)) throw new IOException("无法打开照片工具。");
         await host.GalleryPhotos.ImportAsync(paths, controller.State.SessionGeneration);
@@ -322,7 +347,7 @@ internal sealed class DesktopGalleryImageTool : Grid, IAsyncDisposable
             else
             {
                 stack!.IsEnabled = Ready && !generating;
-                stack.Present(state);
+                stack.Present(state, preparingMaster: generating);
             }
             Inputs.IsEnabled = CanOpenExport;
             PresentInputs(state);

@@ -2435,10 +2435,11 @@ public sealed partial class WMWorkspaceController
         try
         {
             token.ThrowIfCancellationRequested();
+            var available = snapshot.Media.Select(media => media.Id).ToHashSet(StringComparer.Ordinal);
             var lights = draft.Roles.Where(pair => pair.Value == WMFrameRole.Light)
-                .Select(pair => pair.Key).Where(id => snapshot.Media.Any(item => item.Id == id)).Distinct(StringComparer.Ordinal).ToArray();
+                .Select(pair => pair.Key).Where(available.Contains).Distinct(StringComparer.Ordinal).ToArray();
             var darks = draft.Roles.Where(pair => pair.Value == WMFrameRole.Dark)
-                .Select(pair => pair.Key).Where(id => snapshot.Media.Any(item => item.Id == id)).Except(lights, StringComparer.Ordinal).Distinct(StringComparer.Ordinal).ToArray();
+                .Select(pair => pair.Key).Where(available.Contains).Except(lights, StringComparer.Ordinal).Distinct(StringComparer.Ordinal).ToArray();
             var minimum = draft.Mode == WMStackMode.StarTrail ? 2 : 3;
             if (lights.Length < minimum)
                 throw new InvalidOperationException($"{(draft.Mode == WMStackMode.StarTrail ? "星轨" : "静态星空/降噪")}至少需要 {minimum} 张 Light 照片。");
@@ -2473,7 +2474,7 @@ public sealed partial class WMWorkspaceController
                 ErrorMessage = null
             })) return;
 
-            var result = await imageStackEngine.ExecuteAsync(
+            var result = await Task.Run(() => imageStackEngine.ExecuteAsync(
                 new WMOperationRequest(
                     inputs,
                     settings,
@@ -2482,7 +2483,7 @@ public sealed partial class WMWorkspaceController
                     progress,
                     executionProfiles?.GetInteractiveProfile() ?? WMOperationExecutionOptions.Balanced()),
                 settings,
-                token).ConfigureAwait(false);
+                token), token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             var output = result.Outputs.Single();
             if (!IsCurrent(currentEpoch, currentIntent)) return;

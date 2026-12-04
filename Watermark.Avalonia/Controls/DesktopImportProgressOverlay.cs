@@ -40,6 +40,7 @@ public sealed class SmoothProgressAnimator
     private const double ShimmerCyclesPerSecond = 0.85;
     private const double MaxSoftCeiling = 0.94;
 
+    private object? trackedSource;
     private long trackedSessionGeneration = long.MinValue;
     private long activeOperationId;
     private long lastFinishedOperationId;
@@ -57,15 +58,17 @@ public sealed class SmoothProgressAnimator
     public bool IsVisible => Phase != SmoothProgressPhase.Hidden;
     public bool NeedsAnimationFrame => Phase != SmoothProgressPhase.Hidden;
 
-    public void Update(WMMediaImportState state, long sessionGeneration)
+    public void Update(WMMediaImportState state, long sessionGeneration, object? source = null)
     {
-        if (sessionGeneration != trackedSessionGeneration)
+        if (sessionGeneration != trackedSessionGeneration || !ReferenceEquals(source, trackedSource))
         {
+            ResetImmediate();
+            trackedSource = source;
             trackedSessionGeneration = sessionGeneration;
             lastFinishedOperationId = 0;
             if (!state.IsBusy)
             {
-                ResetImmediate();
+                lastFinishedOperationId = state.OperationId;
                 return;
             }
         }
@@ -517,11 +520,11 @@ public sealed class DesktopImportProgressOverlay : UserControl, IDisposable
         };
     }
 
-    public void Present(WMMediaImportState state, long sessionGeneration)
+    public void Present(WMMediaImportState state, long sessionGeneration, object? source = null)
     {
         if (disposed) return;
 
-        animator.Update(state, sessionGeneration);
+        animator.Update(state, sessionGeneration, source);
 
         if (animator.IsVisible)
         {

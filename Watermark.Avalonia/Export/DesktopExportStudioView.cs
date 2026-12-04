@@ -581,15 +581,17 @@ public sealed class DesktopExportStudioView : UserControl, IAsyncDisposable
             directoryPathText.Text = draft.DestinationDirectory ?? string.Empty;
             ToolTip.SetTip(directoryBadge, draft.DestinationDirectory);
 
-            progressPanel.IsVisible = next.IsBusy;
-            if (next.IsBusy)
+            var generatingMaster = applyingPending && next.Kind == DesktopExportScenarioKind.StarTrail;
+            progressPanel.IsVisible = next.IsBusy || generatingMaster;
+            if (progressPanel.IsVisible)
             {
                 var clamped = Math.Clamp(next.Progress, 0, 1);
+                progressBar.IsIndeterminate = generatingMaster && clamped == 0;
+                progressPercentText.IsVisible = !progressBar.IsIndeterminate;
                 progressBar.Value = clamped;
                 progressPercentText.Text = $"{Math.Round(clamped * 100):0}%";
-                progressLabel.Text = string.IsNullOrWhiteSpace(next.ProgressMessage)
-                    ? $"正在{next.ActionVerb}…"
-                    : next.ProgressMessage;
+                var defaultMessage = generatingMaster ? "正在生成全分辨率母版…" : $"正在{next.ActionVerb}…";
+                progressLabel.Text = string.IsNullOrWhiteSpace(next.ProgressMessage) ? defaultMessage : next.ProgressMessage;
             }
 
             var failedCount = next.RetryableFailedIds.Count;

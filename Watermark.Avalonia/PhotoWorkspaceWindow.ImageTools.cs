@@ -33,11 +33,6 @@ public sealed partial class PhotoWorkspaceWindow
         if (imageTool is not null || openingGalleryPhotos || !CanUseAssetCommands(host.Controller.State)) return;
         var paths = ImageToolPaths(color, clicked);
         if (paths.Length < (color ? 1 : 2)) return;
-        if (paths.FirstOrDefault(p => !File.Exists(p)) is { } missing)
-        {
-            ShowToast($"找不到照片「{Path.GetFileName(missing)}」，请刷新图库。", true);
-            return;
-        }
         DismissTour();
         HideAssetHover();
         CloseTitleBarMenus();
@@ -73,6 +68,7 @@ public sealed partial class PhotoWorkspaceWindow
     {
         if (imageTool is not { } tool || leavingImageTool) return;
         var state = tool.Host.Controller.State;
+        importProgressOverlay.Present(tool.ImportProgress, state.SessionGeneration, tool);
         previewPane.IsVisible = true;
         previewPane.Present(state.CurrentMediaId, state.PreviewUrl is not null || state.PreviewPresentation.BaseUrl is not null,
             tool.ToolTitle, false, state.IsComparingOriginal, tool.IsColor && tool.Ready);

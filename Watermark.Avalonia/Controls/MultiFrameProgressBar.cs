@@ -15,7 +15,7 @@ public sealed class MultiFrameProgressBar : ProgressBar
 
     static MultiFrameProgressBar() =>
         AffectsRender<MultiFrameProgressBar>(BackgroundProperty, ForegroundProperty, CornerRadiusProperty,
-            IsIndeterminateProperty, CyclePositionProperty);
+            IsIndeterminateProperty, CyclePositionProperty, ValueProperty);
 
     public double CyclePosition
     {
@@ -29,7 +29,12 @@ public sealed class MultiFrameProgressBar : ProgressBar
         var track = new RoundedRect(bounds, CornerRadius.TopLeft);
         using var clip = context.PushClip(track);
         context.DrawRectangle(Background, null, bounds);
-        if (!IsIndeterminate) return;
+        if (!IsIndeterminate)
+        {
+            var fraction = Maximum > Minimum ? Math.Clamp((Value - Minimum) / (Maximum - Minimum), 0, 1) : 0;
+            context.DrawRectangle(Foreground, null, new Rect(0, 0, bounds.Width * fraction, bounds.Height));
+            return;
+        }
 
         // Match the two CSS sweeps. The short segment leaves before the long one enters.
         var shortSweep = CyclePosition < SegmentSwitch;

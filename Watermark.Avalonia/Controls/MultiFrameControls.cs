@@ -3,6 +3,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -24,6 +25,9 @@ public sealed class MultiFrameControls : UserControl
     private readonly TextBlock count=Text("0 张",12,18,"#155FCF",760),capability=Text("",16,24,"#31577F"),progressText=Text("",12,18,"#1F2937");
     private readonly SummaryPanel summary=new();
     private readonly Border surface, frameList;
+    private readonly ItemsControl? galleryFrames;
+    private IReadOnlyList<WMWorkspaceMedia> frameMedia = [];
+    private IReadOnlyDictionary<string, WMFrameRole?>? frameRoles;
     private readonly Border capabilityCard;
     private readonly Border advancedCard;
     private readonly Border progressLayout;
@@ -66,9 +70,17 @@ public sealed class MultiFrameControls : UserControl
         var modes=new StackPanel{Spacing=10};starTrail=Mode("星轨","Maximum · 不对齐",WMStackMode.StarTrail);staticSky=Mode("银河堆栈","星点配准 · Sigma",WMStackMode.StaticSky);modes.Children.Add(starTrail);modes.Children.Add(staticSky);var modeLayout=new Border{Child=modes,Padding=new Thickness(0,12)};workspace.Children.Add(modeLayout);
         if (starTrailOnly) { kicker.IsVisible = false; caption.Text = "星轨合成"; modeLayout.IsVisible = false; }
         var summaryLayout=new Border{Child=summary,Padding=new Thickness(0,0,0,12)};workspace.Children.Add(summaryLayout);
+        if (starTrailOnly)
+        {
+            galleryFrames = new ItemsControl
+            {
+                ItemsPanel = new FuncTemplate<Panel?>(() => new VirtualizingStackPanel()),
+                ItemTemplate = new FuncDataTemplate<WMWorkspaceMedia>((item, _) => item is null ? null : BuildGalleryFrame(item))
+            };
+        }
         var frameScroll = new DevicePixelScrollViewer(11, MidpointRounding.ToNegativeInfinity)
         {
-            Content = frames,
+            Content = (Control?)galleryFrames ?? frames,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             AllowAutoHide = false,
@@ -148,12 +160,12 @@ public sealed class MultiFrameControls : UserControl
         PropertyChanged += (_, e) =>
         {
             if (e.Property != IsVisibleProperty) return;
-            progress.IsIndeterminate = IsVisible && progressLayout.IsVisible;
+            progress.IsIndeterminate = IsVisible && progressLayout.IsVisible && (!starTrailOnly || progress.Value == 0);
             if (IsVisible) return;
             SetAdvancedOpen(false);
             scroll.SetCurrentValue(ScrollViewer.OffsetProperty, default(Vector));
         };
-        workspace.Children.Add(progressLayout);
+        if (!starTrailOnly) workspace.Children.Add(progressLayout);
         preview=ActionButton("预览合成",()=>PreviewRequested?.Invoke(),false);apply=ActionButton(starTrailOnly ? "生成全分辨率母版" : "应用合成",()=>ApplyRequested?.Invoke(),true);
         var actions = new Grid
         {
@@ -162,6 +174,12 @@ public sealed class MultiFrameControls : UserControl
         };
         Grid.SetColumn(apply, 1);
         var footer=new Border{Child=actions,Padding=new Thickness(12),Background=Brush("#FAFFFFFF"),BorderBrush=StudioTheme.Border,BorderThickness=new Thickness(0,1,0,0),BoxShadow=BoxShadows.Parse("0 -8 24 0 #0F233142")};
+        if (starTrailOnly)
+        {
+            progressLayout.Padding = new Thickness(0, 0, 0, 10);
+            footer.Child = null;
+            footer.Child = new StackPanel { Children = { progressLayout, actions } };
+        }
         content.Children.Add(workspace);
         var shell = new Grid { RowDefinitions = new RowDefinitions("*,Auto") };
         shell.Children.Add(scroll);
@@ -190,7 +208,8 @@ public sealed class MultiFrameControls : UserControl
             var lastRow = frames.Children.LastOrDefault();
             foreach (var row in rows.Values)
             {
-                row.Root.BorderThickness = new Thickness(0, 0, 0, row.Root == lastRow ? 0 : borderWidth);
+                var last = galleryFrames is null ? row.Root == lastRow : row.Root.DataContext is WMWorkspaceMedia item && item.Id == frameMedia.LastOrDefault()?.Id;
+                row.Root.BorderThickness = new Thickness(0, 0, 0, last ? 0 : borderWidth);
                 row.RoleFrame.BorderThickness = new Thickness(borderWidth);
                 row.RoleClip.RadiusX = row.RoleClip.RadiusY = row.RoleFrame.CornerRadius.TopLeft - borderWidth;
             }
@@ -210,12 +229,13 @@ public sealed class MultiFrameControls : UserControl
             Change(draft with { Advanced = Advanced with { Reduction = option.Value, AutomaticReduction = false } });
     }
 
-    public void Present(WMWorkspaceState state)
+    public void Present(WMWorkspaceState state, bool preparingMaster = false)
     {
         updating=true;
         try
         {
-            draft=Copy(state.MultiFrameTool.Draft);busy=state.MultiFrameTool.IsBusy||state.CanCancel;
+            draft = starTrailOnly ? state.MultiFrameTool.Draft : Copy(state.MultiFrameTool.Draft);
+            busy=state.MultiFrameTool.IsBusy||state.CanCancel;
             var lights=draft.Roles.Count(p=>p.Value==WMFrameRole.Light);var darks=draft.Roles.Count(p=>p.Value==WMFrameRole.Dark);var minimum=draft.Mode==WMStackMode.StarTrail?2:3;
             count.Text=$"{lights} 张";
             if (starTrailOnly)
@@ -237,27 +257,65 @@ public sealed class MultiFrameControls : UserControl
             sigmaHigh.Present((decimal)Advanced.SigmaHigh, resetNumbers);
             iterations.Present(Advanced.SigmaIterations, resetNumbers);
             normalize.IsChecked=draft.NormalizeExposure;repair.IsChecked=draft.RepairHotPixels;crop.IsChecked=draft.AutoCrop;
-            progressLayout.IsVisible = state.MultiFrameTool.IsBusy;
-            progress.IsIndeterminate = IsVisible && progressLayout.IsVisible;
-            progressText.Text=state.Message;RefreshFrames(state.Media);
+            progress.Value = state.MultiFrameTool.IsBusy ? state.Progress : 0;
+            progressLayout.IsVisible = preparingMaster || state.MultiFrameTool.IsBusy;
+            progress.IsIndeterminate = IsVisible && progressLayout.IsVisible && (!starTrailOnly || progress.Value == 0);
+            progressText.Text = preparingMaster && !state.MultiFrameTool.IsBusy ? "正在准备全分辨率母版…" : state.Message;
+            RefreshFrames(state.Media);
         }
         finally{updating=false;}
     }
     private void RefreshFrames(IReadOnlyList<WMWorkspaceMedia> media)
     {
+        if (galleryFrames is not null)
+        {
+            var mediaChanged = !ReferenceEquals(frameMedia, media);
+            if (!mediaChanged && ReferenceEquals(frameRoles, draft.Roles)) return;
+            frameRoles = draft.Roles;
+            if (mediaChanged)
+            {
+                frameMedia = media;
+                galleryFrames.ItemsSource = media;
+            }
+            foreach (var row in rows.Values)
+                if (row.Root.DataContext is WMWorkspaceMedia item) PresentFrame(row, item, item.Id == frameMedia.LastOrDefault()?.Id);
+            return;
+        }
         var ids=media.Select(m=>m.Id).ToHashSet(StringComparer.Ordinal);
         foreach(var id in rows.Keys.Where(id=>!ids.Contains(id)).ToArray()){frames.Children.Remove(rows[id].Root);rows.Remove(id);}
         for(var i=0;i<media.Count;i++)
         {
             var item=media[i];if(!rows.TryGetValue(item.Id,out var row)){row=CreateFrame(item.Id);rows.Add(item.Id,row);}
-            row.Name.Text=item.DisplayName;ToolTip.SetTip(row.Name,item.DisplayName);
             var index=frames.Children.IndexOf(row.Root);if(index!=i){if(index>=0)frames.Children.RemoveAt(index);frames.Children.Insert(i,row.Root);}
-            row.Root.BorderThickness=new Thickness(0,0,0,i==media.Count-1?0:frameBorderWidth);
-            Selected(row.Light,draft.Roles.GetValueOrDefault(item.Id)==WMFrameRole.Light);Selected(row.Dark,draft.Roles.GetValueOrDefault(item.Id)==WMFrameRole.Dark);Selected(row.Reference,Advanced.ReferenceMediaId==item.Id);
-            foreach(var(button,label)in new[]{(row.Light,LightLabel),(row.Dark,DarkLabel),(row.Reference,"参考")})AutomationProperties.SetName(button,item.DisplayName+" "+label);
-            row.Exclude.Header=item.DisplayName+" 排除";AutomationProperties.SetName(row.Exclude,item.DisplayName+" 排除");
+            PresentFrame(row, item, i == media.Count - 1);
         }
     }
+
+    private Border BuildGalleryFrame(WMWorkspaceMedia item)
+    {
+        var row = CreateFrame(item.Id);
+        void Bind()
+        {
+            rows[item.Id] = row;
+            PresentFrame(row, item, item.Id == frameMedia.LastOrDefault()?.Id);
+        }
+        row.Root.AttachedToVisualTree += (_, _) => Bind();
+        row.Root.DetachedFromVisualTree += (_, _) =>
+        {
+            if (rows.GetValueOrDefault(item.Id) == row) rows.Remove(item.Id);
+        };
+        return row.Root;
+    }
+
+    private void PresentFrame(Frame row, WMWorkspaceMedia item, bool last)
+    {
+        row.Name.Text=item.DisplayName;ToolTip.SetTip(row.Name,item.DisplayName);
+        row.Root.BorderThickness=new Thickness(0,0,0,last?0:frameBorderWidth);
+        Selected(row.Light,draft.Roles.GetValueOrDefault(item.Id)==WMFrameRole.Light);Selected(row.Dark,draft.Roles.GetValueOrDefault(item.Id)==WMFrameRole.Dark);Selected(row.Reference,Advanced.ReferenceMediaId==item.Id);
+        foreach(var(button,label)in new[]{(row.Light,LightLabel),(row.Dark,DarkLabel),(row.Reference,"参考")})AutomationProperties.SetName(button,item.DisplayName+" "+label);
+        row.Exclude.Header=item.DisplayName+" 排除";AutomationProperties.SetName(row.Exclude,item.DisplayName+" 排除");
+    }
+
     private Frame CreateFrame(string id)
     {
         Frame? row=null;

@@ -4,6 +4,8 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Media.Imaging;
+using Avalonia.Interactivity;
+using Watermark.Avalonia.Galleries;
 using Avalonia.VisualTree;
 using SkiaSharp;
 using Watermark.Avalonia.Controls;
@@ -253,6 +255,85 @@ public sealed class DesktopImportProgressTests
         }
     }
 
+    [AvaloniaFact]
+    public async Task GalleryStarTrail_ShowsProgressFromClickThroughBatchImportAndVirtualizesFrames()
+    {
+        var directory = Directory.CreateTempSubdirectory("wm-gallery-stack-progress-");
+        var paths = Enumerable.Range(0, 240).Select(i => Path.Combine(directory.FullName, $"frame-{i:D3}.png")).ToArray();
+        var pixels = CreatePhotoBytes(SKColors.MidnightBlue);
+        foreach (var path in paths) File.WriteAllBytes(path, pixels);
+        var catalog = new PhotoGalleryCatalog(Path.Combine(directory.FullName, "Galleries"));
+        await catalog.UpdateAsync(_ => [PhotoGallery.Create("星轨") with { Files = paths }]);
+        var window = new PhotoWorkspaceWindow(workingRoot: directory.FullName) { Width = 1280, Height = 800 };
+        Button ById(string id) => window.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetAutomationId(b) == id);
+        static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        try
+        {
+            window.Show();
+            await UntilAsync(() => window.GetVisualDescendants().OfType<Button>().Any(b => AutomationProperties.GetName(b) == "打开图库 星轨" && b.IsEffectivelyVisible));
+            Click(window.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetName(b) == "打开图库 星轨"));
+            var strip = Field<DesktopMediaStrip>(window, "mediaPane");
+            await UntilAsync(() => strip.VisibleRows.Count == paths.Length);
+            ById("desktop-titlebar-menu-media").ContextMenu!.Items.OfType<MenuItem>().Single(m => Equals(m.Header, "全选素材"))
+                .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            await UntilAsync(() => strip.SelectedVisibleRows.Count() == paths.Length);
+
+            var overlay = Field<DesktopImportProgressOverlay>(window, "importProgressOverlay");
+            Click(ById("gallery-star-trail"));
+            var tool = Field<DesktopGalleryImageTool>(window, "imageTool");
+            Assert.True(overlay.IsVisible);
+            Assert.Equal(SmoothProgressPhase.Active, overlay.Animator.Phase);
+            Assert.Equal("正在导入 240 张图片", Field<TextBlock>(overlay, "titleText").Text);
+            await UntilAsync(() => tool.Host.Controller.State.MediaImport is { IsBusy: true, CompletedCount: > 0 and < 240 }
+                && overlay.Animator is { Phase: SmoothProgressPhase.Active, TargetProgress: > 0 and < 1 });
+            Assert.False(tool.Ready);
+            await UntilAsync(() => tool.Ready);
+            window.UpdateLayout();
+            Assert.Equal(paths.Length, tool.Host.Controller.State.Media.Count);
+            Assert.Equal(1d, overlay.Animator.TargetProgress);
+            var inspector = tool.GetVisualDescendants().OfType<MultiFrameControls>().Single();
+            Border[] Rows() => inspector.GetVisualDescendants().OfType<Border>().Where(b => AutomationProperties.GetAutomationId(b) == "multi-frame-row").ToArray();
+            Assert.InRange(Rows().Length, 1, 32);
+            var scroller = inspector.GetVisualDescendants().OfType<ScrollViewer>().Single(v => v.Classes.Contains("frame-list-scroll"));
+            scroller.ScrollToEnd();
+            await UntilAsync(() => { window.UpdateLayout(); return Rows().Any(r => Equals(r.DataContext, tool.Host.Controller.State.Media[^1])); });
+            Assert.InRange(Rows().Length, 1, 32);
+            var lastFrame = tool.Host.Controller.State.Media[^1];
+            Click(Rows().SelectMany(r => r.GetVisualDescendants().OfType<Button>()).Single(b => AutomationProperties.GetName(b) == lastFrame.DisplayName + " 暗场"));
+            await UntilAsync(() => tool.Host.Controller.State.MultiFrameTool.Draft.Roles.GetValueOrDefault(lastFrame.Id) == WMFrameRole.Dark);
+
+            Click(ById("multi-preview"));
+            var panel = inspector.GetVisualDescendants().OfType<Border>().Single(b => AutomationProperties.GetAutomationId(b) == "multi-progress");
+            await UntilAsync(() => panel.IsEffectivelyVisible);
+            Assert.DoesNotContain(panel.GetVisualAncestors(), ancestor => ancestor is ScrollViewer);
+            await UntilAsync(() => tool.Host.Controller.State.Message == "多帧预览已更新", timeoutSeconds: 60);
+
+            Click(window.GetVisualDescendants().OfType<Button>().Single(b => b.IsEffectivelyVisible && AutomationProperties.GetName(b) == "导出"));
+            await UntilAsync(() => window.OwnedWindows.OfType<DesktopExportDialog>().Any(d => d.IsVisible));
+            var dialog = window.OwnedWindows.OfType<DesktopExportDialog>().Single();
+            dialog.UpdateLayout();
+            Click(dialog.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetAutomationId(b) == "export-apply-pending"));
+            Assert.True(dialog.GetVisualDescendants().OfType<Control>().Single(c => AutomationProperties.GetAutomationId(c) == "export-progress-panel").IsVisible);
+            await UntilAsync(() => !dialog.View.IsBusy && tool.Host.Controller.GetGalleryStarTrailMasterId() is not null, timeoutSeconds: 60);
+            dialog.Close();
+            await UntilAsync(() => !dialog.IsVisible);
+            Click(ById("desktop-return-to-gallery"));
+            await UntilAsync(() => Field<DesktopGalleryImageTool?>(window, "imageTool") is null);
+            Assert.False(overlay.IsVisible);
+            File.Delete(paths[^1]);
+            Click(ById("gallery-star-trail"));
+            Assert.True(overlay.IsVisible);
+            await UntilAsync(() => Field<DesktopGalleryImageTool?>(window, "imageTool") is null);
+            Assert.False(overlay.IsVisible);
+        }
+        finally
+        {
+            window.Close();
+            await UntilAsync(() => !window.IsVisible);
+            directory.Delete(recursive: true);
+        }
+    }
+
     private static byte[] CreatePhotoBytes(SKColor color)
     {
         using var bitmap = new SKBitmap(64, 48);
@@ -264,9 +345,9 @@ public sealed class DesktopImportProgressTests
     private static T Field<T>(object owner, string name) =>
         (T)owner.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(owner)!;
 
-    private static async Task UntilAsync(Func<bool> condition)
+    private static async Task UntilAsync(Func<bool> condition, int timeoutSeconds = 10)
     {
-        var deadline = DateTime.UtcNow.AddSeconds(10);
+        var deadline = DateTime.UtcNow.AddSeconds(timeoutSeconds);
         while (!condition() && DateTime.UtcNow < deadline) await Task.Delay(10);
         Assert.True(condition());
     }
