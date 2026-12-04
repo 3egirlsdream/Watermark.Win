@@ -75,7 +75,33 @@ public sealed partial class DesktopPreviewWorkspaceTests
     }
 
     [AvaloniaFact]
-    public async Task CollageLibraryCreatesEmptyTemplateAndGeneratesOnePhotoFromSparseAssignment()
+    public async Task PreviouslyGeneratedCollageExportsAtTheRequestedResolution()
+    {
+        var draft = WMCollageTemplate.Create();
+        WMCollageTemplate.SetAspect(draft.CanvasSizing, new WMAspectRatio { Width = 4, Height = 3 });
+        WMCollageTemplate.AddFrame(draft);
+        var filled = WMCollageTemplate.AddFrame(draft);
+        await using var fixture = await Fixture.Open(emptyWorkspaceTemplate: draft);
+        var controller = fixture.Host.Controller;
+        var generated = await controller.ApplyPosterAsync(WMWorkspaceTemplateEdit.FromCanvas(draft),
+            [new PosterSource("blue", SKColors.Blue)], imagesFirst: false, collageSlotIds: [filled.PosterMetadata!.AssetSlotId]);
+        await controller.UpdateExportDraftAsync(controller.State.ExportTool.Draft with
+        {
+            Format = WMExportFormat.Jpeg8, MaximumLongEdge = 1920,
+            Destination = WMExportDestinationKind.SystemPicker, DestinationDirectory = fixture.Root
+        });
+        await controller.StartExportAsync([Assert.Single(generated)]);
+        var result = Assert.Single(controller.State.ExportTool.Results);
+        Assert.True(result.Status == WMExportItemStatus.Succeeded, result.ErrorMessage);
+        using var final = SKBitmap.Decode(result.DestinationHandle);
+        Assert.Equal(1920, final.Width);
+        Assert.Equal(1440, final.Height);
+        Assert.True(final.GetPixel(final.Width * 3 / 4, final.Height / 4).Blue > 245);
+        Assert.True(final.GetPixel(final.Width * 3 / 4, final.Height / 4).Red < 10);
+    }
+
+    [AvaloniaFact]
+    public async Task CollageLibraryExportsCurrentPreviewWithSparseAndReorderedPhotos()
     {
         var first = new PosterSource("red", SKColors.Red);
         var second = new WMPhotoImportSource("blue.png", _ =>
@@ -210,27 +236,21 @@ public sealed partial class DesktopPreviewWorkspaceTests
             Assert.Equal(0, previewFrame.Style.Transform.OffsetXPercent);
             Assert.Equal(history + 1, canvas.Editor.HistoryCount);
             var before = fixture.Host.Metrics.Snapshot().Calls.GetValueOrDefault(WMWorkspaceMetricStage.Encode);
-            Click(Button(designer, "生成拼图"));
-            await Until(() => Current() is null && fixture.Host.Controller.State.Media.Count == 1);
-            var output = Assert.Single(fixture.Host.Controller.State.Media);
-            using var pixels = SKBitmap.Decode(output.Artifact.FilePath);
+            using var pixels = await ExportPreviewAsync();
+            Assert.Equal(1920, pixels.Width);
+            Assert.Equal(1440, pixels.Height);
             Assert.Equal(SKColors.White, pixels.GetPixel(pixels.Width / 4, pixels.Height / 4));
             var croppedCenter = pixels.GetPixel((int)(pixels.Width * .73), (int)(pixels.Height * .27));
             var expectedRed = slot.GetCropSettings(240, 80).CenterX * 240;
             Assert.InRange((double)croppedCenter.Red, expectedRed - 3, expectedRed + 3);
             Assert.Equal(255, croppedCenter.Blue);
             Assert.Equal(before + 1, fixture.Host.Metrics.Snapshot().Calls.GetValueOrDefault(WMWorkspaceMetricStage.Encode));
-            var controller = fixture.Host.Controller;
-            await controller.UpdateExportDraftAsync(controller.State.ExportTool.Draft with { Format = WMExportFormat.Jpeg8, MaximumLongEdge = 1920 });
-            await controller.StartExportAsync([output.Id]);
-            var exported = Assert.Single(controller.State.ExportTool.Results);
-            Assert.True(exported.Status == WMExportItemStatus.Succeeded, exported.ErrorMessage);
-            using var final = SKBitmap.Decode(exported.RenderedPath);
-            Assert.Equal(1920, final.Width);
-            Assert.Equal(1440, final.Height);
-            Assert.True(final.GetPixel(final.Width * 3 / 4, final.Height / 4).Blue > 245);
 
-            DesktopMenuTestAccess.Invoke(window, "desktop-titlebar-menu-templates", "我的模板");
+            Click(Button(designer, "退出预览"));
+            await Until(() => Field<DesktopConfirmDialog?>(window, "confirmationDialog") is { IsOpen: true });
+            window.UpdateLayout();
+            Click(Button(Field<DesktopConfirmDialog>(window, "confirmationDialog"), "确定"));
+            await Until(() => Current() is null && page.IsEffectivelyVisible);
             window.UpdateLayout();
             Click(Button(page, "选图使用"));
             await Until(() => Current() is not null);
@@ -253,16 +273,59 @@ public sealed partial class DesktopPreviewWorkspaceTests
             window.MouseUp(destination, MouseButton.Left);
             Assert.Equal(firstPhoto, frames[1].Path);
             Assert.Equal(secondSlot.Crop.Settings, WMPosterAssetSlots.Find(canvas.Editor.Draft, frames[1])!.Crop.Settings);
-            Click(Button(designer, "生成拼图"));
-            await Until(() => Current() is null && fixture.Host.Controller.State.Media.Count == 2);
-            var reordered = fixture.Host.Controller.State.Media.Single(m => m.Id != output.Id);
-            using var swapped = SKBitmap.Decode(reordered.Artifact.FilePath);
+            using var swapped = await ExportPreviewAsync(useShortcut: true);
             var firstCenter = swapped.GetPixel((int)(swapped.Width * .27), (int)(swapped.Height * .27));
             Assert.InRange((int)firstCenter.Red, 117, 122);
             Assert.Equal(255, firstCenter.Blue);
             Assert.Equal(SKColors.Red, swapped.GetPixel(3 * swapped.Width / 4, swapped.Height / 4));
         }
-        finally { Current()?.MarkSaved(); }
+        finally
+        {
+            Field<DesktopConfirmDialog?>(window, "confirmationDialog")?.RequestClose();
+            Current()?.MarkSaved();
+        }
+
+        async Task<SKBitmap> ExportPreviewAsync(bool useShortcut = false)
+        {
+            var editor = Current()!;
+            var footer = Field<DesktopAppliedTemplateFooter>(window, "appliedFooter");
+            var actions = footer.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible)
+                .Select(AutomationProperties.GetName).ToArray();
+            Assert.Equal(new[] { "退出预览", "另存为新模板" }, actions);
+            var exportButton = Assert.IsAssignableFrom<Button>(Field<Border>(window, "exportFrame").Child);
+            Assert.True(exportButton.IsEffectivelyVisible && exportButton.IsEffectivelyEnabled);
+            if (useShortcut)
+            {
+                Field<TemplateCanvas>(window, "appliedCanvas").Focus();
+                window.KeyPressQwerty(PhysicalKey.S, RawInputModifiers.Control);
+                window.KeyReleaseQwerty(PhysicalKey.S, RawInputModifiers.Control);
+            }
+            else Click(exportButton);
+            await Until(() => Field<DesktopExportDialog?>(window, "exportDialog") is { IsVisible: true });
+            var dialog = Field<DesktopExportDialog>(window, "exportDialog");
+            try
+            {
+                Assert.Equal("导出拼图", dialog.Title);
+                var adapter = Field<IDesktopExportAdapter>(dialog.View, "adapter");
+                await adapter.UpdateDraftAsync(adapter.Snapshot.Draft with
+                {
+                    Format = WMExportFormat.Png16, MaximumLongEdge = 1920,
+                    Destination = WMExportDestinationKind.SystemPicker, DestinationDirectory = fixture.Root
+                });
+                var result = Assert.Single(await adapter.StartExportAsync(false, default));
+                Assert.True(result.Status == WMExportItemStatus.Succeeded, result.ErrorMessage);
+                Assert.True(File.Exists(result.DestinationHandle));
+                return SKBitmap.Decode(result.DestinationHandle);
+            }
+            finally
+            {
+                await Until(() => dialog.CanClose && !dialog.View.IsBusy);
+                dialog.Close();
+                await Until(() => Field<DesktopExportDialog?>(window, "exportDialog") is null);
+                Assert.Same(editor, Current());
+                Assert.Empty(fixture.Host.Controller.State.Media);
+            }
+        }
 
         WMTemplateEditorState? Current() => Field<WMTemplateEditorState?>(window, "directTemplateEditor");
         static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));

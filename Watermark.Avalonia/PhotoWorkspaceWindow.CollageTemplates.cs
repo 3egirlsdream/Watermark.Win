@@ -86,36 +86,4 @@ public sealed partial class PhotoWorkspaceWindow
             canvasPhotoActions.Children.Add(button);
         }
     }
-
-    private async Task<bool> GenerateCollageAsync(WMTemplateEditorState editor)
-    {
-        var draft = editor.Draft;
-        var frames = WMCollageTemplate.Frames(draft).Where(frame => !string.IsNullOrEmpty(frame.Path)).ToArray();
-        if (frames.Length == 0)
-        {
-            ShowToast("请先为占位框选择照片。");
-            return false;
-        }
-        editingApplied = true;
-        Refresh();
-        try
-        {
-            var sources = frames.Select(f => (IWMPhotoImportSource)new WMPhotoImportSource(Path.GetFileName(f.Path),
-                _ => Task.FromResult<Stream>(File.OpenRead(f.Path)), localPath: f.Path)).ToArray();
-            var clean = Global.ReadConfig(Global.CanvasSerialize(draft));
-            WMCollageTemplate.ClearTemplatePhotos(clean);
-            var slots = frames.Select(f => f.PosterMetadata!.AssetSlotId).ToArray();
-            if (!await StartPosterAsync(WMWorkspaceTemplateEdit.FromCanvas(clean), sources, slots))
-                throw new InvalidOperationException("拼图未生成，可以继续编辑。");
-            ClearDirectTemplateEditor();
-            EnterWatermarkWorkspace(refresh: false);
-            ShowToast("拼图已生成");
-            return true;
-        }
-        finally
-        {
-            editingApplied = false;
-            if (!closed) Refresh();
-        }
-    }
 }

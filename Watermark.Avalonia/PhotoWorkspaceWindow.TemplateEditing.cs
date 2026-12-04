@@ -199,10 +199,16 @@ public sealed partial class PhotoWorkspaceWindow
             previewCollage, directTemplateConfigPath is null);
     }
 
+    private async Task SaveActiveTemplateAsync()
+    {
+        if (previewCollage) await OpenExportDialogAsync();
+        else if (IsEditingLibraryTemplate) await SaveDirectTemplateAsync();
+        else await CommitAppliedTemplateAsync();
+    }
+
     private async Task<bool> SaveDirectTemplateAsync()
     {
         if (!CommitAppliedInputs() || directTemplateEditor is not { } editor) return false;
-        if (previewCollage) return await GenerateCollageAsync(editor);
         var configPath = directTemplateConfigPath;
         editingApplied = true;
         Refresh();

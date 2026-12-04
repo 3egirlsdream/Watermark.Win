@@ -476,11 +476,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         appliedFooter.ScopeChanged += host.Controller.SetApplyScope;
         appliedFooter.CancelRequested += async () => await RunAsync(() => IsEditingLibraryTemplate ? ExitDirectTemplateAsync() : appliedSession.DiscardAsync());
         appliedFooter.SaveTemplateRequested += async () => await RunAsync(() => IsEditingLibraryTemplate ? SaveDirectTemplateAsCopyAsync() : SaveCurrentPhotoTemplateAsync());
-        appliedFooter.ApplyRequested += async () => await RunAsync(async () =>
-        {
-            if (IsEditingLibraryTemplate) await SaveDirectTemplateAsync();
-            else await CommitAppliedTemplateAsync();
-        });
+        appliedFooter.ApplyRequested += async () => await RunAsync(SaveActiveTemplateAsync);
         appliedInspector.PrimarySourceSize = () => directTemplateEditor is null && host.Controller.State.CurrentMedia?.Artifact is { } source ? (source.Width, source.Height) : null;
         appliedLayout.PrimarySourceSize = appliedInspector.PrimarySourceSize;
         appliedInspector.GetFrame = () => appliedCanvas.CurrentFrame; appliedInspector.ReportError = error => ShowToast(error, true);
@@ -509,11 +505,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         };
         appliedCanvas.RenameRequested += _ => appliedInspector.FocusName();
         appliedCanvas.DeleteRequested += async id => await RunAsync(() => DeleteAppliedLayerAsync(id));
-        appliedCanvas.SaveRequested += async () => await RunAsync(async () =>
-        {
-            if (IsEditingLibraryTemplate) await SaveDirectTemplateAsync();
-            else await CommitAppliedTemplateAsync();
-        });
+        appliedCanvas.SaveRequested += async () => await RunAsync(SaveActiveTemplateAsync);
         overlayRoot = new Grid(); overlayRoot.Children.Add(root);
         overlayRoot.Children.Add(importProgressOverlay);
         overlayRoot.Children.Add(tourOverlay);
@@ -1446,11 +1438,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         else if (command && e.Key == Key.S && !e.KeyModifiers.HasFlag(KeyModifiers.Shift) && ActiveTemplateEditor is { IsTransactionActive: false })
         {
             e.Handled = true;
-            await RunAsync(async () =>
-            {
-                if (IsEditingLibraryTemplate) await SaveDirectTemplateAsync();
-                else await CommitAppliedTemplateAsync();
-            });
+            await RunAsync(SaveActiveTemplateAsync);
         }
         else if (command && (e.Key is Key.Z or Key.Y) && ActiveTemplateEditor is { IsTransactionActive: false } editor)
         {
@@ -1957,20 +1945,20 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         return edit with { CanvasJson = Global.CanvasSerialize(instance) };
     }
 
-    private Task<bool> StartPosterAsync(WMWorkspaceTemplateEdit edit, IReadOnlyList<IWMPhotoImportSource> sources, IReadOnlyList<string>? collageSlotIds = null)
+    private Task<bool> StartPosterAsync(WMWorkspaceTemplateEdit edit, IReadOnlyList<IWMPhotoImportSource> sources)
     {
         if (posterRun is { IsCompleted: false }) return Task.FromResult(false);
-        return posterRun = GeneratePosterAsync(edit, sources, host.Controller.State, collageSlotIds);
+        return posterRun = GeneratePosterAsync(edit, sources, host.Controller.State);
     }
 
     private async Task<bool> GeneratePosterAsync(WMWorkspaceTemplateEdit edit, IReadOnlyList<IWMPhotoImportSource> sources,
-        WMWorkspaceState expected, IReadOnlyList<string>? collageSlotIds)
+        WMWorkspaceState expected)
     {
         using var cancellation = new CancellationTokenSource();
         posterCancellation = cancellation;
         try
         {
-            var results = await host.Controller.ApplyPosterAsync(edit, sources, imagesFirst: false, cancellation.Token, collageSlotIds);
+            var results = await host.Controller.ApplyPosterAsync(edit, sources, imagesFirst: false, cancellation.Token);
             return results.Count > 0 && IsWorkspaceContextCurrent(expected);
         }
         catch (OperationCanceledException)

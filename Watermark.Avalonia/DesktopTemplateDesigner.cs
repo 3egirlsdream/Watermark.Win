@@ -100,7 +100,7 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
         Focusable = true; ClipToBounds = true;
         Background = StudioTheme.PanelSurface;
         var root = editorRoot = new Grid { RowDefinitions = new RowDefinitions("50,*,28") };
-        toolbar = new DesignerToolbar(applyInstance is not null, document?.PosterManifest.Kind == WMTemplateKind.Collage && applyInstance is not null ? "生成拼图" : null);
+        toolbar = new DesignerToolbar(applyInstance is not null);
         toolbar.ExitRequested += Close;
         toolbar.UndoRequested += () => { if (!saving && !editingContent && !pickingResource && !layers.IsBusy) editor.Undo(); };
         toolbar.RedoRequested += () => { if (!saving && !editingContent && !pickingResource && !layers.IsBusy) editor.Redo(); };
