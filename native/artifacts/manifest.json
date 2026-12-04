@@ -1,6 +1,6 @@
 {
   "schemaVersion": 3,
-  "generatedAtUtc": "2026-11-23T03:08:40Z",
+  "generatedAtUtc": "2026-12-04T06:31:08Z",
   "nativeAbiVersion": 4,
   "artifactSetAbiVersion": 4,
   "artifactSetReady": true,
@@ -109,7 +109,7 @@
         "arm64"
       ],
       "nativeAbiVersion": 4,
-      "binarySha256": "47eb6a84300dfc2d75c9542976b77a7babd4a8ee8bd5ad704dca29ad2568dff2"
+      "binarySha256": "b242d53076df37e71e6628ae91e2d1f413a2c65166e57ffadf2c92fea4a6ed38"
     },
     "windowsX64": {
       "path": "win-x64/Watermark.Imaging.Native.dll",
@@ -117,7 +117,7 @@
         "x64"
       ],
       "nativeAbiVersion": 4,
-      "binarySha256": "98fa4d100067b2d8f1b1edd50100575ebaffa786ac7c84c380deb8b8a0e7a217"
+      "binarySha256": "bfe014acb480613b12f7192718733a62d354170d078f0c2234bfbc65c8c4498d"
     },
     "androidArm64V8a": {
       "path": "android/arm64-v8a/libWatermark.Imaging.Native.so",

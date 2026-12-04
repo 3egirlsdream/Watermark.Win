@@ -276,7 +276,7 @@ uint32_t wmi_get_capabilities(void) {
     result |= WMI_CAP_TIFF16 | WMI_CAP_BIGTIFF;
 #endif
 #if defined(WMI_HAS_OCIO)
-    result |= WMI_CAP_COLOR_OCIO;
+    result |= WMI_CAP_COLOR_OCIO | WMI_CAP_COLOR_FILE_TRANSFORM;
 #endif
     return result;
 }

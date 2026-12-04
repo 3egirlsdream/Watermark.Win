@@ -37,7 +37,7 @@ bool require(bool condition, const char* message) {
 
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
     if (!require(wmi_get_abi_version() == WMI_ABI_VERSION, "unexpected ABI version")) return 1;
 
     if ((wmi_get_capabilities() & WMI_CAP_COLOR_OCIO) == 0) {
@@ -52,6 +52,24 @@ int main() {
     pipeline.pipeline_version = 3;
     pipeline.input_encoding = WMI_COLOR_ENCODING_SRGB;
     pipeline.output_encoding = WMI_COLOR_ENCODING_SRGB;
+
+    if (argc == 2) {
+        // The fixture halves each channel in the shaper and then swaps red/blue.
+        pipeline.cube_file_utf8 = argv[1];
+        for (bool legacy : {false, true}) {
+            pipeline.struct_size = legacy ? offsetof(wmi_color_pipeline_desc, cube_file_utf8) : sizeof(pipeline);
+            wmi_color_processor lut = nullptr;
+            if (!require(wmi_color_processor_create(&pipeline, &grade, &lut) == WMI_OK, "cube create")) return 1;
+            std::array<uint8_t, 4> rgba{32, 96, 180, 73};
+            wmi_color_image_desc image{sizeof(wmi_color_image_desc), rgba.data(), 1, 1, 4, WMI_COLOR_PIXEL_RGBA8};
+            const auto status = wmi_color_processor_apply(lut, &image, nullptr);
+            wmi_color_processor_destroy(lut);
+            if (!require(status == WMI_OK && near_byte(rgba[0], legacy ? 32 : 90)
+                && near_byte(rgba[1], legacy ? 96 : 48) && near_byte(rgba[2], legacy ? 180 : 16)
+                && rgba[3] == 73, "cube shaper, channels or ABI 4 prefix")) return 1;
+        }
+        return 0;
+    }
 
     if (!require(wmi_color_processor_create(nullptr, &grade, nullptr) == WMI_INVALID_ARGUMENT,
                  "invalid create arguments were accepted")) return 1;

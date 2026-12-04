@@ -104,7 +104,7 @@ public sealed class WMColorPipelineCompiler(
         {
             using var measurement = metrics?.Measure(WMWorkspaceMetricStage.ProcessorCompile);
             return colorEngine.CreateProcessor(
-                new WMColorPipelineDefinition(look?.BaseGrade, WMFilmLooks.ResolveLut(normalized.FilmLookId, look?.ResidualLut)),
+                WMFilmLooks.CreatePipeline(normalized.FilmLookId, look),
                 new WMColorDynamicState(normalized.Grade));
         });
         WMColorGpuProgram gpuProgram;

@@ -3,6 +3,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Watermark.Avalonia.Controls;
 using Watermark.Avalonia.Export;
@@ -142,7 +143,7 @@ internal sealed class DesktopGalleryImageTool : Grid, IAsyncDisposable
             presets.SelectionChanged += async (_, _) =>
             {
                 if (!presenting && Ready && presets.SelectedItem is PresetOption item)
-                    await run(() => controller.PreviewColorPresetAsync(item.Id, lifetime.Token));
+                    await run(() => item == ImportCubeOption ? ChooseCubeAsync() : controller.PreviewColorPresetAsync(item.Id, lifetime.Token));
             };
             var looks = new StackPanel { Margin = new Thickness(12, 8), Spacing = 6 };
             var actions = new WrapPanel();
@@ -182,6 +183,32 @@ internal sealed class DesktopGalleryImageTool : Grid, IAsyncDisposable
         }
         controller.Changed += OnStateChanged;
         Present();
+    }
+
+    private static readonly PresetOption ImportCubeOption = new("import-cube", "导入 .cube…");
+    private bool choosingCube;
+
+    private async Task ChooseCubeAsync()
+    {
+        if (choosingCube || TopLevel.GetTopLevel(this)?.StorageProvider is not { } storage) return;
+        choosingCube = true;
+        try
+        {
+            var files = await storage.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = "导入 sRGB 调色 LUT",
+                FileTypeFilter = [new FilePickerFileType("Cube LUT") { Patterns = ["*.cube", "*.CUBE"] }]
+            });
+            using var file = files.FirstOrDefault();
+            if (disposed || file is null) return;
+            await using var source = await file.OpenReadAsync();
+            await controller.ImportCubePresetAsync(file.Name, source, lifetime.Token);
+        }
+        finally
+        {
+            choosingCube = false;
+            if (!disposed) Present();
+        }
     }
 
     private sealed record PresetOption(string Id, string Name) { public override string ToString() => Name; }
@@ -323,8 +350,8 @@ internal sealed class DesktopGalleryImageTool : Grid, IAsyncDisposable
                 if (!ReferenceEquals(shownPresets, state.ColorGradeTool.Presets))
                 {
                     shownPresets = state.ColorGradeTool.Presets;
-                    presets.ItemsSource = shownPresets.Select(p => new PresetOption(p.Id, p.Name)).ToArray();
-                    presets.IsVisible = shownPresets.Count > 0;
+                    presets.ItemsSource = shownPresets.Select(p => new PresetOption(p.Id, p.Name)).Append(ImportCubeOption).ToArray();
+                    presets.IsVisible = true;
                 }
                 presets.SelectedItem = presets.Items.OfType<PresetOption>().FirstOrDefault(p => p.Id == state.ColorGradeTool.SelectedPresetId);
                 color.Present(state, host.ColorEngine.Capability.IsAvailable, reference?.Bitmap);

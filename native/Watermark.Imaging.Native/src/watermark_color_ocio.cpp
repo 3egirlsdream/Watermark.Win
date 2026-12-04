@@ -654,7 +654,7 @@ wmi_status wmi_color_processor_create(const wmi_color_pipeline_desc* pipeline,
     if (processor == nullptr) return WMI_INVALID_ARGUMENT;
     *processor = nullptr;
 #if defined(WMI_HAS_OCIO)
-    if (pipeline == nullptr || pipeline->struct_size < sizeof(wmi_color_pipeline_desc)
+    if (pipeline == nullptr || pipeline->struct_size < offsetof(wmi_color_pipeline_desc, cube_file_utf8)
         || initial_state == nullptr || initial_state->struct_size < sizeof(wmi_color_grade_state)
         || pipeline->pipeline_version != 3
         || (pipeline->input_encoding != WMI_COLOR_ENCODING_SRGB
@@ -678,6 +678,15 @@ wmi_status wmi_color_processor_create(const wmi_color_pipeline_desc* pipeline,
             append_grade(pre_group, automatic, false);
         }
         append_reference_lut(pre_group, *pipeline);
+        if (pipeline->struct_size >= sizeof(wmi_color_pipeline_desc) && pipeline->cube_file_utf8) {
+            // File LUTs in the photo style library operate on display-encoded sRGB.
+            auto file = OCIO::FileTransform::Create();
+            file->setSrc(pipeline->cube_file_utf8);
+            file->setInterpolation(OCIO::INTERP_BEST);
+            pre_group->appendTransform(srgb_curve(OCIO::TRANSFORM_DIR_INVERSE));
+            pre_group->appendTransform(file);
+            pre_group->appendTransform(srgb_curve(OCIO::TRANSFORM_DIR_FORWARD));
+        }
 
         auto grade_group = OCIO::GroupTransform::Create();
         append_grade(grade_group, state->current, true);

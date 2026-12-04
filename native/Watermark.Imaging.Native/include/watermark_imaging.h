@@ -44,7 +44,8 @@ typedef enum wmi_capability {
     WMI_CAP_TIFF16 = 1u << 4,
     WMI_CAP_BIGTIFF = 1u << 5,
     WMI_CAP_PREVIEW_PIPELINE = 1u << 6,
-    WMI_CAP_COLOR_OCIO = 1u << 7
+    WMI_CAP_COLOR_OCIO = 1u << 7,
+    WMI_CAP_COLOR_FILE_TRANSFORM = 1u << 8
 } wmi_capability;
 
 typedef int32_t (*wmi_cancel_callback)(void* user_data);
@@ -156,6 +157,7 @@ typedef struct wmi_color_pipeline_desc {
     const wmi_color_grade_state* automatic_grade;
     const float* reference_lut_rgb;
     int32_t reference_lut_size;
+    const char* cube_file_utf8; /* Optional extension to ABI 4. */
 } wmi_color_pipeline_desc;
 
 typedef struct wmi_color_image_desc {
