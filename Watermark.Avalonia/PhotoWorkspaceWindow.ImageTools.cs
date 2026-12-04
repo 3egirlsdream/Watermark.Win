@@ -28,10 +28,10 @@ public sealed partial class PhotoWorkspaceWindow
         return selected;
     }
 
-    private async Task OpenImageToolAsync(bool color, string? clicked = null)
+    private async Task OpenImageToolAsync(bool color, string? clicked = null, string[]? pathsOverride = null, string? presetId = null)
     {
         if (imageTool is not null || openingGalleryPhotos || !CanUseAssetCommands(host.Controller.State)) return;
-        var paths = ImageToolPaths(color, clicked);
+        var paths = pathsOverride ?? ImageToolPaths(color, clicked);
         if (paths.Length < (color ? 1 : 2)) return;
         DismissTour();
         HideAssetHover();
@@ -56,7 +56,12 @@ public sealed partial class PhotoWorkspaceWindow
         tool.AvailabilityChanged += PresentImageTool;
         ApplyGalleryLayout();
         PresentImageTool();
-        try { await tool.InitializeAsync(paths); }
+        try
+        {
+            var saved = color ? BindGalleryColorEdits(tool, paths) : null;
+            await tool.InitializeAsync(paths, saved);
+            if (presetId is not null) await tool.ApplyGalleryPresetAsync(presetId);
+        }
         catch
         {
             if (ReferenceEquals(imageTool, tool)) await LeaveImageToolAsync();
@@ -85,7 +90,6 @@ public sealed partial class PhotoWorkspaceWindow
             StopMediaPaneAnimation();
             previewPane.SetImageToolContent(null);
             workspaceInspector.Children.Remove(tool);
-            mediaPaneHost.Child = galleryPane;
             await tool.DisposeAsync();
         }
         finally
@@ -94,6 +98,7 @@ public sealed partial class PhotoWorkspaceWindow
             leavingImageTool = false;
             if (!closing && !closed)
             {
+                mediaPaneHost.Child = galleryPane;
                 mediaPaneVisible = true;
                 ApplyGalleryLayout();
                 Refresh();

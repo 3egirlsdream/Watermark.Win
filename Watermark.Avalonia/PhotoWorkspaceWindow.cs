@@ -330,7 +330,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         mediaPane.SelectAllRequested += async () => await RunAsync(() => SetAllMediaSelectionAsync(true));
         mediaPane.ClearSelectionRequested += async () => await RunAsync(() => SetAllMediaSelectionAsync(false));
         mediaPane.RemoveSelectedRequested += async () => await RunAsync(RemoveSelectedMediaAsync);
-        mediaPane.Activated += async id => { if (galleryMode) await RunAsync(() => EditGalleryPhotosAsync([id])); };
+        mediaPane.Activated += async id => { if (galleryMode && imageTool is null && GalleryRecipe(id) is null) await RunAsync(() => EditGalleryPhotosAsync([id])); };
         mediaPane.CreateMediaCommands = id => ShowingGalleryFiles ? CreateGalleryCommands(id) : CreateAssetCommands(id);
         mediaPane.MenuClosed += HideAssetHover;
         var stage = workspaceStage = new Grid { Background = StudioTheme.WorkspaceStage, ClipToBounds = true };
@@ -921,8 +921,18 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         {
             var photos = SelectedGalleryPaths();
             if (photos.Length == 0) { ShowToast("请先选择要导出的图片。"); return; }
-            await EditGalleryPhotosAsync(photos);
-            if (galleryMode) return;
+            var graded = photos.Where(p => GalleryRecipe(p) is not null).ToArray();
+            if (graded.Length > 0)
+            {
+                await OpenImageToolAsync(true, pathsOverride: graded);
+                tool = imageTool;
+                if (tool?.CanOpenExport != true) return;
+            }
+            else
+            {
+                await EditGalleryPhotosAsync(photos);
+                if (galleryMode) return;
+            }
         }
         if (exportDialog is { } existing)
         {

@@ -12,6 +12,7 @@ public sealed partial class PhotoWorkspaceWindow
         if (!ShowingGalleryFiles) return SelectWorkspacePhotoAsync(id);
         if (!galleryMode) return EditGalleryPhotosAsync([id], selection: checkedPaths.ToArray());
         currentPath = id;
+        if (GalleryRecipe(id) is not null) return OpenImageToolAsync(true, pathsOverride: [id]);
         PresentGalleryFiles();
         return Task.CompletedTask;
     }

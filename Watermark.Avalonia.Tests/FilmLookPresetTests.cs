@@ -15,7 +15,8 @@ public sealed class FilmLookPresetTests
         int warmR, int warmG, int warmB, int coolR, int coolG, int coolB)
     {
         var library = new WMColorPresetLibrary();
-        var preset = Assert.Single(library.Load(), item => item.Id == id);
+        var preset = new WMColorRecipe { Id = id, FilmLookId = id };
+        Assert.DoesNotContain(library.Load(), item => item.Id == id);
         Assert.False(library.Delete(id));
         var copy = WMColorRecipeSnapshot.Copy(preset)!;
         copy.Id = Guid.NewGuid().ToString("N");
@@ -36,6 +37,24 @@ public sealed class FilmLookPresetTests
         Assert.Same(reference, WMFilmLooks.ResolveLut(null, reference));
     }
 
+    [Fact]
+    public void AllTenPhotoSimulationsShipWithDistinct65PointGrids()
+    {
+        var presets = WMFilmLooks.CreatePresets();
+        Assert.Equal(10, presets.Length);
+        Assert.Equal(10, presets.Select(p => p.Name).Distinct().Count());
+        foreach (var preset in presets)
+        {
+            Assert.True(WMFilmLooks.IsBuiltInPreset(preset.FilmLookId));
+            Assert.Contains("ProPhoto RGB", WMFilmLooks.InputSpaceNote(preset.FilmLookId));
+            var lut = WMFilmLooks.ResolveLut(preset.FilmLookId, null)!;
+            Assert.Equal(65, lut.Size);
+            Assert.Equal(65 * 65 * 65 * 3, lut.Values.Length);
+        }
+        AssertNode(WMFilmLooks.ResolveLut("fujifilm-classic-chrome-v1", null)!, 24, 12, 4, 50477, 25247, 9366);
+        AssertNode(WMFilmLooks.ResolveLut("fujifilm-classic-neg-v1", null)!, 4, 12, 24, 20168, 32094, 51075);
+    }
+
     private static void AssertNode(WMColorLut3D lut, int r, int g, int b, int red, int green, int blue)
     {
         WMColorLutApplier.Sample(lut, r / 32f, g / 32f, b / 32f, out var x, out var y, out var z);
@@ -45,8 +64,8 @@ public sealed class FilmLookPresetTests
     }
 
     [Theory]
-    [InlineData(WMFilmLooks.ClassicChrome, 175, 103, 50)]
-    [InlineData(WMFilmLooks.ClassicNeg, 204, 100, 29)]
+    [InlineData("fujifilm-classic-chrome-v1", 196, 98, 36)]
+    [InlineData("fujifilm-classic-neg-v1", 205, 88, 17)]
     public async Task GalleryPreset_PreviewsThenExportsTheAppliedLook(string id, int red, int green, int blue)
     {
         if (!new WMOcioColorEngine().Capability.IsAvailable) return;

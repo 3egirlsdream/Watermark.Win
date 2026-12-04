@@ -482,17 +482,16 @@ public sealed partial class PhotoWorkspaceWindow
         if (located.SameScope(e)) return;
         var update = await galleryCatalog.UpdateAsync(all => all.Select(g => g.Id == gallery.Id && g.External is { } old
             ? g with { External = located with { Inventory = old.Inventory } } : g).ToArray());
-        var mapped = new Dictionary<string, PhotoNotes>(PhotoGalleryCatalog.Paths);
+        var mapped = new List<(string From, string To)>();
         var obsolete = new List<string>();
         foreach (var f in e.Inventory)
         {
             var oldPath = ExternalGallery.Resolve(e.RelativeBase, f.RelativePath);
             var key = e.NoteKey(oldPath);
-            if (!browser.Notes.TryGetValue(key, out var note)) continue;
-            mapped[located.NoteKey(ExternalGallery.Resolve(located.RelativeBase, f.RelativePath))] = note;
+            mapped.Add((key, located.NoteKey(ExternalGallery.Resolve(located.RelativeBase, f.RelativePath))));
             if (!update.Any(g => g.External is { } other && SameVolume(other.Volume, volume) && other.ContainsPath(oldPath))) obsolete.Add(key);
         }
-        UpdateBrowser(b => b.RemoveNotes(obsolete).CopyNotes(mapped));
+        UpdateBrowser(b => b.RemapPhotos(mapped, obsolete));
         await browserSave;
         missingExternalRoots.Remove(gallery.Id);
         SetGalleryOptions(update, activeTab);
@@ -517,16 +516,10 @@ public sealed partial class PhotoWorkspaceWindow
     {
         var external = gallery.External!;
         // Promote existing absolute-path notes when a previously local source is first opened as an external gallery.
-        var legacy = files.Where(f => browser.Notes.ContainsKey(f.Path)).Select(f => (f.Path, Key: external.NoteKey(f.Path))).ToArray();
+        var legacy = files.Where(f => browser.Notes.ContainsKey(f.Path) || browser.ColorEdits.ContainsKey(f.Path)).Select(f => (f.Path, Key: external.NoteKey(f.Path))).ToArray();
         if (legacy.Length > 0)
         {
-            UpdateBrowser(state =>
-            {
-                var notes = new Dictionary<string, PhotoNotes>(PhotoGalleryCatalog.Paths);
-                foreach (var (path, key) in legacy)
-                    if (!state.Notes.ContainsKey(key) && state.Notes.TryGetValue(path, out var note)) notes[key] = note;
-                return state.RemoveNotes(legacy.Select(p => p.Path)).CopyNotes(notes);
-            });
+            UpdateBrowser(state => state.RemapPhotos(legacy, legacy.Select(p => p.Path), keepExisting: true));
             presentedFiles = null;
             PresentGalleryFiles();
         }

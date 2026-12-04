@@ -111,3 +111,9 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+
+Fujifilm-LUTs — ten Fujifilm film simulations
+Source: https://github.com/pyrocat101/Fujifilm-LUTs/tree/c687686384bbe6983c7d20d5ade21068d08dfbf8
+The 65-point ProPhoto RGB (D50, gamma 1.8) photo tables derive from the
+FUJIFILM GFX ETERNA 55 V1.00 LUTs. The embedded grids include the conversion
+from sRGB to ProPhoto and back. See Assets/FilmLooks/Fujifilm/generate.py.

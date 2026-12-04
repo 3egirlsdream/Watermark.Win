@@ -507,6 +507,13 @@ public sealed partial class PhotoWorkspaceWindow
         var visibleChecks = checkedPaths.Count(p => mediaPane.InFilter(p) && indexedGalleryFiles.ContainsKey(p));
         galleryColor.IsEnabled = !ExternalOffline && (visibleChecks > 0 || currentPath is { } path && mediaPane.InFilter(path));
         galleryStarTrail.IsEnabled = !ExternalOffline && visibleChecks >= 2;
+        var canExportGrades = galleryMode && !ExternalOffline && browser.ColorEdits.Count > 0 &&
+            SelectedGalleryPaths().Any(p => GalleryRecipe(p) is not null);
+        if (galleryLutExportAvailable != canExportGrades)
+        {
+            galleryLutExportAvailable = canExportGrades;
+            UpdateTitleBarNavigation();
+        }
         removeMedia.IsEnabled = !IsExternal && checkedPaths.Any(mediaPane.InFilter);
         SyncPhotoDetails();
         if (galleryMode && IsGalleryTourActive) SyncTourWithWorkspaceState();
@@ -755,18 +762,18 @@ public sealed partial class PhotoWorkspaceWindow
                 UpdateBrowser(b =>
                 {
                     var drop = new List<string>();
-                    var sharedLocal = new Dictionary<string, PhotoNotes>(PhotoGalleryCatalog.Paths);
-                    foreach (var (key, note) in b.Notes)
+                    var sharedLocal = new List<(string From, string To)>();
+                    foreach (var key in b.Notes.Keys.Union(b.ColorEdits.Keys, PhotoGalleryCatalog.Paths))
                     {
                         if (!key.StartsWith(removed.NotePrefix, StringComparison.Ordinal)) continue;
                         var path = ExternalGallery.Resolve(removed.Volume.Root, key[removed.NotePrefix.Length..]);
                         if (!removed.ContainsPath(path)) continue;
                         if (options.Any(g => g.External is { } ext && SameVolume(removed.Volume, ext.Volume)
                             && ext.ContainsPath(path))) continue;
-                        if (options.Any(g => g.External is null && BelongsToGallery(g, path))) sharedLocal[path] = note;
+                        if (options.Any(g => g.External is null && BelongsToGallery(g, path))) sharedLocal.Add((key, path));
                         drop.Add(key);
                     }
-                    return b.RemoveNotes(drop).CopyNotes(sharedLocal).SetChecks(gallery.Id, null);
+                    return b.RemapPhotos(sharedLocal, drop).SetChecks(gallery.Id, null);
                 });
                 await browserSave;
                 missingExternalRoots.Remove(gallery.Id);

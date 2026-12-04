@@ -12,6 +12,26 @@ public sealed class CubePresetStorageCollection { }
 [Collection("Cube preset storage")]
 public sealed class CubePresetTests
 {
+    [Theory]
+    [InlineData("# Input: Apple Log (BT.2020)", "色彩空间不匹配")]
+    [InlineData("#Gamma:F-Log2C to ETERNA\n#Gamut:F-Gamut C to BT.709", "F-Log2C / F-Gamut C")]
+    [InlineData("# Input: sRGB", "输入色彩空间为 sRGB")]
+    [InlineData("# Artist: Test", "未声明输入色彩空间")]
+    public async Task ImportedLooksDescribeTheirInputSpace(string header, string expected)
+    {
+        if (!new WMOcioColorEngine().Capability.IsAvailable) return;
+        var root = Directory.CreateTempSubdirectory("wm-lut-input-");
+        var prior = Global.AppPath.PresetsFolder;
+        try
+        {
+            Global.AppPath.PresetsFolder = root.FullName;
+            using var cube = new MemoryStream(Encoding.UTF8.GetBytes(header + "\nLUT_1D_SIZE 2\n0 0 0\n1 1 1\n"));
+            var look = await WMCubePresets.ImportAsync("input.cube", cube);
+            Assert.Contains(expected, WMFilmLooks.InputSpaceNote(look));
+        }
+        finally { Global.AppPath.PresetsFolder = prior; root.Delete(true); }
+    }
+
     [Fact]
     public async Task ImportPublishesOnePortablePresetAndSupportsReopenedExport()
     {

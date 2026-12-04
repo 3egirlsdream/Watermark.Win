@@ -15,7 +15,7 @@ using Watermark.Shared.Models;
 namespace Watermark.Avalonia;
 
 /// <summary>Owns a temporary, single-purpose editing session for an explicit gallery selection.</summary>
-internal sealed class DesktopGalleryImageTool : Grid, IAsyncDisposable
+internal sealed partial class DesktopGalleryImageTool : Grid, IAsyncDisposable
 {
     private readonly string directory;
     private readonly WMNativeWorkspaceHost host;
@@ -152,6 +152,7 @@ internal sealed class DesktopGalleryImageTool : Grid, IAsyncDisposable
             actions.Children.Add(redo);
             looks.Children.Add(actions);
             looks.Children.Add(presets);
+            looks.Children.Add(lutSpace);
             Children.Add(looks);
             Grid.SetRow(color, 1);
             Children.Add(color);
@@ -236,7 +237,7 @@ internal sealed class DesktopGalleryImageTool : Grid, IAsyncDisposable
     public Task CompareAsync(bool original) => Ready && !disposed && IsColor
         ? controller.SetCompareOriginalAsync(original, lifetime.Token) : Task.CompletedTask;
 
-    public async Task InitializeAsync(string[] paths)
+    public async Task InitializeAsync(string[] paths, IReadOnlyDictionary<string, string>? recipes = null)
     {
         var token = lifetime.Token;
         await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
@@ -259,6 +260,7 @@ internal sealed class DesktopGalleryImageTool : Grid, IAsyncDisposable
         if (IsColor)
         {
             await controller.SetAllMediaSelectionAsync(true, state.SessionGeneration, token);
+            await RestoreColorAssignmentsAsync(recipes);
             if (gpu?.Capability is { } capability) await controller.SetColorPreviewCapabilityAsync(capability);
         }
         else
@@ -276,7 +278,7 @@ internal sealed class DesktopGalleryImageTool : Grid, IAsyncDisposable
         Present();
     }
 
-    public Task MoveHistoryAsync(bool forward)
+    private Task MoveHistoryCoreAsync(bool forward)
     {
         var state = controller.State;
         if (!Ready || applyingColor || !IsColor || state.HasTransientEdits || state.ColorGradeTool.IsBusy) return Task.CompletedTask;
@@ -293,6 +295,7 @@ internal sealed class DesktopGalleryImageTool : Grid, IAsyncDisposable
         {
             controller.ClearExportResults();
             await controller.CommitColorDraftAsync(scope, lifetime.Token);
+            PublishColorAssignments();
             return controller.State.CurrentMediaId is { } id && controller.HasAppliedColorGrade(id) && !controller.State.HasTransientEdits;
         }
         finally { applyingColor = false; if (!disposed) Present(); }
@@ -354,6 +357,8 @@ internal sealed class DesktopGalleryImageTool : Grid, IAsyncDisposable
                     presets.IsVisible = true;
                 }
                 presets.SelectedItem = presets.Items.OfType<PresetOption>().FirstOrDefault(p => p.Id == state.ColorGradeTool.SelectedPresetId);
+                lutSpace.Text = WMFilmLooks.InputSpaceNote(state.ColorGradeTool.Draft.FilmLookId);
+                lutSpace.IsVisible = lutSpace.Text is not null;
                 color.Present(state, host.ColorEngine.Capability.IsAvailable, reference?.Bitmap);
                 if (previous != reference) previous?.Dispose();
                 gpu!.Present(state.PreviewPresentation, key =>

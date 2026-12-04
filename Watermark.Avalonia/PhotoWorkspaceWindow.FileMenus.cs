@@ -51,6 +51,7 @@ public sealed partial class PhotoWorkspaceWindow
         }
         if (galleryMode)
         {
+            menu.Add(GalleryLutMenu(path, Current));
             menu.Add(MoreCommand("照片调色…", "sliders-horizontal", () => Current() ? OpenImageToolAsync(true, path) : Task.CompletedTask));
             var stack = MoreCommand("合成星轨…", "moon-stars", () => Current() ? OpenImageToolAsync(false, path) : Task.CompletedTask);
             stack.IsEnabled = ImageToolPaths(false, path).Length >= 2;
@@ -285,7 +286,7 @@ public sealed partial class PhotoWorkspaceWindow
         var affected = host.Controller.State.Media.Where(m => PhotoGalleryCatalog.Paths.Equals(OriginalPath(m), path)).ToArray();
         var options = await Task.Run(() => galleryCatalog.UpdateAsync(all => all.Select(g => PhotoGalleryCatalog.RenameFile(g, path, target)).ToArray(),
             beforeReplace: () => File.Move(path, target), rollback: () => File.Move(target, path)));
-        UpdateBrowser(state => state.Notes.TryGetValue(path, out var note) ? state.WithNote(path, null).WithNote(target, note) : state);
+        UpdateBrowser(state => state.RemapPhotos([(path, target)], [path]));
         foreach (var item in affected) originalPathsByMediaId[item.Id] = target;
         if (PhotoGalleryCatalog.Paths.Equals(currentPath, path)) currentPath = target;
         if (checkedPaths.Remove(path)) checkedPaths.Add(target);
