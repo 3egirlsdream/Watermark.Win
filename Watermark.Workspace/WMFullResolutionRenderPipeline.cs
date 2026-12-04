@@ -17,7 +17,10 @@ public sealed record WMFullResolutionRenderRequest(
     int Quality,
     string WorkingRoot,
     WMOperationExecutionOptions Execution,
-    WMExportFormat Format = WMExportFormat.Jpeg8);
+    WMExportFormat Format = WMExportFormat.Jpeg8)
+{
+    public bool RequireHighPrecision { get; init; }
+}
 
 public sealed class WMFastJpegExportService
 {
@@ -325,16 +328,16 @@ public sealed class WMFullResolutionRenderPipeline
         CancellationToken cancellationToken = default)
     {
         var highPrecisionPath = request.Plan.BaseArtifact.HighPrecision?.FilePath;
-        if (request.Format == WMExportFormat.Jpeg8
+        if (request.Format == WMExportFormat.Jpeg8 && !request.RequireHighPrecision
             && (string.IsNullOrWhiteSpace(highPrecisionPath) || !File.Exists(highPrecisionPath)))
         {
             await fastJpegExportService.RenderAsync(request, progress, cancellationToken);
             return;
         }
-        var renderDirectory = Path.Combine(request.WorkingRoot, Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(renderDirectory);
         if (CanRenderHighPrecision(request))
         {
+            var renderDirectory = Path.Combine(request.WorkingRoot, Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(renderDirectory);
             await RenderHighPrecisionAsync(request, renderDirectory, progress, cancellationToken);
             return;
         }

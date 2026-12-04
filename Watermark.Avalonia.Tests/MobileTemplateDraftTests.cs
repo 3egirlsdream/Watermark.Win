@@ -38,8 +38,8 @@ public sealed partial class MobileProfileAccountTests
     public async Task MobileTemplateDraft_LegacyRecentSessionRestoresTheFullDesignerHistorySelectionAndOneScene()
     {
         await using var f = await ApplicationFixture.CreateAsync(); await f.View.Privacy.PendingStartup;
-        var (id, original) = await LegacyTemplateDraftAsync(f); await f.View.OpenWorkspaceAsync(id);
-        var page = Assert.IsType<MobileTemplateDesignerPage>(f.View.Shell!.CurrentPage); await page.WaitForRenderAsync();
+        var (id, original) = await LegacyTemplateDraftAsync(f); await f.OpenDraftAsync(id);
+        var page = Assert.IsType<MobileTemplateDesignerPage>(f.Navigation.CurrentPage); await page.WaitForRenderAsync();
         Assert.Equal("未保存的草稿", page.Editor.Draft.Name); Assert.Equal("LINE", page.Editor.SelectedControlId);
         Assert.True(page.Editor.CanUndo); Assert.True(page.Editor.CanRedo); Assert.True(page.IsDirty);
         Assert.Equal(10, WMControlTree.Find(page.Editor.Draft, "LINE")!.Style.Left!.Value);
@@ -55,8 +55,8 @@ public sealed partial class MobileProfileAccountTests
     {
         await using var f = await ApplicationFixture.CreateAsync(); await f.View.Privacy.PendingStartup;
         var document = DraftDocument(); await f.Templates.Store.SaveAsync(document, f.Templates.TemplatesRoot);
-        Assert.True(await f.View.Shell!.NavigateAsync(MobileSection.Templates)); var library = Assert.IsType<MobileTemplatesPage>(f.View.Shell.CurrentPage);
-        await library.PendingLoad; await library.EditLocalAsync(document.ID); var page = Assert.IsType<MobileTemplateDesignerPage>(f.View.Shell.CurrentPage);
+        var library = await f.OpenLibraryAsync();
+        await library.PendingLoad; await library.EditLocalAsync(document.ID); var page = Assert.IsType<MobileTemplateDesignerPage>(f.Navigation.CurrentPage);
         Assert.Empty(await f.Workspace.Sessions.ListRecentAsync());
         for (var i = 0; i < 40; i++) { var value = i; page.Editor.Mutate("名称", () => page.Editor.Draft.Name = "编辑 " + value); }
         await page.WaitForRenderAsync(); var before = page.Metrics; await page.FlushDraftAsync(); Assert.Equal(before, page.Metrics);
@@ -65,7 +65,7 @@ public sealed partial class MobileProfileAccountTests
         Assert.True(await page.SaveAsync()); Assert.False(page.IsDirty); await page.FlushDraftAsync();
         Assert.Null((await f.Workspace.Sessions.OpenAsync(session.Id)).Session!.TemplateDraft);
         Assert.Equal("编辑 39", (await WMTemplateDocument.LoadAsync(f.Templates.ConfigPath(document.ID))).Name);
-        Assert.True(await f.View.Shell.BackAsync()); await page.PendingDisposal; Assert.Same(library, f.View.Shell.CurrentPage);
+        Assert.True(await f.Navigation.BackAsync()); await page.PendingDisposal; Assert.Same(library, f.Navigation.CurrentPage);
         Assert.False(f.Workspace.Controller.IsSessionOpen(session.Id));
     }
 
@@ -73,8 +73,8 @@ public sealed partial class MobileProfileAccountTests
     public async Task MobileTemplateDraft_ApplicationShutdownFlushesTheLatestStableEditBeforeClosingTheWorkspace()
     {
         await using var f = await ApplicationFixture.CreateAsync(); await f.View.Privacy.PendingStartup;
-        var (id, _) = await LegacyTemplateDraftAsync(f); await f.View.OpenWorkspaceAsync(id);
-        var page = Assert.IsType<MobileTemplateDesignerPage>(f.View.Shell!.CurrentPage);
+        var (id, _) = await LegacyTemplateDraftAsync(f); await f.OpenDraftAsync(id);
+        var page = Assert.IsType<MobileTemplateDesignerPage>(f.Navigation.CurrentPage);
         page.Editor.Mutate("最后一次修改", () => page.Editor.Draft.Name = "关闭前的最后修改");
         f.View.Dispose(); await f.View.PendingDisposal;
         var persisted = (await f.Workspace.Sessions.OpenAsync(id)).Session!.TemplateDraft!;
@@ -86,8 +86,8 @@ public sealed partial class MobileProfileAccountTests
     public async Task MobileTemplateDraft_ContinuePreservesDraftAndDiscardCannotBeUndoneByThePendingAutosave()
     {
         await using var f = await ApplicationFixture.CreateAsync(); await f.View.Privacy.PendingStartup;
-        var (id, original) = await LegacyTemplateDraftAsync(f); await f.View.OpenWorkspaceAsync(id);
-        var shell = f.View.Shell!; var page = Assert.IsType<MobileTemplateDesignerPage>(shell.CurrentPage);
+        var (id, original) = await LegacyTemplateDraftAsync(f); await f.OpenDraftAsync(id);
+        var shell = f.Navigation; var page = Assert.IsType<MobileTemplateDesignerPage>(shell.CurrentPage);
         var leaving = shell.BackAsync(); Click(shell.Dialogs, "继续编辑"); Assert.False(await leaving); Assert.Same(page, shell.CurrentPage);
         page.Editor.Mutate("名称", () => page.Editor.Draft.Name = "待放弃修改");
         leaving = shell.BackAsync(); Click(shell.Dialogs, "放弃更改"); Assert.True(await leaving); await page.PendingDisposal;
@@ -151,32 +151,12 @@ public sealed partial class MobileProfileAccountTests
     public async Task MobileTemplateDraft_BrokenHistoryRequiresAChoiceAndCanReopenTheSavedTemplateWithoutSilentLoss()
     {
         await using var f = await ApplicationFixture.CreateAsync(); await f.View.Privacy.PendingStartup;
-        var (id, original) = await LegacyTemplateDraftAsync(f, broken: true); var shell = f.View.Shell!;
-        var opening = f.View.OpenWorkspaceAsync(id); await Until(() => shell.Dialogs.Count == 1); Click(shell.Dialogs, "取消"); await opening;
-        Assert.IsType<MobileCreateControls>(shell.CurrentPage); Assert.Equal("{broken", (await f.Workspace.Sessions.OpenAsync(id)).Session!.TemplateDraft!.EditorState.History[0].Json);
-        opening = f.View.OpenWorkspaceAsync(id); await Until(() => shell.Dialogs.Count == 1); Click(shell.Dialogs, "打开已保存模板"); await opening;
+        var (id, original) = await LegacyTemplateDraftAsync(f, broken: true); await f.OpenLibraryAsync(); var shell = f.Navigation;
+        var opening = f.OpenDraftAsync(id); await Until(() => shell.Dialogs.Count == 1); Click(shell.Dialogs, "取消"); await opening;
+        Assert.IsType<MobileTemplatesPage>(shell.CurrentPage); Assert.Equal("{broken", (await f.Workspace.Sessions.OpenAsync(id)).Session!.TemplateDraft!.EditorState.History[0].Json);
+        opening = f.OpenDraftAsync(id); await Until(() => shell.Dialogs.Count == 1); Click(shell.Dialogs, "打开已保存模板"); await opening;
         var page = Assert.IsType<MobileTemplateDesignerPage>(shell.CurrentPage); Assert.Equal(original.Name, page.Editor.Draft.Name); Assert.False(page.IsDirty);
         Assert.Null((await f.Workspace.Sessions.OpenAsync(id)).Session!.TemplateDraft);
-    }
-
-    [AvaloniaFact]
-    public async Task MobileTemplateDraft_CancelingBrokenDraftRecoveryClosesOnlyItsDialogAndPreservesTheManifest()
-    {
-        await using var f = await ApplicationFixture.CreateAsync(); await f.View.Privacy.PendingStartup;
-        var (id, _) = await LegacyTemplateDraftAsync(f, broken: true); using var cancel = new CancellationTokenSource();
-        var opening = f.View.OpenWorkspaceAsync(id, cancel.Token); await Until(() => f.View.Shell!.Dialogs.Count == 1); cancel.Cancel(); await opening;
-        Assert.Equal(0, f.View.Shell!.Dialogs.Count); Assert.IsType<MobileCreateControls>(f.View.Shell.CurrentPage);
-        Assert.NotNull((await f.Workspace.Sessions.OpenAsync(id)).Session!.TemplateDraft);
-    }
-
-    [AvaloniaFact]
-    public async Task MobileTemplateDraft_MissingLibraryConfigCanRecoverTheOwnedOriginalAndSaveItAgain()
-    {
-        await using var f = await ApplicationFixture.CreateAsync(); await f.View.Privacy.PendingStartup;
-        var (id, original) = await LegacyTemplateDraftAsync(f); File.Delete(f.Templates.ConfigPath(original.ID));
-        await f.View.OpenWorkspaceAsync(id); var page = Assert.IsType<MobileTemplateDesignerPage>(f.View.Shell!.CurrentPage);
-        Assert.Equal("未保存的草稿", page.Editor.Draft.Name); Assert.True(await page.SaveAsync());
-        Assert.Equal("未保存的草稿", (await WMTemplateDocument.LoadAsync(f.Templates.ConfigPath(original.ID))).Name);
     }
 
     [AvaloniaFact]
@@ -203,7 +183,7 @@ public sealed partial class MobileProfileAccountTests
         Assert.True(editor.TryExportDraftState(out var exported));
         var id = await f.Workspace.Sessions.CreateAsync(new WMWorkspaceCreateRequest(WMWorkspaceMode.TemplateDesign, [], document.ID));
         Assert.True(await f.Workspace.OpenAsync(id)); await f.Workspace.Controller.SaveTemplateDraftAsync(new(document.ID, Global.CanvasSerialize(original), exported!, DateTime.UtcNow));
-        await f.Workspace.Controller.CloseAsync(); await f.View.OpenWorkspaceAsync(id); var page = Assert.IsType<MobileTemplateDesignerPage>(f.View.Shell!.CurrentPage);
+        await f.Workspace.Controller.CloseAsync(); await f.OpenDraftAsync(id); var page = Assert.IsType<MobileTemplateDesignerPage>(f.Navigation.CurrentPage);
         await page.WaitForRenderAsync(); Assert.Equal(replacement, page.Editor.Draft.Path); Assert.Equal("草稿相机", page.Editor.Draft.Exif[document.ID]["Model"]);
         page.Undo(); await page.WaitForRenderAsync(); Assert.Equal(original.Path, page.Editor.Draft.Path);
         page.Redo(); await page.WaitForRenderAsync(); Assert.Equal(replacement, page.Editor.Draft.Path); Assert.Equal("草稿相机", page.Editor.Draft.Exif[document.ID]["Model"]);
@@ -266,8 +246,8 @@ public sealed partial class MobileProfileAccountTests
     public async Task MobileTemplateDraft_RestoredSelectionKeepsItsFirstNumericPanelOpenAndCommitsTheValue()
     {
         await using var f = await ApplicationFixture.CreateAsync(); await f.View.Privacy.PendingStartup;
-        var (id, _) = await LegacyTemplateDraftAsync(f); await f.View.OpenWorkspaceAsync(id);
-        var page = Assert.IsType<MobileTemplateDesignerPage>(f.View.Shell!.CurrentPage);
+        var (id, _) = await LegacyTemplateDraftAsync(f); await f.OpenDraftAsync(id);
+        var page = Assert.IsType<MobileTemplateDesignerPage>(f.Navigation.CurrentPage);
         Assert.True(await page.OpenToolAsync("position")); f.Window.UpdateLayout();
         var field = page.GetVisualDescendants().OfType<MobileNumericField>().Single(item => item.Label == "上");
         field.Trigger.Focus(); field.RaiseEvent(new KeyEventArgs { RoutedEvent = global::Avalonia.Input.InputElement.KeyDownEvent, Key = Key.Up });

@@ -6,7 +6,7 @@ namespace Watermark.MobileUI;
 public static class MobileTemplateWorkspaceLauncher
 {
     public static async Task<MobileTemplateDesignerPage?> CreateAsync(WMNativeWorkspaceHost workspace, WMNativeTemplateLibraryHost library,
-        IWMPosterAssetLibrary assets, Func<string, Stream?> openPreview, MobileShell shell,
+        IWMPosterAssetLibrary assets, Func<string, Stream?> openPreview, MobilePageNavigator shell,
         IWMHapticFeedback? haptic = null, IWMSystemBackDispatcher? back = null, CancellationToken token = default)
     {
         WMNativeTemplateDraftSession? draft = null; var state = workspace.Controller.State;

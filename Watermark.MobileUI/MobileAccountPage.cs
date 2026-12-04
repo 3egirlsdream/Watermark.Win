@@ -13,13 +13,12 @@ using Watermark.Razor.Workspace;
 namespace Watermark.MobileUI;
 
 /// <summary>The original mobile account page. The shared account service owns all credential and server changes.</summary>
-public sealed class MobileAccountPage:UserControl,IMobileNavigationGuard,IMobileSafeAreaAware,IMobileAsyncPage, IMobileAppShellPage
+public sealed class MobileAccountPage:UserControl,IMobileNavigationGuard,IMobileSafeAreaAware,IMobileAsyncPage
 {
-    public MobileNavigationItem? NavigationItem => MobileNavigationItem.Profile;
 
     private readonly IWMAccountService accounts;
     private readonly IWMExternalActionService external;
-    private readonly MobileShell shell;
+    private readonly MobilePageNavigator shell;
     private readonly TimeProvider clock;
     private readonly CancellationTokenSource lifetime=new();
     private readonly DispatcherTimer timer=new(){Interval=TimeSpan.FromSeconds(1)};
@@ -42,7 +41,7 @@ public sealed class MobileAccountPage:UserControl,IMobileNavigationGuard,IMobile
     public Task PendingAction{get;private set;}=Task.CompletedTask;
     public Task PendingDisposal{get;private set;}=Task.CompletedTask;
     public event Action<string,bool>? Notice;
-    public MobileAccountPage(IWMAccountService accounts,IWMExternalActionService external,MobileShell shell,NativeAccountMode mode=NativeAccountMode.Login,TimeProvider? clock=null)
+    public MobileAccountPage(IWMAccountService accounts,IWMExternalActionService external,MobilePageNavigator shell,NativeAccountMode mode=NativeAccountMode.Login,TimeProvider? clock=null)
     {
         this.accounts=accounts;this.external=external;this.shell=shell;this.clock=clock??TimeProvider.System;TopLevel.SetAutoSafeAreaPadding(this,false);Focusable=true;
         submit=MobileApplicationForms.Action("登录","登录",MobileVisuals.Primary,Brushes.White);submit.MinHeight=52;submit.CornerRadius=new(13);submit.Click+=(_,_)=>PendingAction=SubmitAsync();

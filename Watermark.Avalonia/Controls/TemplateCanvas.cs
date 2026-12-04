@@ -307,6 +307,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
 
     public void CancelGesture()
     {
+        if (MobileStyle) ResetMobilePress();
         var pointers = touches.Values.Select(item => item.Pointer).Append(activePointer).OfType<IPointer>().Distinct().ToArray();
         touches.Clear(); activePointer = null; pinch = null; panning = false; blankViewportDrag = false; spacePanning = false; spacePressed = false;
         snapAltPressed = false;
@@ -337,6 +338,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         gestureInitialMargin = null;
         pendingNestedHit = null; lastDragMove = null; lastResize = null;
         pendingFlowDrop = null; pendingFlowBounds = null;
+        if (MobileStyle && liveGestureHud is not null) InvalidateVisual();
         liveGestureHud = null;
         if (UsesDesktopSelectionShadow && owner is not null) InvalidateVisual();
         var committed = false;
@@ -470,6 +472,11 @@ public sealed partial class TemplateCanvas : Control, IDisposable
             }
             if (DesktopDesignerViewport && !MobileStyle && liveGestureHud is not null && selected is not null)
                 DrawLiveGestureHud(context, selected);
+            if (MobileStyle)
+            {
+                if (selected is not null) DrawLiveGestureHud(context, selected);
+                DrawMobileSwapTarget(context);
+            }
         }
     }
 
@@ -573,6 +580,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
             e.Pointer.Capture(this);
             if (touches.Count == 2)
             {
+                if (MobileStyle) ResetMobilePress();
                 var contactPoints = touches.Values.Select(item => item.Position).ToArray();
                 if (photoPan is not null && gestureBounds is { } photoBounds && HitLayer(point, false)?.NodeId == photoBounds.ControlId)
                 {
@@ -665,6 +673,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
             ? HitHandle(selected.Bounds, point, pointer.Type == PointerType.Touch) : null;
         movingFromGrip = handle == "move";
         var hit = handle is not null ? selected : HitLayer(point, pointer.Type == PointerType.Touch);
+        if (MobileStyle && BeginMobilePress(point, hit, pointer.Type)) return;
         if (movingFromGrip) handle = null;
         if (hit is null && UsesDesktopCursor && AllowViewportPan && pointer.Type == PointerType.Mouse)
         {
@@ -708,7 +717,8 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         gestureBounds = hit.Bounds;
         if (UsesDesktopSelectionShadow) InvalidateVisual();
         var control = LiveControl(hit.NodeId);
-        if (IsCollage && !movingFromGrip && handle is null)
+        if (IsCollage && !movingFromGrip && handle is null
+            && (!MobileStyle || control is WMContainer collageContainer && WMCollageTemplate.IsFrame(owner.Draft, collageContainer)))
         {
             if (control is WMContainer container && WMCollageTemplate.IsFrame(owner.Draft, container))
                 BeginPhotoPan(owner, container, hit.Bounds);
@@ -814,6 +824,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
             if (pinch is not null) { UpdateViewportGesture(); e.Handled = true; return; }
         }
         if (!ReferenceEquals(activePointer, e.Pointer)) return;
+        if (MobileStyle && MoveMobilePress(point)) { e.Handled = true; return; }
         if (blankViewportDrag || panning)
         {
             if (blankViewportDrag && !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
@@ -1283,6 +1294,13 @@ public sealed partial class TemplateCanvas : Control, IDisposable
 
     private void FinishActiveLayerPointer(PointerType pointerType, Point point, KeyModifiers modifiers)
     {
+        if (MobileStyle && FinishMobilePress(point))
+        {
+            activePointer = null;
+            panning = false;
+            FinishLayerGesture(false);
+            return;
+        }
         var blankClick = blankViewportDrag && !panning;
         if (blankViewportDrag && panning && ((Vector)(point - origin)).Length <= MaximumReleaseTravel) MoveViewport(point);
         activePointer = null; panning = false; blankViewportDrag = false; spacePanning = false;

@@ -25,7 +25,8 @@ public sealed class WMNativeWorkspaceHost : IAsyncDisposable
     public WMNativeWorkspaceHost(string root, IWMExportSink? exportSink = null,
         IWMTemplateRenderer? templateRenderer = null, IWMColorPresetLibrary? colorPresetLibrary = null,
         IWMImageStackEngine? imageStackEngine = null, IWMWorkspaceTraceStore? traceStore = null,
-        IWMPhotoDecoder? photoDecoder = null, IWMTiff16Encoder? tiff16Encoder = null, bool watermarkOnly = false)
+        IWMPhotoDecoder? photoDecoder = null, IWMTiff16Encoder? tiff16Encoder = null, bool watermarkOnly = false,
+        bool externalTemplatePreview = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(root);
         root = Path.GetFullPath(root);
@@ -77,7 +78,7 @@ public sealed class WMNativeWorkspaceHost : IAsyncDisposable
             colorPresetLibrary: watermarkOnly ? null : colorPresetLibrary ?? new WMColorPresetLibrary(), colorEngine: ColorEngine,
             renderPlanCompiler: renderPlanCompiler,
             colorPipelineCompiler: colorCompiler,
-            watermarkOnly: watermarkOnly,
+            watermarkOnly: watermarkOnly, externalTemplatePreview: externalTemplatePreview,
             posterApplicationProcessor: new WMPosterApplicationProcessor(renderer, cache, execution, Metrics));
     }
 

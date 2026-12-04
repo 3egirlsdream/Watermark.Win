@@ -12,12 +12,11 @@ using static Watermark.Avalonia.NativeDiagnosticsFormatting;
 namespace Watermark.MobileUI;
 
 /// <summary>Original mobile diagnostics layout, using the same owned session and report path as desktop.</summary>
-public sealed class MobileDiagnosticsPage : UserControl, IMobileSafeAreaAware, IMobileNavigationGuard, IMobileAsyncPage, IMobileAppShellPage
+public sealed class MobileDiagnosticsPage : UserControl, IMobileSafeAreaAware, IMobileNavigationGuard, IMobileAsyncPage
 {
-    public MobileNavigationItem? NavigationItem => MobileNavigationItem.Settings;
 
     private readonly NativeDiagnosticsSession session;
-    private readonly MobileShell shell;
+    private readonly MobilePageNavigator shell;
     private readonly CancellationTokenSource lifetime = new();
     private readonly StackPanel page = new(), content = new();
     private readonly Border frame = new() { MaxWidth = 720, HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -33,7 +32,7 @@ public sealed class MobileDiagnosticsPage : UserControl, IMobileSafeAreaAware, I
     public Task PendingDisposal { get; private set; } = Task.CompletedTask;
     public event Action<string, bool>? Notice;
 
-    public MobileDiagnosticsPage(NativeDiagnosticsServices services, MobileShell shell)
+    public MobileDiagnosticsPage(NativeDiagnosticsServices services, MobilePageNavigator shell)
     {
         this.shell = shell; session = new(services); Background = MobileVisuals.Page; Focusable = true;
         TopLevel.SetAutoSafeAreaPadding(this, false);

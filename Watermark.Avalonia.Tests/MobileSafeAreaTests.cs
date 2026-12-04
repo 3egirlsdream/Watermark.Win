@@ -33,18 +33,13 @@ public sealed class MobileSafeAreaTests
     public void NavigationAndSheets_ReserveTheWholeSystemInset(int width, int height, int bottom)
     {
         var page = new InsetPage();
-        using var shell = new MobileShell(_ => page);
+        using var shell = new MobilePageNavigator(page);
         var window = new Window { Width = width, Height = height, Content = shell };
         window.Show();
         try
         {
             shell.ApplySafeArea(new(8, 72, 12, bottom)); window.UpdateLayout();
-            var create = shell.GetVisualDescendants().OfType<Button>().Single(button => AutomationProperties.GetName(button) == "创作");
-            var navigation = create.GetVisualAncestors().OfType<Border>().First();
-            Assert.Equal(bottom, navigation.Padding.Bottom);
-            Assert.Equal(width >= 720 ? height : 74 + bottom, navigation.Bounds.Height);
-            Assert.True(create.TranslatePoint(new(0, create.Bounds.Height), window)!.Value.Y <= height - bottom);
-            Assert.Equal(new Thickness(8, 72, 12, width >= 720 ? bottom : 0), page.Safe);
+            Assert.Equal(new Thickness(8, 72, 12, bottom), page.Safe);
             var sheet = shell.Dialogs.Show<bool>(new TextBox()); window.UpdateLayout();
             var frame = Assert.Single(shell.Dialogs.GetVisualDescendants().OfType<Border>(), border => border.Child is TextBox);
             Assert.Equal(bottom, frame.Padding.Bottom);
@@ -70,25 +65,4 @@ public sealed class MobileSafeAreaTests
         public void ApplySafeArea(Thickness padding) => Safe = padding;
     }
 
-    [AvaloniaFact]
-    public void PhoneSeparator_RemainsVisibleInsideTheOriginalBarGeometry()
-    {
-        using var shell = new MobileShell(_ => new InsetPage());
-        var window = new Window { Width = 393, Height = 851, Content = shell };
-        window.Show();
-        try
-        {
-            shell.ApplySafeArea(new(0, 24, 0, 48)); window.UpdateLayout();
-            var navigation = Assert.Single(shell.GetVisualDescendants().OfType<Border>(), border => AutomationProperties.GetAutomationId(border) == "mobile-app-navigation");
-            using var raster = new RenderTargetBitmap(new PixelSize(393, 122)); raster.Render(navigation);
-            using var bytes = new MemoryStream(); raster.Save(bytes); bytes.Position = 0;
-            using var pixels = SKBitmap.Decode(bytes);
-            var line = pixels.GetPixel(2, 0); var fill = pixels.GetPixel(2, 2);
-            Assert.Equal(SKColor.Parse("#FAFBFD"), fill);
-            Assert.True(line.Red < fill.Red && line.Green < fill.Green && line.Blue < fill.Blue);
-            Assert.Equal(fill, pixels.GetPixel(2, 121));
-            Assert.Equal(new Thickness(12, 4, 12, 48), navigation.Padding);
-        }
-        finally { window.Close(); }
-    }
 }

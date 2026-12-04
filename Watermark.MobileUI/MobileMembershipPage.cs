@@ -12,15 +12,14 @@ using Watermark.Razor.Workspace;
 namespace Watermark.MobileUI;
 
 /// <summary>The original mobile membership page; all order, launch, recovery and entitlement decisions remain in IWMMembershipService.</summary>
-public sealed class MobileMembershipPage:UserControl,IMobileNavigationGuard,IMobileSafeAreaAware,IMobileAsyncPage, IMobileAppShellPage
+public sealed class MobileMembershipPage:UserControl,IMobileNavigationGuard,IMobileSafeAreaAware,IMobileAsyncPage
 {
-    public MobileNavigationItem? NavigationItem => MobileNavigationItem.Profile;
 
     private readonly IWMMembershipService membership;
     private readonly IWMAccountService accounts;
     private readonly IWMExternalActionService external;
     private readonly IWMHostCapabilities capabilities;
-    private readonly MobileShell shell;
+    private readonly MobilePageNavigator shell;
     private readonly CancellationTokenSource lifetime=new();
     private readonly HashSet<Task> operations=[];
     private readonly StackPanel page=new();
@@ -56,7 +55,7 @@ public sealed class MobileMembershipPage:UserControl,IMobileNavigationGuard,IMob
     public event Action? Paid;
     private bool Current=>!disposed&&ReferenceEquals(shell.CurrentPage,this);
     private sealed record PlanCard(WMMembershipPlan Plan,Border Frame,Button Button,Grid Content,Border? Badge);
-    public MobileMembershipPage(IWMMembershipService membership,IWMAccountService accounts,IWMExternalActionService external,IWMHostCapabilities capabilities,MobileShell shell)
+    public MobileMembershipPage(IWMMembershipService membership,IWMAccountService accounts,IWMExternalActionService external,IWMHostCapabilities capabilities,MobilePageNavigator shell)
     {
         this.membership=membership;this.accounts=accounts;this.external=external;this.capabilities=capabilities;this.shell=shell;Focusable=true;Background=MobileVisuals.Page;TopLevel.SetAutoSafeAreaPadding(this,false);
         back=MobileApplicationForms.Action("返回上一页","");back.Content=MobileVisuals.Icon("arrow-left",24);back.Width=back.Height=back.MinHeight=48;back.VerticalAlignment=VerticalAlignment.Center;back.CornerRadius=new(14);back.Background=Brushes.White;back.BorderBrush=MobileVisuals.Divider;back.BorderThickness=new(1);back.Click+=async(_,_)=>await shell.BackAsync();header.Children.Add(back);

@@ -11,15 +11,16 @@ using Watermark.Razor.Workspace;
 
 namespace Watermark.MobileUI;
 
+public enum MobileProfileDestination { Membership, Resources, Diagnostics, Admin, Privacy }
+
 /// <summary>The five original mobile settings cards, using the same settings, account and maintenance services.</summary>
-public sealed class MobileSettingsPage:UserControl,IMobileNavigationGuard,IMobileSafeAreaAware,IMobileAsyncPage, IMobileAppShellPage
+public sealed class MobileSettingsPage:UserControl,IMobileNavigationGuard,IMobileSafeAreaAware,IMobileAsyncPage
 {
-    public MobileNavigationItem? NavigationItem => MobileNavigationItem.Settings;
 
     private readonly IWMAccountService accounts;
     private readonly IWMAppSettingsService settings;
     private readonly MobileMaintenanceActions maintenance;
-    private readonly MobileShell shell;
+    private readonly MobilePageNavigator shell;
     private readonly Action<MobileProfileDestination> navigate;
     private readonly CancellationTokenSource lifetime=new();
     private readonly HashSet<Task> operations=[];
@@ -43,7 +44,7 @@ public sealed class MobileSettingsPage:UserControl,IMobileNavigationGuard,IMobil
     public Task PendingAction{get;private set;}=Task.CompletedTask;
     public Task PendingDisposal{get;private set;}=Task.CompletedTask;
     private bool Current=>!disposed&&ReferenceEquals(shell.CurrentPage,this);
-    public MobileSettingsPage(IWMAccountService accounts,IWMAppSettingsService settings,MobileMaintenanceActions maintenance,MobileShell shell,Action<MobileProfileDestination> navigate,IWMHapticFeedback? haptic=null,IWMSystemBackDispatcher? back=null)
+    public MobileSettingsPage(IWMAccountService accounts,IWMAppSettingsService settings,MobileMaintenanceActions maintenance,MobilePageNavigator shell,Action<MobileProfileDestination> navigate,IWMHapticFeedback? haptic=null,IWMSystemBackDispatcher? back=null)
     {
         this.accounts=accounts;this.settings=settings;this.maintenance=maintenance;this.shell=shell;this.navigate=navigate;TopLevel.SetAutoSafeAreaPadding(this,false);Background=MobileVisuals.Page;Focusable=true;
         page.Children.Add(MobileApplicationForms.Header(shell,"设置","APPLICATION"));var stage=new Grid();stage.Children.Add(cards);stage.Children.Add(loading);loading.HorizontalAlignment=HorizontalAlignment.Center;loading.VerticalAlignment=VerticalAlignment.Center;loading.MinHeight=250;retry.IsVisible=false;retry.HorizontalAlignment=HorizontalAlignment.Center;retry.VerticalAlignment=VerticalAlignment.Center;retry.Margin=new(0,70,0,0);retry.Padding=new(16,0);retry.Click+=(_,_)=>PendingLoad=LoadAsync();stage.Children.Add(retry);page.Children.Add(stage);
@@ -86,7 +87,7 @@ public sealed class MobileSettingsPage:UserControl,IMobileNavigationGuard,IMobil
     public Task RevokePrivacyAsync()=>Run(async()=>
     {
         if(!Current||busy)return;busy=true;RefreshBusy();
-        try{using var prompt=MobileApplicationForms.Confirm(shell,"撤回隐私授权","将退出本机账号，下次进入应用需要重新确认隐私协议。继续吗？","撤回授权");confirmation=prompt;if(!await prompt.Result||disposed)return;confirmation=null;await settings.RevokePrivacyConsentAsync(lifetime.Token);if(!Current)return;busy=false;await shell.NavigateAsync(MobileSection.Profile);}
+        try{using var prompt=MobileApplicationForms.Confirm(shell,"撤回隐私授权","将退出本机账号，下次进入应用需要重新确认隐私协议。继续吗？","撤回授权");confirmation=prompt;if(!await prompt.Result||disposed)return;confirmation=null;await settings.RevokePrivacyConsentAsync(lifetime.Token);if(!Current)return;busy=false;await shell.BackAsync();}
         catch(OperationCanceledException){}catch(Exception ex){Report(ex.Message,true);}finally{confirmation=null;busy=false;if(!disposed)RefreshBusy();}
     });
     private void OpenAccount(NativeAccountMode mode){if(!Current||busy)return;var account=new MobileAccountPage(accounts,maintenance.External,shell,mode);if(!shell.Push(account,handlesBottomSafeArea:true))account.Dispose();}
@@ -109,6 +110,12 @@ public sealed class MobileSettingsPage:UserControl,IMobileNavigationGuard,IMobil
         storageBody.Children.Clear();storageBody.Children.Add(Row("图标与字体","caret-right",()=>Navigate(MobileProfileDestination.Resources)));var summary=maintenance.Summary??new WMCacheSummary(0,0,0);
         foreach(var (title,area,bytes,icon) in new[]{("清理临时缓存",WMCacheArea.Temporary,summary.TemporaryBytes,"broom"),("重置市场预览",WMCacheArea.MarketPreviews,summary.MarketPreviewBytes,"arrows-clockwise"),("重置内置图标库",WMCacheArea.LogoLibrary,summary.LogoBytes,"arrows-clockwise")})
         {var button=Row(title,icon,()=>PendingAction=maintenance.ClearCacheAsync(area),MobileMaintenanceActions.FormatBytes(bytes));button.IsEnabled=!maintenance.CacheBusy;storageBody.Children.Add(button);}
+        if (maintenance.HasStagingCache)
+        {
+            var staging = Row("清理外置暂存", "broom", () => PendingAction = maintenance.ClearStagingAsync(), maintenance.StagingDescription);
+            staging.IsEnabled = !maintenance.CacheBusy;
+            storageBody.Children.Insert(2, staging);
+        }
         updateBody.Children.Clear();var state=maintenance.Updates.State;var info=Copy("轻影 "+state.CurrentVersion,state.Message??"点击检查是否有新版本");var check=MobileApplicationForms.Action("检查更新","检查",MobileVisuals.Brush("#EAF2FF"),MobileVisuals.Primary);check.MinHeight=38;check.CornerRadius=new(10);check.IsEnabled=!maintenance.UpdateBusy;check.Click+=(_,_)=>{if(Current)PendingAction=maintenance.CheckUpdateAsync(useAvailable:false);};var row=new Grid{ColumnDefinitions=new("*,50"),ColumnSpacing=12};row.Children.Add(info);Grid.SetColumn(check,1);row.Children.Add(check);updateBody.Children.Add(Line(row));
         if(state.IsDownloading){var progress=new StackPanel{Spacing=7,Margin=new(2,10,2,12)};progress.Children.Add(MobileVisuals.Text($"正在下载更新 {state.DownloadProgress}%",10.56,MobileVisuals.Primary));progress.Children.Add(new ProgressBar{Minimum=0,Maximum=100,Value=state.DownloadProgress,IsIndeterminate=state.DownloadProgress<=0,Height=4});updateBody.Children.Add(progress);}
         if(state.UpdateAvailable){var update=Row(maintenance.IsAndroid?$"下载并安装 {state.AvailableVersion}":$"获取版本 {state.AvailableVersion}",maintenance.IsAndroid?"download-simple":"arrow-square-out",()=>PendingAction=maintenance.StartUpdateAsync(),primary:true);update.IsEnabled=!maintenance.UpdateBusy;updateBody.Children.Add(update);}

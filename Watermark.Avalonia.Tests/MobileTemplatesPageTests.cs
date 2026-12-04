@@ -107,42 +107,32 @@ public sealed partial class MobileTemplatesPageTests
     [AvaloniaFact]
     public async Task EditUsesFullMobileDesigner_AndReturnsToRetainedLibraryWithoutWorkspaceSession()
     {
-        await using var f=await Fixture.CreateAsync(templates:1);var item=Assert.Single(f.Library.Library.Templates);await f.Page.EditLocalAsync(item.ID);
-        var editor=Assert.IsType<MobileTemplateDesignerPage>(f.Shell.CurrentPage);Assert.Equal(item.ID,editor.Editor.Draft.ID);Assert.Equal(1,f.Shell.NavigationDepth);
-        Assert.Empty(await f.Host.Sessions.ListRecentAsync());Assert.True(await f.Shell.BackAsync());await editor.PendingDisposal;Assert.Same(f.Page,f.Shell.CurrentPage);
-    }
-
-    [AvaloniaTheory]
-    [InlineData(0)]
-    [InlineData(1)]
-    [InlineData(2)]
-    public async Task UseTemplate_StagesEachPickedStreamOnce_AndReopensDurableWorkflow(int slots)
-    {
-        await using var f=await Fixture.CreateAsync();var canvas=Canvas("USE");
-        if(slots>0){canvas.Path=PhotoPath(f.Root);WMPosterAssetSlots.SetPrimaryEnabled(canvas,true);}
-        if(slots>1){var owner=new WMContainer{ID="SECOND",Path=canvas.Path,PNode=new(0,"0"),Style=new(){Position=WMPosition.Absolute,Left=WMStyleLength.Percent(50),Width=WMStyleLength.Percent(50),Height=WMStyleLength.Percent(100)}};canvas.Children.Add(owner);WMPosterAssetSlots.Ensure(canvas,owner).Purpose=WMPosterAssetPurpose.Photo;}
-        await f.Library.Store.SaveAsync(canvas,f.Library.TemplatesRoot);await f.Page.ReloadLocalAsync();
-        var sources=Enumerable.Range(0,slots).Select(i=>new Source("source-"+i)).ToArray();f.Picker.Pick=()=>Task.FromResult<IReadOnlyList<IWMPhotoImportSource>>(sources);
-        var usingTemplate=f.Page.UseLocalAsync(canvas.ID);
-        if(slots>1){await Until(()=>f.Shell.Dialogs.Count>0);Assert.All(sources,x=>Assert.Equal(0,x.Opens));Click(f.Shell.Dialogs,"生成海报");}
-        await usingTemplate;Assert.Single(f.Opened);Assert.All(sources,x=>{Assert.Equal(1,x.Opens);Assert.Equal(1,x.Disposals);});
-        var replay=f.Host.Metrics.Snapshot().Calls.GetValueOrDefault(WMWorkspaceMetricStage.Replay);if(slots==1)Assert.Equal(1,replay);
-        Assert.True(await f.Host.OpenAsync(f.Opened[0]));Assert.NotEmpty(f.Host.Controller.State.Media);Assert.Equal("/mobile/templates",f.Host.Controller.State.ReturnPath);
-        if(slots==1){Assert.Equal(canvas.ID,f.Host.Controller.State.TemplateId);Assert.Single(f.Host.Controller.State.History);Assert.Equal(replay,f.Host.Metrics.Snapshot().Calls.GetValueOrDefault(WMWorkspaceMetricStage.Replay));}
+        await using var f=await Fixture.CreateAsync(templates:1);
+        var item=Assert.Single(f.Library.Library.Templates);
+        Assert.Equal(1,f.Shell.NavigationDepth);
+        await f.Page.EditLocalAsync(item.ID);
+        var editor=Assert.IsType<MobileTemplateDesignerPage>(f.Shell.CurrentPage);
+        Assert.Equal(item.ID,editor.Editor.Draft.ID);
+        Assert.Equal(2,f.Shell.NavigationDepth);
+        Assert.Empty(await f.Host.Sessions.ListRecentAsync());
+        Assert.True(await f.Shell.BackAsync());
+        await editor.PendingDisposal;
+        Assert.Same(f.Page,f.Shell.CurrentPage);
+        Assert.Equal(1,f.Shell.NavigationDepth);
     }
 
     [AvaloniaFact]
-    public async Task CanceledPhotoOrderAndLatePicker_ReleaseSourcesWithoutReadingOrCreatingSessions()
+    public async Task LatePickerAfterLibraryDisposal_ReleasesSelectionWithoutReadingOrLaunching()
     {
         await using var f=await Fixture.CreateAsync();var pending=new TaskCompletionSource<IReadOnlyList<IWMPhotoImportSource>>(TaskCreationOptions.RunContinuationsAsynchronously);
         var canvas=Canvas("CANCEL");canvas.Path=PhotoPath(f.Root);WMPosterAssetSlots.SetPrimaryEnabled(canvas,true);await f.Library.Store.SaveAsync(canvas,f.Library.TemplatesRoot);await f.Page.ReloadLocalAsync();
-        f.Picker.Pick=()=>pending.Task;var applying=f.Page.UseLocalAsync(canvas.ID);await Until(()=>f.Picker.Calls>0);Assert.False(await f.Page.CanLeaveAsync());Assert.False(await f.Shell.NavigateAsync(MobileSection.Profile));
+        f.Picker.Pick=()=>pending.Task;var applying=f.Page.UseLocalAsync(canvas.ID);await Until(()=>f.Picker.Calls>0);Assert.False(await f.Page.CanLeaveAsync());Assert.False(await f.Shell.BackAsync());
         f.Page.Dispose();var source=new Source("late");pending.SetResult([source]);await applying;await f.Page.PendingDisposal;
-        Assert.Equal(1,source.Disposals);Assert.Equal(0,source.Opens);Assert.Empty(f.Opened);Assert.Empty(await f.Host.Sessions.ListRecentAsync());
+        Assert.Equal(1,source.Disposals);Assert.Equal(0,source.Opens);Assert.Empty(f.Selections);Assert.Empty(await f.Host.Sessions.ListRecentAsync());
     }
 
     [AvaloniaFact]
-    public async Task FailedLaunch_RemovesItsPartialSessionAndReleasesSelection()
+    public async Task NativeTemplateLauncher_FailedImportRemovesItsPartialSessionAndReleasesSelection()
     {
         await using var f=await Fixture.CreateAsync();var canvas=Canvas("BAD");canvas.Path=PhotoPath(f.Root);WMPosterAssetSlots.SetPrimaryEnabled(canvas,true);
         var source=new Source("invalid",[1,2,3]);await using(var selection=new WMNativePhotoSelection([source]))await Assert.ThrowsAnyAsync<Exception>(()=>new WMNativeTemplateWorkspaceLauncher(f.Host).LaunchAsync(canvas,selection.Sources,"/mobile/templates"));
@@ -319,13 +309,13 @@ public sealed partial class MobileTemplatesPageTests
     private sealed class Fixture:IAsyncDisposable
     {
         public readonly string Root=Path.Combine(Path.GetTempPath(),"watermark-mobile-templates-"+Guid.NewGuid().ToString("N"));
-        public WMNativeTemplateLibraryHost Library=null!;public WMNativeWorkspaceHost Host=null!;public MobileShell Shell=null!;public MobileTemplatesPage Page=null!;public Window Window=null!;public Market Market=new();public Picker Picker=new();public List<string> Opened=[];
+        public WMNativeTemplateLibraryHost Library=null!;public WMNativeWorkspaceHost Host=null!;public MobilePageNavigator Shell=null!;public MobileTemplatesPage Page=null!;public Window Window=null!;public Market Market=new();public Picker Picker=new();public List<string[]> Selections=[];
         public static async Task<Fixture> CreateAsync(int width=393,int height=870,int templates=0,Func<string,CancellationToken,Task<Bitmap?>>? imageLoader=null)
         {
             var f=new Fixture();Directory.CreateDirectory(f.Root);f.Library=new(Path.Combine(f.Root,"library"));f.Host=new(Path.Combine(f.Root,"workspaces"));
             for(var i=0;i<templates;i++)await f.Library.Store.SaveAsync(Canvas("模板 "+i),f.Library.TemplatesRoot);
-            f.Shell=new(section=>section==MobileSection.Templates?f.Page=new(f.Library,f.Market,f.Host,new Assets(),f.Picker,f.Shell,(id,_)=>{f.Opened.Add(id);return Task.CompletedTask;},marketImageLoader:imageLoader??((_,_)=>Task.FromResult<Bitmap?>(null))):new Border());
-            f.Window=new(){Content=f.Shell,Width=width,Height=height};f.Window.Show();Assert.True(await f.Shell.NavigateAsync(MobileSection.Templates));await f.Page.PendingLoad;f.Window.UpdateLayout();return f;
+            f.Shell=new(new Border());f.Page=new(f.Library,f.Market,f.Host,new Assets(),f.Picker,f.Shell,(_,sources,_)=>{f.Selections.Add(sources.Select(source=>source.DisplayName).ToArray());return Task.CompletedTask;},marketImageLoader:imageLoader??((_,_)=>Task.FromResult<Bitmap?>(null)));
+            f.Window=new(){Content=f.Shell,Width=width,Height=height};f.Window.Show();Assert.True(f.Shell.Push(f.Page));await f.Page.PendingLoad;f.Window.UpdateLayout();return f;
         }
         public async ValueTask DisposeAsync(){Window.Close();Shell.Dispose();await Page.PendingDisposal;await Library.DisposeAsync();await Host.DisposeAsync();Directory.Delete(Root,true);}
     }

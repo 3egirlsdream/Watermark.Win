@@ -1,0 +1,9 @@
+<Directives xmlns="http://schemas.microsoft.com/netfx/2013/01/metadata">
+  <Application>
+    <Assembly Name="Watermark.Shared" Dynamic="Required All" />
+    <Assembly Name="Watermark.Editor" Dynamic="Required All" />
+    <Assembly Name="Watermark.Workspace" Dynamic="Required All" />
+    <Assembly Name="Watermark.NativeUI" Dynamic="Required All" />
+    <Assembly Name="Watermark.MobileUI" Dynamic="Required All" />
+  </Application>
+</Directives>

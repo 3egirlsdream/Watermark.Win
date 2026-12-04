@@ -3,3 +3,6 @@ Watermark.Razor/Components/Mac/MacInspectorSlider.razor.css text eol=lf
 
 # Preserve upstream Skia license/notice bytes, including their original formatting.
 native/licenses/SkiaSharp-2.88.9-*.txt -text whitespace=-blank-at-eol,-blank-at-eof
+
+# The Android native artifact manifest hashes the lock file byte for byte.
+native/skia-android.lock.json text eol=lf

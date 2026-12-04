@@ -15,6 +15,7 @@ public sealed class MobileOverlayHost : Grid, IDisposable
     private bool disposed;
     private double bottomSafeArea;
     public int Count => entries.Count;
+    internal bool ContainsContent<T>() where T : Control => entries.Any(entry => entry.Frame.Child is T);
     public double BottomSafeArea
     {
         get => bottomSafeArea;
@@ -37,9 +38,9 @@ public sealed class MobileOverlayHost : Grid, IDisposable
         session = new MobileDialog<T>(value => Close(entry!, value), canDismiss ?? (() => true), (bottom, style) =>
         {
             if (disposed || entry is null || !entries.Contains(entry)) return false;
-            entry.BottomSheet = bottom; entry.Fullscreen=style?.Fullscreen==true;StyleFrame(frame, bottom, style); ResizeFrames(); return true;
+            entry.BottomSheet = bottom; entry.Fullscreen=style?.Fullscreen==true;entry.MaximumHeightFraction=style?.MaximumHeightFraction??1;StyleFrame(frame, bottom, style); ResizeFrames(); return true;
         });
-        entry = new(layer, frame, bottomSheet, session.Dismiss, () => session.Finish(default), focused){Fullscreen=appearance?.Fullscreen==true,HandleBack=handleBack};
+        entry = new(layer, frame, bottomSheet, session.Dismiss, () => session.Finish(default), focused){Fullscreen=appearance?.Fullscreen==true,MaximumHeightFraction=appearance?.MaximumHeightFraction??1,HandleBack=handleBack};
         foreach (var item in entries) item.Layer.IsEnabled = false;
         entries.Add(entry); Children.Add(layer); ResizeFrames(); IsVisible = true; Changed?.Invoke();
         Dispatcher.UIThread.Post(() =>
@@ -85,20 +86,22 @@ public sealed class MobileOverlayHost : Grid, IDisposable
         top.Dismiss(); return true; // A busy dialog consumes back while it protects its operation.
     }
 
-    public async Task<bool> ConfirmAsync(string title, string message, string confirmText = "确定", CancellationToken cancellationToken = default)
+    public async Task<bool> ConfirmAsync(string title, string message, string confirmText = "确定", CancellationToken cancellationToken = default,
+        string cancelText = "取消", bool preferConfirm = false)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var panel = new StackPanel { Margin = new Thickness(22), Spacing = 18 };
         panel.Children.Add(MobileVisuals.Text(title, 18, weight: FontWeight.SemiBold));
         panel.Children.Add(new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap, FontSize = 14, Foreground = MobileVisuals.Muted });
         var actions = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = 10 };
-        var no = MobileVisuals.Button("取消", MobileVisuals.Text("取消", 14));
+        var no = MobileVisuals.Button(cancelText, MobileVisuals.Text(cancelText, 14));
         var yes = MobileVisuals.Button(confirmText, MobileVisuals.Text(confirmText, 14, Brushes.White));
         no.HorizontalContentAlignment = yes.HorizontalContentAlignment = HorizontalAlignment.Center;
         no.Background = MobileVisuals.Brush("#EEF1F5"); yes.Background = MobileVisuals.Primary;
         no.CornerRadius = yes.CornerRadius = new CornerRadius(10);
         actions.Children.Add(no); Grid.SetColumn(yes, 1); actions.Children.Add(yes); panel.Children.Add(actions);
         var session = Show<bool>(panel);
+        if (preferConfirm) Dispatcher.UIThread.Post(() => yes.Focus(), DispatcherPriority.Loaded);
         using var cancellation = cancellationToken.Register(() => global::Avalonia.Threading.Dispatcher.UIThread.Post(() => session.Close(false)));
         no.Click += (_, _) => session.Close(false); yes.Click += (_, _) => session.Close(true);
         var result = await session.Result; cancellationToken.ThrowIfCancellationRequested(); return result;
@@ -109,7 +112,8 @@ public sealed class MobileOverlayHost : Grid, IDisposable
     {
         foreach (var entry in entries)
         {
-            entry.Frame.MaxHeight = Math.Max(0, entry.Fullscreen?Bounds.Height:Bounds.Height - 24 - (entry.BottomSheet ? 0 : bottomSafeArea));
+            var available = entry.Fullscreen ? Bounds.Height : Bounds.Height - 24 - (entry.BottomSheet ? 0 : bottomSafeArea);
+            entry.Frame.MaxHeight = Math.Max(0, Math.Min(available, Bounds.Height * entry.MaximumHeightFraction));
             entry.Frame.Padding = new Thickness(0, 0, 0, !entry.Fullscreen&&entry.BottomSheet ? bottomSafeArea : 0);
         }
     }
@@ -124,6 +128,7 @@ public sealed class MobileOverlayHost : Grid, IDisposable
         public Border Frame { get; } = frame;
         public bool BottomSheet { get; set; } = bottomSheet;
         public bool Fullscreen {get;set;}
+        public double MaximumHeightFraction { get; set; } = 1;
         public Func<bool>? HandleBack{get;init;}
         public Func<bool> Dismiss { get; } = dismiss;
         public Action Abort { get; } = abort;
@@ -131,7 +136,10 @@ public sealed class MobileOverlayHost : Grid, IDisposable
     }
 }
 
-public sealed record MobileOverlayAppearance(CornerRadius Corners, IBrush Background, double MaximumWidth = 560,bool Fullscreen=false);
+public sealed record MobileOverlayAppearance(CornerRadius Corners, IBrush Background, double MaximumWidth = 560,bool Fullscreen=false)
+{
+    public double MaximumHeightFraction { get; init; } = 1;
+}
 
 public sealed class MobileDialog<T>
 {

@@ -125,7 +125,7 @@ public sealed class MobileNumericTests
     public void NumericOverlay_EscapesClippedDrawer_AndGetsSystemBackBeforeItsModal()
     {
         var back = new WMSystemBackDispatcher(); using var field = new MobileNumericField(null, back) { Value = 50 };
-        using var shell = new MobileShell(_ => new Border(), back); var window = new Window { Width = 320, Height = 640, Content = shell }; window.Show();
+        using var shell = new MobilePageNavigator(new Border(), back); var window = new Window { Width = 320, Height = 640, Content = shell }; window.Show();
         try
         {
             var drawer = new Border { Child = field, Height = 46, ClipToBounds = true, Margin = new Thickness(16, 0) };
@@ -146,7 +146,7 @@ public sealed class MobileNumericTests
         var back = new WMSystemBackDispatcher(); using var field = new MobileNumericField(null, back) { Value = 50 };
         var actions = 0; var action = new Button { Content = "其他操作", Height = 44 }; action.Click += (_, _) => actions++;
         var page = new StackPanel { Spacing = 60, Margin = new Thickness(20) }; page.Children.Add(field); page.Children.Add(action);
-        using var shell = new MobileShell(_ => page, back); var window = new Window { Width = 390, Height = 640, Content = shell }; window.Show();
+        using var shell = new MobilePageNavigator(page, back); var window = new Window { Width = 390, Height = 640, Content = shell }; window.Show();
         try
         {
             field.OpenPicker(); Tap(window, action); Assert.False(field.IsPickerOpen); Assert.Equal(0, actions);

@@ -30,14 +30,14 @@ public sealed partial class TemplateCanvas
     private static readonly BoxShadows desktopPaperShadow = BoxShadows.Parse("0 16 48 #66000000, 0 0 0 1 #33FFFFFF");
     private const double DesktopRotationRadius = 5.5;
 
-    private Size ResizeHandleSize(string name) => MobileStyle ? new Size(12, 12) : name switch
+    private Size ResizeHandleSize(string name) => MobileStyle ? new Size(16, 16) : name switch
     {
         "w" or "e" => new Size(6, 12),
         "n" or "s" => new Size(12, 6),
         _ => new Size(9, 9)
     };
 
-    private double ResizeHandleRadius(string name) => MobileStyle || name.Length == 1 ? 3 : 2;
+    private double ResizeHandleRadius(string name) => MobileStyle ? 8 : name.Length == 1 ? 3 : 2;
 
     private string? HitHandle(WMDesignBounds bounds, Point point, bool touch)
     {
@@ -197,7 +197,7 @@ public sealed partial class TemplateCanvas
         void DrawRotationHandle(Point rotation)
         {
             context.DrawLine(pen, new Point(bounds.Width / 2, 0).Transform(matrix), rotation);
-            var radius = MobileStyle ? 6 : DesktopRotationRadius;
+            var radius = MobileStyle ? 11 : DesktopRotationRadius;
             var grip = new Rect(rotation.X - radius, rotation.Y - radius, radius * 2, radius * 2);
             var hovered = showGripHover && hoveredDesktopGrip == "rotate";
             if (hovered) DrawDesktopGripHover(context, grip, radius);
@@ -313,6 +313,11 @@ public sealed partial class TemplateCanvas
         var height = text.Height + 8;
         var x = Math.Clamp(centerX - width / 2, 8, Math.Max(8, Bounds.Width - width - 8));
         var y = bottomY + 14 + height <= Bounds.Height ? bottomY + 14 : Math.Max(8, corners.Min(p => p.Y) - height - 12);
+        if (MobileStyle)
+        {
+            x = Math.Max(8, (Bounds.Width - width) / 2);
+            y = 8;
+        }
         var pill = new Rect(x, y, width, height);
         context.DrawRectangle(hudBackgroundBrush, hudBorderPen, pill, 6, 6);
         context.DrawText(text, new Point(pill.X + 8, pill.Y + 4));

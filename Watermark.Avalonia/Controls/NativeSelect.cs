@@ -184,7 +184,7 @@ public sealed class NativeSelect : ComboBox
                 button.ClearValue(ThemeProperty);
             }
             var layout=new Grid { ColumnDefinitions=new("*,Auto"),ColumnSpacing=10 };layout.Children.Add(label);
-            button.Content=layout; button.Padding=new(8,0);button.Height=TouchStyle?42:30;button.CornerRadius=new(5);
+            button.Content=layout; button.Padding=new(8,0);button.Height=TouchStyle?Math.Max(42,MinHeight):30;button.CornerRadius=new(5);
             AutomationProperties.SetName(button,label.Text);button.Click+=(_,e)=>
             {
                 e.Handled=true;

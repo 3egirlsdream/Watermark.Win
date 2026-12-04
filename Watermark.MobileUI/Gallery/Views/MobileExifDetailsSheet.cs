@@ -1,0 +1,149 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Watermark.Avalonia.Controls;
+using Watermark.MobileUI.Platform;
+using Watermark.Shared.Models;
+using static Watermark.MobileUI.Gallery.MobileGalleryUi;
+
+namespace Watermark.MobileUI.Gallery;
+
+public sealed class MobileExifDetailsSheet : UserControl, IDisposable
+{
+    private readonly MobilePhotoEntry entry;
+    private readonly CancellationTokenSource lifetime;
+    private readonly TextBox search = new() { Watermark = "搜索参数，如 ISO、快门、相机", MinHeight = 44 };
+    private readonly Histogram histogram = new() { Height = 120 };
+    private readonly Grid cards = new() { ColumnDefinitions = new("*,*"), ColumnSpacing = 8, RowSpacing = 8 };
+    private readonly TextBlock status = Text("正在读取照片信息…", 12);
+    private WMPhotoMetadata photo = new();
+    private double? exposureBias;
+    public Task PendingLoad { get; }
+
+    public MobileExifDetailsSheet(MobilePhotoEntry entry, MobileThumbnailAndMetadataService imaging, CancellationToken ct = default)
+    {
+        this.entry = entry;
+        lifetime = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        AutomationProperties.SetName(search, "搜索 EXIF 参数");
+        AutomationProperties.SetName(histogram, "RGB 三通道直方图");
+        search.TextChanged += (_, _) => RenderCards();
+        Content = Sheet("EXIF 与直方图", search, histogram, status, cards);
+        RenderCards();
+        PendingLoad = LoadAsync(imaging, lifetime.Token);
+    }
+
+    private async Task LoadAsync(MobileThumbnailAndMetadataService imaging, CancellationToken ct)
+    {
+        try
+        {
+            var read = imaging.GetDetailsAsync(entry, ct);
+            var compute = imaging.ComputeHistogramAsync(entry, ct);
+            await Task.WhenAll(read, compute);
+            ct.ThrowIfCancellationRequested();
+            var details = await read;
+            photo = details.Metadata ?? new();
+            exposureBias = details.ExposureBias;
+            histogram.Data = await compute;
+            status.Text = histogram.Data is null ? "预览不可用，无法计算直方图。" : null;
+            status.IsVisible = histogram.Data is null;
+            histogram.InvalidateVisual();
+            RenderCards();
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine("照片信息读取失败 " + ex.GetType().Name);
+            if (!ct.IsCancellationRequested) status.Text = "无法读取部分照片信息。";
+        }
+    }
+
+    private void RenderCards()
+    {
+        cards.Children.Clear(); cards.RowDefinitions.Clear();
+        var query = search.Text?.Trim() ?? "";
+        var groups = new[]
+        {
+            ("拍摄设备", new[] { ("相机", "camera make model", Join(photo.Make, photo.Model)),
+                ("镜头", "lens", Join(photo.LensMake, photo.LensModel)) }),
+            ("曝光参数", new[] { ("焦距", "focal length", Unit(photo.FocalLengthMm, "mm")),
+                ("光圈", "aperture fnumber", photo.FNumber is { } f ? $"ƒ/{f:0.##}" : null),
+                ("快门", "shutter exposure", photo.ToExifDictionary().GetValueOrDefault("ExposureTime")),
+                ("ISO", "sensitivity", photo.Iso?.ToString()), ("曝光补偿", "exposure bias compensation", Unit(exposureBias, "EV")) }),
+            ("图像规格", new[] { ("分辨率", "resolution dimensions", photo.Width is { } w && photo.Height is { } h ? $"{w} × {h}" : null),
+                ("大小", "size bytes", new PhotoFileFacts(Bytes: entry.FileSize).SizeText),
+                ("格式", "format", MobilePhotoExtensions.GetFormatBadge(entry.DisplayName)),
+                ("色彩空间", "color colour space", photo.ColorSpace),
+                ("拍摄时间", "date taken time", photo.DateTimeOriginal?.ToString("yyyy-MM-dd HH:mm:ss")) }),
+            ("位置与路径", new[] { ("位置", "location gps", photo.Latitude is { } lat && photo.Longitude is { } lon ? $"{lat:0.######}, {lon:0.######}" : null),
+                ("路径", "path file", string.IsNullOrEmpty(entry.SourceUriOrPath) ? entry.RelativePath : entry.SourceUriOrPath) })
+        };
+        var index = 0;
+        foreach (var (title, fields) in groups)
+        {
+            var matching = fields.Where(field => query.Length == 0 ||
+                $"{title} {field.Item1} {field.Item2} {field.Item3}".Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
+            if (matching.Length == 0) continue;
+            var content = Column(6, Text(title, 13, true));
+            foreach (var (label, _, value) in matching)
+            {
+                var text = Text(value ?? "—", 12);
+                text.TextWrapping = TextWrapping.Wrap;
+                content.Children.Add(Column(1, Text(label, 10, true), text));
+            }
+            var card = new Border { Child = content, Padding = new(8), CornerRadius = StudioTheme.RadiusLg };
+            Surface(card, "SurfaceMutedBrush");
+            var row = index / 2;
+            if (row == cards.RowDefinitions.Count) cards.RowDefinitions.Add(new(GridLength.Auto));
+            Grid.SetRow(card, row); Grid.SetColumn(card, index % 2); cards.Children.Add(card);
+            index++;
+        }
+        if (index == 0) cards.Children.Add(Text("没有匹配的参数", 12));
+    }
+
+    private static string? Join(string? first, string? second) =>
+        first is null && second is null ? null : string.Join(" ", new[] { first, second }.OfType<string>());
+    private static string? Unit(double? value, string unit) => value is null ? null : $"{value:0.##} {unit}";
+
+    public void Dispose() { lifetime.Cancel(); lifetime.Dispose(); }
+
+    private sealed class Histogram : Control
+    {
+        private static readonly IBrush Red = StudioTheme.Brush("#88E5484D");
+        private static readonly IBrush Green = StudioTheme.Brush("#8830A46C");
+        private static readonly IBrush Blue = StudioTheme.Brush("#883B82F6");
+        public MobileRgbHistogram? Data { get; set; }
+
+        public override void Render(DrawingContext context)
+        {
+            var rect = new Rect(Bounds.Size);
+            context.FillRectangle(Immersive, rect, 8);
+            if (Data is not { } data) return;
+            Draw(data.Red, Red); Draw(data.Green, Green); Draw(data.Blue, Blue);
+
+            void Draw(float[] bins, IBrush brush)
+            {
+                var geometry = new StreamGeometry();
+                using (var path = geometry.Open())
+                {
+                    path.BeginFigure(rect.BottomLeft, true);
+                    var prior = At(0);
+                    path.LineTo(prior);
+                    for (var i = 1; i < bins.Length; i++)
+                    {
+                        var next = At(i);
+                        var mid = (prior.X + next.X) / 2;
+                        path.CubicBezierTo(new(mid, prior.Y), new(mid, next.Y), next);
+                        prior = next;
+                    }
+                    path.LineTo(rect.BottomRight);
+                    path.EndFigure(true);
+                }
+                context.DrawGeometry(brush, null, geometry);
+                Point At(int i) => new(rect.Width * i / (bins.Length - 1),
+                    rect.Height * (1 - MathF.Sqrt(Math.Clamp(bins[i], 0, 1)) * 0.95));
+            }
+        }
+    }
+}

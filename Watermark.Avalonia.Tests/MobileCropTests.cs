@@ -204,7 +204,7 @@ public sealed class MobileCropTests : IDisposable
     public async Task ShellBack_DismissesNumericFirst_ThenDiscardsOnlyCropAndReturnsToRetainedWorkspace()
     {
         await using var host = await HostAsync(); var back = new WMSystemBackDispatcher(); var originalPage = new Border();
-        using var shell = new MobileShell(_ => originalPage, back); var window = new Window { Width = 390, Height = 844, Content = shell }; window.Show();
+        using var shell = new MobilePageNavigator(originalPage, back); var window = new Window { Width = 390, Height = 844, Content = shell }; window.Show();
         MobileCropEditor? editor = null;
         try
         {

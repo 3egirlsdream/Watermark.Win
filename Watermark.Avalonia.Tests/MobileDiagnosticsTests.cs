@@ -21,7 +21,7 @@ public sealed partial class MobileProfileAccountTests
     private static WMWorkspaceTraceEvent DiagnosticTrace()=>new(DateTime.UtcNow,"local-session",null,null,"workspace-export-completed",new Dictionary<WMWorkspaceMetricStage,int>{{WMWorkspaceMetricStage.Decode,1},{WMWorkspaceMetricStage.Scale,1},{WMWorkspaceMetricStage.Replay,1},{WMWorkspaceMetricStage.Encode,1}},new Dictionary<WMWorkspaceMetricStage,double>{{WMWorkspaceMetricStage.Decode,12},{WMWorkspaceMetricStage.Scale,3},{WMWorkspaceMetricStage.Replay,20},{WMWorkspaceMetricStage.Encode,9}},256L<<20,false,false);
     private static async Task<MobileDiagnosticsPage> OpenDiagnostics(Fixture f)
     {
-        f.Profile.OpenDestination(MobileProfileDestination.Diagnostics);var page=Assert.IsType<MobileDiagnosticsPage>(f.Shell.CurrentPage);await page.PendingLoad;f.Window.UpdateLayout();return page;
+        f.Hub.NavigateSettings(MobileProfileDestination.Diagnostics);var page=Assert.IsType<MobileDiagnosticsPage>(f.Shell.CurrentPage);await page.PendingLoad;f.Window.UpdateLayout();return page;
     }
     private sealed class DiagnosticCapabilities:IWMImagingDiagnosticsService
     {
@@ -63,12 +63,22 @@ public sealed partial class MobileProfileAccountTests
     [AvaloniaFact]
     public async Task MobileDiagnostics_SafeAreaIsOwnedOnceAndWideContentIsCenteredAt720Pixels()
     {
-        await using var f=await Fixture.CreateAsync(1100,900);var page=await OpenDiagnostics(f);f.Shell.ApplySafeArea(new(0,24,0,20));f.Window.UpdateLayout();var back=Button(page,"返回上一页");Assert.Equal(18+24,back.TranslatePoint(default,f.Window)!.Value.Y);Assert.Equal(220+(1100-220-720)/2d+18,back.TranslatePoint(default,f.Window)!.Value.X);var scroll=(ScrollViewer)page.Content!;var frame=(Border)scroll.Content!;Assert.Equal(116,frame.Padding.Bottom);
+        await using var f=await Fixture.CreateAsync(1100,900);
+        var page=await OpenDiagnostics(f);
+        f.Hub.ApplySafeArea(new(0,24,0,20));
+        f.Window.UpdateLayout();
+        var frame=Assert.IsType<Border>(Assert.IsType<ScrollViewer>(page.Content).Content);
+        var back=Button(page,"返回上一页").TranslatePoint(default,f.Window)!.Value;
+        Assert.Equal(f.Window.ClientSize.Width,page.Bounds.Width);
+        Assert.Equal(720,frame.Bounds.Width);
+        Assert.Equal((f.Window.ClientSize.Width-720)/2d+18,back.X);
+        Assert.Equal(18+24,back.Y);
+        Assert.Equal(116,frame.Padding.Bottom);
     }
     [AvaloniaFact]
     public async Task MobileDiagnostics_RoutesFromProfileAndSettingsReturnToTheirActualCaller()
     {
-        await using var f=await Fixture.CreateAsync();var page=await OpenDiagnostics(f);Assert.Empty(f.Routes);Assert.True(await f.Shell.BackAsync());await page.PendingDisposal;Assert.Same(f.Profile,f.Shell.CurrentPage);f.Profile.OpenSettings();var settings=Assert.IsType<MobileSettingsPage>(f.Shell.CurrentPage);await settings.PendingLoad;Click(settings,"诊断与日志");page=Assert.IsType<MobileDiagnosticsPage>(f.Shell.CurrentPage);await page.PendingLoad;Assert.True(await f.Shell.BackAsync());await page.PendingDisposal;Assert.Same(settings,f.Shell.CurrentPage);Assert.Empty(f.Routes);
+        await using var f=await Fixture.CreateAsync();var page=await OpenDiagnostics(f);Assert.True(await f.Shell.BackAsync());await page.PendingDisposal;Assert.Same(f.Menu,f.Shell.CurrentPage);f.Hub.OpenSettings();var settings=Assert.IsType<MobileSettingsPage>(f.Shell.CurrentPage);await settings.PendingLoad;Click(settings,"诊断与日志");page=Assert.IsType<MobileDiagnosticsPage>(f.Shell.CurrentPage);await page.PendingLoad;Assert.True(await f.Shell.BackAsync());await page.PendingDisposal;Assert.Same(settings,f.Shell.CurrentPage);
     }
     [AvaloniaFact]
     public async Task MobileDiagnostics_PersistentBackendAndFeatureProblemsRemainInTheirCards()
@@ -84,7 +94,7 @@ public sealed partial class MobileProfileAccountTests
     public async Task MobileDiagnostics_ThreeReadsRunTogetherAndDuplicateRefreshDoesNotQueue()
     {
         await using var f=await Fixture.CreateAsync();var capability=Pending<WMImagingDiagnosticSnapshot>();var traces=Pending<IReadOnlyList<WMWorkspaceTraceEvent>>();var logs=Pending<IReadOnlyList<WMDiagnosticLogEvent>>();f.DiagnosticCapabilities.Capture=_=>capability.Task;f.DiagnosticTraces.ReadTraces=_=>traces.Task;f.DiagnosticTraces.ReadLogs=_=>logs.Task;
-        f.Profile.OpenDestination(MobileProfileDestination.Diagnostics);var page=(MobileDiagnosticsPage)f.Shell.CurrentPage;var loading=page.PendingLoad;Assert.Single(f.DiagnosticCapabilities.Tokens);Assert.Single(f.DiagnosticTraces.TraceReads);Assert.Single(f.DiagnosticTraces.LogReads);await page.RefreshAsync();Assert.Single(f.DiagnosticCapabilities.Tokens);Assert.Contains("正在读取本机能力…",Texts(page));Assert.Contains(page.GetVisualDescendants().OfType<global::Avalonia.Controls.Shapes.Path>(),x=>x.Width==28&&x.Classes.Contains("diagnostic-spinner"));Assert.False(Button(page,"导出诊断日志").IsEnabled);
+        f.Hub.NavigateSettings(MobileProfileDestination.Diagnostics);var page=(MobileDiagnosticsPage)f.Shell.CurrentPage;var loading=page.PendingLoad;Assert.Single(f.DiagnosticCapabilities.Tokens);Assert.Single(f.DiagnosticTraces.TraceReads);Assert.Single(f.DiagnosticTraces.LogReads);await page.RefreshAsync();Assert.Single(f.DiagnosticCapabilities.Tokens);Assert.Contains("正在读取本机能力…",Texts(page));Assert.Contains(page.GetVisualDescendants().OfType<global::Avalonia.Controls.Shapes.Path>(),x=>x.Width==28&&x.Classes.Contains("diagnostic-spinner"));Assert.False(Button(page,"导出诊断日志").IsEnabled);
         capability.SetResult(DiagnosticSnapshot());traces.SetResult([]);logs.SetResult([]);await loading;Assert.True(Button(page,"重新检测").IsEnabled);Assert.Empty(page.GetVisualDescendants().OfType<global::Avalonia.Controls.Shapes.Path>());
     }
     [AvaloniaFact]
@@ -100,7 +110,7 @@ public sealed partial class MobileProfileAccountTests
     [AvaloniaFact]
     public async Task MobileDiagnostics_BackCancelsReadingAndWaitsForAllLateReadsWithoutNotice()
     {
-        await using var f=await Fixture.CreateAsync();var page=await OpenDiagnostics(f);var old=Pending<WMImagingDiagnosticSnapshot>();f.DiagnosticCapabilities.Capture=_=>old.Task;var reading=page.RefreshAsync();var notices=0;page.Notice+=(_,_)=>notices++;Assert.True(await f.Shell.BackAsync());Assert.True(f.DiagnosticCapabilities.Tokens[^1].IsCancellationRequested);Assert.False(page.PendingDisposal.IsCompleted);old.SetResult(DiagnosticSnapshot("late"));await reading;await page.PendingDisposal;Assert.Equal(0,notices);Assert.Same(f.Profile,f.Shell.CurrentPage);
+        await using var f=await Fixture.CreateAsync();var page=await OpenDiagnostics(f);var old=Pending<WMImagingDiagnosticSnapshot>();f.DiagnosticCapabilities.Capture=_=>old.Task;var reading=page.RefreshAsync();var notices=0;page.Notice+=(_,_)=>notices++;Assert.True(await f.Shell.BackAsync());Assert.True(f.DiagnosticCapabilities.Tokens[^1].IsCancellationRequested);Assert.False(page.PendingDisposal.IsCompleted);old.SetResult(DiagnosticSnapshot("late"));await reading;await page.PendingDisposal;Assert.Equal(0,notices);Assert.Same(f.Menu,f.Shell.CurrentPage);
     }
     [AvaloniaTheory]
     [InlineData(false)]
@@ -112,7 +122,7 @@ public sealed partial class MobileProfileAccountTests
     [AvaloniaFact]
     public async Task MobileDiagnostics_BusySaveBlocksNavigationAndOtherCommandsWithoutDuplicatingTheReport()
     {
-        await using var f=await Fixture.CreateAsync();var page=await OpenDiagnostics(f);var save=Pending<WMDiagnosticExportResult>();f.DiagnosticReports.Save=_=>save.Task;var saving=page.ExportAsync();Assert.True(page.IsBusy);Assert.Contains("正在导出…",Texts(page));Assert.False(Button(page,"返回上一页").IsEnabled);Assert.False(await f.Shell.BackAsync());Assert.False(await f.Shell.NavigateAsync(MobileSection.Templates));await page.ExportAsync();await page.ClearAsync();await page.RefreshAsync();Assert.Single(f.DiagnosticReports.Calls);Assert.Equal(0,f.DiagnosticTraces.Clears);Assert.Single(f.DiagnosticCapabilities.Tokens);save.SetResult(new(true,"saved.json"));await saving;Assert.False(page.IsBusy);
+        await using var f=await Fixture.CreateAsync();var page=await OpenDiagnostics(f);var save=Pending<WMDiagnosticExportResult>();f.DiagnosticReports.Save=_=>save.Task;var saving=page.ExportAsync();Assert.True(page.IsBusy);Assert.Contains("正在导出…",Texts(page));Assert.False(Button(page,"返回上一页").IsEnabled);Assert.False(await f.Shell.BackAsync());await page.ExportAsync();await page.ClearAsync();await page.RefreshAsync();Assert.Single(f.DiagnosticReports.Calls);Assert.Equal(0,f.DiagnosticTraces.Clears);Assert.Single(f.DiagnosticCapabilities.Tokens);save.SetResult(new(true,"saved.json"));await saving;Assert.False(page.IsBusy);
     }
     [AvaloniaTheory]
     [InlineData(0,"已取消导出。",false)]
@@ -149,7 +159,7 @@ public sealed partial class MobileProfileAccountTests
     [InlineData(true)]
     public async Task MobileDiagnostics_RefreshAndExportRestoreFocusSoEscapeReturnsWithoutAnExtraTap(bool export)
     {
-        await using var f=await Fixture.CreateAsync();var page=await OpenDiagnostics(f);var button=Button(page,export?"导出诊断日志":"重新检测");button.Focus();Click(page,export?"导出诊断日志":"重新检测");await (export?page.PendingAction:page.PendingLoad);await Until(()=>page.IsFocused);page.RaiseEvent(new KeyEventArgs{RoutedEvent=InputElement.KeyDownEvent,Key=Key.Escape});await Until(()=>ReferenceEquals(f.Shell.CurrentPage,f.Profile));await page.PendingDisposal;
+        await using var f=await Fixture.CreateAsync();var page=await OpenDiagnostics(f);var button=Button(page,export?"导出诊断日志":"重新检测");button.Focus();Click(page,export?"导出诊断日志":"重新检测");await (export?page.PendingAction:page.PendingLoad);await Until(()=>page.IsFocused);page.RaiseEvent(new KeyEventArgs{RoutedEvent=InputElement.KeyDownEvent,Key=Key.Escape});await Until(()=>ReferenceEquals(f.Shell.CurrentPage,f.Menu));await page.PendingDisposal;
     }
     [AvaloniaTheory]
     [InlineData(false)]

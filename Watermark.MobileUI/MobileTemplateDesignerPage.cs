@@ -18,7 +18,7 @@ public sealed class MobileTemplateDesignerPage : UserControl, IMobileNavigationG
     private readonly WMNativeTemplateLibraryHost library;
     private readonly IWMPosterAssetLibrary assets;
     private readonly Func<string, Stream?> openAssetPreview;
-    private readonly MobileShell shell;
+    private readonly MobilePageNavigator shell;
     private readonly IWMHapticFeedback? haptic;
     private readonly IWMSystemBackDispatcher? back;
     private readonly IDisposable? backRegistration;
@@ -77,7 +77,7 @@ public sealed class MobileTemplateDesignerPage : UserControl, IMobileNavigationG
     private IWMControl? Selected => Editor.SelectedControlId is { } id ? WMControlTree.Find(Editor.Draft, id) : null;
 
     public MobileTemplateDesignerPage(WMCanvas document, WMNativeTemplateLibraryHost library, IWMPosterAssetLibrary assets,
-        Func<string, Stream?> openAssetPreview, MobileShell shell, IWMHapticFeedback? haptic = null,
+        Func<string, Stream?> openAssetPreview, MobilePageNavigator shell, IWMHapticFeedback? haptic = null,
         IWMSystemBackDispatcher? systemBack = null, Func<WMCanvas, CancellationToken, Task>? applyInstance = null,
         Func<CancellationToken, Task<string>>? fontForNewText = null,
         Func<InspectorResourceKind, CancellationToken, Task<string?>>? resourcePicker = null, NativeTemplateInstancePresenter? instancePreview = null,

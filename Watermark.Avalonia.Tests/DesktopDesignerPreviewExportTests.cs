@@ -25,9 +25,17 @@ public sealed class DesktopDesignerPreviewExportTests
         var destination = Path.Combine(root, "existing.jpg");
         var existingBytes = new byte[] { 11, 42, 99 };
         await File.WriteAllBytesAsync(destination, existingBytes);
+        // A legacy Normal template still uses the native preview save picker.
+        // Legacy Split opens the collage export dialog after migration.
+        using (var bitmap = new SKBitmap(400, 300))
+        {
+            bitmap.Erase(SKColors.Red);
+            using var image = bitmap.Encode(SKEncodedImageFormat.Jpeg, 90);
+            await File.WriteAllBytesAsync(Path.Combine(root, "default.jpg"), image.ToArray());
+        }
         await File.WriteAllTextAsync(original, """
-            {"ID":"ORIGINAL","Name":"旧模板","LayoutSchemaVersion":1,"CanvasType":1,"CustomWidth":400,"CustomHeight":300,
-            "ImageProperties":{"Show":false},"BackgroundColor":"#FF0000FF","Containers":[],"Logos":[],"Lines":[],"Texts":[]}
+            {"ID":"ORIGINAL","Name":"旧模板","LayoutSchemaVersion":1,"CanvasType":0,
+            "ImageProperties":{"Show":true},"BackgroundColor":"#FF0000FF","Containers":[],"Logos":[],"Lines":[],"Texts":[]}
             """);
         var next = new WMCanvas
         {

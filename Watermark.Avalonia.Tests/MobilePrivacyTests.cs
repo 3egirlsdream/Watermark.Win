@@ -36,7 +36,7 @@ public sealed partial class MobileProfileAccountTests
     private static string Normal(string value) => Regex.Replace(value, @"\s+", " ").Trim();
     private static async Task<MobilePrivacyPolicyPage> OpenPrivacy(Fixture f)
     {
-        f.Profile.OpenSettings(); var settings = Assert.IsType<MobileSettingsPage>(f.Shell.CurrentPage); await settings.PendingLoad;
+        f.Hub.OpenSettings(); var settings = Assert.IsType<MobileSettingsPage>(f.Shell.CurrentPage); await settings.PendingLoad;
         Click(settings, "隐私协议"); var page = Assert.IsType<MobilePrivacyPolicyPage>(f.Shell.CurrentPage); Dispatcher.UIThread.RunJobs(); f.Window.UpdateLayout(); return page;
     }
 
@@ -74,7 +74,7 @@ public sealed partial class MobileProfileAccountTests
         var backY = Button(page, "返回").TranslatePoint(default, f.Window)!.Value.Y;
         var scroll = page.GetVisualDescendants().OfType<ScrollViewer>().Single(x => AutomationProperties.GetName(x) == "水印相框软件隐私政策"); scroll.Offset = new(0, scroll.Extent.Height); f.Window.UpdateLayout();
         Assert.True(scroll.Offset.Y > 0); Assert.Equal(backY, Button(page, "返回").TranslatePoint(default, f.Window)!.Value.Y);
-        Assert.Empty(f.External.Opened); Assert.Empty(f.Settings.Consents); Assert.Equal(0, f.Settings.Revocations); Assert.Empty(f.Routes); Assert.Empty(f.Window.OwnedWindows);
+        Assert.Empty(f.External.Opened); Assert.Empty(f.Settings.Consents); Assert.Equal(0, f.Settings.Revocations);  Assert.Empty(f.Window.OwnedWindows);
         var settingsPage = f.Shell.NavigationDepth; page.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape }); await page.PendingAction; await page.PendingDisposal;
         Assert.IsType<MobileSettingsPage>(f.Shell.CurrentPage); Assert.Equal(settingsPage - 1, f.Shell.NavigationDepth);
     }

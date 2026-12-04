@@ -1,0 +1,361 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Watermark.Avalonia.Controls;
+using Watermark.MobileUI.Platform;
+using Watermark.MobileUI.Serialization;
+using static Watermark.MobileUI.Gallery.MobileGalleryUi;
+
+namespace Watermark.MobileUI.Gallery;
+
+public sealed partial class MobileGalleryShell
+{
+    private readonly Dictionary<string, int> selectionRanks = new(StringComparer.Ordinal);
+    private readonly SemaphoreSlim selectionWrites = new(1);
+
+    public int SelectionIndex(MobilePhotoEntry entry) => selectionRanks.GetValueOrDefault(entry.EntryId);
+    public MobilePhotoNoteRecord GetNote(MobilePhotoEntry entry) => MobilePhotoBrowserStateStore.GetNote(state, entry);
+    internal Task<NativePreviewBitmapCache.Lease?> LoadThumbnailAsync(MobilePhotoEntry entry, bool list, CancellationToken ct) =>
+        imaging.GetThumbnailAsync(entry, list || cellEdge * (TopLevel.GetTopLevel(this)?.RenderScaling ?? 1) <= 160 ? 160 : 320, ct);
+
+    internal void ActivatePhoto(MobilePhotoEntry entry)
+    {
+        if (SelectedCount > 0) { _ = RunAsync(() => ToggleSelectionAsync(entry)); return; }
+        var entries = VisibleEntries;
+        var index = entries.ToList().FindIndex(item => item.EntryId == entry.EntryId);
+        if (index >= 0) PushPage(new MobilePhotoViewerPage(this, imaging, entries, index));
+    }
+
+    internal void LongPress(MobilePhotoEntry entry)
+    {
+        haptic?.Perform();
+        if (SelectionIndex(entry) == 0) _ = RunAsync(() => ToggleSelectionAsync(entry));
+    }
+
+    public Task ToggleSelectionAsync(MobilePhotoEntry entry) => ChangeSelectionAsync(() =>
+    {
+        if (SelectionIndex(entry) is var index && index > 0) selection.RemoveAt(index - 1);
+        else selection.Add(entry);
+    });
+
+    private Task ClearSelectionAsync() => ChangeSelectionAsync(() => { selection.Clear(); CloseRightDrawer(); });
+
+    private Task ToggleAllAsync() => ChangeSelectionAsync(() =>
+    {
+        if (cells.Length == 0) return;
+        if (cells.All(cell => SelectionIndex(cell.Entry) > 0))
+        {
+            var visible = cells.Select(cell => cell.Entry.EntryId).ToHashSet(StringComparer.Ordinal);
+            selection.RemoveAll(entry => visible.Contains(entry.EntryId));
+        }
+        else
+        {
+            selection.AddRange(cells.Where(cell => SelectionIndex(cell.Entry) == 0).Select(cell => cell.Entry));
+        }
+    });
+
+    private async Task ChangeSelectionAsync(Action change)
+    {
+        await selectionWrites.WaitAsync(lifetime.Token);
+        try
+        {
+            if (disposed) return;
+            var previous = selection.ToArray();
+            change();
+            RebuildSelectionRanks();
+            try
+            {
+                if (CurrentGallery?.ExternalVolume is { } volume)
+                {
+                    var offlineSelection = state.ExternalCheckedByVolume.GetValueOrDefault(volume.Id) ?? [];
+                    var known = inventory.Select(entry => entry.RelativePath).ToHashSet(StringComparer.Ordinal);
+                    var paths = selection.Select(entry => entry.RelativePath).Concat(offlineSelection.Where(path => !known.Contains(path)));
+                    state = await preferences.SetExternalCheckedAsync(volume.Id, paths, lifetime.Token);
+                }
+            }
+            catch
+            {
+                selection.Clear();
+                selection.AddRange(previous);
+                RebuildSelectionRanks();
+                throw;
+            }
+            if (disposed) return;
+            RefreshSelection();
+            if (previous.Length == 0 && SelectedCount == 1)
+            {
+                OpenActionDrawer();
+                ActionDrawerOpenRequested?.Invoke();
+            }
+        }
+        finally { selectionWrites.Release(); }
+    }
+
+    private void RebuildSelectionRanks()
+    {
+        selectionRanks.Clear();
+        for (var i = 0; i < selection.Count; i++) selectionRanks[selection[i].EntryId] = i + 1;
+    }
+
+    private void RefreshSelection()
+    {
+        if (SelectedCount == 0 && viewerDrawerEntry is null) CloseRightDrawer();
+        RenderToolbar();
+        foreach (var tile in tiles) tile.RefreshNotes();
+        if (CurrentPage is MobilePhotoViewerPage viewer) viewer.RefreshNotes();
+        if (drawerOpen) RefreshDrawerActions();
+    }
+
+    public Task ToggleFavoriteAsync(MobilePhotoEntry entry) => ChangeNoteAsync(() => preferences.ToggleFavoriteAsync(entry, lifetime.Token));
+    public Task SetRatingAsync(MobilePhotoEntry entry, int rating) => ChangeNoteAsync(() => preferences.SetRatingAsync(entry, rating, lifetime.Token));
+
+    private async Task ChangeNoteAsync(Func<Task<MobilePhotoBrowserStateRecord>> update)
+    {
+        await selectionWrites.WaitAsync(lifetime.Token);
+        try
+        {
+            state = await update();
+            if (disposed) return;
+            RenderTabs(); ApplyVisibleEntries(); RefreshSelection();
+        }
+        finally { selectionWrites.Release(); }
+    }
+
+    public void OpenSwitcher()
+    {
+        if (disposed) return;
+        leftDrawer.Open(galleries, MobilePhotoBrowserStateStore.GetAllTags(state), active);
+        RefreshInteraction();
+    }
+
+    internal void CloseSwitcher()
+    {
+        leftDrawer.Close();
+        RefreshInteraction();
+    }
+
+    private void ShowImport()
+    {
+        var body = Sheet("导入照片与文件夹");
+        var dialog = ShowSheet<bool>(Scroll(body));
+        var local = CurrentGallery is { ExternalVolume: null };
+        Add("添加文件夹", "folder-plus", () => AddFolderAsync(active), local);
+        Add("从相册导入照片", "images", () => ImportAsync(raw: false), local);
+        Add("导入照片 / RAW 文件", "file-image", () => ImportAsync(raw: true), local);
+        Add("连接外置存储 / SD 卡", "hard-drives", ConnectExternalAsync, true);
+        Add("取消", "x", () => Task.CompletedTask, true);
+
+        void Add(string label, string icon, Func<Task> action, bool enabled)
+        {
+            var item = Button(label, () => { dialog.Close(); _ = RunAsync(action); }, icon, label);
+            item.IsEnabled = enabled; item.HorizontalAlignment = HorizontalAlignment.Stretch;
+            body.Children.Add(item);
+        }
+    }
+
+    private async Task ImportAsync(bool raw)
+    {
+        if (CurrentGallery is not { ExternalVolume: null } gallery || operationCount > 0) return;
+        operationCount++;
+        try
+        {
+            var sources = await storage.PickPhotosAsync(allowMultiple: true, includeRawFiles: raw, lifetime.Token);
+            try
+            {
+                if (sources.Count == 0) return;
+                var result = await catalog.ImportPhotosAsync(gallery.Id, sources, lifetime.Token);
+                await ReloadAsync();
+                ShowToast(result.Imported.Length == 0 ? "没有可导入的照片" : $"已导入 {result.Imported.Length} 张照片");
+            }
+            finally { foreach (var source in sources) await source.DisposeAsync(); }
+        }
+        finally { operationCount--; }
+    }
+
+    internal async Task AddFolderAsync(string galleryId)
+    {
+        if (operationCount > 0) return;
+        operationCount++;
+        try
+        {
+            if (await storage.PickFolderAsync(preferExternal: false, lifetime.Token) is not { } folder) return;
+            if (folder.IsRemovable)
+            {
+                await RegisterExternalAsync(folder);
+                return;
+            }
+            galleries = await catalog.AddFolderAsync(galleryId, folder, lifetime.Token);
+            await ReloadAsync(refreshCatalog: false);
+        }
+        finally { operationCount--; }
+    }
+
+    internal async Task ConnectExternalAsync()
+    {
+        if (operationCount > 0) return;
+        operationCount++;
+        try
+        {
+            if (await storage.PickFolderAsync(preferExternal: true, lifetime.Token) is not { } volume) return;
+            if (!volume.IsRemovable && volume.Kind == MobileStorageVolumeKind.Internal)
+            {
+                await catalog.ReleaseUnusedFolderAsync(volume.RootUriOrPath, storage, lifetime.Token);
+                ShowToast("请选择 SD 卡、U 盘或外部文件提供方。", true);
+                return;
+            }
+            await RegisterExternalAsync(volume);
+        }
+        finally { operationCount--; }
+    }
+
+    private async Task RegisterExternalAsync(MobileStorageVolume volume)
+    {
+        var gallery = await catalog.UpsertExternalGalleryAsync(volume, lifetime.Token);
+        active = gallery.Id;
+        selection.Clear(); RebuildSelectionRanks();
+        filter = new();
+        CloseSwitcher();
+        await preferences.SetActiveGalleryAsync(active, lifetime.Token);
+        await ReloadAsync();
+    }
+
+    internal async Task CreateGalleryAsync()
+    {
+        var name = await AskNameAsync("新建图库", "", "创建");
+        if (name is null) return;
+        var gallery = await catalog.CreateGalleryAsync(name, lifetime.Token);
+        galleries = await catalog.ReadAsync(lifetime.Token);
+        await SwitchGalleryAsync(gallery.Id);
+    }
+
+    internal void ShowGalleryActions(MobileGalleryRecord gallery)
+    {
+        var body = Sheet(gallery.Name);
+        var sheet = ShowSheet<bool>(body);
+        Add("重命名", "pencil-simple", async () =>
+        {
+            if (await AskNameAsync("重命名", gallery.Name, "保存") is not { } name) return;
+            await catalog.RenameGalleryAsync(gallery.Id, name, lifetime.Token);
+            await ReloadAsync();
+        });
+        Add("管理文件夹", "folder-open", () => ManageFoldersAsync(gallery.Id));
+        Add("删除图库", "trash", async () =>
+        {
+            if (!await ConfirmAsync("删除图库", $"删除“{gallery.Name}”及其图库记录？文件夹内的原片会保留，图库托管的私有副本会被清理。", "删除图库")) return;
+            await catalog.DeleteGalleryAsync(gallery.Id, storage, lifetime.Token);
+            if (active == gallery.Id) { filter = new(); selection.Clear(); RebuildSelectionRanks(); }
+            await ReloadAsync();
+            await preferences.SetActiveGalleryAsync(active, lifetime.Token);
+        });
+
+        void Add(string label, string icon, Func<Task> action)
+        {
+            var button = Button(label, () => { sheet.Close(); _ = RunAsync(action); }, icon, label);
+            button.HorizontalAlignment = HorizontalAlignment.Stretch;
+            body.Children.Add(button);
+        }
+    }
+
+    private async Task ManageFoldersAsync(string galleryId)
+    {
+        if (galleries.FirstOrDefault(item => item.Id == galleryId) is not { } gallery) return;
+        var body = Sheet("管理文件夹");
+        var dialog = ShowSheet<bool>(Scroll(body));
+        if (gallery.Folders.Length == 0) body.Children.Add(Text("尚未绑定文件夹"));
+        foreach (var folder in gallery.Folders)
+        {
+            var path = Text(folder.RootUriOrPath, 11);
+            path.TextWrapping = TextWrapping.Wrap;
+            var labels = Column(3, Text(folder.DisplayName, 14, true), path);
+            var row = new Grid { ColumnDefinitions = new("*,44"), Children = { labels } };
+            var remove = Button("移除文件夹 " + folder.DisplayName, () => _ = RunAsync(async () =>
+            {
+                if (!await ConfirmAsync("移除文件夹", $"停止在图库中显示“{folder.DisplayName}”内的照片？", "移除")) return;
+                await catalog.RemoveFolderAsync(gallery.Id, folder.RootUriOrPath, storage, lifetime.Token);
+                dialog.Close();
+                await ReloadAsync();
+                await ManageFoldersAsync(gallery.Id);
+            }), "minus-circle");
+            Grid.SetColumn(remove, 1); row.Children.Add(remove);
+            body.Children.Add(row);
+        }
+        body.Children.Add(Button("添加文件夹", () => _ = RunAsync(async () =>
+        {
+            dialog.Close();
+            await AddFolderAsync(galleryId);
+            if (CurrentGallery?.ExternalVolume is null) await ManageFoldersAsync(galleryId);
+        }), "folder-plus", "添加文件夹", true));
+        await dialog.Result;
+    }
+
+    private async Task<string?> AskNameAsync(string title, string value, string label)
+    {
+        var input = new TextBox { Text = value, MinHeight = 44, MaxLength = 80 };
+        AutomationProperties.SetName(input, title);
+        var error = Text("", 12, ink: StudioTheme.Danger);
+        var body = Sheet(title, input, error);
+        var dialog = ShowSheet<string>(body, bottom: false);
+        var save = Button(label, Submit, primary: true);
+        body.Children.Add(Row(8, Button("取消", () => dialog.Close()), save));
+        input.KeyDown += (_, e) => { if (e.Key == global::Avalonia.Input.Key.Enter) { e.Handled = true; Submit(); } };
+        return await dialog.Result;
+
+        void Submit()
+        {
+            if (input.Text?.Trim() is { Length: > 0 } name) dialog.Close(name);
+            else error.Text = "请输入名称。";
+        }
+    }
+
+    private async Task<bool> ConfirmAsync(string title, string explanation, string label)
+    {
+        var message = Text(explanation);
+        message.TextWrapping = TextWrapping.Wrap;
+        var body = Sheet(title, message);
+        var dialog = ShowSheet<bool>(body, bottom: false);
+        body.Children.Add(Row(8, Button("取消", () => dialog.Close(false)), Button(label, () => dialog.Close(true), primary: true)));
+        return await dialog.Result;
+    }
+
+    private async Task OpenFiltersAsync()
+    {
+        var sheet = new MobileGalleryFilterSheet(filter, ordering, CameraBrands());
+        var dialog = ShowSheet<MobileGalleryFilterSheet.Result>(Scroll(sheet));
+        sheet.Applied += options => dialog.Close(options);
+        sheet.Cancelled += () => dialog.Close();
+        void UpdateBrands(bool finished) => sheet.SetCameraBrands(CameraBrands(), finished);
+        MetadataIndexUpdated += UpdateBrands;
+        try
+        {
+            _ = RunAsync(IndexMetadataAsync);
+            if (await dialog.Result is { } result) await ApplyFilterAsync(result.Filter, result.Ordering);
+        }
+        finally { MetadataIndexUpdated -= UpdateBrands; }
+    }
+
+    private async Task OpenCopyAsync() => await OpenCopyAsync(LaunchContext(selection.ToArray()));
+
+    private async Task OpenCopyAsync(MobileStudioLaunchContext context)
+    {
+        if (CurrentGallery is not { ExternalVolume: not null } gallery) return;
+        if (!online) { ShowToast("请重新连接外置存储后拷回。", true); return; }
+        var sheet = new MobileExternalCopySheet(galleries, gallery.Name, context.Entries.Count, copier, inventory, context.Entries, state, lifetime.Token);
+        var dialog = ShowSheet<MobileExternalCopyResult>(Scroll(sheet), canDismiss: () => !sheet.IsCopying, handleBack: sheet.TryCancelCopy);
+        sheet.Closed += result => dialog.Close(result);
+        try
+        {
+            if (await dialog.Result is not { } result) return;
+            ShowToast($"已拷回 {result.Copied} 张，跳过 {result.Skipped} 张");
+            if (result.Gallery is not null) await ReloadAsync();
+        }
+        finally
+        {
+            sheet.Dispose();
+            await sheet.PendingCopy;
+        }
+    }
+
+    internal Task OpenSmartAsync(string? tag) => SwitchGalleryAsync(tag is null ? Favorites : TagPrefix + tag);
+}

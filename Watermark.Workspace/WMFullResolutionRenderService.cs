@@ -47,7 +47,7 @@ public sealed class WMFullResolutionRenderService(
         WMExportFormat format,
         int quality = 92,
         int? maximumLongEdge = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, bool preferHighPrecisionColor = false)
     {
         var compiled = await planCompiler.CompileAsync(
             session,
@@ -65,7 +65,7 @@ public sealed class WMFullResolutionRenderService(
             format,
             quality,
             maximumLongEdge,
-            cancellationToken).ConfigureAwait(false);
+            cancellationToken, preferHighPrecisionColor: preferHighPrecisionColor).ConfigureAwait(false);
     }
 
     internal async Task<string> ExportCollageAsync(WMCanvas snapshot, string sessionDirectory, WMExportDraft draft,
@@ -90,7 +90,7 @@ public sealed class WMFullResolutionRenderService(
         WMExportFormat format,
         int quality,
         int? maximumLongEdge,
-        CancellationToken cancellationToken, string? sessionDirectory = null)
+        CancellationToken cancellationToken, string? sessionDirectory = null, bool preferHighPrecisionColor = false)
     {
         sessionDirectory ??= Path.GetDirectoryName(
             Path.GetDirectoryName(plan.BaseArtifact.PreviewPath ?? plan.BaseArtifact.FilePath)!)!;
@@ -100,7 +100,10 @@ public sealed class WMFullResolutionRenderService(
         var resolution = maximumLongEdge is null
             ? "default"
             : $"max:{Math.Clamp(maximumLongEdge.Value, 320, 16384)}";
-        var outputFingerprint = CreateOutputFingerprint(plan, resolution, normalizedQuality, format);
+        var hasHighPrecisionMaster = media.Artifact.HighPrecision is { FilePath.Length: > 0 } master && File.Exists(master.FilePath);
+        var requireHighPrecision = preferHighPrecisionColor && !hasHighPrecisionMaster
+            && plan.Steps.Any(step => step.Operation.Kind == WMImageOperationKind.ColorGrade);
+        var outputFingerprint = CreateOutputFingerprint(plan, resolution, normalizedQuality, format, requireHighPrecision);
         var extension = format switch
         {
             WMExportFormat.Png16 => ".png",
@@ -118,10 +121,8 @@ public sealed class WMFullResolutionRenderService(
             normalizedQuality,
             sessionDirectory,
             executionProfiles.GetInteractiveProfile(),
-            format);
-        if (format != WMExportFormat.Jpeg8
-            || media.Artifact.HighPrecision is { FilePath.Length: > 0 } highPrecision
-            && File.Exists(highPrecision.FilePath))
+            format) { RequireHighPrecision = requireHighPrecision };
+        if (requireHighPrecision || format != WMExportFormat.Jpeg8 || hasHighPrecisionMaster)
         {
             if (fullResolutionPipeline is null)
                 throw new InvalidOperationException("当前宿主未注册高精度导出管线。");
@@ -142,7 +143,8 @@ public sealed class WMFullResolutionRenderService(
         WMRenderPlan plan,
         string resolution,
         int quality,
-        WMExportFormat format)
+        WMExportFormat format,
+        bool requireHighPrecision)
     {
         var builder = new StringBuilder("wm-workspace-export-v4|")
             .Append(plan.BaseArtifact.SourceFingerprint?.StableId
@@ -152,6 +154,7 @@ public sealed class WMFullResolutionRenderService(
             .Append('|').Append(resolution)
             .Append('|').Append(quality)
             .Append('|').Append(format);
+        if (requireHighPrecision) builder.Append("|high-precision");
         foreach (var step in plan.Steps)
             builder.Append('|')
                 .Append((int)step.Operation.Kind)

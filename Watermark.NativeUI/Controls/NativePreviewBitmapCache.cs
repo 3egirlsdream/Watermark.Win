@@ -24,6 +24,7 @@ public sealed class NativePreviewBitmapCache : IDisposable
         public long Size { get; } = (long)bitmap.PixelSize.Width * bitmap.PixelSize.Height * 4;
         public LinkedListNode<string> IdleNode { get; } = new(key);
         public int Users;
+        public bool EvictOnRelease;
     }
     public int DecodeCount { get; private set; }
     public int Count { get { lock(gate)return entries.Count; } }
@@ -277,6 +278,17 @@ public sealed class NativePreviewBitmapCache : IDisposable
         }
     }
 
+    public void TrimTo(long targetBytes)
+    {
+        lock (gate)
+        {
+            while (bytes > targetBytes && unused.First is { } oldest)
+                Remove(oldest.Value, entries[oldest.Value]);
+            if (targetBytes == 0)
+                foreach (var entry in entries.Values) entry.EvictOnRelease = true;
+        }
+    }
+
     public Lease? Acquire(WMWorkspacePreview artifact) => Acquire(artifact.Fingerprint,()=>File.OpenRead(artifact.FilePath));
     public Lease? AcquirePublished(WMNativeWorkspaceHost host,WMWorkspaceState state)
     {
@@ -302,7 +314,11 @@ public sealed class NativePreviewBitmapCache : IDisposable
         lock (gate)
         {
             if (!entries.TryGetValue(key, out var entry)) return;
-            if (--entry.Users == 0) unused.AddLast(entry.IdleNode);
+            if (--entry.Users == 0)
+            {
+                if (entry.EvictOnRelease) Remove(key, entry);
+                else unused.AddLast(entry.IdleNode);
+            }
             Trim();
         }
     }

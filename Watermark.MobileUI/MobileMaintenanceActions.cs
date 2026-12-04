@@ -1,4 +1,5 @@
 using Avalonia.Threading;
+using Watermark.MobileUI.Platform;
 using Watermark.Razor.Workspace;
 
 namespace Watermark.MobileUI;
@@ -7,35 +8,77 @@ namespace Watermark.MobileUI;
 public sealed class MobileMaintenanceActions:IDisposable
 {
     private readonly IWMCacheMaintenanceService cache;
-    private readonly MobileShell shell;
+    private readonly MobileStagingCache? staging;
+    private readonly MobilePageNavigator shell;
     private readonly CancellationTokenSource lifetime=new();
     private readonly HashSet<Task> operations=[];
     private readonly List<MobileConfirmation> confirmations=[];
     private bool disposed,checking,cacheBusy;
     private long measureVersion;
+    private long stagingMeasureVersion;
     public IWMAppUpdateService Updates{get;}
     public IWMExternalActionService External{get;}
     public bool IsAndroid{get;}
     public bool CacheBusy=>cacheBusy;
     public bool UpdateBusy=>checking||Updates.State.IsChecking||Updates.State.IsDownloading;
     public WMCacheSummary? Summary{get;private set;}
+    public bool HasStagingCache => staging is not null;
+    public string StagingDescription { get; private set; } = "计算中…";
     public string CacheDescription{get;private set;}="计算中…";
     public Task PendingAction{get;private set;}=Task.CompletedTask;
     public Task PendingDisposal{get;private set;}=Task.CompletedTask;
     public event Action? Changed;
     public event Action<WMCacheArea>? CacheCleared;
     public event Action<string,bool>? Notice;
-    public MobileMaintenanceActions(IWMCacheMaintenanceService cache,IWMAppUpdateService updates,IWMExternalActionService external,MobileShell shell,bool isAndroid=false)
-    {this.cache=cache;Updates=updates;External=external;this.shell=shell;IsAndroid=isAndroid;updates.Changed+=UpdatesChanged;}
+    public MobileMaintenanceActions(IWMCacheMaintenanceService cache,IWMAppUpdateService updates,IWMExternalActionService external,
+        MobilePageNavigator shell,bool isAndroid=false, MobileStagingCache? staging=null)
+    {this.cache=cache;this.staging=staging;Updates=updates;External=external;this.shell=shell;IsAndroid=isAndroid;updates.Changed+=UpdatesChanged;}
     private void UpdatesChanged()=>Dispatcher.UIThread.Post(()=>{if(!disposed)Changed?.Invoke();});
     private Task Run(Func<Task> action){var task=action();operations.Add(task);_=Observe(task);PendingAction=task;return task;}
     private async Task Observe(Task task){try{await task;}catch{}finally{operations.Remove(task);}}
     public Task MeasureAsync()=>Run(async()=>
     {
         if(disposed||cacheBusy)return;var version=++measureVersion;
+        var stagingMeasurement = staging is null ? Task.CompletedTask : MeasureStagingAsync(staging, ++stagingMeasureVersion);
         try{var summary=await cache.MeasureAsync(lifetime.Token);if(disposed||version!=measureVersion)return;Summary=summary;CacheDescription=FormatBytes(summary.TotalBytes)+"，可安全清理";Changed?.Invoke();}
         catch(OperationCanceledException){}catch(Exception ex){if(!disposed&&version==measureVersion){CacheDescription="暂时无法计算缓存";Changed?.Invoke();Report(ex.Message,true);}}
+        finally { await stagingMeasurement; }
     });
+    private async Task MeasureStagingAsync(MobileStagingCache cache, long version)
+    {
+        string description;
+        try { description = FormatStagingBytes(await Task.Run(cache.GetCurrentSizeBytes, lifetime.Token)); }
+        catch (OperationCanceledException) { return; }
+        catch (IOException) { description = "暂时无法计算占用"; }
+        catch (UnauthorizedAccessException) { description = "暂时无法计算占用"; }
+        if (disposed || version != stagingMeasureVersion) return;
+        StagingDescription = description;
+        Changed?.Invoke();
+    }
+
+    public Task ClearStagingAsync() => Run(async () =>
+    {
+        if (disposed || cacheBusy || staging is null) return;
+        cacheBusy = true;
+        var version = ++stagingMeasureVersion;
+        Changed?.Invoke();
+        try
+        {
+            await staging.ClearAsync(lifetime.Token);
+            await MeasureStagingAsync(staging, version);
+            Report("已清理可删除的外置暂存。");
+        }
+        catch (OperationCanceledException) { }
+        catch (IOException) { Report("暂时无法清理外置暂存。", true); }
+        catch (UnauthorizedAccessException) { Report("暂时无法清理外置暂存。", true); }
+        finally
+        {
+            cacheBusy = false;
+            if (!disposed) Changed?.Invoke();
+        }
+    });
+
+    private static string FormatStagingBytes(long bytes) => bytes < 1024 ? $"{bytes} B" : FormatBytes(bytes);
     public Task ClearCacheAsync(WMCacheArea area)=>Run(async()=>
     {
         if(disposed||cacheBusy||!Enum.IsDefined(area))return;cacheBusy=true;measureVersion++;Changed?.Invoke();

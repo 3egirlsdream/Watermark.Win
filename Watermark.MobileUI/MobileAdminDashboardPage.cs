@@ -8,12 +8,11 @@ using Watermark.Razor.Workspace;
 namespace Watermark.MobileUI;
 
 /// <summary>Single-view mobile entry for the shared, read-only operations dashboard.</summary>
-public sealed class MobileAdminDashboardPage : UserControl, IMobileSafeAreaAware, IMobileNavigationGuard, IMobileAsyncPage, IMobileAppShellPage
+public sealed class MobileAdminDashboardPage : UserControl, IMobileSafeAreaAware, IMobileNavigationGuard, IMobileAsyncPage
 {
-    public MobileNavigationItem? NavigationItem => null;
 
     private readonly IWMAccountService accounts;
-    private readonly MobileShell shell;
+    private readonly MobilePageNavigator shell;
     private readonly CancellationTokenSource lifetime = new();
     private readonly AdminDashboardControls dashboard;
     private string? owner;
@@ -25,7 +24,7 @@ public sealed class MobileAdminDashboardPage : UserControl, IMobileSafeAreaAware
     public Task PendingLoad { get; private set; } = Task.CompletedTask;
     public Task PendingDisposal { get; private set; } = Task.CompletedTask;
 
-    public MobileAdminDashboardPage(IWMAdminDashboardService service, IWMAccountService accounts, MobileShell shell, Func<DateTime>? today = null)
+    public MobileAdminDashboardPage(IWMAdminDashboardService service, IWMAccountService accounts, MobilePageNavigator shell, Func<DateTime>? today = null)
     {
         this.accounts = accounts; this.shell = shell; owner = Owner();
         Focusable = true; TopLevel.SetAutoSafeAreaPadding(this, false);

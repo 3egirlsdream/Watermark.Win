@@ -1,0 +1,115 @@
+<Project Sdk="Microsoft.NET.Sdk" TreatAsLocalProperty="RuntimeIdentifier;RuntimeIdentifiers">
+  <PropertyGroup>
+    <TargetFrameworks>net10.0-android;net10.0-ios</TargetFrameworks>
+    <TargetFrameworks Condition="'$(WatermarkMobilePlatform)' == 'android'">net10.0-android</TargetFrameworks>
+    <TargetFrameworks Condition="'$(WatermarkMobilePlatform)' == 'ios'">net10.0-ios</TargetFrameworks>
+    <OutputType>Exe</OutputType>
+    <ApplicationId>com.top.thankful.watermark.andorid</ApplicationId>
+    <ApplicationTitle>轻影</ApplicationTitle>
+    <ApplicationDisplayVersion>2.0.0</ApplicationDisplayVersion>
+    <ApplicationVersion>20</ApplicationVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ProjectReference>
+      <AdditionalProperties>WatermarkMobileHost=true</AdditionalProperties>
+    </ProjectReference>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Watermark.MobileUI/Watermark.MobileUI.csproj" />
+    <PackageReference Include="Masa.Blazor" Version="1.11.9" ExcludeAssets="all" />
+    <TrimmerRootAssembly Include="Watermark.Shared;Watermark.Editor;Watermark.Workspace;Watermark.NativeUI;Watermark.MobileUI;Watermark.Avalonia.Mobile" RootMode="All" />
+  </ItemGroup>
+
+  <PropertyGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">
+    <SupportedOSPlatformVersion>24</SupportedOSPlatformVersion>
+    <RuntimeIdentifier Condition="$(RuntimeIdentifier.StartsWith('ios'))" />
+    <RuntimeIdentifiers Condition="'$(RuntimeIdentifier)' == ''">android-arm64;android-x64</RuntimeIdentifiers>
+    <AndroidPackageFormats>apk</AndroidPackageFormats>
+    <WarningsAsErrors>$(WarningsAsErrors);XA0141;XA4301</WarningsAsErrors>
+    <AndroidEnableMarshalMethods>false</AndroidEnableMarshalMethods>
+    <DefineConstants Condition="'$(UseAndroidNativeAot)' == 'true'">$(DefineConstants);WATERMARK_NATIVE_AOT</DefineConstants>
+    <AndroidManifest>Platforms/Android/AndroidManifest.xml</AndroidManifest>
+    <EnableDefaultAndroidItems>false</EnableDefaultAndroidItems>
+  </PropertyGroup>
+  <PropertyGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android' And ('$(Configuration)' == 'Release' Or '$(EnableMobileAot)' == 'true')">
+    <PublishAot Condition="'$(UseAndroidNativeAot)' == 'true'">true</PublishAot>
+    <PublishTrimmed>true</PublishTrimmed>
+    <RunAOTCompilation Condition="'$(UseAndroidNativeAot)' != 'true'">true</RunAOTCompilation>
+    <AndroidEnableProfiledAot>false</AndroidEnableProfiledAot>
+  </PropertyGroup>
+  <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">
+    <Compile Remove="Platforms/iOS/**/*.cs" />
+    <AndroidResource Include="Platforms/Android/Resources/**/*" Link="Resources/%(RecursiveDir)%(Filename)%(Extension)" />
+    <RdXmlFile Include="rd.xml" Condition="'$(PublishAot)' == 'true'" />
+    <PackageReference Include="Avalonia.Android" Version="11.3.23" />
+    <!-- Keep the original 88.1 rendering ABI; replace only its 4KB Android native assets. -->
+    <PackageReference Include="SkiaSharp.NativeAssets.Android" Version="2.88.9" ExcludeAssets="all" />
+    <!-- android -> linux RID fallback must not shadow the explicit Bionic native libraries. -->
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux" Version="2.88.9" ExcludeAssets="all" />
+    <PackageReference Include="HarfBuzzSharp.NativeAssets.Linux" Version="8.3.1.1" ExcludeAssets="all" />
+    <PackageReference Include="Chi.MauiBinding.Android.AliPay" Version="15.8.11" Condition="'$(UseAndroidNativeAot)' != 'true'" />
+    <AndroidResource Include="../Watermark.MobileUI/Assets/app-icon.png" LogicalName="drawable/wm_app_icon.png" Link="Platforms/Android/Resources/drawable/wm_app_icon.png" />
+    <AndroidAsset Include="../THIRD-PARTY-NOTICES" LogicalName="THIRD-PARTY-NOTICES" Link="Assets/THIRD-PARTY-NOTICES" />
+    <AndroidAsset Include="../native/third_party/avalonia-skia-11.3.23/licence.md" LogicalName="licenses/Avalonia-MIT.txt" Link="Assets/licenses/Avalonia-MIT.txt" />
+    <AndroidAsset Include="../native/third_party/avalonia-skia-11.3.23/NOTICE.md" LogicalName="licenses/Avalonia-NOTICE.txt" Link="Assets/licenses/Avalonia-NOTICE.txt" />
+    <AndroidAsset Include="../Watermark.NativeUI/Assets/Phosphor-LICENSE" LogicalName="licenses/Phosphor-LICENSE" Link="Assets/licenses/Phosphor-LICENSE" />
+    <AndroidAsset Include="../native/third_party/LibRaw-0.22.1/LICENSE.CDDL" LogicalName="licenses/LibRaw-CDDL-1.0.txt" Link="Assets/licenses/LibRaw-CDDL-1.0.txt" />
+    <AndroidAsset Include="../native/third_party/LibRaw-0.22.1/COPYRIGHT" LogicalName="licenses/LibRaw-COPYRIGHT.txt" Link="Assets/licenses/LibRaw-COPYRIGHT.txt" />
+    <AndroidAsset Include="../native/third_party/tiff-4.7.2/LICENSE.md" LogicalName="licenses/LibTIFF-4.7.2.txt" Link="Assets/licenses/LibTIFF-4.7.2.txt" />
+    <AndroidAsset Include="../native/licenses/OCIO-DEPENDENCIES.txt" LogicalName="licenses/OCIO-DEPENDENCIES.txt" Link="Assets/licenses/OCIO-DEPENDENCIES.txt" />
+    <AndroidAsset Include="../native/licenses/SkiaSharp-2.88.9-LICENSE.txt" LogicalName="licenses/SkiaSharp-2.88.9-LICENSE.txt" Link="Assets/licenses/SkiaSharp-2.88.9-LICENSE.txt" />
+    <AndroidAsset Include="../native/licenses/SkiaSharp-2.88.9-THIRD-PARTY-NOTICES.txt" LogicalName="licenses/SkiaSharp-2.88.9-THIRD-PARTY-NOTICES.txt" Link="Assets/licenses/SkiaSharp-2.88.9-THIRD-PARTY-NOTICES.txt" />
+    <AndroidNativeLibrary Include="../native/artifacts/android/arm64-v8a/libWatermark.Imaging.Native.so" Abi="arm64-v8a" />
+    <AndroidNativeLibrary Include="../native/artifacts/android/x86_64/libWatermark.Imaging.Native.so" Abi="x86_64" />
+    <AndroidNativeLibrary Include="../native/artifacts/android/arm64-v8a/libSkiaSharp.so" Abi="arm64-v8a" />
+    <AndroidNativeLibrary Include="../native/artifacts/android/x86_64/libSkiaSharp.so" Abi="x86_64" />
+  </ItemGroup>
+
+  <PropertyGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">
+    <SupportedOSPlatformVersion>14.2</SupportedOSPlatformVersion>
+    <!-- The CLI restores both target frameworks, even when -f selects one to publish. -->
+    <RuntimeIdentifier Condition="$(RuntimeIdentifier.StartsWith('android-'))" />
+    <RuntimeIdentifiers Condition="$(RuntimeIdentifiers.Contains('android-'))" />
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">ios-arm64</RuntimeIdentifier>
+    <UseInterpreter>false</UseInterpreter>
+    <DynamicCodeSupport>false</DynamicCodeSupport>
+    <!-- The simulator needs the device's static Objective-C registrar in AOT-only mode. -->
+    <Registrar>managed-static</Registrar>
+    <PublishTrimmed>true</PublishTrimmed>
+    <AppBundleManifest>Platforms/iOS/Info.plist</AppBundleManifest>
+    <EnableDefaultiOSItems>false</EnableDefaultiOSItems>
+  </PropertyGroup>
+  <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">
+    <Compile Remove="Platforms/Android/**/*.cs" />
+    <ImageAsset Include="Platforms/iOS/Assets.xcassets/**/*" Link="Assets.xcassets/%(RecursiveDir)%(Filename)%(Extension)" />
+    <PackageReference Include="Avalonia.iOS" Version="11.3.23" />
+    <NativeReference Include="../native/artifacts/ios/Watermark.Imaging.Native.xcframework">
+      <Kind>Framework</Kind>
+      <ForceLoad>true</ForceLoad>
+      <IsCxx>true</IsCxx>
+      <Frameworks>Accelerate</Frameworks>
+      <LinkerFlags>-lz</LinkerFlags>
+    </NativeReference>
+    <BundleResource Include="../THIRD-PARTY-NOTICES" Link="THIRD-PARTY-NOTICES" />
+    <BundleResource Include="../native/third_party/avalonia-skia-11.3.23/licence.md" Link="licenses/Avalonia-MIT.txt" />
+    <BundleResource Include="../native/third_party/avalonia-skia-11.3.23/NOTICE.md" Link="licenses/Avalonia-NOTICE.txt" />
+    <BundleResource Include="../Watermark.NativeUI/Assets/Phosphor-LICENSE" Link="licenses/Phosphor-LICENSE" />
+    <BundleResource Include="../native/third_party/LibRaw-0.22.1/LICENSE.CDDL" Link="licenses/LibRaw-CDDL-1.0.txt" />
+    <BundleResource Include="../native/third_party/LibRaw-0.22.1/COPYRIGHT" Link="licenses/LibRaw-COPYRIGHT.txt" />
+    <BundleResource Include="../native/third_party/tiff-4.7.2/LICENSE.md" Link="licenses/LibTIFF-4.7.2.txt" />
+    <BundleResource Include="../native/licenses/OCIO-DEPENDENCIES.txt" Link="licenses/OCIO-DEPENDENCIES.txt" />
+  </ItemGroup>
+
+  <Target Name="ValidateNativeMobileImaging" Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'" BeforeTargets="PrepareForBuild">
+    <Error Condition="!Exists('../native/artifacts/android/arm64-v8a/libWatermark.Imaging.Native.so') Or !Exists('../native/artifacts/android/x86_64/libWatermark.Imaging.Native.so')" Text="Build both pinned Android imaging libraries before packaging the native mobile host." />
+    <Error Condition="!Exists('../native/artifacts/android/arm64-v8a/libSkiaSharp.so') Or !Exists('../native/artifacts/android/x86_64/libSkiaSharp.so')" Text="Rebuild the pinned SkiaSharp 2.88.9 Android libraries with 16KB alignment before packaging." />
+  </Target>
+  <Target Name="ValidateNativeIOSImaging" Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'" BeforeTargets="PrepareForBuild">
+    <Error Condition="!Exists('../native/artifacts/ios/Watermark.Imaging.Native.xcframework/ios-arm64/libWatermark.Imaging.Native-device.a') Or !Exists('../native/artifacts/ios/Watermark.Imaging.Native.xcframework/ios-arm64_x86_64-simulator/libWatermark.Imaging.Native-simulator.a')" Text="Build and verify the pinned iOS device and simulator imaging libraries before packaging." />
+  </Target>
+  <Import Project="../native/Avalonia.Skia.Source.props" />
+</Project>

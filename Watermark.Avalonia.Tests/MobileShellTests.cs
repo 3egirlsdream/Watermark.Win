@@ -14,46 +14,16 @@ using Xunit;
 
 namespace Watermark.Avalonia.Tests;
 
-public sealed class MobileShellTests
+public sealed class MobilePageNavigatorTests
 {
-    [AvaloniaTheory]
-    [InlineData(320, 700)]
-    [InlineData(430, 932)]
-    public async Task Shell_RetainsRootPagesAndProtectsNavigationSafeAreas(int width, int height)
-    {
-        var made = new Dictionary<MobileSection, Page>();
-        using var shell = new MobileShell(section => made[section] = new Page());
-        var window = new Window { Width = width, Height = height, Content = shell }; window.Show();
-        try
-        {
-            shell.ApplySafeArea(new Thickness(8, 59, 12, 34)); window.UpdateLayout();
-            Assert.False(TopLevel.GetAutoSafeAreaPadding(shell));
-            var create = ByName(shell, "创作");
-            Assert.True(create.Bounds.Height >= 70); Assert.Equal(VerticalAlignment.Center, create.VerticalContentAlignment);
-            Assert.All(create.GetVisualDescendants().OfType<PhosphorIcon>(), icon => Assert.Equal(30, icon.Bounds.Height));
-            var nav = Assert.IsType<Border>(create.GetVisualAncestors().OfType<Border>().First());
-            Assert.Equal(108, nav.Bounds.Height); Assert.Equal(34, nav.Padding.Bottom);
-            var sheet = shell.Dialogs.Show<bool>(new TextBox()); window.UpdateLayout();
-            var sheetFrame = Assert.Single(shell.Dialogs.GetVisualDescendants().OfType<Border>(), border => border.Child is TextBox);
-            Assert.Equal(34, sheetFrame.Padding.Bottom); Assert.Equal(0, shell.Dialogs.Margin.Bottom); sheet.Close(false);
-            Assert.True(await shell.NavigateAsync(MobileSection.Templates)); Assert.True(await shell.NavigateAsync(MobileSection.Create));
-            Assert.Same(made[MobileSection.Create], shell.CurrentPage); Assert.Equal(2, made.Count);
-            var pushed = new Page(); Assert.True(shell.Push(pushed)); window.UpdateLayout(); Assert.False(create.IsEffectivelyVisible);
-            Assert.True(await shell.BackAsync()); Assert.Equal(1, pushed.Disposals); Assert.True(create.IsEffectivelyVisible);
-            Assert.Equal(0, made[MobileSection.Create].Disposals); shell.Dispose();
-            Assert.All(made.Values, page => Assert.Equal(1, page.Disposals));
-        }
-        finally { window.Close(); }
-    }
-
     [AvaloniaFact]
     public async Task PendingNavigation_CannotRaceAnotherRouteOrOutliveDisposal()
     {
-        using var shell = new MobileShell(_ => new Page()); var initial = shell.CurrentPage;
+        using var shell = new MobilePageNavigator(new Page()); var initial = shell.CurrentPage;
         var answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var draft = new Page(); shell.Push(draft, () => answer.Task);
-        var pending = shell.NavigateAsync(MobileSection.Profile);
-        Assert.True(shell.IsNavigating); Assert.False(await shell.NavigateAsync(MobileSection.Templates));
+        var pending = shell.BackAsync();
+        Assert.True(shell.IsNavigating); Assert.False(await shell.BackAsync());
         Assert.False(shell.Push(new Page())); answer.SetResult(false); Assert.False(await pending);
         Assert.Same(draft, shell.CurrentPage); Assert.Equal(0, draft.Disposals);
         answer = new(TaskCreationOptions.RunContinuationsAsynchronously); pending = shell.BackAsync();
@@ -64,7 +34,7 @@ public sealed class MobileShellTests
     [AvaloniaFact]
     public async Task OverlayStack_ConsumesSystemBackAndProtectsBusyParentsWithoutDesktopWindows()
     {
-        var dispatcher = new WMSystemBackDispatcher(); using var shell = new MobileShell(_ => new Page(), dispatcher);
+        var dispatcher = new WMSystemBackDispatcher(); using var shell = new MobilePageNavigator(new Page(), dispatcher);
         var window = new Window { Width = 390, Height = 844, Content = shell }; window.Show();
         try
         {
@@ -86,7 +56,7 @@ public sealed class MobileShellTests
     [AvaloniaFact]
     public async Task Confirmation_RequiresAffirmationAndEscapeRestoresFocus()
     {
-        var input = new TextBox { Text = "retained" }; using var shell = new MobileShell(_ => input);
+        var input = new TextBox { Text = "retained" }; using var shell = new MobilePageNavigator(input);
         var window = new Window { Width = 390, Height = 844, Content = shell }; window.Show();
         try
         {
@@ -102,7 +72,7 @@ public sealed class MobileShellTests
     [AvaloniaFact]
     public async Task LaterBackHandlers_GetPriorityBeforeTheShellStack()
     {
-        var dispatcher = new WMSystemBackDispatcher(); using var shell = new MobileShell(_ => new Page(), dispatcher);
+        var dispatcher = new WMSystemBackDispatcher(); using var shell = new MobilePageNavigator(new Page(), dispatcher);
         var child = new Page(); shell.Push(child); var calls = 0;
         using (dispatcher.Register(() => { calls++; return true; }))
         { Assert.True(dispatcher.TryDispatch()); Assert.Equal(1, calls); Assert.Equal(1, shell.NavigationDepth); }
@@ -112,7 +82,7 @@ public sealed class MobileShellTests
     [AvaloniaFact]
     public async Task PushedPage_ReceivesKeyboardBackWithoutAnExtraTap_AndRestoresTheLaunchingControl()
     {
-        var launch=new Button { Content="打开编辑" }; using var shell=new MobileShell(_=>new Border { Child=launch });
+        var launch=new Button { Content="打开编辑" }; using var shell=new MobilePageNavigator(new Border { Child=launch });
         var window=new Window { Width=393,Height=800,Content=shell }; window.Show(); window.UpdateLayout();
         try
         {

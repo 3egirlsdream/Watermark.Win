@@ -8,10 +8,17 @@ using Avalonia.Platform;
 
 namespace Watermark.MobileUI;
 
+public interface IMobileApplicationRoot : IMobileAsyncPage, IAsyncDisposable, IMobileSafeAreaAware
+{
+    Control View { get; }
+    MobilePrivacyStartupGate Privacy { get; }
+    Task SuspendAsync(CancellationToken token = default);
+}
+
 /// <summary>Native single-view host. A temporary detach preserves the application; final disposal drains creation and its application scope.</summary>
 public sealed class MobileApplicationHost : UserControl, IMobileAsyncPage, IAsyncDisposable, IMobileSafeAreaAware
 {
-    private readonly Func<CancellationToken, Task<MobileApplicationView>> create;
+    private readonly Func<CancellationToken, Task<IMobileApplicationRoot>> create;
     private readonly Action? systemBack;
     private TopLevel? backOwner;
     private readonly CancellationTokenSource lifetime = new();
@@ -24,12 +31,19 @@ public sealed class MobileApplicationHost : UserControl, IMobileAsyncPage, IAsyn
     private readonly StackPanel loading = new() { Spacing = 18, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, MaxWidth = 360, Margin = new(24) };
     private Thickness safe;
     private bool started, disposed, busy;
-    public MobileApplicationView? ApplicationView { get; private set; }
+    public MobileV2ApplicationView? ApplicationView => ApplicationRoot as MobileV2ApplicationView;
+    public IMobileApplicationRoot? ApplicationRoot { get; private set; }
     public Task PendingLoad { get; private set; } = Task.CompletedTask;
     public Task PendingDisposal { get; private set; } = Task.CompletedTask;
     public TopLevel RequireTopLevel() => TopLevel.GetTopLevel(this) ?? throw new InvalidOperationException("当前页面尚未连接到系统窗口。");
 
-    public MobileApplicationHost(Func<CancellationToken, Task<MobileApplicationView>> create, Action? systemBack = null)
+    public MobileApplicationHost(Func<CancellationToken, Task<MobileV2ApplicationView>> create, Action? systemBack = null)
+        : this(new Func<CancellationToken, Task<IMobileApplicationRoot>>(async token => await create(token)), systemBack) { }
+
+    public static MobileApplicationHost ForRoot(Func<CancellationToken, Task<IMobileApplicationRoot>> create, Action? systemBack = null) =>
+        new(create, systemBack);
+
+    private MobileApplicationHost(Func<CancellationToken, Task<IMobileApplicationRoot>> create, Action? systemBack)
     {
         this.create = create; this.systemBack = systemBack; Background = MobileVisuals.Page; TopLevel.SetAutoSafeAreaPadding(this, false);
         using var resource = AssetLoader.Open(new Uri("avares://Watermark.MobileUI/Assets/app-icon.png")); icon = Bitmap.DecodeToWidth(resource, 116);
@@ -40,11 +54,11 @@ public sealed class MobileApplicationHost : UserControl, IMobileAsyncPage, IAsyn
     }
     public Task InitializeAsync()
     {
-        if (disposed || busy || ApplicationView is not null) return PendingLoad;
+        if (disposed || busy || ApplicationRoot is not null) return PendingLoad;
         busy = true; started = true; error.IsVisible = retry.IsVisible = false;
         return PendingLoad = work.Run(async () =>
         {
-            MobileApplicationView? next = null;
+            IMobileApplicationRoot? next = null;
             try
             {
                 // Android can attach the host during Avalonia setup. Finish that tree traversal
@@ -53,19 +67,19 @@ public sealed class MobileApplicationHost : UserControl, IMobileAsyncPage, IAsyn
                 if (disposed || lifetime.IsCancellationRequested) return;
                 next = await create(lifetime.Token);
                 if (disposed || lifetime.IsCancellationRequested) { await next.DisposeAsync(); return; }
-                ApplicationView = next; presenter.Child = next; next.ApplySafeArea(safe);
+                ApplicationRoot = next; presenter.Child = next.View; next.ApplySafeArea(safe);
                 await next.Privacy.InitializeAsync();
             }
             catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
             catch (Exception ex)
             {
-                if (next is not null && !ReferenceEquals(next, ApplicationView)) await next.DisposeAsync();
+                if (next is not null && !ReferenceEquals(next, ApplicationRoot)) await next.DisposeAsync();
                 if (!disposed) { error.Text = "启动失败：" + ex.Message; error.IsVisible = retry.IsVisible = true; }
             }
             finally { busy = false; }
         });
     }
-    public void ApplySafeArea(Thickness padding) { safe = padding; ApplicationView?.ApplySafeArea(padding); }
+    public void ApplySafeArea(Thickness padding) { safe = padding; ApplicationRoot?.ApplySafeArea(padding); }
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e); if (disposed) return;
@@ -78,7 +92,7 @@ public sealed class MobileApplicationHost : UserControl, IMobileAsyncPage, IAsyn
     public void Dispose()
     {
         if (disposed) return; disposed = true; DetachBack(); lifetime.Cancel();
-        var app = ApplicationView; ApplicationView = null; presenter.Child = null; splash.Source = null; app?.Dispose();
+        var app = ApplicationRoot; ApplicationRoot = null; presenter.Child = null; splash.Source = null; app?.Dispose();
         PendingDisposal = DrainAsync();
         async Task DrainAsync()
         { try { await Task.WhenAll(work.DrainAsync(), app?.PendingDisposal ?? Task.CompletedTask); } finally { icon.Dispose(); lifetime.Dispose(); } }

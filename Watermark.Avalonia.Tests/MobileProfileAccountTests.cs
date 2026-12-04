@@ -12,6 +12,7 @@ using Avalonia.VisualTree;
 using SkiaSharp;
 using Watermark.Avalonia.Controls;
 using Watermark.MobileUI;
+using Watermark.MobileUI.Gallery;
 using Watermark.Razor.Workspace;
 using Xunit;
 
@@ -19,19 +20,6 @@ namespace Watermark.Avalonia.Tests;
 
 public sealed partial class MobileProfileAccountTests
 {
-    [AvaloniaTheory]
-    [InlineData(320,700)]
-    [InlineData(393,870)]
-    [InlineData(932,430)]
-    [InlineData(1100,900)]
-    public async Task ProfileOriginalCards_KeepIdentityHeightAndCenteredIconsAcrossLayouts(int width,int height)
-    {
-        await using var f=await Fixture.CreateAsync(width,height);var identity=f.Profile.GetVisualDescendants().OfType<Border>().Single(x=>AutomationProperties.GetAutomationId(x)=="profile-identity");
-        Assert.InRange(identity.Bounds.Height,86,90);Assert.Equal(42,Button(f.Profile,"登录").Bounds.Height);Assert.True(identity.Bounds.Width<=720);Assert.True(identity.TranslatePoint(new Point(identity.Bounds.Width,0),f.Window)!.Value.X<=width);
-        Assert.All(f.Profile.GetVisualDescendants().OfType<Button>(),x=>Assert.Equal(VerticalAlignment.Center,x.VerticalContentAlignment));
-        Assert.Contains(Texts(f.Profile),x=>x=="欢迎使用轻影");Assert.Contains(Texts(f.Profile),x=>x=="版本 1.2.26");Assert.True(Button(f.Profile,"解锁轻影会员").IsVisible);Assert.False(Button(f.Profile,"运营看板").IsVisible);Assert.Empty(f.Window.OwnedWindows);
-        Click(f.Profile,"模板与收藏");await f.Profile.PendingAction;Assert.Equal(MobileSection.Templates,f.Shell.Section);Assert.True(await f.Shell.NavigateAsync(MobileSection.Profile));Assert.Same(f.Profile,f.Shell.CurrentPage);
-    }
 
     [AvaloniaTheory]
     [InlineData(NativeAccountMode.Login,320)]
@@ -41,11 +29,11 @@ public sealed partial class MobileProfileAccountTests
     [InlineData(NativeAccountMode.Delete,320)]
     public async Task AccountOriginalFiveForms_UseSingleViewAndCenteredMaskedFields(NativeAccountMode mode,int width)
     {
-        await using var f=await Fixture.CreateAsync(width);f.Profile.OpenAccount(mode);var page=Assert.IsType<MobileAccountPage>(f.Shell.CurrentPage);f.Window.UpdateLayout();
+        await using var f=await Fixture.CreateAsync(width);f.Hub.OpenAccount(mode);var page=Assert.IsType<MobileAccountPage>(f.Shell.CurrentPage);f.Window.UpdateLayout();
         Assert.All(page.GetVisualDescendants().OfType<TextBox>(),x=>{Assert.Equal(50,x.Bounds.Height);Assert.Equal(VerticalAlignment.Center,x.VerticalContentAlignment);Assert.True(x.TranslatePoint(new Point(x.Bounds.Width,0),f.Window)!.Value.X<=width);});
         Assert.Equal('●',Field(page,"密码").PasswordChar);Assert.Equal(1,f.Shell.NavigationDepth);Assert.Empty(f.Window.OwnedWindows);
         Assert.All(page.GetVisualDescendants().OfType<Button>(),x=>{Assert.Equal(VerticalAlignment.Center,x.VerticalContentAlignment);Assert.True(x.TranslatePoint(new Point(x.Bounds.Width,0),f.Window)!.Value.X<=width);});
-        page.SetMode(NativeAccountMode.Login);page.SetMode(mode);Assert.True(await f.Shell.BackAsync());await page.PendingDisposal;Assert.Same(f.Profile,f.Shell.CurrentPage);
+        page.SetMode(NativeAccountMode.Login);page.SetMode(mode);Assert.True(await f.Shell.BackAsync());await page.PendingDisposal;Assert.Same(f.Menu,f.Shell.CurrentPage);
     }
 
     [Trait("Category", "MobileAccountLogic")]
@@ -57,19 +45,19 @@ public sealed partial class MobileProfileAccountTests
     [InlineData(NativeAccountMode.Delete)]
     public async Task AccountCommands_ForwardExactRequestsAndClearSecretsOnCompletion(NativeAccountMode mode)
     {
-        await using var f=await Fixture.CreateAsync();f.Profile.OpenAccount(mode);var page=Assert.IsType<MobileAccountPage>(f.Shell.CurrentPage);Fill(page,mode);
+        await using var f=await Fixture.CreateAsync();f.Hub.OpenAccount(mode);var page=Assert.IsType<MobileAccountPage>(f.Shell.CurrentPage);Fill(page,mode);
         var submitting=page.SubmitAsync();if(mode==NativeAccountMode.Delete){Assert.Equal(0,f.Accounts.Calls);Assert.Equal(1,f.Shell.Dialogs.Count);Click(f.Shell.Dialogs,"永久删除");}await submitting;
         object expected=mode switch{NativeAccountMode.Register=>new WMRegisterRequest("person@example.com","摄影师","long password","123456"),NativeAccountMode.Recover=>new WMRecoverPasswordRequest("person@example.com","long password","123456"),NativeAccountMode.ChangePassword=>new WMChangePasswordRequest("person@example.com","old password","long password"),NativeAccountMode.Delete=>new WMDeleteAccountRequest("person@example.com","long password","123456"),_=>new WMLoginRequest("person@example.com","long password")};
         Assert.Equal(expected,f.Accounts.LastRequest);Assert.Equal(1,f.Accounts.Calls);Assert.Equal("",Field(page,"密码").Text);
         if(mode==NativeAccountMode.Recover){Assert.Same(page,f.Shell.CurrentPage);Assert.Equal(NativeAccountMode.Login,page.Mode);Assert.Equal("person@example.com",Field(page,"邮箱").Text);}
-        else{await page.PendingDisposal;Assert.Same(f.Profile,f.Shell.CurrentPage);}
+        else{await page.PendingDisposal;Assert.Same(f.Menu,f.Shell.CurrentPage);}
     }
 
     [Trait("Category", "MobileAccountLogic")]
     [AvaloniaFact]
     public async Task AccountFieldValidation_RemainsInlineAndConsentLinksUseExistingDestinations()
     {
-        await using var f=await Fixture.CreateAsync();f.Profile.OpenAccount(NativeAccountMode.Register);var page=(MobileAccountPage)f.Shell.CurrentPage;var notices=0;page.Notice+=(_,_)=>notices++;
+        await using var f=await Fixture.CreateAsync();f.Hub.OpenAccount(NativeAccountMode.Register);var page=(MobileAccountPage)f.Shell.CurrentPage;var notices=0;page.Notice+=(_,_)=>notices++;
         await page.SubmitAsync();Assert.Contains(Texts(page),x=>x=="请输入邮箱和密码。");Fill(page,NativeAccountMode.Register);Field(page,"确认密码").Text="different";await page.SubmitAsync();Assert.Contains(Texts(page),x=>x=="两次输入的密码不一致。");
         Field(page,"确认密码").Text="long password";page.GetVisualDescendants().OfType<CheckBox>().Single().IsChecked=false;await page.SubmitAsync();Assert.Contains(Texts(page),x=>x=="请先同意用户协议和隐私协议。");Assert.Equal(0,f.Accounts.Calls);Assert.Equal(0,notices);
         Click(page,"用户协议");await page.PendingAction;Click(page,"隐私协议");await page.PendingAction;Assert.Equal(new[]{"http://thankful.top/protocol","https://thankful.top/private"},f.External.Opened);
@@ -79,8 +67,8 @@ public sealed partial class MobileProfileAccountTests
     [AvaloniaFact]
     public async Task BusyAccount_BlocksBackAndModeChanges_RejectsLateUiAndClearsPasswordsImmediately()
     {
-        await using var f=await Fixture.CreateAsync();f.Profile.OpenAccount(NativeAccountMode.Login);var page=(MobileAccountPage)f.Shell.CurrentPage;Fill(page,NativeAccountMode.Login);var pending=new TaskCompletionSource<WMAccountResult>(TaskCreationOptions.RunContinuationsAsynchronously);f.Accounts.Request=(_,_)=>pending.Task;var notices=0;page.Notice+=(_,_)=>notices++;
-        var request=page.SubmitAsync();Assert.False(await f.Shell.BackAsync());Assert.False(await f.Shell.NavigateAsync(MobileSection.Templates));page.SetMode(NativeAccountMode.Register);await page.SubmitAsync();Assert.Equal(NativeAccountMode.Login,page.Mode);Assert.Equal(1,f.Accounts.Calls);
+        await using var f=await Fixture.CreateAsync();f.Hub.OpenAccount(NativeAccountMode.Login);var page=(MobileAccountPage)f.Shell.CurrentPage;Fill(page,NativeAccountMode.Login);var pending=new TaskCompletionSource<WMAccountResult>(TaskCreationOptions.RunContinuationsAsynchronously);f.Accounts.Request=(_,_)=>pending.Task;var notices=0;page.Notice+=(_,_)=>notices++;
+        var request=page.SubmitAsync();Assert.False(await f.Shell.BackAsync());page.SetMode(NativeAccountMode.Register);await page.SubmitAsync();Assert.Equal(NativeAccountMode.Login,page.Mode);Assert.Equal(1,f.Accounts.Calls);
         page.Dispose();Assert.Equal("",Field(page,"密码").Text);Assert.False(page.PendingDisposal.IsCompleted);Assert.True(f.Accounts.Token.IsCancellationRequested);pending.SetResult(new(true,"登录完成"));await request;await page.PendingDisposal;Assert.Equal(0,notices);Assert.Equal(1,f.Shell.NavigationDepth);
     }
 
@@ -97,44 +85,16 @@ public sealed partial class MobileProfileAccountTests
     [AvaloniaFact]
     public async Task DeleteAccount_RequiresCheckboxAndSecondConfirmation_AndDisposeDismissesItsPrompt()
     {
-        await using var f=await Fixture.CreateAsync();f.Profile.OpenAccount(NativeAccountMode.Delete);var page=(MobileAccountPage)f.Shell.CurrentPage;Fill(page,NativeAccountMode.Delete);page.GetVisualDescendants().OfType<CheckBox>().Single().IsChecked=false;await page.SubmitAsync();Assert.Equal(0,f.Shell.Dialogs.Count);Assert.Equal(0,f.Accounts.Calls);
+        await using var f=await Fixture.CreateAsync();f.Hub.OpenAccount(NativeAccountMode.Delete);var page=(MobileAccountPage)f.Shell.CurrentPage;Fill(page,NativeAccountMode.Delete);page.GetVisualDescendants().OfType<CheckBox>().Single().IsChecked=false;await page.SubmitAsync();Assert.Equal(0,f.Shell.Dialogs.Count);Assert.Equal(0,f.Accounts.Calls);
         page.GetVisualDescendants().OfType<CheckBox>().Single().IsChecked=true;var deleting=page.SubmitAsync();Click(f.Shell.Dialogs,"取消");await deleting;Assert.Equal(0,f.Accounts.Calls);deleting=page.SubmitAsync();page.Dispose();await deleting;await page.PendingDisposal;Assert.Equal(0,f.Shell.Dialogs.Count);Assert.Equal(0,f.Accounts.Calls);
-    }
-
-    [AvaloniaFact]
-    public async Task ProfileAccountEvents_UpdateVipAndAdmin_ReuseAvatarAndRejectRevokedAdminAction()
-    {
-        var loads=0;await using var f=await Fixture.CreateAsync(avatarLoader:(_,_)=>{loads++;return Task.FromResult<Bitmap?>(Pixels());});f.Admin.Authorized=true;f.Accounts.Set(SignedIn("https://avatar.example.test/one",true));await Until(()=>Texts(f.Profile).Contains("摄影师"));await f.Profile.PendingAvatar;Assert.Equal(1,loads);Assert.False(Button(f.Profile,"解锁轻影会员").IsVisible);Assert.True(Button(f.Profile,"运营看板").IsVisible);
-        f.Accounts.Notify();await Task.Delay(15);Assert.Equal(1,loads);var adminButton=Button(f.Profile,"运营看板");f.Admin.Authorized=false;adminButton.RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));Assert.Empty(f.Routes);
-        f.Accounts.Set(SignedIn("https://avatar.example.test/one",false));await Until(()=>Button(f.Profile,"解锁轻影会员").IsVisible);Assert.Equal(1,loads);
-    }
-
-    [AvaloniaFact]
-    public async Task LateAvatarAfterLogoutAndDisposal_CannotReplaceNewIdentityOrLeavePendingPixels()
-    {
-        var requests=new List<TaskCompletionSource<Bitmap?>>();await using var f=await Fixture.CreateAsync(avatarLoader:(_,_)=>{var pending=new TaskCompletionSource<Bitmap?>(TaskCreationOptions.RunContinuationsAsynchronously);requests.Add(pending);return pending.Task;});
-        f.Accounts.Set(SignedIn("https://avatar.example.test/old"));await Until(()=>requests.Count==1);f.Accounts.Set(SignedIn("https://avatar.example.test/new"));await Until(()=>requests.Count==2);f.Profile.Dispose();Assert.False(f.Profile.PendingDisposal.IsCompleted);requests[1].SetResult(Pixels());requests[0].SetResult(Pixels());await f.Profile.PendingDisposal;Assert.Null(f.Profile.GetVisualDescendants().OfType<Image>().Single().Source);
-    }
-
-    [AvaloniaFact]
-    public async Task AvatarDataUrls_UseTheBoundedExistingBitmapCacheAndShareOneDecode()
-    {
-        using var cache=new NativeMarketImageCache(null);var url="data:image/png;base64,"+Convert.ToBase64String(Png());cache.SetVisibleUrls([url]);var first=await cache.GetAsync(url,CancellationToken.None);Assert.NotNull(first);Assert.Same(first,await cache.GetAsync(url,CancellationToken.None));Assert.Equal(360,first.PixelSize.Width);
-        Assert.Null(await cache.GetAsync("data:image/png,unencoded",CancellationToken.None));Assert.Null(await cache.GetAsync("file:///C:/private.png",CancellationToken.None));
-    }
-    [AvaloniaFact]
-    public async Task FailedAvatar_RetriesOnAccountRefresh_AndThenReusesHealthyPixels()
-    {
-        var loads=0;await using var f=await Fixture.CreateAsync(avatarLoader:(_,_)=>Task.FromResult<Bitmap?>(++loads==1?null:Pixels()));f.Accounts.Set(SignedIn("https://avatar.example.test/retry"));await Until(()=>loads==1);await f.Profile.PendingAvatar;Assert.Null(f.Profile.GetVisualDescendants().OfType<Image>().Single().Source);
-        f.Accounts.Notify();await Until(()=>loads==2);await f.Profile.PendingAvatar;Assert.NotNull(f.Profile.GetVisualDescendants().OfType<Image>().Single().Source);f.Accounts.Notify();await Task.Delay(20);Assert.Equal(2,loads);
     }
 
     [AvaloniaFact]
     public async Task SettingsFromProfile_KeepRealAccountNavigationAndRouteFactoriesAcrossReturn()
     {
-        await using var f=await Fixture.CreateAsync();f.Accounts.Set(SignedIn());await Task.Delay(15);f.Profile.OpenSettings();var settings=(MobileSettingsPage)f.Shell.CurrentPage;await settings.PendingLoad;
-        Click(settings,"图标与字体");Assert.Empty(f.Routes);var resources=Assert.IsType<MobileResourcesPage>(f.Shell.CurrentPage);await resources.PendingLoad;Assert.True(await f.Shell.BackAsync());await resources.PendingDisposal;Assert.Same(settings,f.Shell.CurrentPage);
-        Click(settings,"修改密码");var account=Assert.IsType<MobileAccountPage>(f.Shell.CurrentPage);Assert.Equal(NativeAccountMode.ChangePassword,account.Mode);Fill(account,NativeAccountMode.ChangePassword);await account.SubmitAsync();await account.PendingDisposal;Assert.Same(settings,f.Shell.CurrentPage);Assert.True(await f.Shell.BackAsync());await settings.PendingDisposal;Assert.Same(f.Profile,f.Shell.CurrentPage);
+        await using var f=await Fixture.CreateAsync();f.Accounts.Set(SignedIn());await Task.Delay(15);f.Hub.OpenSettings();var settings=(MobileSettingsPage)f.Shell.CurrentPage;await settings.PendingLoad;
+        Click(settings,"图标与字体");var resources=Assert.IsType<MobileResourcesPage>(f.Shell.CurrentPage);await resources.PendingLoad;Assert.True(await f.Shell.BackAsync());await resources.PendingDisposal;Assert.Same(settings,f.Shell.CurrentPage);
+        Click(settings,"修改密码");var account=Assert.IsType<MobileAccountPage>(f.Shell.CurrentPage);Assert.Equal(NativeAccountMode.ChangePassword,account.Mode);Fill(account,NativeAccountMode.ChangePassword);await account.SubmitAsync();await account.PendingDisposal;Assert.Same(settings,f.Shell.CurrentPage);Assert.True(await f.Shell.BackAsync());await settings.PendingDisposal;Assert.Same(f.Menu,f.Shell.CurrentPage);
     }
 
     [AvaloniaTheory]
@@ -142,7 +102,7 @@ public sealed partial class MobileProfileAccountTests
     [InlineData(1100,2)]
     public async Task SettingsOriginalCards_UseMobileNumericWheelAndSaveFinalValuesOnce(int width,int columns)
     {
-        await using var f=await Fixture.CreateAsync(width);f.Profile.OpenSettings();var page=(MobileSettingsPage)f.Shell.CurrentPage;await page.PendingLoad;f.Window.UpdateLayout();var number=Number(page);Assert.Equal(1,number.Minimum);Assert.Equal(8,number.Maximum);Assert.Equal(1,number.Step);Assert.False(number.ShowLabel);Assert.Empty(page.GetVisualDescendants().OfType<Slider>());Assert.Equal(0,f.Haptic.Calls);
+        await using var f=await Fixture.CreateAsync(width);f.Hub.OpenSettings();var page=(MobileSettingsPage)f.Shell.CurrentPage;await page.PendingLoad;f.Window.UpdateLayout();var number=Number(page);Assert.Equal(1,number.Minimum);Assert.Equal(8,number.Maximum);Assert.Equal(1,number.Step);Assert.False(number.ShowLabel);Assert.Empty(page.GetVisualDescendants().OfType<Slider>());Assert.Equal(0,f.Haptic.Calls);
         number.Trigger.Focus();number.RaiseEvent(new KeyEventArgs{RoutedEvent=InputElement.KeyDownEvent,Key=Key.Up});number.RaiseEvent(new KeyEventArgs{RoutedEvent=InputElement.KeyUpEvent,Key=Key.Up});Assert.Equal(4,number.Value);Assert.Equal(1,f.Haptic.Calls);
         page.GetVisualDescendants().OfType<ToggleSwitch>().Single().IsChecked=true;await page.SaveAsync();Assert.Equal((true,4),f.Settings.LastUpdate);Assert.Equal(1,f.Settings.Updates);Assert.Equal(1,f.Haptic.Calls);Assert.All(page.GetVisualDescendants().OfType<Button>(),x=>Assert.Equal(VerticalAlignment.Center,x.VerticalContentAlignment));
         var cardGrid=page.GetVisualDescendants().OfType<Grid>().Single(x=>x.Children.Count==5&&x.Children.All(child=>child is Border));Assert.Equal(columns,cardGrid.ColumnDefinitions.Count);Assert.Empty(f.Window.OwnedWindows);
@@ -151,14 +111,14 @@ public sealed partial class MobileProfileAccountTests
     [AvaloniaFact]
     public async Task SettingsLoading_LatestWinsAndFailedLoadCanRetry()
     {
-        await using var f=await Fixture.CreateAsync();f.Profile.OpenSettings();var page=(MobileSettingsPage)f.Shell.CurrentPage;await page.PendingLoad;var old=new TaskCompletionSource<WMAppSettingsState>(TaskCreationOptions.RunContinuationsAsynchronously);f.Settings.Load=(_,_)=>old.Task;var first=page.LoadAsync();f.Settings.Load=(_,_)=>Task.FromResult(new WMAppSettingsState(true,6,8,true));await page.LoadAsync();old.SetResult(new(false,1,2,true));await first;Assert.Equal(6,Number(page).Value);
+        await using var f=await Fixture.CreateAsync();f.Hub.OpenSettings();var page=(MobileSettingsPage)f.Shell.CurrentPage;await page.PendingLoad;var old=new TaskCompletionSource<WMAppSettingsState>(TaskCreationOptions.RunContinuationsAsynchronously);f.Settings.Load=(_,_)=>old.Task;var first=page.LoadAsync();f.Settings.Load=(_,_)=>Task.FromResult(new WMAppSettingsState(true,6,8,true));await page.LoadAsync();old.SetResult(new(false,1,2,true));await first;Assert.Equal(6,Number(page).Value);
         f.Settings.Load=(_,_)=>Task.FromException<WMAppSettingsState>(new IOException("离线"));await page.LoadAsync();Assert.True(Button(page,"重试加载设置").IsVisible);f.Settings.Load=(_,_)=>Task.FromResult(new WMAppSettingsState(false,2,8,true));Click(page,"重试加载设置");await page.PendingLoad;Assert.False(Button(page,"重试加载设置").IsVisible);Assert.Equal(2,Number(page).Value);
     }
 
     [AvaloniaFact]
     public async Task SettingsSave_BlocksNavigationAndDoesNotRefillFromLateResultsAfterDisposal()
     {
-        await using var f=await Fixture.CreateAsync();f.Profile.OpenSettings();var page=(MobileSettingsPage)f.Shell.CurrentPage;await page.PendingLoad;var number=Number(page);var pending=new TaskCompletionSource<WMAppSettingsState>(TaskCreationOptions.RunContinuationsAsynchronously);f.Settings.Update=(_,_,_)=>pending.Task;
+        await using var f=await Fixture.CreateAsync();f.Hub.OpenSettings();var page=(MobileSettingsPage)f.Shell.CurrentPage;await page.PendingLoad;var number=Number(page);var pending=new TaskCompletionSource<WMAppSettingsState>(TaskCreationOptions.RunContinuationsAsynchronously);f.Settings.Update=(_,_,_)=>pending.Task;
         var save=Button(page,"保存处理设置");var saving=page.SaveAsync();Assert.False(await f.Shell.BackAsync());Assert.False(save.IsEnabled);Assert.Equal("正在保存…",AutomationProperties.GetName(save));page.Dispose();pending.SetResult(new(true,7,8,true));await saving;await page.PendingDisposal;Assert.Equal(3,number.Value);
     }
 
@@ -166,8 +126,8 @@ public sealed partial class MobileProfileAccountTests
     [AvaloniaFact]
     public async Task SwitchAccountAndPrivacyRevocation_UseServicesAndReturnToCorrectRoot()
     {
-        await using var f=await Fixture.CreateAsync();f.Accounts.Set(SignedIn());await Task.Delay(10);f.Profile.OpenSettings();var page=(MobileSettingsPage)f.Shell.CurrentPage;await page.PendingLoad;await page.SwitchAccountAsync();Assert.Equal(1,f.Accounts.SignOuts);Assert.IsType<MobileAccountPage>(f.Shell.CurrentPage);Assert.True(await f.Shell.BackAsync());Assert.Same(page,f.Shell.CurrentPage);
-        var revoking=page.RevokePrivacyAsync();Click(f.Shell.Dialogs,"取消");await revoking;Assert.Equal(0,f.Settings.Revocations);revoking=page.RevokePrivacyAsync();Click(f.Shell.Dialogs,"撤回授权");await revoking;await page.PendingDisposal;Assert.Equal(1,f.Settings.Revocations);Assert.Same(f.Profile,f.Shell.CurrentPage);Assert.Equal(0,f.Shell.NavigationDepth);
+        await using var f=await Fixture.CreateAsync();f.Accounts.Set(SignedIn());await Task.Delay(10);f.Hub.OpenSettings();var page=(MobileSettingsPage)f.Shell.CurrentPage;await page.PendingLoad;await page.SwitchAccountAsync();Assert.Equal(1,f.Accounts.SignOuts);Assert.IsType<MobileAccountPage>(f.Shell.CurrentPage);Assert.True(await f.Shell.BackAsync());Assert.Same(page,f.Shell.CurrentPage);
+        var revoking=page.RevokePrivacyAsync();Click(f.Shell.Dialogs,"取消");await revoking;Assert.Equal(0,f.Settings.Revocations);revoking=page.RevokePrivacyAsync();Click(f.Shell.Dialogs,"撤回授权");await revoking;await page.PendingDisposal;Assert.Equal(1,f.Settings.Revocations);Assert.Same(f.Menu,f.Shell.CurrentPage);Assert.Equal(0,f.Shell.NavigationDepth);
     }
 
     [AvaloniaTheory]
@@ -190,14 +150,7 @@ public sealed partial class MobileProfileAccountTests
     public async Task AndroidUpdate_ConfirmsAvailableReleaseAndSharesDownloadProgressAcrossPages()
     {
         await using var f=await Fixture.CreateAsync(android:true);await f.Maintenance.PendingAction;f.Updates.State=new("1.2.26",HasChecked:true,UpdateAvailable:true,AvailableVersion:"2.0",ReleaseNotes:"更新内容");var checking=f.Maintenance.CheckUpdateAsync();Assert.Equal(1,f.Shell.Dialogs.Count);Assert.Equal(0,f.Updates.Starts);await f.Maintenance.CheckUpdateAsync();Click(f.Shell.Dialogs,"下载并安装");await checking;Assert.Equal(1,f.Updates.Starts);
-        f.Updates.State=f.Updates.State with{IsDownloading=true,DownloadProgress=42};f.Updates.Notify();await Until(()=>Texts(f.Profile).Contains("正在下载 42%"));f.Profile.OpenSettings();var settings=(MobileSettingsPage)f.Shell.CurrentPage;await settings.PendingLoad;Assert.Contains(Texts(settings),x=>x=="正在下载更新 42%");Assert.False(Button(settings,"检查更新").IsEnabled);Assert.True(await f.Shell.BackAsync());await settings.PendingDisposal;Assert.True(f.Updates.State.IsDownloading);Assert.Equal(1,f.Updates.Starts);
-    }
-
-    [AvaloniaFact]
-    public async Task SilentAutoCheck_RunsOncePerRetainedProfileAndErrorsUseOneToast()
-    {
-        await using var f=await Fixture.CreateAsync(android:true);await f.Maintenance.PendingAction;Assert.Equal(1,f.Updates.Checks);await f.Shell.NavigateAsync(MobileSection.Templates);await f.Shell.NavigateAsync(MobileSection.Profile);await f.Profile.PendingLoad;Assert.Equal(1,f.Updates.Checks);
-        var notices=new List<(string,bool)>();f.Maintenance.Notice+=(message,error)=>notices.Add((message,error));f.Updates.Check=token=>Task.FromResult(new WMUpdateState("1.2.26",HasChecked:true,HasError:true,Message:"网络错误"));await f.Maintenance.CheckUpdateAsync(silent:true,useAvailable:false);Assert.Equal(("网络错误",true),Assert.Single(notices));
+        f.Updates.State=f.Updates.State with{IsDownloading=true,DownloadProgress=42};f.Updates.Notify();f.Hub.OpenSettings();var settings=(MobileSettingsPage)f.Shell.CurrentPage;await settings.PendingLoad;Assert.Contains(Texts(settings),x=>x=="正在下载更新 42%");Assert.False(Button(settings,"检查更新").IsEnabled);Assert.True(await f.Shell.BackAsync());await settings.PendingDisposal;Assert.True(f.Updates.State.IsDownloading);Assert.Equal(1,f.Updates.Starts);
     }
 
     [AvaloniaFact]
@@ -214,14 +167,14 @@ public sealed partial class MobileProfileAccountTests
     [AvaloniaFact]
     public async Task AccountModeSwitch_RestoresKeyboardFocusSoEscapeReturnsWithoutAnotherTap()
     {
-        await using var f=await Fixture.CreateAsync();f.Profile.OpenAccount(NativeAccountMode.Login);var page=(MobileAccountPage)f.Shell.CurrentPage;var register=Button(page,"注册账号");register.Focus();Click(page,"注册账号");await Until(()=>page.IsFocused);Assert.Equal(NativeAccountMode.Register,page.Mode);
-        page.RaiseEvent(new KeyEventArgs{RoutedEvent=InputElement.KeyDownEvent,Key=Key.Escape});await Until(()=>ReferenceEquals(f.Shell.CurrentPage,f.Profile));await page.PendingDisposal;
+        await using var f=await Fixture.CreateAsync();f.Hub.OpenAccount(NativeAccountMode.Login);var page=(MobileAccountPage)f.Shell.CurrentPage;var register=Button(page,"注册账号");register.Focus();Click(page,"注册账号");await Until(()=>page.IsFocused);Assert.Equal(NativeAccountMode.Register,page.Mode);
+        page.RaiseEvent(new KeyEventArgs{RoutedEvent=InputElement.KeyDownEvent,Key=Key.Escape});await Until(()=>ReferenceEquals(f.Shell.CurrentPage,f.Menu));await page.PendingDisposal;
     }
     [AvaloniaFact]
     public async Task RebuiltSettingsUpdateRows_RestoreFocusAndKeepEscapeWorking()
     {
-        await using var f=await Fixture.CreateAsync();f.Profile.OpenSettings();var page=(MobileSettingsPage)f.Shell.CurrentPage;await page.PendingLoad;var check=Button(page,"检查更新");check.Focus();f.Updates.Notify();await Until(()=>page.IsFocused);
-        page.RaiseEvent(new KeyEventArgs{RoutedEvent=InputElement.KeyDownEvent,Key=Key.Escape});await Until(()=>ReferenceEquals(f.Shell.CurrentPage,f.Profile));await page.PendingDisposal;
+        await using var f=await Fixture.CreateAsync();f.Hub.OpenSettings();var page=(MobileSettingsPage)f.Shell.CurrentPage;await page.PendingLoad;var check=Button(page,"检查更新");check.Focus();f.Updates.Notify();await Until(()=>page.IsFocused);
+        page.RaiseEvent(new KeyEventArgs{RoutedEvent=InputElement.KeyDownEvent,Key=Key.Escape});await Until(()=>ReferenceEquals(f.Shell.CurrentPage,f.Menu));await page.PendingDisposal;
     }
     [AvaloniaFact]
     public async Task ClosingMaintenance_WaitsForUncancelableCheckAndRejectsItsLateNotice()
@@ -234,14 +187,14 @@ public sealed partial class MobileProfileAccountTests
     [InlineData(true)]
     public async Task SettingsSaveResult_RestoresFocusAfterDisablingItsButton(bool failure)
     {
-        await using var f=await Fixture.CreateAsync();f.Profile.OpenSettings();var page=(MobileSettingsPage)f.Shell.CurrentPage;await page.PendingLoad;
-        if(failure)f.Settings.Update=(_,_,_)=>Task.FromException<WMAppSettingsState>(new IOException("保存失败"));var save=Button(page,"保存处理设置");save.Focus();Click(page,"保存处理设置");await page.PendingAction;await Until(()=>page.IsFocused);page.RaiseEvent(new KeyEventArgs{RoutedEvent=InputElement.KeyDownEvent,Key=Key.Escape});await Until(()=>ReferenceEquals(f.Shell.CurrentPage,f.Profile));
+        await using var f=await Fixture.CreateAsync();f.Hub.OpenSettings();var page=(MobileSettingsPage)f.Shell.CurrentPage;await page.PendingLoad;
+        if(failure)f.Settings.Update=(_,_,_)=>Task.FromException<WMAppSettingsState>(new IOException("保存失败"));var save=Button(page,"保存处理设置");save.Focus();Click(page,"保存处理设置");await page.PendingAction;await Until(()=>page.IsFocused);page.RaiseEvent(new KeyEventArgs{RoutedEvent=InputElement.KeyDownEvent,Key=Key.Escape});await Until(()=>ReferenceEquals(f.Shell.CurrentPage,f.Menu));
     }
     [AvaloniaFact]
     public async Task FailedAccountRequest_RestoresFocusAndKeepsRetryFieldsUntilExit()
     {
-        await using var f=await Fixture.CreateAsync();f.Profile.OpenAccount(NativeAccountMode.Login);var page=(MobileAccountPage)f.Shell.CurrentPage;Fill(page,NativeAccountMode.Login);f.Accounts.Request=(_,_)=>Task.FromResult(new WMAccountResult(false,"登录失败"));var submit=Button(page,"登录");submit.Focus();Click(page,"登录");await page.PendingAction;await Until(()=>page.IsFocused);Assert.Equal("long password",Field(page,"密码").Text);
-        page.RaiseEvent(new KeyEventArgs{RoutedEvent=InputElement.KeyDownEvent,Key=Key.Escape});await Until(()=>ReferenceEquals(f.Shell.CurrentPage,f.Profile));await page.PendingDisposal;Assert.Equal("",Field(page,"密码").Text);
+        await using var f=await Fixture.CreateAsync();f.Hub.OpenAccount(NativeAccountMode.Login);var page=(MobileAccountPage)f.Shell.CurrentPage;Fill(page,NativeAccountMode.Login);f.Accounts.Request=(_,_)=>Task.FromResult(new WMAccountResult(false,"登录失败"));var submit=Button(page,"登录");submit.Focus();Click(page,"登录");await page.PendingAction;await Until(()=>page.IsFocused);Assert.Equal("long password",Field(page,"密码").Text);
+        page.RaiseEvent(new KeyEventArgs{RoutedEvent=InputElement.KeyDownEvent,Key=Key.Escape});await Until(()=>ReferenceEquals(f.Shell.CurrentPage,f.Menu));await page.PendingDisposal;Assert.Equal("",Field(page,"密码").Text);
     }
 
     private static void Fill(MobileAccountPage page,NativeAccountMode mode)
@@ -311,12 +264,47 @@ public sealed partial class MobileProfileAccountTests
     private sealed class Destination:UserControl,IDisposable{public bool Disposed;public void Dispose()=>Disposed=true;}
     private sealed class Fixture:IAsyncDisposable
     {
-        public ResourceLibrary Resources=new();public DiagnosticCapabilities DiagnosticCapabilities=new();public DiagnosticTraces DiagnosticTraces=new();public DiagnosticReports DiagnosticReports=new();public Membership Members=new();public Capabilities Capabilities=new();public Accounts Accounts=new();public Settings Settings=new();public Cache Cache=new();public Updates Updates=new();public External External=new();public Admin Admin=new();public Haptic Haptic=new();public List<MobileProfileDestination> Routes=[];
-        public MobileShell Shell=null!;public MobileProfilePage Profile=null!;public MobileMaintenanceActions Maintenance=null!;public Window Window=null!;
-        public static async Task<Fixture> CreateAsync(int width=393,int height=870,bool android=false,Func<string,CancellationToken,Task<Bitmap?>>? avatarLoader=null)
+        public ResourceLibrary Resources=new();public DiagnosticCapabilities DiagnosticCapabilities=new();public DiagnosticTraces DiagnosticTraces=new();public DiagnosticReports DiagnosticReports=new();public Membership Members=new();public Capabilities Capabilities=new();public Accounts Accounts=new();public Settings Settings=new();public Cache Cache=new();public Updates Updates=new();public External External=new();public Admin Admin=new();public Haptic Haptic=new();
+        private readonly string root = Path.Combine(Path.GetTempPath(), $"mobile-management-{Guid.NewGuid():N}");
+        private MobileApplicationServices services = null!;
+        private MobileGalleryShell gallery = null!;
+        public MobileManagementHubPage Hub = null!;
+        public MobilePageNavigator Shell => Hub.Navigation;
+        public Control Menu = null!;
+        public MobileMaintenanceActions Maintenance => Hub.Maintenance;
+        public Window Window = null!;
+        public static async Task<Fixture> CreateAsync(int width=393,int height=870,bool android=false)
         {
-            var f=new Fixture();var back=new WMSystemBackDispatcher();f.Shell=new(section=>section==MobileSection.Profile?f.Profile=new(f.Accounts,f.Settings,f.Admin,f.Maintenance,f.Shell,destination=>{f.Routes.Add(destination);return new Destination();},f.Members,f.Capabilities,new(f.DiagnosticCapabilities,f.DiagnosticTraces,f.DiagnosticReports),f.Resources,f.Haptic,back,avatarLoader):new Border(),back);f.Maintenance=new(f.Cache,f.Updates,f.External,f.Shell,android);f.Window=new(){Content=f.Shell,Width=width,Height=height};f.Window.Show();Assert.True(await f.Shell.NavigateAsync(MobileSection.Profile));await f.Profile.PendingLoad;f.Window.UpdateLayout();return f;
+            var f = new Fixture();
+            var storage = new MobileMilestone2GalleryTests.Storage();
+            f.services = Milestone4Services(f.root, storage, new WMLocalExportSink()) with
+            {
+                Accounts = f.Accounts, Admin = f.Admin, Settings = f.Settings, Updates = f.Updates,
+                Cache = f.Cache, External = f.External, Membership = f.Members, Capabilities = f.Capabilities,
+                Resources = f.Resources, Haptic = f.Haptic, IsAndroid = android,
+                Diagnostics = new(f.DiagnosticCapabilities, f.DiagnosticTraces, f.DiagnosticReports)
+            };
+            var catalog = new MobileGalleryCatalog(f.root);
+            var images = new MobileThumbnailAndMetadataService(storage, f.root);
+            f.gallery = new(catalog, new(f.root), storage, images,
+                new MobileExternalCopyService(f.root, catalog, storage, images.ReadMetadataAsync));
+            f.Hub = new(f.gallery, f.services, new(f.root), f.root);
+            f.gallery.PushPage(f.Hub);
+            f.Window = new() { Content = f.gallery, Width = width, Height = height };
+            f.Window.Show();
+            await f.gallery.PendingLoad;
+            f.Menu = f.Shell.CurrentPage;
+            f.Window.UpdateLayout();
+            return f;
         }
-        public async ValueTask DisposeAsync(){var current=Shell.CurrentPage;Window.Close();Shell.Dispose();Maintenance.Dispose();await Maintenance.PendingDisposal;await Profile.PendingDisposal;if(current is MobileAccountPage account)await account.PendingDisposal;if(current is MobileSettingsPage settings)await settings.PendingDisposal;if(current is MobileMembershipPage member)await member.PendingDisposal;if(current is MobileDiagnosticsPage diagnostics)await diagnostics.PendingDisposal;if(current is MobileResourcesPage resources)await resources.PendingDisposal;if(current is MobileAdminDashboardPage admin)await admin.PendingDisposal;if(current is MobilePrivacyPolicyPage privacy)await privacy.PendingDisposal;}
+        public async ValueTask DisposeAsync()
+        {
+            Window.Close();
+            gallery.Dispose();
+            await gallery.PendingDisposal;
+            await services.Templates.DisposeAsync();
+            await services.Workspace.DisposeAsync();
+            Directory.Delete(root, true);
+        }
     }
 }

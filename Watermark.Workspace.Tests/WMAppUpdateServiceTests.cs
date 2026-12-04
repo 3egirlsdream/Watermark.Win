@@ -123,13 +123,13 @@ public sealed class WMAppUpdateServiceTests
     [Fact]
     public void AndroidInstaller_UsesAnInternalUpdatesProviderAndAsyncStreamingDownload()
     {
-        var manifest = Read("Watermark.Avalonia.Android/Properties/AndroidManifest.xml");
-        var providerPaths = Read("Watermark.Avalonia.Android/Resources/xml/update_provider_paths.xml");
-        var upgradeService = Read("Watermark.Avalonia.Android/Platform/UpgradeService.cs");
+        var manifest = Read("Watermark.Avalonia.Mobile/Platforms/Android/AndroidManifest.xml");
+        var providerPaths = Read("Watermark.Avalonia.Mobile/Platforms/Android/Resources/xml/file_provider_paths.xml");
+        var upgradeService = Read("Watermark.Avalonia.Mobile/Platforms/Android/UpgradeService.cs");
 
         Assert.Contains("android.permission.REQUEST_INSTALL_PACKAGES", manifest, StringComparison.Ordinal);
         Assert.Contains("${applicationId}.updateFileProvider", manifest, StringComparison.Ordinal);
-        Assert.Contains("@xml/update_provider_paths", manifest, StringComparison.Ordinal);
+        Assert.Contains("@xml/file_provider_paths", manifest, StringComparison.Ordinal);
         Assert.Contains("<files-path name=\"updates\" path=\"updates/\"", providerPaths, StringComparison.Ordinal);
         Assert.Contains("$\"{Android.App.Application.Context.PackageName}.updateFileProvider\"", upgradeService, StringComparison.Ordinal);
         Assert.Contains("HttpCompletionOption.ResponseHeadersRead", upgradeService, StringComparison.Ordinal);

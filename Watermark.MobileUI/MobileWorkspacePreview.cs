@@ -9,6 +9,7 @@ using Avalonia.Threading;
 using Watermark.Avalonia.Controls;
 using Watermark.Avalonia.Rendering;
 using Watermark.Razor.Workspace;
+using Watermark.MobileUI.Gallery;
 
 namespace Watermark.MobileUI;
 
@@ -24,6 +25,8 @@ public sealed class MobileWorkspacePreview : UserControl, IDisposable
     private readonly HashSet<string> failed = new(StringComparer.Ordinal);
     private readonly CancellationTokenSource lifetime = new();
     private readonly NativeColorPreview gpu;
+    private readonly MobilePhotoGestureCanvas? viewport;
+    internal Bitmap? DisplayedBitmap => image.Source as Bitmap;
     private string? sourceId, originalUrl, stableUrl, presentedSession;
     private long presentedGeneration;
     private long capabilityGeneration = -1;
@@ -40,7 +43,9 @@ public sealed class MobileWorkspacePreview : UserControl, IDisposable
     public string? DisplayedUrl { get; private set; }
     public event Action<string, bool>? Notice;
 
-    public MobileWorkspacePreview(WMNativeWorkspaceHost host)
+    public MobileWorkspacePreview(WMNativeWorkspaceHost host) : this(host, studio: false) { }
+
+    internal MobileWorkspacePreview(WMNativeWorkspaceHost host, bool studio)
     {
         this.host = host;
         var surface = new Grid { ClipToBounds = true, Background = new RadialGradientBrush
@@ -48,9 +53,21 @@ public sealed class MobileWorkspacePreview : UserControl, IDisposable
             Center = new RelativePoint(.5, .5, RelativeUnit.Relative), GradientOrigin = new RelativePoint(.5, .5, RelativeUnit.Relative),
             GradientStops = [new(Color.Parse("#40435369"), 0), new(Color.Parse("#0010151E"), .58)]
         } };
-        Background = MobileVisuals.Brush("#10151E"); surface.Children.Add(image);
+        Background = MobileVisuals.Brush(studio ? "#181A1F" : "#10151E");
+        var pixels = studio ? new Grid() : surface;
+        if (studio)
+        {
+            surface.Background = Brushes.Transparent;
+            viewport = new MobilePhotoGestureCanvas(studio: true);
+            pixels.IsHitTestVisible = false;
+            viewport.AddLayer(pixels);
+            viewport.HoldStarted += () => StartStudioCompare(delayed: true);
+            viewport.HoldEnded += CancelPress;
+            surface.Children.Add(viewport);
+        }
+        pixels.Children.Add(image);
         gpu = new NativeColorPreview(host.ColorEngine) { Margin = new Thickness(12, 15), IsVisible = false };
-        surface.Children.Add(gpu); gpu.CapabilityChanged += CapabilityChanged; gpu.FrameChanged += UpdateVisibility;
+        pixels.Children.Add(gpu); gpu.CapabilityChanged += CapabilityChanged; gpu.FrameChanged += UpdateVisibility;
         gpu.PerformanceMeasured += PerformanceMeasured;
         var placeholder = new StackPanel { Spacing = 10, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         placeholder.Children.Add(MobileVisuals.Icon("image", 32, MobileVisuals.Brush("#788496")));
@@ -63,8 +80,11 @@ public sealed class MobileWorkspacePreview : UserControl, IDisposable
             Margin = new Thickness(14), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false };
         surface.Children.Add(original); Content = surface;
         AutomationProperties.SetName(this, "当前照片预览");
-        PointerPressed += BeginPress; PointerMoved += MovePress; PointerReleased += EndPress;
-        PointerCaptureLost += (_, _) => CancelPress(); PointerExited += (_, _) => CancelPress();
+        if (!studio)
+        {
+            PointerPressed += BeginPress; PointerMoved += MovePress; PointerReleased += EndPress;
+            PointerCaptureLost += (_, _) => CancelPress(); PointerExited += (_, _) => CancelPress();
+        }
         Present(host.Controller.State);
     }
 
@@ -74,9 +94,9 @@ public sealed class MobileWorkspacePreview : UserControl, IDisposable
         paused = pause;
         var identity = $"{state.SessionId}:{state.SessionGeneration}:{state.CurrentMediaId}";
         if (identity != sourceId)
-        { CancelPress(); sourceId = identity; originalUrl = stableUrl = null; }
+        { CancelPress(); viewport?.Reset(); sourceId = identity; originalUrl = stableUrl = null; }
         presentedSession = state.SessionId; presentedGeneration = state.SessionGeneration;
-        if (pause || state.HasTransientEdits) CancelPress();
+        if (pause || viewport is null && state.HasTransientEdits) CancelPress();
         if (state.IsComparingOriginal) originalUrl = state.PreviewUrl;
         else stableUrl = state.PreviewUrl;
         var wanted = new HashSet<string>(StringComparer.Ordinal);
@@ -140,11 +160,21 @@ public sealed class MobileWorkspacePreview : UserControl, IDisposable
         press = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token); e.Pointer.Capture(this);
         _ = ShowOriginalAsync(press.Token);
     }
-    private async Task ShowOriginalAsync(CancellationToken token)
+    internal void StartStudioCompare(bool delayed)
+    {
+        var state = host.Controller.State;
+        if (disposed || paused || press is not null || state.Mode != WMWorkspaceMode.ColorGrade || state.CurrentMedia is null) return;
+        pressSession = state.SessionId;
+        pressGeneration = state.SessionGeneration;
+        pressMedia = state.CurrentMediaId;
+        press = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        _ = ShowOriginalAsync(press.Token, delayed);
+    }
+    private async Task ShowOriginalAsync(CancellationToken token, bool delayed = true)
     {
         try
         {
-            await Task.Delay(180, token);
+            if (delayed) await Task.Delay(180, token);
             token.ThrowIfCancellationRequested();
             if (disposed || paused || !SamePressSource()) return;
             pressRequested = true;
@@ -181,7 +211,7 @@ public sealed class MobileWorkspacePreview : UserControl, IDisposable
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e) { CancelPress(); base.OnDetachedFromVisualTree(e); }
     public void Dispose()
     {
-        if (disposed) return; CancelPress(); disposed = true; lifetime.Cancel(); lifetime.Dispose();
+        if (disposed) return; viewport?.Stop(); CancelPress(); disposed = true; lifetime.Cancel(); lifetime.Dispose();
         gpu.CapabilityChanged -= CapabilityChanged; gpu.FrameChanged -= UpdateVisibility; gpu.PerformanceMeasured -= PerformanceMeasured; gpu.Dispose();
         image.Source = null; foreach (var bitmap in bitmaps.Values) bitmap.Dispose(); bitmaps.Clear(); BitmapCache.Dispose(); failed.Clear(); Content = null;
     }

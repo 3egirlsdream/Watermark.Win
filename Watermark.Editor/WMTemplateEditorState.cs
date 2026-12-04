@@ -261,6 +261,19 @@ public sealed class WMTemplateEditorState
         PublishChange(WMTemplateChangePhase.Cancel, kind, nodeIds, label);
     }
 
+    public void ReplaceDocument(WMCanvas source, string label)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        EnsureNoActiveTransaction();
+        var replacement = Clone(source);
+        WMLayoutMigration.UpgradeInMemory(replacement);
+        Mutate(label, () =>
+        {
+            Draft = replacement;
+            SelectedControlId = null;
+        });
+    }
+
     public void Mutate(
         string label,
         Action mutation,

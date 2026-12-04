@@ -17,7 +17,7 @@ feat: 优化文件夹恢复
 
 ## 项目说明
 
-- `Watermark.Avalonia.slnx` 是桌面解决方案。`Watermark.Avalonia` 提供桌面宿主，Android 和 iOS 各有独立宿主和解决方案。
+- `Watermark.Avalonia.slnx` 是桌面解决方案。`Watermark.Avalonia` 提供桌面宿主，Android 和 iOS 共用 `Watermark.Avalonia.Mobile` 多目标宿主和移动解决方案。
 - `Watermark.NativeUI` 和 `Watermark.MobileUI` 分别提供原生共享控件与移动界面。
 - `Watermark.Editor`、`Watermark.Workspace` 和 `Watermark.Shared` 提供模板编辑、工作台、共享模型和影像能力。
 - `README.md` 汇总项目结构、构建与验收入口。

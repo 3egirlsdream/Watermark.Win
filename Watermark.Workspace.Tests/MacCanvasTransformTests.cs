@@ -503,9 +503,8 @@ public sealed class MacCanvasTransformTests
         {
             ID = "CANVAS",
             LayoutSchemaVersion = WMLayoutMigration.V2SchemaVersion,
-            CanvasType = CanvasType.Split,
-            CustomWidth = 400,
-            CustomHeight = 300,
+            CanvasSizing = new WMCanvasSizing { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = 400, ReferenceHeight = 300 },
+            PosterManifest = new WMPosterTemplateManifest { Kind = WMTemplateKind.Watermark },
             BackgroundColor = "#FFFFFFFF",
             ImageProperties = new WMImage { Show = false }
         };

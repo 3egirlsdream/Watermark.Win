@@ -42,7 +42,7 @@ public sealed class MobileCanvasControls : IDisposable
         Color(canvas, "背景颜色", c => c.BackgroundColor, (c, value) => c.BackgroundColor = value);
         Toggle(canvas, "启用主图", c => c.HasPrimaryImage, (c, value) => { WMPosterAssetSlots.SetPrimaryEnabled(c, value); WMPosterTemplateMigration.SynchronizeCompatibilityProperties(c); }, c => c.CanvasSizing.Mode != WMCanvasSizingMode.FollowPrimary);
         var primary = new StackPanel { Spacing = 10 };
-        var resource = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), ColumnSpacing = 6 }; var path = MobileVisuals.Text("", 10, MobileDockVisuals.Muted); path.TextTrimming = TextTrimming.CharacterEllipsis; resource.Children.Add(path);
+        var resource = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), ColumnSpacing = 6 }; var path = MobileVisuals.Text("", 10, MobileVisuals.Muted); path.TextTrimming = TextTrimming.CharacterEllipsis; resource.Children.Add(path);
         var choose = Action("选择默认主图", "选择", () => ChoosePrimaryRequested?.Invoke()); var clear = Action("清除默认主图", "清除", () => Mutate("清除默认图片", c => { c.Path = ""; if (WMPosterAssetSlots.FindPrimary(c) is { } slot) slot.DefaultAssetId = null; }));
         Grid.SetColumn(choose, 1); resource.Children.Add(choose); Grid.SetColumn(clear, 2); resource.Children.Add(clear); primary.Children.Add(resource);
         presenters.Add((c, _, _) => { primary.IsVisible = c.HasPrimaryImage; path.Text = string.IsNullOrWhiteSpace(c.Path) ? "默认主图 · 未选择" : System.IO.Path.GetFileName(c.Path); clear.IsEnabled = canEdit() && !string.IsNullOrWhiteSpace(c.Path); });
@@ -81,8 +81,8 @@ public sealed class MobileCanvasControls : IDisposable
     { var size = Dimensions(canvas); WMPosterCropEditor.SetAspect(WMPosterAssetSlots.EnsurePrimary(canvas).Crop, size.Width, size.Height, value); }
     private void SetPrimaryRotation(WMCanvas canvas, double value)
     { var size = Dimensions(canvas); WMPosterCropEditor.SetRotation(WMPosterAssetSlots.EnsurePrimary(canvas).Crop, size.Width, size.Height, value); }
-    private static StackPanel Section(string title) { var result = new StackPanel { Spacing = 10 }; result.Children.Add(MobileVisuals.Text(title, 12, MobileDockVisuals.Ink, FontWeight.Bold)); return result; }
-    private static TextBlock Hint(string text) => new() { Text = text, FontSize = 10, Foreground = MobileDockVisuals.Muted, TextWrapping = TextWrapping.Wrap };
+    private static StackPanel Section(string title) { var result = new StackPanel { Spacing = 10 }; result.Children.Add(MobileVisuals.Text(title, 12, MobileVisuals.Ink, FontWeight.Bold)); return result; }
+    private static TextBlock Hint(string text) => new() { Text = text, FontSize = 10, Foreground = MobileVisuals.Muted, TextWrapping = TextWrapping.Wrap };
     public void Mutate(string label, Action<WMCanvas> change)
     {
         if (disposed || syncing || !canEdit() || getEditor() is not { } editor) return;
@@ -117,7 +117,7 @@ public sealed class MobileCanvasControls : IDisposable
     }
     private void Options<T>(StackPanel parent, string label, Func<WMCanvas, T> read, Action<WMCanvas, T> write, (T Value, string Label, string Icon)[] options)
     {
-        var panel = new StackPanel { Spacing = 5 }; panel.Children.Add(MobileVisuals.Text(label, 10, MobileDockVisuals.Muted)); var grid = new UniformGrid { Columns = options.Length, Margin = new Thickness(3) }; panel.Children.Add(new Border { Child = grid, CornerRadius = new CornerRadius(13), Background = MobileVisuals.Brush("#EFEFF0") });
+        var panel = new StackPanel { Spacing = 5 }; panel.Children.Add(MobileVisuals.Text(label, 10, MobileVisuals.Muted)); var grid = new UniformGrid { Columns = options.Length, Margin = new Thickness(3) }; panel.Children.Add(new Border { Child = grid, CornerRadius = new CornerRadius(13), Background = MobileVisuals.Brush("#EFEFF0") });
         foreach (var option in options)
         {
             var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, HorizontalAlignment = HorizontalAlignment.Center }; content.Children.Add(MobileVisuals.Icon(option.Icon, 16)); content.Children.Add(MobileVisuals.Text(option.Label, 11));
@@ -138,7 +138,7 @@ public sealed class MobileCanvasControls : IDisposable
     }
     private void Ratio(StackPanel parent, string label, Func<WMCanvas, string> read, Action<WMCanvas, string> write, Func<WMCanvas, bool>? visible = null)
     {
-        var panel = new StackPanel { Spacing = 4 }; panel.Children.Add(MobileVisuals.Text(label, 10, MobileDockVisuals.Muted)); var input = new TextBox { MinHeight = 40, VerticalContentAlignment = VerticalAlignment.Center, HorizontalContentAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center }; AutomationProperties.SetName(input, label); panel.Children.Add(input); var validation = Hint(""); inputErrors.Add(validation); validation.Foreground = MobileVisuals.Brush("#BA3346"); validation.IsVisible = false; panel.Children.Add(validation); inputs.Add(input); parent.Children.Add(panel);
+        var panel = new StackPanel { Spacing = 4 }; panel.Children.Add(MobileVisuals.Text(label, 10, MobileVisuals.Muted)); var input = new TextBox { MinHeight = 40, VerticalContentAlignment = VerticalAlignment.Center, HorizontalContentAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center }; AutomationProperties.SetName(input, label); panel.Children.Add(input); var validation = Hint(""); inputErrors.Add(validation); validation.Foreground = MobileVisuals.Brush("#BA3346"); validation.IsVisible = false; panel.Children.Add(validation); inputs.Add(input); parent.Children.Add(panel);
         void Commit()
         {
             if (syncing || disposed || !canEdit() || getEditor() is not { } editor) return;

@@ -84,6 +84,8 @@ public sealed partial class WMWorkspaceController
     private bool? gpuColorPreviewAvailable;
     private WMInteractivePreviewBackend gpuPreviewBackend = WMInteractivePreviewBackend.WebGl2;
 
+    private readonly bool externalTemplatePreview;
+
     public WMWorkspaceController(
         IWMWorkspaceSessionStore sessionStore,
         IWMWorkspaceRenderCoordinator renderCoordinator,
@@ -106,7 +108,8 @@ public sealed partial class WMWorkspaceController
         IWMColorPipelineCompiler? colorPipelineCompiler = null,
         IWMColorEngine? colorEngine = null,
         IWMPosterApplicationProcessor? posterApplicationProcessor = null,
-        bool watermarkOnly = false)
+        bool watermarkOnly = false,
+        bool externalTemplatePreview = false)
     {
         this.sessionStore = sessionStore;
         this.renderCoordinator = renderCoordinator;
@@ -127,6 +130,7 @@ public sealed partial class WMWorkspaceController
         this.traceStore = traceStore;
         this.performanceCounters = performanceCounters;
         this.watermarkOnly = watermarkOnly;
+        this.externalTemplatePreview = externalTemplatePreview;
         this.renderPlanCompiler = renderPlanCompiler ?? new WMRenderPlanCompiler(watermarkOnly);
         this.colorPipelineCompiler = colorPipelineCompiler;
         this.colorEngine = colorEngine;
@@ -3166,13 +3170,13 @@ public sealed partial class WMWorkspaceController
 
     public Task StartExportAsync(
         IReadOnlyList<string>? mediaIds = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, bool preferHighPrecisionColor = false)
     {
         var stateSnapshot = State;
         var targets = mediaIds is { Count: > 0 }
             ? mediaIds
             : stateSnapshot.Media.Where(item => item.IsSelected).Select(item => item.Id).ToArray();
-        return StartExportJobAsync(stateSnapshot, targets, cancellationToken);
+        return StartExportJobAsync(stateSnapshot, targets, cancellationToken, preferHighPrecisionColor: preferHighPrecisionColor);
     }
 
     public Task RetryFailedExportAsync(CancellationToken cancellationToken = default)
@@ -3182,18 +3186,18 @@ public sealed partial class WMWorkspaceController
         return RetryExportItemsAsync(targets, cancellationToken);
     }
 
-    public Task RetryExportItemsAsync(IReadOnlyList<string> ids, CancellationToken cancellationToken)
+    public Task RetryExportItemsAsync(IReadOnlyList<string> ids, CancellationToken cancellationToken, bool preferHighPrecisionColor = false)
     {
         var snapshot = State;
         var targets = snapshot.GetRetryableExportMediaIds().Intersect(ids, StringComparer.Ordinal).ToArray();
-        return targets.Length == 0 ? Task.CompletedTask : StartExportJobAsync(snapshot, targets, cancellationToken, snapshot.ExportTool.Results);
+        return targets.Length == 0 ? Task.CompletedTask : StartExportJobAsync(snapshot, targets, cancellationToken, snapshot.ExportTool.Results, preferHighPrecisionColor: preferHighPrecisionColor);
     }
 
-    public Task ExportGalleryStarTrailMasterAsync(string targetId, bool retryFailed, CancellationToken token)
+    public Task ExportGalleryStarTrailMasterAsync(string targetId, bool retryFailed, CancellationToken token, bool allowOtherStackModes = false)
     {
         var snapshot = State;
         if (retryFailed && !snapshot.GetRetryableExportMediaIds().Contains(targetId)) return Task.CompletedTask;
-        return StartExportJobAsync(snapshot, [targetId], token, retryFailed ? snapshot.ExportTool.Results : null, requireStackMaster: true);
+        return StartExportJobAsync(snapshot, [targetId], token, retryFailed ? snapshot.ExportTool.Results : null, requireStackMaster: true, allowOtherStackModes: allowOtherStackModes);
     }
 
     private Task StartExportJobAsync(
@@ -3201,7 +3205,7 @@ public sealed partial class WMWorkspaceController
         IReadOnlyList<string> targets,
         CancellationToken cancellationToken,
         IReadOnlyList<WMExportItemResult>? previousResults = null,
-        bool requireStackMaster = false)
+        bool requireStackMaster = false, bool allowOtherStackModes = false, bool preferHighPrecisionColor = false)
     {
         if (stateSnapshot.ExportTool.IsBusy)
             return Task.FromException(new InvalidOperationException("正在导出图片，请稍候。"));
@@ -3232,9 +3236,10 @@ public sealed partial class WMWorkspaceController
                 ? WMExportDestinationKind.SystemPicker
                 : draft.Destination)
         {
-            DestinationDirectory = draft.DestinationDirectory
+            DestinationDirectory = draft.DestinationDirectory,
+            PreferHighPrecisionColor = preferHighPrecisionColor
         };
-        var task = RunExportJobAsync(request, stateSnapshot.SessionGeneration, previousResults, requireStackMaster, cancellationToken);
+        var task = RunExportJobAsync(request, stateSnapshot.SessionGeneration, previousResults, requireStackMaster, allowOtherStackModes, cancellationToken);
         TrackOwned(task);
         return task;
     }
@@ -3244,6 +3249,7 @@ public sealed partial class WMWorkspaceController
         long expectedGeneration,
         IReadOnlyList<WMExportItemResult>? previousResults,
         bool requireStackMaster,
+        bool allowOtherStackModes,
         CancellationToken cancellationToken)
     {
         using var jobCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -3283,7 +3289,7 @@ public sealed partial class WMWorkspaceController
                     context.Token.ThrowIfCancellationRequested();
                     if (state.ExportTool.IsBusy)
                         throw new InvalidOperationException("正在导出图片，请稍候。");
-                    if (requireStackMaster && GetGalleryStarTrailMasterId() != request.MediaIds.Single())
+                    if (requireStackMaster && GetGalleryStarTrailMasterId(allowOtherStackModes) != request.MediaIds.Single())
                         throw new InvalidOperationException("当前星轨合成结果已失效，请重新导出。");
                     if (state.HasTransientEdits && !(requireStackMaster && state.TransientEditMode == WMWorkspaceMode.MultiFrame))
                         throw new InvalidOperationException("请先应用或取消当前调整再导出");
@@ -3712,7 +3718,8 @@ public sealed partial class WMWorkspaceController
                         request.Format,
                         request.Quality,
                         request.MaximumLongEdge,
-                        operation.Token).ConfigureAwait(false);
+                        operation.Token,
+                        request.PreferHighPrecisionColor).ConfigureAwait(false);
                     var destinationHandle = await exportSink.SaveAsync(
                         path,
                         fileName,
@@ -4044,6 +4051,8 @@ public sealed partial class WMWorkspaceController
         long intent,
         CancellationToken cancellationToken)
     {
+        // The studio owns presentation through its layered design host.
+        if (externalTemplatePreview && previewSession.Mode == WMWorkspaceMode.Template) return Task.CompletedTask;
         var task = QueuePreviewCoreAsync(previewSession, currentEpoch, intent, cancellationToken);
         TrackOwned(task);
         return task;
@@ -4645,7 +4654,8 @@ public sealed partial class WMWorkspaceController
             draft?.RepairHotPixels ?? defaults.RepairHotPixels,
             draft?.AutoCrop ?? defaults.AutoCrop)
         {
-            Advanced = advanced
+            Advanced = advanced,
+            SkipDarkFrames = draft?.SkipDarkFrames == true
         };
     }
 
@@ -4687,7 +4697,7 @@ public sealed partial class WMWorkspaceController
         var mediaIds = media.Select(m => m.Id);
         var ordered = useOriginalFrames ? mediaIds : draft.Roles.Keys.Intersect(mediaIds, StringComparer.Ordinal);
         return (ordered.Where(id => draft.Roles.GetValueOrDefault(id) == WMFrameRole.Light).ToArray(),
-            ordered.Where(id => draft.Roles.GetValueOrDefault(id) == WMFrameRole.Dark).ToArray());
+            draft.SkipDarkFrames ? [] : ordered.Where(id => draft.Roles.GetValueOrDefault(id) == WMFrameRole.Dark).ToArray());
     }
 
     private static (WMImageArtifact[] Inputs, WMMultiFrameStackSettings Settings) ResolveStackInputs(
@@ -4733,21 +4743,22 @@ public sealed partial class WMWorkspaceController
             ? new([artifact], operation) : null;
     }
 
-    public string? GetGalleryStarTrailMasterId()
+    public string? GetGalleryStarTrailMasterId(bool allowOtherStackModes = false)
     {
-        var (media, active) = GetGalleryStarTrailExportMedia();
+        var (media, active) = GetGalleryStarTrailExportMedia(allowOtherStackModes);
         return active ? media?.Id : null;
     }
 
     // The export queue can show a cached master before it is restored to the first light frame.
-    public (WMWorkspaceMedia? Media, bool IsMasterActive) GetGalleryStarTrailExportMedia()
+    public (WMWorkspaceMedia? Media, bool IsMasterActive) GetGalleryStarTrailExportMedia(bool allowOtherStackModes = false)
     {
         lock (gate)
         {
             if (session is null) return default;
             var draft = state.MultiFrameTool.Draft;
             var (lights, darks) = GetStackFrameIds(draft, session.Media, useOriginalFrames: true);
-            if (lights.Length < 2 || draft.Mode != WMStackMode.StarTrail) return default;
+            var minimumLights = draft.Mode == WMStackMode.StarTrail ? 2 : 3;
+            if (lights.Length < minimumLights || !allowOtherStackModes && draft.Mode != WMStackMode.StarTrail) return default;
             var (inputs, settings) = ResolveStackInputs(session, lights, darks, draft.Advanced?.ReferenceMediaId, BuildMultiFrameSettings(draft), true);
             var selection = new WMWorkspaceMultiFrameSelection(lights[0], lights, darks, settings) { UseOriginalFrames = true };
             var frame = session.Media.First(media => media.Id == lights[0]);

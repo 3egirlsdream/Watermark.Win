@@ -33,6 +33,14 @@ public sealed class MobileNumericField : Grid, Watermark.Avalonia.Controls.INati
     private readonly Button[] choices = new Button[5];
     private IDisposable? backRegistration;
     private Gesture? gesture;
+    private readonly Slider? slider;
+    private readonly double resetValue;
+    private readonly bool inlineTrackLabel;
+    private IPointer? sliderPointer;
+    private bool projectingSlider, snappedToZero;
+    private ulong lastSliderTap;
+    private Point sliderStart, lastTapPosition;
+    private bool sliderMoved;
     private bool ready, disposed, applyingInput, interacting, keyboardToggle;
     public Control View => this;
     public void SetValue(double value) => Value = value;
@@ -50,10 +58,15 @@ public sealed class MobileNumericField : Grid, Watermark.Avalonia.Controls.INati
     public event Action<double>? ValueChanged;
     public event Action? InteractionStarted;
     public event Action? InteractionEnded;
+    internal event Action? InteractionCancelled;
 
     public MobileNumericField() : this(null) { }
     public MobileNumericField(IWMHapticFeedback? haptic, IWMSystemBackDispatcher? systemBack = null)
+        : this(haptic, systemBack, null) { }
+
+    internal MobileNumericField(IWMHapticFeedback? haptic, IWMSystemBackDispatcher? systemBack, double? trackReset, bool inlineTrackLabel = false)
     {
+        this.inlineTrackLabel = inlineTrackLabel;
         this.haptic = haptic; this.systemBack = systemBack;
         ColumnDefinitions = new ColumnDefinitions("*,Auto"); ColumnSpacing = 10; MinHeight = 46;
         Children.Add(caption);
@@ -95,6 +108,30 @@ public sealed class MobileNumericField : Grid, Watermark.Avalonia.Controls.INati
         wheel.AddHandler(KeyDownEvent, HandleKeyDown, RoutingStrategies.Tunnel);
         wheel.AddHandler(KeyUpEvent, HandleKeyUp, RoutingStrategies.Tunnel);
         AddHandler(LostFocusEvent, (_, _) => { if (!IsKeyboardFocusWithin && !picker.IsOpen) EndInteraction(); }, RoutingStrategies.Bubble, true);
+        if (trackReset is { } reset)
+        {
+            resetValue = reset;
+            slider = new Slider { Height = 48, MinWidth = 44, VerticalAlignment = VerticalAlignment.Center,
+                TickPlacement = TickPlacement.BottomRight };
+            Children.Add(slider);
+            if (inlineTrackLabel)
+            {
+                ColumnDefinitions = new("52,*,Auto");
+                SetColumn(slider, 1);
+                SetColumn(Trigger, 2);
+            }
+            else
+            {
+                RowDefinitions = new("Auto,48");
+                SetColumnSpan(caption, 2);
+                SetRow(Trigger, 1);
+                SetRow(slider, 1);
+            }
+            Trigger.Height = Trigger.MinHeight = 44;
+            foreach (var choice in choices) choice.Height = choice.MinHeight = choice.MinWidth = 44;
+            number.FontFamily = Watermark.Avalonia.Controls.StudioTheme.MonoFont;
+            WireSlider(slider);
+        }
         ready = true; Refresh();
     }
 
@@ -133,6 +170,22 @@ public sealed class MobileNumericField : Grid, Watermark.Avalonia.Controls.INati
     {
         if (!ready || disposed) return;
         caption.Text = Label; caption.IsVisible = ShowLabel; ColumnSpacing = ShowLabel ? 10 : 0;
+        if (slider is not null)
+        {
+            if (!inlineTrackLabel) RowDefinitions[0].Height = ShowLabel ? GridLength.Auto : new GridLength(0);
+            projectingSlider = true;
+            try
+            {
+                slider.Minimum = Min;
+                slider.Maximum = Max;
+                slider.SmallChange = EffectiveStep;
+                slider.LargeChange = EffectiveStep * 10;
+                slider.TickFrequency = Math.Max(EffectiveStep, (Max - Min) / 8);
+                slider.Value = Value;
+            }
+            finally { projectingSlider = false; }
+            AutomationProperties.SetName(slider, Label);
+        }
         number.Text = Format(Value); suffix.Text = Unit; suffix.IsVisible = !string.IsNullOrEmpty(Unit);
         Trigger.Width = wheel.Width = Unit.Length > 2 ? 104 : 80;
         AutomationProperties.SetName(Trigger, $"{Label}，当前 {Format(Value)}{Unit}");
@@ -165,7 +218,7 @@ public sealed class MobileNumericField : Grid, Watermark.Avalonia.Controls.INati
         if (restoreFocus && !disposed && IsEffectivelyEnabled && TopLevel.GetTopLevel(this) is not null) Trigger.Focus();
     }
     private void TogglePicker() { if (picker.IsOpen) ClosePicker(true); else OpenPicker(); }
-    private void ApplyUserValue(double value)
+    private void ApplyUserValue(double value, bool feedback = true)
     {
         if (disposed || !IsEffectivelyEnabled || !double.IsFinite(value)) return;
         var next = Normalize(value); if (next.Equals(Value)) return;
@@ -175,7 +228,7 @@ public sealed class MobileNumericField : Grid, Watermark.Avalonia.Controls.INati
         try { SetCurrentValue(ValueProperty, next); }
         finally { applyingInput = false; }
         ValueChanged?.Invoke(next);
-        haptic?.Perform();
+        if (feedback) haptic?.Perform();
     }
     private void EndInteraction() { if (!interacting) return; interacting = false; InteractionEnded?.Invoke(); }
     private void Choose(double value)
@@ -191,7 +244,7 @@ public sealed class MobileNumericField : Grid, Watermark.Avalonia.Controls.INati
             if (disposed || !IsEffectivelyEnabled || !e.GetCurrentPoint(surface).Properties.IsLeftButtonPressed) return;
             if (gesture is not null) { e.PreventGestureRecognition(); e.Handled = true; return; }
             var point = e.GetPosition(surface);
-            var option = isWheel ? (int)Math.Floor((point.Y - 6) / 31) : -1;
+            var option = isWheel ? (int)Math.Floor((point.Y - 6) / choices[0].Height) : -1;
             var tapValue = option >= 0 && option < choices.Length ? choices[option].Tag as double? : null;
             gesture = new Gesture(e.Pointer, surface, point.Y, Value, tapValue);
             e.Pointer.Capture(surface); surface.Focus(); e.PreventGestureRecognition(); e.Handled = true;
@@ -222,6 +275,79 @@ public sealed class MobileNumericField : Grid, Watermark.Avalonia.Controls.INati
             e.Handled = true;
         }, RoutingStrategies.Tunnel);
     }
+    private void WireSlider(Slider track)
+    {
+        track.ValueChanged += (_, _) =>
+        {
+            if (!projectingSlider && sliderPointer is null) ApplyUserValue(track.Value, feedback: false);
+        };
+        track.AddHandler(PointerPressedEvent, (_, e) =>
+        {
+            if (sliderPointer is not null || !IsEffectivelyEnabled || !e.GetCurrentPoint(track).Properties.IsLeftButtonPressed) return;
+            sliderPointer = e.Pointer;
+            sliderStart = e.GetPosition(track);
+            sliderMoved = false;
+            snappedToZero = false;
+            e.Pointer.Capture(track);
+            track.Focus();
+            e.PreventGestureRecognition();
+            e.Handled = true;
+        }, RoutingStrategies.Tunnel);
+        track.AddHandler(PointerMovedEvent, (_, e) =>
+        {
+            if (sliderPointer != e.Pointer) return;
+            var point = e.GetPosition(track);
+            if (((Vector)(point - sliderStart)).Length > 4) sliderMoved = true;
+            if (sliderMoved) ChangeSlider(point.X);
+            e.Handled = true;
+        }, RoutingStrategies.Tunnel);
+        track.AddHandler(PointerReleasedEvent, (_, e) =>
+        {
+            if (sliderPointer != e.Pointer) return;
+            var point = e.GetPosition(track);
+            if (!sliderMoved && lastSliderTap != 0 && e.Timestamp - lastSliderTap <= 320 && ((Vector)(point - lastTapPosition)).Length <= 24)
+            {
+                ApplyUserValue(resetValue);
+                lastSliderTap = 0;
+            }
+            else
+            {
+                ChangeSlider(point.X);
+                lastSliderTap = sliderMoved ? 0 : e.Timestamp;
+                lastTapPosition = point;
+            }
+            FinishSlider();
+            e.Handled = true;
+        }, RoutingStrategies.Tunnel);
+        track.PointerCaptureLost += (_, e) => { if (sliderPointer == e.Pointer) FinishSlider(); };
+    }
+
+    private void ChangeSlider(double x)
+    {
+        var width = slider!.Bounds.Width;
+        var value = Min + (Max - Min) * Math.Clamp((x - 9) / Math.Max(1, width - 18), 0, 1);
+        var zero = Min < 0 && Max > 0 && Math.Abs(value) <= (Max - Min) * .025;
+        ApplyUserValue(zero ? 0 : value, feedback: zero && !snappedToZero);
+        snappedToZero = zero;
+    }
+
+    private void FinishSlider()
+    {
+        var owner = sliderPointer;
+        sliderPointer = null;
+        if (owner is null) return;
+        if (owner.Captured == slider) owner.Capture(null);
+        EndInteraction();
+    }
+
+    internal void FinishInput()
+    {
+        ClosePicker();
+        FinishSlider();
+        EndGesture();
+        EndInteraction();
+    }
+
     private void EndGesture()
     {
         if (gesture is not { } current) return;
@@ -237,6 +363,13 @@ public sealed class MobileNumericField : Grid, Watermark.Avalonia.Controls.INati
             Key.Home => Min, Key.End => Max, _ => double.NaN };
         if (!double.IsNaN(next)) { ApplyUserValue(next); e.Handled = true; }
         else if (e.Key == Key.Escape && picker.IsOpen) { ClosePicker(true); e.Handled = true; }
+        else if (e.Key == Key.Escape && slider is not null && interacting)
+        {
+            interacting = false;
+            InteractionCancelled?.Invoke();
+            FinishInput();
+            e.Handled = true;
+        }
         else if (e.Key is Key.Enter or Key.Space)
         {
             if (!keyboardToggle)
@@ -251,13 +384,20 @@ public sealed class MobileNumericField : Grid, Watermark.Avalonia.Controls.INati
     private void HandleKeyUp(object? sender, KeyEventArgs e)
     {
         if (e.Key is Key.Up or Key.Down or Key.PageUp or Key.PageDown or Key.Home or Key.End) { EndInteraction(); e.Handled = true; }
+        else if (e.Key == Key.Escape && slider is not null && interacting)
+        {
+            interacting = false;
+            InteractionCancelled?.Invoke();
+            FinishInput();
+            e.Handled = true;
+        }
         else if (e.Key is Key.Enter or Key.Space) { keyboardToggle = false; e.Handled = true; }
     }
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
-    { ClosePicker(); EndGesture(); EndInteraction(); keyboardToggle = false; base.OnDetachedFromVisualTree(e); }
+    { FinishInput(); keyboardToggle = false; base.OnDetachedFromVisualTree(e); }
     public void Dispose()
     {
-        if (disposed) return; disposed = true; ClosePicker(); EndGesture(); EndInteraction();
+        if (disposed) return; disposed = true; FinishInput();
         backRegistration?.Dispose(); backRegistration = null; picker.Child = null;
     }
     private sealed class Gesture(IPointer pointer, Control surface, double startY, double startValue, double? tapValue)

@@ -135,12 +135,6 @@ public sealed class WMTemplateStoreTests : IDisposable
         Assert.Equal(before, (await renderer.GenerationDesignPreviewAsync(reopened, null)).ImageBytes);
         await store.SaveForEditorAsync(reopened, root);
         Assert.Equal(saved, await File.ReadAllTextAsync(config));
-
-        static WMStyle Absolute(double left, double top, double width, double height) => new()
-        {
-            Position = WMPosition.Absolute, Left = WMStyleLength.Percent(left), Top = WMStyleLength.Percent(top),
-            Width = WMStyleLength.Percent(width), Height = WMStyleLength.Percent(height)
-        };
     }
 
     [Fact]
@@ -151,9 +145,11 @@ public sealed class WMTemplateStoreTests : IDisposable
         var paths = Enumerable.Range(0, 4).Select(index => Path.Combine(external, $"font-{index}.ttf")).ToArray();
         for (var index = 0; index < paths.Length; index++)
             await File.WriteAllBytesAsync(paths[index], [(byte)index, 1, 2, 3]);
-        var canvas = SplitCanvas();
+        var canvas = FixedWatermarkCanvas();
         var text = new WMText
         {
+            PNode = new(0, "0"),
+            Style = Absolute(10, 10, 80, 20),
             FontFamily = paths[0],
             Exifs = [new WMExifConfigInfo
             {
@@ -414,7 +410,9 @@ public sealed class WMTemplateStoreTests : IDisposable
 
         await Assert.ThrowsAnyAsync<IOException>(() => new WMTemplateStore().SaveAsync(canvas, root));
 
+        Assert.True(Directory.Exists(Path.Combine(directory, "config.json")));
         Assert.False(File.Exists(temporary));
+        Assert.Empty(Directory.EnumerateDirectories(root, $".{canvas.ID}.*.tmp"));
     }
 
     [Fact]
@@ -440,42 +438,45 @@ public sealed class WMTemplateStoreTests : IDisposable
         await File.WriteAllBytesAsync(containerImage, [4, 5, 6]);
         await File.WriteAllBytesAsync(logoImage, [7, 8, 9]);
 
-        var canvas = SplitCanvas();
+        var canvas = FixedWatermarkCanvas();
         canvas.Path = defaultImage;
-        var container = new WMContainer { ID = "CONTAINER", Path = containerImage };
-        container.Controls.Add(new WMLogo { ID = "LOGO", Path = logoImage });
+        var container = new WMContainer { ID = "CONTAINER", PNode = new(0, "0"), Style = Absolute(0, 0, 50, 50), Path = containerImage };
+        var logo = new WMLogo { ID = "LOGO", PNode = new(0, container.ID), Path = logoImage };
+        container.Controls.Add(logo);
         canvas.Children.Add(container);
         var templateDirectory = Path.Combine(root, canvas.ID);
 
         Assert.False(Directory.Exists(templateDirectory));
         await new WMTemplateStore().SaveAsync(canvas, root);
 
-        Assert.True(File.Exists(Path.Combine(templateDirectory, "default.jpg")));
+        Assert.Equal(await File.ReadAllBytesAsync(defaultImage), await File.ReadAllBytesAsync(Path.Combine(templateDirectory, "default.jpg")));
         var persisted = Global.ReadConfigFromPath(Path.Combine(templateDirectory, "config.json"));
-        var persistedContainer = Assert.IsType<WMContainer>(Assert.Single(persisted.Children));
-        var persistedLogo = Assert.IsType<WMLogo>(Assert.Single(persistedContainer.Controls));
+        var persistedContainer = Assert.IsType<WMContainer>(WMControlTree.Find(persisted, container.ID));
+        var persistedLogo = Assert.IsType<WMLogo>(WMControlTree.Find(persisted, logo.ID));
+        Assert.Same(persistedContainer, WMControlTree.FindParent(persisted, logo.ID));
         Assert.False(Path.IsPathRooted(persistedContainer.Path));
         Assert.False(Path.IsPathRooted(persistedLogo.Path));
-        Assert.True(File.Exists(Path.Combine(templateDirectory, persistedContainer.Path)));
-        Assert.True(File.Exists(Path.Combine(templateDirectory, persistedLogo.Path)));
+        Assert.Equal(await File.ReadAllBytesAsync(containerImage), await File.ReadAllBytesAsync(Path.Combine(templateDirectory, persistedContainer.Path)));
+        Assert.Equal(await File.ReadAllBytesAsync(logoImage), await File.ReadAllBytesAsync(Path.Combine(templateDirectory, persistedLogo.Path)));
         Assert.DoesNotContain(sourceDirectory, await File.ReadAllTextAsync(Path.Combine(templateDirectory, "config.json")));
         Assert.Equal(defaultImage, canvas.Path);
         Assert.Equal(containerImage, container.Path);
-        Assert.Equal(logoImage, Assert.IsType<WMLogo>(Assert.Single(container.Controls)).Path);
+        Assert.Equal(logoImage, logo.Path);
     }
 
     [Fact]
     public async Task ReplacingThePrimaryImage_PreservesALayerUsingThePreviousDefaultAndPackagesTheNewDefault()
     {
-        var canvas = SplitCanvas();
+        var canvas = FixedWatermarkCanvas();
         var directory = Path.Combine(root, canvas.ID);
         Directory.CreateDirectory(directory);
         var previous = Path.Combine(directory, "default.jpg");
         var replacement = Path.Combine(directory, "other.jpg");
         await File.WriteAllBytesAsync(previous, [1, 2, 3]);
         await File.WriteAllBytesAsync(replacement, [4, 5, 6]);
-        var container = new WMContainer { Path = previous };
-        container.Controls.Add(new WMLogo { Path = "default.jpg" });
+        var container = new WMContainer { PNode = new(0, "0"), Style = Absolute(0, 0, 50, 50), Path = previous };
+        var logo = new WMLogo { PNode = new(0, container.ID), Path = "default.jpg" };
+        container.Controls.Add(logo);
         canvas.Children.Add(container);
         canvas.Path = replacement;
 
@@ -483,8 +484,9 @@ public sealed class WMTemplateStoreTests : IDisposable
         await store.SaveAsync(canvas, root);
         var path = Path.Combine(directory, "config.json");
         var reopened = await Watermark.Editor.WMTemplateDocument.LoadAsync(path);
-        var savedContainer = Assert.IsType<WMContainer>(Assert.Single(reopened.Children));
-        var savedLogo = Assert.IsType<WMLogo>(Assert.Single(savedContainer.Controls));
+        var savedContainer = Assert.IsType<WMContainer>(WMControlTree.Find(reopened, container.ID));
+        var savedLogo = Assert.IsType<WMLogo>(WMControlTree.Find(reopened, logo.ID));
+        Assert.Same(savedContainer, WMControlTree.FindParent(reopened, logo.ID));
         Assert.Equal([4, 5, 6], await File.ReadAllBytesAsync(reopened.Path));
         Assert.Equal([1, 2, 3], await File.ReadAllBytesAsync(savedContainer.Path));
         Assert.Equal(savedContainer.Path, savedLogo.Path);
@@ -563,6 +565,20 @@ public sealed class WMTemplateStoreTests : IDisposable
         CanvasType = CanvasType.Split,
         CustomWidth = 1000,
         CustomHeight = 800
+    };
+
+    private static WMCanvas FixedWatermarkCanvas() => new()
+    {
+        Name = "test",
+        LayoutSchemaVersion = WMLayoutMigration.V2SchemaVersion,
+        CanvasSizing = new WMCanvasSizing { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = 1000, ReferenceHeight = 800 },
+        PosterManifest = new WMPosterTemplateManifest { Kind = WMTemplateKind.Watermark }
+    };
+
+    private static WMStyle Absolute(double left, double top, double width, double height) => new()
+    {
+        Position = WMPosition.Absolute, Left = WMStyleLength.Percent(left), Top = WMStyleLength.Percent(top),
+        Width = WMStyleLength.Percent(width), Height = WMStyleLength.Percent(height)
     };
 
     private void AssertTransformValid(string field, Action<WMTransform> configure)

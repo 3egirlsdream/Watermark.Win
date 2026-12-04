@@ -434,7 +434,7 @@ public sealed class MobileDesignerTests : IDisposable
             Children = [new WMLogo { ID = "LOGO", Path = original, Percent = 20, Style = new() { Position = WMPosition.Absolute, Left = WMStyleLength.Percent(20), Top = WMStyleLength.Percent(20), Width = WMStyleLength.Percent(40), Height = WMStyleLength.Percent(35) } }] };
         configure?.Invoke(document);
         var library = new WMNativeTemplateLibraryHost(Path.Combine(root, "library")); var assets = new Assets(new("blue", WMPosterAssetSource.Device, "image/png", "蓝色图片", replacement, "asset://blue", 1) { PixelWidth = 120, PixelHeight = 80 });
-        var shell = new MobileShell(_ => new Border()); var haptic = new Haptic();
+        var shell = new MobilePageNavigator(new Border()); var haptic = new Haptic();
         var page = new MobileTemplateDesignerPage(document, library, assets, _ => File.OpenRead(replacement), shell, haptic,
             fontForNewText: fontForNewText ?? (_ => Task.FromResult("Arial")), resourcePicker: resourcePicker, applyInstance: applyInstance);
         shell.Push(page, handlesBottomSafeArea: true); var window = new Window { Width = width, Height = height, Content = shell }; window.Show(); shell.ApplySafeArea(new Thickness(0, 24, 0, 20)); window.UpdateLayout(); await page.WaitForRenderAsync(); window.UpdateLayout();
@@ -449,7 +449,7 @@ public sealed class MobileDesignerTests : IDisposable
     private sealed class Haptic : IWMHapticFeedback { public int Calls; public void Perform() => Calls++; }
     private sealed class Assets(WMPosterAssetReference item) : IWMPosterAssetLibrary
     { public WMPosterAssetReference Item => item; public int Remembered; public Task<IReadOnlyList<WMPosterAssetReference>> ListAsync(WMPosterAssetSource source, string templateId, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<WMPosterAssetReference>>([item]); public Task<IReadOnlyList<WMPosterAssetReference>> ImportFromDeviceAsync(CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<WMPosterAssetReference>>([item]); public Task RememberUseAsync(WMPosterAssetReference asset, CancellationToken cancellationToken = default) { Remembered++; return Task.CompletedTask; } }
-    private sealed record Fixture(Window Window, MobileShell Shell, MobileTemplateDesignerPage Page, WMNativeTemplateLibraryHost Library, Assets Assets, Haptic Haptic, string OriginalLogo) : IAsyncDisposable
+    private sealed record Fixture(Window Window, MobilePageNavigator Shell, MobileTemplateDesignerPage Page, WMNativeTemplateLibraryHost Library, Assets Assets, Haptic Haptic, string OriginalLogo) : IAsyncDisposable
     { public async ValueTask DisposeAsync() { Window.Close(); Shell.Dispose(); await Page.PendingDisposal; await Library.DisposeAsync(); } }
     public void Dispose() { if (Directory.Exists(root)) Directory.Delete(root, true); }
 }

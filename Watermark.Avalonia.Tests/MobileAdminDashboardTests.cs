@@ -23,8 +23,8 @@ public sealed partial class MobileProfileAccountTests
     private static async Task<MobileAdminDashboardPage> OpenAdmin(Fixture f)
     {
         f.Admin.Authorized = true; f.Accounts.Set(SignedIn());
-        await Until(() => Button(f.Profile, "运营看板").IsVisible);
-        f.Profile.OpenDestination(MobileProfileDestination.Admin);
+
+        f.Hub.NavigateSettings(MobileProfileDestination.Admin);
         var page = Assert.IsType<MobileAdminDashboardPage>(f.Shell.CurrentPage);
         await page.PendingLoad; Dispatcher.UIThread.RunJobs(); f.Window.UpdateLayout(); return page;
     }
@@ -43,7 +43,7 @@ public sealed partial class MobileProfileAccountTests
         f.Shell.ApplySafeArea(new(0, 24, 0, 20)); f.Window.UpdateLayout();
         var title = page.GetVisualDescendants().OfType<TextBlock>().Single(x => x.Text == "运营看板");
         var headerY = title.TranslatePoint(default, f.Window)!.Value.Y;
-        Assert.True(headerY >= 24); Assert.Empty(f.Routes); Assert.Single(f.Admin.Calls); Assert.Empty(f.Window.OwnedWindows);
+        Assert.True(headerY >= 24);  Assert.Single(f.Admin.Calls); Assert.Empty(f.Window.OwnedWindows);
         var dates = page.GetVisualDescendants().OfType<CalendarDatePicker>().ToArray(); Assert.Equal(2, dates.Length);
         foreach (var date in dates)
         {
@@ -83,7 +83,7 @@ public sealed partial class MobileProfileAccountTests
         var scroll = page.GetVisualDescendants().OfType<ScrollViewer>().Single(x => AutomationProperties.GetAutomationId(x) == "admin-mobile-body");
         scroll.Offset = new(0, 250); f.Window.UpdateLayout(); Assert.True(scroll.Offset.Y > 0);
         Assert.Equal(headerY, title.TranslatePoint(default, f.Window)!.Value.Y);
-        Assert.True(await f.Shell.BackAsync()); await page.PendingDisposal; Assert.Same(f.Profile, f.Shell.CurrentPage);
+        Assert.True(await f.Shell.BackAsync()); await page.PendingDisposal; Assert.Same(f.Menu, f.Shell.CurrentPage);
     }
 
     [AvaloniaFact]
@@ -95,7 +95,7 @@ public sealed partial class MobileProfileAccountTests
         date.IsDropDownOpen = true; f.Window.UpdateLayout();
         page.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
         Assert.False(date.IsDropDownOpen); Assert.Same(page, f.Shell.CurrentPage); Assert.True(page.IsFocused); Assert.Empty(f.Window.OwnedWindows);
-        Assert.True(await f.Shell.BackAsync()); await page.PendingDisposal; Assert.Same(f.Profile, f.Shell.CurrentPage);
+        Assert.True(await f.Shell.BackAsync()); await page.PendingDisposal; Assert.Same(f.Menu, f.Shell.CurrentPage);
     }
 
     [AvaloniaFact]
@@ -126,10 +126,10 @@ public sealed partial class MobileProfileAccountTests
     public async Task MobileAdmin_BackCancelsAndDisposalDrainsAnUncooperativeServerWithoutLatePublishing()
     {
         await using var f = await Fixture.CreateAsync(); var response = new TaskCompletionSource<DashboardOverview?>(TaskCreationOptions.RunContinuationsAsynchronously); f.Admin.Load = _ => response.Task;
-        f.Admin.Authorized = true; f.Profile.OpenDestination(MobileProfileDestination.Admin); var page = Assert.IsType<MobileAdminDashboardPage>(f.Shell.CurrentPage);
+        f.Admin.Authorized = true; f.Hub.NavigateSettings(MobileProfileDestination.Admin); var page = Assert.IsType<MobileAdminDashboardPage>(f.Shell.CurrentPage);
         Assert.Single(f.Admin.Calls); Assert.True(page.Session.IsLoading); Assert.True(await f.Shell.BackAsync()); Assert.True(f.Admin.Calls[0].Token.IsCancellationRequested);
         Assert.False(page.PendingDisposal.IsCompleted); response.SetResult(NativeAdminDashboardTests.Data()); await page.PendingDisposal; await page.PendingLoad;
-        Assert.Null(page.Session.Data); Assert.Same(f.Profile, f.Shell.CurrentPage); f.Accounts.Notify(); Dispatcher.UIThread.RunJobs(); Assert.Single(f.Admin.Calls);
+        Assert.Null(page.Session.Data); Assert.Same(f.Menu, f.Shell.CurrentPage); f.Accounts.Notify(); Dispatcher.UIThread.RunJobs(); Assert.Single(f.Admin.Calls);
     }
 
     [AvaloniaFact]
@@ -141,8 +141,8 @@ public sealed partial class MobileProfileAccountTests
         Dispatcher.UIThread.RunJobs(); f.Window.UpdateLayout(); Assert.Contains("此区域仅对管理员开放", Texts(page)); Assert.DoesNotContain("1,234", Texts(page));
         pending.SetResult(NativeAdminDashboardTests.Data(9999)); await refreshing; Assert.Null(page.Session.Data);
         await page.Session.LoadAsync(); Assert.Equal(2, f.Admin.Calls.Count);
-        Click(page, "返回工作台"); await Until(() => ReferenceEquals(f.Shell.CurrentPage, f.Profile)); await page.PendingDisposal;
-        f.Profile.OpenDestination(MobileProfileDestination.Admin); Assert.Same(f.Profile, f.Shell.CurrentPage); Assert.Empty(f.Routes);
+        Click(page, "返回工作台"); await Until(() => ReferenceEquals(f.Shell.CurrentPage, f.Menu)); await page.PendingDisposal;
+        f.Hub.NavigateSettings(MobileProfileDestination.Admin); Assert.Same(f.Menu, f.Shell.CurrentPage);
     }
 
     [AvaloniaFact]

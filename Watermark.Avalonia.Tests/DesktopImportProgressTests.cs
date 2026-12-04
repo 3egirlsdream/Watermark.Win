@@ -267,6 +267,7 @@ public sealed class DesktopImportProgressTests
         var window = new PhotoWorkspaceWindow(workingRoot: directory.FullName) { Width = 1280, Height = 800 };
         Button ById(string id) => window.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetAutomationId(b) == id);
         static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Exception? testFailure = null;
         try
         {
             window.Show();
@@ -282,9 +283,12 @@ public sealed class DesktopImportProgressTests
             void OpenStarTrail()
             {
                 window.UpdateLayout();
-                var photo = strip.GetVisualDescendants().OfType<Button>().First(button =>
-                    AutomationProperties.GetAutomationId(button) == "desktop-media-open");
-                DesktopMenuTestAccess.GalleryPhotoCommand(photo, "合成星轨…").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                var photo = Assert.Single(strip.GetVisualDescendants().OfType<Button>(), button =>
+                    AutomationProperties.GetAutomationId(button) == "desktop-media-open"
+                    && AutomationProperties.GetName(button) == Path.GetFileName(paths[0]));
+                var command = DesktopMenuTestAccess.GalleryPhotoCommand(photo, "合成星轨…");
+                Assert.True(command.IsEnabled);
+                command.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             }
             OpenStarTrail();
             var tool = Field<DesktopGalleryImageTool>(window, "imageTool");
@@ -315,15 +319,33 @@ public sealed class DesktopImportProgressTests
             Assert.DoesNotContain(panel.GetVisualAncestors(), ancestor => ancestor is ScrollViewer);
             await UntilAsync(() => tool.Host.Controller.State.Message == "多帧预览已更新", timeoutSeconds: 60);
 
+            var controller = tool.Host.Controller;
+            var exportDirectory = Path.Combine(directory.FullName, "export");
+            Assert.True(controller.TrySetExportDirectory(exportDirectory, controller.State.SessionGeneration));
+            Assert.Null(controller.GetGalleryStarTrailMasterId());
             Click(window.GetVisualDescendants().OfType<Button>().Single(b => b.IsEffectivelyVisible && AutomationProperties.GetName(b) == "导出"));
             await UntilAsync(() => window.OwnedWindows.OfType<DesktopExportDialog>().Any(d => d.IsVisible));
             var dialog = window.OwnedWindows.OfType<DesktopExportDialog>().Single();
             dialog.UpdateLayout();
-            Click(dialog.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetAutomationId(b) == "export-apply-pending"));
-            Assert.True(dialog.GetVisualDescendants().OfType<Control>().Single(c => AutomationProperties.GetAutomationId(c) == "export-progress-panel").IsVisible);
-            await UntilAsync(() => !dialog.View.IsBusy && tool.Host.Controller.GetGalleryStarTrailMasterId() is not null, timeoutSeconds: 60);
+            var primary = Assert.Single(dialog.GetVisualDescendants().OfType<Button>(), button =>
+                AutomationProperties.GetAutomationId(button) == "export-primary-button");
+            Assert.Equal("导出 1 张星轨成片", AutomationProperties.GetName(primary));
+            Assert.True(primary.IsEffectivelyEnabled);
+            var exportProgress = Assert.Single(dialog.GetVisualDescendants().OfType<Border>(), control =>
+                AutomationProperties.GetAutomationId(control) == "export-progress-panel");
+            Assert.False(exportProgress.IsVisible);
+            Click(primary);
+            await UntilAsync(() => exportProgress.IsEffectivelyVisible && controller.GetGalleryStarTrailMasterId() is null);
+            await UntilAsync(() => !dialog.View.IsBusy, timeoutSeconds: 60);
+            Assert.False(exportProgress.IsVisible);
+            Assert.NotNull(controller.GetGalleryStarTrailMasterId());
+            var result = Assert.Single(controller.State.ExportTool.Results);
+            Assert.Equal(WMExportItemStatus.Succeeded, result.Status);
+            var outputPath = Assert.IsType<string>(result.DestinationHandle);
+            Assert.Equal(exportDirectory, Path.GetDirectoryName(outputPath));
+            Assert.True(File.Exists(outputPath));
             dialog.Close();
-            await UntilAsync(() => !dialog.IsVisible);
+            await UntilAsync(() => Field<DesktopExportDialog?>(window, "exportDialog") is null);
             Click(ById("desktop-return-to-gallery"));
             await UntilAsync(() => Field<DesktopGalleryImageTool?>(window, "imageTool") is null);
             Assert.False(overlay.IsVisible);
@@ -333,11 +355,33 @@ public sealed class DesktopImportProgressTests
             await UntilAsync(() => Field<DesktopGalleryImageTool?>(window, "imageTool") is null);
             Assert.False(overlay.IsVisible);
         }
+        catch (Exception error)
+        {
+            testFailure = error;
+            throw;
+        }
         finally
         {
-            window.Close();
-            await UntilAsync(() => !window.IsVisible);
-            directory.Delete(recursive: true);
+            try
+            {
+                if (Field<DesktopExportDialog?>(window, "exportDialog") is { } dialog)
+                {
+                    if (dialog.View.IsBusy)
+                    {
+                        dialog.View.RequestClose();
+                        await UntilAsync(() => !dialog.View.IsBusy);
+                    }
+                    dialog.Close();
+                    await UntilAsync(() => Field<DesktopExportDialog?>(window, "exportDialog") is null);
+                }
+                window.Close();
+                await UntilAsync(() => !window.IsVisible);
+                directory.Delete(recursive: true);
+            }
+            catch (Exception cleanupFailure) when (testFailure is not null)
+            {
+                throw new AggregateException(testFailure, cleanupFailure);
+            }
         }
     }
 

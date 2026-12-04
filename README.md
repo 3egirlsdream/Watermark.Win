@@ -42,7 +42,7 @@
 | 项目 | 用途 |
 | --- | --- |
 | Watermark.Avalonia | Windows 和 macOS 桌面宿主 |
-| Watermark.Avalonia.Android、Watermark.Avalonia.iOS | Android 和 iOS 移动端宿主。当前阶段暂停发布验收 |
+| Watermark.Avalonia.Mobile | Android 与 iOS 多目标宿主，共用图库、独立工坊和导出面板 |
 | Watermark.NativeUI、Watermark.MobileUI | 原生共享控件与移动界面 |
 | Watermark.Editor、Watermark.Workspace | 模板编辑、工作台与影像处理 |
 | Watermark.Shared | 私有 Git 子模块，提供共享模型与影像管线 |

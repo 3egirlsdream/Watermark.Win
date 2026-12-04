@@ -5,7 +5,6 @@ using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.VisualTree;
-using SkiaSharp;
 using Watermark.MobileUI;
 using Watermark.Razor.Workspace;
 using Watermark.Shared.Models;
@@ -30,7 +29,7 @@ public sealed partial class MobileTemplatesPageTests
             Assert.True(f.Shell.Dialogs.TryHandleBack());Assert.Null(pointer.Captured);Assert.Equal(1,f.Shell.Dialogs.Count);Assert.False(applying.IsCompleted);Assert.True(form.Move(0,1));PumpSurface(f.Window);Assert.Contains(ControlId(form,"photo-row-0").GetVisualDescendants().OfType<TextBlock>(),text=>text.Text=="two.png");
             surface.ScrollToEnd();PumpSurface(f.Window);Assert.True(surface.Offset.Y>0);var cancel=Button(form,"取消照片顺序");var bottom=cancel.TranslatePoint(new(0,cancel.Bounds.Height),f.Window)!.Value.Y;Assert.InRange(bottom,0,height-32+.02);
             Assert.Equal(0,one.Opens+two.Opens);Assert.Equal(before.Calls.OrderBy(p=>p.Key),f.Host.Metrics.Snapshot().Calls.OrderBy(p=>p.Key));var point=cancel.TranslatePoint(new(cancel.Bounds.Width/2,cancel.Bounds.Height/2),f.Window)!.Value;f.Window.MouseDown(point,MouseButton.Left);f.Window.MouseUp(point,MouseButton.Left);await applying;
-            Assert.Equal(0,f.Shell.Dialogs.Count);Assert.Empty(f.Opened);Assert.Empty(await f.Host.Sessions.ListRecentAsync());Assert.Equal(new[]{1,1},new[]{one.Disposals,two.Disposals});Assert.Equal(0,one.Opens+two.Opens);Assert.Null(surface.Content);
+            Assert.Equal(0,f.Shell.Dialogs.Count);Assert.Empty(f.Selections);Assert.Empty(await f.Host.Sessions.ListRecentAsync());Assert.Equal(new[]{1,1},new[]{one.Disposals,two.Disposals});Assert.Equal(0,one.Opens+two.Opens);Assert.Null(surface.Content);
         }
         finally{if(!applying.IsCompleted){form.RequestCancel();await applying;}}
     }
@@ -60,23 +59,23 @@ public sealed partial class MobileTemplatesPageTests
             var form = await WaitForAssignmentFormAsync(f);
             f.Picker.Pick = () => response.Task;
             var replacing=form.ReplaceAsync(0);Assert.Same(replacing,form.ReplaceAsync(0));Assert.Equal(2,f.Picker.Calls);Assert.True(f.Shell.Dialogs.TryHandleBack());Assert.Equal(1,f.Shell.Dialogs.Count);f.Page.Dispose();Assert.False(f.Page.PendingDisposal.IsCompleted);
-            var late=new Source("late");var extra=new Source("extra");response.SetResult([late,extra]);await replacing;await applying;await f.Page.PendingDisposal;Assert.Equal(new[]{1,1,1,1},new[]{one.Disposals,two.Disposals,late.Disposals,extra.Disposals});Assert.Equal(0,one.Opens+two.Opens+late.Opens+extra.Opens);Assert.Empty(f.Opened);Assert.Empty(await f.Host.Sessions.ListRecentAsync());
+            var late=new Source("late");var extra=new Source("extra");response.SetResult([late,extra]);await replacing;await applying;await f.Page.PendingDisposal;Assert.Equal(new[]{1,1,1,1},new[]{one.Disposals,two.Disposals,late.Disposals,extra.Disposals});Assert.Equal(0,one.Opens+two.Opens+late.Opens+extra.Opens);Assert.Empty(f.Selections);Assert.Empty(await f.Host.Sessions.ListRecentAsync());
         }
         finally{response.TrySetResult([]);f.Page.Dispose();await applying;await f.Page.PendingDisposal;}
     }
 
     [AvaloniaFact]
-    public async Task PosterAssignment_ConfirmationUsesReorderedSourcesOnceAndTheCanonicalPosterRenderer()
+    public async Task PosterAssignment_ConfirmationPassesReorderedSourcesToTheLaunchCallback()
     {
-        await using var f=await Fixture.CreateAsync();var canvas=AssignmentCanvas(f.Root,false);await f.Library.Store.SaveAsync(canvas,f.Library.TemplatesRoot);var red=new Source("red.png",Solid(SKColors.Red));var blue=new Source("blue.png",Solid(SKColors.Blue));f.Picker.Pick=()=>Task.FromResult<IReadOnlyList<IWMPhotoImportSource>>([red,blue]);var applying=f.Page.UseLocalAsync(canvas.ID);
+        await using var f=await Fixture.CreateAsync();var canvas=AssignmentCanvas(f.Root,false);await f.Library.Store.SaveAsync(canvas,f.Library.TemplatesRoot);var first=new Source("first.png");var second=new Source("second.png");f.Picker.Pick=()=>Task.FromResult<IReadOnlyList<IWMPhotoImportSource>>([first,second]);var applying=f.Page.UseLocalAsync(canvas.ID);
         var form = await WaitForAssignmentFormAsync(f);
         try
         {
-            Assert.True(form.Move(0,1));PumpSurface(f.Window);Click(f.Shell.Dialogs,"生成海报");await applying;Assert.Single(f.Opened);Assert.Equal(new[]{1,1},new[]{red.Opens,blue.Opens});Assert.Equal(new[]{1,1},new[]{red.Disposals,blue.Disposals});
-            var media=Assert.Single(f.Host.Controller.State.Media);using var pixels=SKBitmap.Decode(media.Artifact.FilePath);Assert.NotNull(pixels);var left=pixels.GetPixel(pixels.Width/4,pixels.Height/2);var right=pixels.GetPixel(pixels.Width*3/4,pixels.Height/2);Assert.True(left.Blue>240&&left.Red<15,$"left={left}");Assert.True(right.Red>240&&right.Blue<15,$"right={right}");Assert.Equal(0,f.Shell.Dialogs.Count);
+            Assert.True(form.Move(0,1));PumpSurface(f.Window);Click(f.Shell.Dialogs,"生成海报");await applying;
+            Assert.Equal(new[]{"second.png","first.png"},Assert.Single(f.Selections));
+            Assert.Equal(0,first.Opens+second.Opens);Assert.Equal(new[]{1,1},new[]{first.Disposals,second.Disposals});Assert.Equal(0,f.Shell.Dialogs.Count);
         }
         finally{if(!applying.IsCompleted){form.RequestCancel();await applying;}}
-        static byte[] Solid(SKColor color){using var bitmap=new SKBitmap(80,60);bitmap.Erase(color);using var data=bitmap.Encode(SKEncodedImageFormat.Png,100);return data.ToArray();}
     }
     private static WMCanvas AssignmentCanvas(string root,bool emptySlot)
     {

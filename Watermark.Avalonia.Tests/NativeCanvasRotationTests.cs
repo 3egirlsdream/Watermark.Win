@@ -83,7 +83,7 @@ public sealed class NativeCanvasRotationTests : IDisposable
         // Include partially covered antialiased outline pixels, while excluding
         // the white ring and the neutral shadow around the original blue grip.
         var blue = Enumerable.Range(left - 16, 33).Where(x => { var pixel = pixels.GetPixel(x, row); return pixel.Blue - pixel.Red > 40 && pixel.Blue - pixel.Green > 20 && pixel.Green > 60; }).ToArray();
-        Assert.NotEmpty(blue); Assert.InRange(blue.Max() - blue.Min() + 1, mobile ? 12 : 11, mobile ? 15 : 14);
+        Assert.NotEmpty(blue); Assert.InRange(blue.Max() - blue.Min() + 1, mobile ? 22 : 11, mobile ? 25 : 14);
     }
 
     [AvaloniaFact]

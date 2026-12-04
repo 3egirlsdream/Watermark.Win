@@ -3,10 +3,13 @@
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <IsTrimmable>true</IsTrimmable>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Avalonia.Controls.ItemsRepeater" Version="11.1.5" />
+    <Compile Include="../Watermark.Avalonia/Galleries/CameraPreviewIndex.cs" Link="Gallery/CameraPreviewIndex.cs" />
     <ProjectReference Include="../Watermark.NativeUI/Watermark.NativeUI.csproj" />
-    <AvaloniaResource Include="Assets/Create/*.webp" />
     <AvaloniaResource Include="Assets/Legal/privacy-policy.html" />
     <AvaloniaResource Include="Assets/app-icon.png" />
   </ItemGroup>

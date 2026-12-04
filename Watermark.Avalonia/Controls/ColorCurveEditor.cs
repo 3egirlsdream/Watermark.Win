@@ -21,6 +21,9 @@ public sealed class ColorCurveEditor : Control, IDisposable
     public bool MobileStyle { get; init; }
     public bool DesktopInspectorStyle { get; init; }
     public event Action<IReadOnlyList<WMCurvePoint>>? PointsChanged;
+    internal event Action? MobileGestureStarted;
+    internal event Action<bool>? MobileGestureEnded;
+    internal void FinishMobileGesture() { if (MobileStyle) EndGesture(); }
     public IReadOnlyList<WMCurvePoint> Points => points.Select(p => new WMCurvePoint { X = p.X, Y = p.Y }).ToArray();
     public Rect PlotBounds => DesktopInspectorStyle ? new Rect((Bounds.Width-320*SvgScale)/2+18*SvgScale,(Bounds.Height-240*SvgScale)/2+18*SvgScale,284*SvgScale,204*SvgScale) : new(18, 18, Math.Max(1, Bounds.Width - 36), Math.Max(1, Bounds.Height - 36));
     private double SvgScale=>Math.Max(.001,Math.Min(Bounds.Width/320,Bounds.Height/240));
@@ -74,7 +77,7 @@ public sealed class ColorCurveEditor : Control, IDisposable
             FormattedText Text(string value) => new(value, System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface("Inter"), 9, labels);
             context.DrawText(Text("0"), new Point(18, Bounds.Height - 13)); context.DrawText(Text("255"), new Point(Bounds.Width - 35, Bounds.Height - 13));
         }
-        var brush = new SolidColorBrush(Color.Parse(MobileStyle ? "#F7F7F7" : channel switch { "R" => "#EF5350", "G" => "#45A86A", "B" => "#4285E8", _ => "#344054" }));
+        var brush = new SolidColorBrush(Color.Parse(MobileStyle && channel == "RGB" ? "#F7F7F7" : channel switch { "R" => "#EF5350", "G" => "#45A86A", "B" => "#4285E8", _ => "#344054" }));
         var path = new StreamGeometry();
         using (var geometry = path.Open())
         {
@@ -126,6 +129,7 @@ public sealed class ColorCurveEditor : Control, IDisposable
         }
         if (hit.Distance > hitRadius) return;
         selected = hit.index; gesture = Points.ToList(); pointer = e.Pointer; Focus(); e.Pointer.Capture(this); e.Handled = true; InvalidateVisual();
+        if (MobileStyle) MobileGestureStarted?.Invoke();
     }
 
     protected override void OnPointerMoved(PointerEventArgs e)
@@ -133,14 +137,25 @@ public sealed class ColorCurveEditor : Control, IDisposable
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     { base.OnPointerReleased(e); if (gesture is null || !ReferenceEquals(pointer, e.Pointer)) return; Move(e.GetPosition(this)); EndGesture(); e.Handled = true; }
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    { base.OnPointerCaptureLost(e); if (ReferenceEquals(pointer, e.Pointer)) { pointer = null; gesture = null; } }
+    { base.OnPointerCaptureLost(e); if (ReferenceEquals(pointer, e.Pointer))
+        {
+            if (MobileStyle) EndGesture();
+            else { pointer = null; gesture = null; }
+        } }
 
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
         if (disposed || !IsEffectivelyEnabled) return;
         if (e.Key == Key.Escape && gesture is not null)
-        { points = gesture; EndGesture(); Publish(); e.Handled = true; return; }
+        {
+            points = gesture;
+            var mobileTransaction = MobileStyle && MobileGestureEnded is not null;
+            EndGesture(cancelled: mobileTransaction);
+            if (mobileTransaction) InvalidateVisual(); else Publish();
+            e.Handled = true;
+            return;
+        }
         if (e.Key is not (Key.Left or Key.Right or Key.Up or Key.Down)) return;
         if (selected < 0 || selected >= points.Count) selected = points.Count / 2;
         var amount = e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? 10 : 1;
@@ -169,7 +184,14 @@ public sealed class ColorCurveEditor : Control, IDisposable
         PointsChanged?.Invoke(Points);
     }
 
-    private void EndGesture() { var owner = pointer; pointer = null; gesture = null; if (owner?.Captured == this) owner.Capture(null); }
+    private void EndGesture(bool cancelled = false)
+    {
+        var owner = pointer;
+        pointer = null;
+        gesture = null;
+        if (owner?.Captured == this) owner.Capture(null);
+        if (MobileStyle && owner is not null) MobileGestureEnded?.Invoke(cancelled);
+    }
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     { base.OnPropertyChanged(change); if (change.Property == IsEffectivelyEnabledProperty && !IsEffectivelyEnabled) EndGesture(); }
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e) { EndGesture(); base.OnDetachedFromVisualTree(e); }

@@ -24,8 +24,8 @@ public sealed partial class MobileTemplatesPage : UserControl,IMobileNavigationG
     private readonly WMNativeWorkspaceHost workspace;
     private readonly IWMPosterAssetLibrary assets;
     private readonly IWMPhotoPicker picker;
-    private readonly MobileShell shell;
-    private readonly Func<string,CancellationToken,Task> openWorkspace;
+    private readonly MobilePageNavigator shell;
+    private readonly Func<WMCanvas,IReadOnlyList<IWMPhotoImportSource>,CancellationToken,Task> useTemplate;
     private readonly Func<string,Stream?> openAssetPreview;
     private readonly IWMHapticFeedback? haptic;
     private readonly IWMSystemBackDispatcher? back;
@@ -73,11 +73,11 @@ public sealed partial class MobileTemplatesPage : UserControl,IMobileNavigationG
     private bool IsCurrent=>!disposed&&ReferenceEquals(shell.CurrentPage,this);
     private sealed record ImageSlot(Control Owner,Image Image,string Url,bool Local,string? TemplateId=null){public bool Requested;public long RequestVersion;}
     public MobileTemplatesPage(WMNativeTemplateLibraryHost library,IWMTemplateMarketplaceService market,WMNativeWorkspaceHost workspace,
-        IWMPosterAssetLibrary assets,IWMPhotoPicker picker,MobileShell shell,Func<string,CancellationToken,Task> openWorkspace,
+        IWMPosterAssetLibrary assets,IWMPhotoPicker picker,MobilePageNavigator shell,Func<WMCanvas,IReadOnlyList<IWMPhotoImportSource>,CancellationToken,Task> useTemplate,
         IWMHapticFeedback? haptic=null,IWMSystemBackDispatcher? back=null,Func<string,Stream?>? openAssetPreview=null,
         Func<string,CancellationToken,Task<Bitmap?>>? marketImageLoader=null,WMTemplateMarketFeedStore? feedStore=null)
     {
-        this.library=library;this.market=market;this.workspace=workspace;this.assets=assets;this.picker=picker;this.shell=shell;this.openWorkspace=openWorkspace;
+        this.library=library;this.market=market;this.workspace=workspace;this.assets=assets;this.picker=picker;this.shell=shell;this.useTemplate=useTemplate;
         this.haptic=haptic;this.back=back;this.openAssetPreview=openAssetPreview??workspace.Surfaces.OpenRead;feeds=feedStore??new();remoteImages=new(marketImageLoader);
         TopLevel.SetAutoSafeAreaPadding(this,false);var title=MobileVisuals.Text("模板",23.2,weight:FontWeight.ExtraBold);heading.Children.Add(title);
         var query=new Grid{ColumnDefinitions=new("27,*,32")};query.Children.Add(MobileVisuals.Icon("magnifying-glass",18,MobileVisuals.Muted));Grid.SetColumn(search,1);query.Children.Add(search);

@@ -147,8 +147,9 @@ public sealed partial class MobileTemplatesPage
             if(slots>1&&selection.Sources.Count>slots){ShowNotice($"该海报最多选择 {slots} 张照片。",true);return;}
             if(slots>1&&!await ConfirmPhotoOrderAsync(selection,slots))return;
             if(!IsCurrent)return;
-            var session=await new WMNativeTemplateWorkspaceLauncher(workspace).LaunchAsync(document,selection.Sources,"/mobile/templates",lifetime.Token,keepOpen:true);
-            if(IsCurrent)await openWorkspace(session,lifetime.Token);
+            // Use the renderer's default fill for older templates that omit the canvas color.
+            document.BackgroundColor ??= "#FFFFFFFF";
+            await useTemplate(document, selection.Sources, lifetime.Token);
         }
         catch(OperationCanceledException){}catch(Exception ex){ShowNotice(ex.Message,true);}
         finally{acting=false;UpdateBusy();}

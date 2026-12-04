@@ -52,7 +52,7 @@ public sealed partial class MobileProfileAccountTests
     [InlineData(true)]
     public async Task MobileNativeHost_ClosingDuringCreationDrainsAndReleasesTheLateApplicationWithoutAttachingIt(bool reentrant)
     {
-        await using var f = await ApplicationFixture.CreateAsync(show: false); var result = new TaskCompletionSource<MobileApplicationView>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var f = await ApplicationFixture.CreateAsync(show: false); var result = new TaskCompletionSource<MobileV2ApplicationView>(TaskCreationOptions.RunContinuationsAsynchronously);
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         MobileApplicationHost host = null!; host = new(_ => { if (reentrant) host.Dispose(); entered.SetResult(); return result.Task; });
         f.Window.Content = host; f.Window.Show(); await entered.Task; if (!reentrant) host.Dispose(); Assert.False(host.PendingDisposal.IsCompleted);
@@ -63,7 +63,7 @@ public sealed partial class MobileProfileAccountTests
     public async Task MobileNativeHost_StartupFailureStaysRetryableAndDoesNotCreateParallelApplicationScopes()
     {
         await using var f = await ApplicationFixture.CreateAsync(show: false); var attempts = 0;
-        await using var host = new MobileApplicationHost(_ => ++attempts == 1 ? Task.FromException<MobileApplicationView>(new IOException("temporary failure")) : Task.FromResult(f.View));
+        await using var host = new MobileApplicationHost(_ => ++attempts == 1 ? Task.FromException<MobileV2ApplicationView>(new IOException("temporary failure")) : Task.FromResult(f.View));
         f.Window.Content = host; f.Window.Show(); await host.PendingLoad; f.Window.UpdateLayout();
         Assert.Null(host.ApplicationView); Assert.Contains("启动失败：temporary failure", Texts(host)); Assert.True(Button(host, "重试启动").IsVisible);
         Click(host, "重试启动"); await host.PendingLoad; Assert.Same(f.View, host.ApplicationView); Assert.Equal(2, attempts);

@@ -1,5 +1,6 @@
 #nullable enable
 
+using Watermark.Editor;
 using Watermark.Shared.Models;
 
 namespace Watermark.Razor.Workspace;
@@ -39,27 +40,38 @@ public static class WMTemplateValidator
         "编号", "期号", "画幅", "胶卷", "参数", "光圈", "快门", "焦距", "感光", "ISO"
     ];
 
-    public static IReadOnlyList<WMTemplateValidationError> Validate(WMCanvas canvas, string templateDirectory)
+    public static IReadOnlyList<WMTemplateValidationError> Validate(WMCanvas canvas, string templateDirectory) =>
+        Validate(canvas, templateDirectory, normalizePoster: false);
+
+    internal static IReadOnlyList<WMTemplateValidationError> ValidateForSave(WMCanvas canvas, string templateDirectory) =>
+        Validate(canvas, templateDirectory, normalizePoster: true);
+
+    private static IReadOnlyList<WMTemplateValidationError> Validate(WMCanvas canvas, string templateDirectory, bool normalizePoster)
     {
         ArgumentNullException.ThrowIfNull(canvas);
         ArgumentException.ThrowIfNullOrWhiteSpace(templateDirectory);
         if (canvas.LayoutSchemaVersion is < 0 or > WMLayoutMigration.CurrentSchemaVersion)
             return [new(canvas.ID, "LayoutSchemaVersion", $"不支持的模板布局版本 {canvas.LayoutSchemaVersion}。")];
-        WMPosterTemplateMigration.UpgradeCodeConstructedLegacy(
-            canvas,
-            File.Exists(Path.Combine(templateDirectory, "default.jpg")));
 
         var errors = new List<WMTemplateValidationError>();
-        var ids = new HashSet<string>(StringComparer.Ordinal);
-        var visited = new HashSet<IWMControl>(ReferenceEqualityComparer.Instance);
-        var active = new HashSet<IWMControl>(ReferenceEqualityComparer.Instance);
+        var controls = ValidateHierarchy(canvas, errors);
+        if (errors.Count == 0)
+        {
+            WMPosterTemplateMigration.UpgradeCodeConstructedLegacy(
+                canvas,
+                File.Exists(Path.Combine(templateDirectory, WMTemplateDocument.DefaultPhotoFileName)));
+            if (normalizePoster) WMPosterTemplateMigration.Normalize(canvas);
+            // Collage migration can split a photo frame and its decorations into separate roots.
+            controls = ValidateHierarchy(canvas, errors);
+        }
+
         var v2 = canvas.LayoutSchemaVersion >= WMLayoutMigration.CurrentSchemaVersion;
         if (v2)
             ValidateSiblingMetadata(canvas.Children ?? [], "0", errors);
-        foreach (var root in canvas.Children ?? [])
-            ValidateControl(root, root is WMContainer ? 1 : 0, v2, true, templateDirectory, ids, visited, active, errors);
+        foreach (var (control, isRoot) in controls)
+            ValidateControl(control, v2, isRoot, templateDirectory, errors);
         ValidateCanvasSizing(canvas, templateDirectory, errors);
-        ValidatePosterAssetManifest(canvas, templateDirectory, errors);
+        ValidatePosterAssetManifest(canvas, templateDirectory, controls.Select(entry => entry.Control), errors);
 
         if (!string.IsNullOrWhiteSpace(canvas.Path))
             ValidateImagePath(canvas.ID, "Path", canvas.Path, templateDirectory, false, errors);
@@ -111,6 +123,7 @@ public static class WMTemplateValidator
     private static void ValidatePosterAssetManifest(
         WMCanvas canvas,
         string templateDirectory,
+        IEnumerable<IWMControl> controls,
         List<WMTemplateValidationError> errors)
     {
         var slots = canvas.PosterManifest?.AssetSlots ?? [];
@@ -209,7 +222,7 @@ public static class WMTemplateValidator
                 }
             }
         }
-        foreach (var control in Global.EnumerateControls(canvas))
+        foreach (var control in controls)
         {
             var slotId = control.PosterMetadata?.AssetSlotId;
             if (string.IsNullOrWhiteSpace(slotId)) continue;
@@ -249,7 +262,7 @@ public static class WMTemplateValidator
             var isPrimaryOwner = string.Equals(ownerId, canvas.ID, StringComparison.Ordinal);
             var resourcePath = isPrimaryOwner
                 ? canvas.Path
-                : Global.EnumerateControls(canvas)
+                : controls
                     .FirstOrDefault(control => string.Equals(control.ID, ownerId, StringComparison.Ordinal))
                     switch
                     {
@@ -280,47 +293,71 @@ public static class WMTemplateValidator
         }
     }
 
+    private static List<(IWMControl Control, bool IsRoot)> ValidateHierarchy(
+        WMCanvas canvas,
+        List<WMTemplateValidationError> errors)
+    {
+        var controls = new List<(IWMControl Control, bool IsRoot)>();
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        var visited = new HashSet<IWMControl>(ReferenceEqualityComparer.Instance);
+        var active = new HashSet<IWMControl>(ReferenceEqualityComparer.Instance);
+        var pending = new Stack<(IWMControl Control, int Depth, bool Exiting)>();
+        PushChildren(canvas.Children ?? [], 1);
+        while (pending.TryPop(out var entry))
+        {
+            var (control, depth, exiting) = entry;
+            if (exiting)
+            {
+                active.Remove(control);
+                continue;
+            }
+            if (active.Contains(control))
+            {
+                errors.Add(new(control.ID, "Hierarchy", "控件层级存在循环。"));
+                continue;
+            }
+            if (!visited.Add(control))
+            {
+                errors.Add(new(control.ID, "Hierarchy", "同一控件不能出现在多个位置。"));
+                continue;
+            }
+            if (string.IsNullOrWhiteSpace(control.ID) || !ids.Add(control.ID))
+                errors.Add(new(control.ID, "ID", "控件标识必须唯一。"));
+
+            controls.Add((control, depth == 1));
+            if (control is not WMContainer container) continue;
+            if (depth > WMControlTree.MaxContainerDepth)
+                errors.Add(new(control.ID, "Hierarchy", $"容器层级不能超过 {WMControlTree.MaxContainerDepth} 层。"));
+            active.Add(control);
+            pending.Push((control, depth, true));
+            PushChildren(container.Controls ?? [], depth + 1);
+        }
+        return controls;
+
+        void PushChildren(IReadOnlyList<IWMControl> children, int depth)
+        {
+            for (var index = children.Count - 1; index >= 0; index--)
+                pending.Push((children[index], depth, false));
+        }
+    }
+
     private static void ValidateControl(
         IWMControl control,
-        int depth,
         bool v2,
         bool isRoot,
         string templateDirectory,
-        HashSet<string> ids,
-        HashSet<IWMControl> visited,
-        HashSet<IWMControl> active,
         List<WMTemplateValidationError> errors)
     {
-        if (!active.Add(control))
-        {
-            errors.Add(new(control.ID, "Hierarchy", "控件层级存在循环。"));
-            return;
-        }
-
-        if (!visited.Add(control))
-        {
-            errors.Add(new(control.ID, "Hierarchy", "同一控件不能出现在多个位置。"));
-            active.Remove(control);
-            return;
-        }
-
-        if (string.IsNullOrWhiteSpace(control.ID) || !ids.Add(control.ID))
-            errors.Add(new(control.ID, "ID", "控件标识必须唯一。"));
-
         ValidateTransform(control, errors);
         if (v2) ValidateStyle(control, isRoot, errors);
         switch (control)
         {
             case WMContainer container:
-                if (depth > WMControlTree.MaxContainerDepth)
-                    errors.Add(new(control.ID, "Hierarchy", $"容器层级不能超过 {WMControlTree.MaxContainerDepth} 层。"));
                 ValidateContainerEffects(container, v2, errors);
                 if (!string.IsNullOrWhiteSpace(container.Path))
                     ValidateImagePath(control.ID, "Path", container.Path, templateDirectory, false, errors);
                 if (v2)
                     ValidateSiblingMetadata(container.Controls ?? [], container.ID, errors);
-                foreach (var child in container.Controls ?? [])
-                    ValidateControl(child, depth + (child is WMContainer ? 1 : 0), v2, false, templateDirectory, ids, visited, active, errors);
                 break;
             case WMLogo logo when !string.IsNullOrWhiteSpace(logo.Path):
                 ValidateImagePath(control.ID, "Path", logo.Path, templateDirectory, true, errors);
@@ -334,8 +371,6 @@ public static class WMTemplateValidator
                 }
                 break;
         }
-
-        active.Remove(control);
     }
 
     private static void ValidateSiblingMetadata(

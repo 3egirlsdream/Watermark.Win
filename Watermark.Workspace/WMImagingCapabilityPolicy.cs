@@ -146,8 +146,16 @@ public sealed class WMHostImagingCapabilityProvider(IWMImagingCapabilities nativ
         try
         {
             // Native sessions may live on a different volume from the app.
-            // Legacy hosts keep their existing application-data fallback.
-            var root = Path.GetPathRoot(Path.GetFullPath(storageDirectory ?? Global.AppPath.BasePath));
+            var directory = Path.GetFullPath(storageDirectory ?? Global.AppPath.BasePath);
+            if (OperatingSystem.IsAndroid())
+            {
+                // Android app storage is on /data, a separate mount from the system root.
+                while (!Directory.Exists(directory) && Path.GetDirectoryName(directory) is { } parent)
+                    directory = parent;
+                return new DriveInfo(directory).AvailableFreeSpace;
+            }
+
+            var root = Path.GetPathRoot(directory);
             return string.IsNullOrWhiteSpace(root) ? 0 : new DriveInfo(root).AvailableFreeSpace;
         }
         catch { return 0; }

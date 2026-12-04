@@ -465,6 +465,8 @@ public sealed record WMMultiFrameDraft(
     bool AutoCrop)
 {
     public WMMultiFrameAdvancedDraft? Advanced { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool SkipDarkFrames { get; init; }
 }
 
 public sealed record WMExportRequest(
@@ -475,6 +477,8 @@ public sealed record WMExportRequest(
     WMExportDestinationKind Destination)
 {
     public string? DestinationDirectory { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool PreferHighPrecisionColor { get; init; }
 }
 
 public sealed record WMExportItemResult(
@@ -962,6 +966,7 @@ public interface IWMHapticFeedback
 public interface IWMSystemAppearance
 {
     void SetWorkspaceActive(bool active);
+    void SetGalleryAppearance(bool immersive, bool darkTheme) => SetWorkspaceActive(immersive);
 }
 
 public interface IWMTemplateMarketplaceService

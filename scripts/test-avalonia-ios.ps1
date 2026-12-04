@@ -24,15 +24,15 @@ try {
     foreach ($Rid in $RuntimeIdentifiers) {
         if ($Rid -notin @('ios-arm64', 'iossimulator-arm64', 'iossimulator-x64')) { throw "Unsupported iOS runtime: $Rid" }
         $Output = Join-Path $RunDirectory $Rid
-        $Arguments = @('build', 'Watermark.Avalonia.iOS/Watermark.Avalonia.iOS.csproj', '-c', $Configuration, '-r', $Rid, '-m:1', '-o', $Output, '-p:EnableCodeSigning=false', '-p:BuildIpa=false')
+        $Arguments = @('build', 'Watermark.Avalonia.Mobile/Watermark.Avalonia.Mobile.csproj', '-f', 'net10.0-ios', '-p:WatermarkMobilePlatform=ios', '-c', $Configuration, '-r', $Rid, '-m:1', '-o', $Output, '-p:EnableCodeSigning=false', '-p:BuildIpa=false')
         & dotnet @Arguments *> (Join-Path $RunDirectory "$Rid-build.log")
         if ($LASTEXITCODE -ne 0) { throw "iOS $Rid build failed. See $RunDirectory" }
-        if (-not (Test-Path (Join-Path $Output 'Watermark.Avalonia.iOS.dll'))) { throw "Managed iOS output is missing: $Rid" }
-        $Assets = Get-Content 'Watermark.Avalonia.iOS/obj/project.assets.json' -Raw | ConvertFrom-Json -AsHashtable
+        if (-not (Test-Path (Join-Path $Output 'Watermark.Avalonia.Mobile.dll'))) { throw "Managed iOS output is missing: $Rid" }
+        $Assets = Get-Content 'Watermark.Avalonia.Mobile/obj/project.assets.json' -Raw | ConvertFrom-Json -AsHashtable
         if (@($Assets.libraries.Keys | Where-Object { $_ -match '^Microsoft\.Maui\.' }).Count -gt 0) { throw 'Native iOS host unexpectedly depends on MAUI runtime assemblies.' }
         $Bundle = $null
         if (-not $ManagedOnly) {
-            $Bundle = Join-Path $Output 'Watermark.Avalonia.iOS.app'
+            $Bundle = Join-Path $Output 'Watermark.Avalonia.Mobile.app'
             $Info = Join-Path $Bundle 'Info.plist'
             if (-not (Test-Path $Info)) { throw "Native iOS bundle is missing: $Rid" }
             $Identity = & /usr/bin/plutil -extract CFBundleIdentifier raw -o - $Info

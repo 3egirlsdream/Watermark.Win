@@ -19,6 +19,7 @@ arrow-u-left-up
 arrow-up
 arrow-up-right
 arrows-clockwise
+arrows-down-up
 arrows-left-right
 arrows-out-cardinal
 arrows-out-line-horizontal
@@ -38,6 +39,7 @@ caret-line-right
 caret-right
 caret-up
 caret-up-down
+chart-bar
 chart-line
 chart-line-up
 chat-circle
@@ -90,11 +92,13 @@ floppy-disk-back
 flower-tulip
 folder
 folder-open
+folder-plus
 folders
 frame-corners
 funnel
 funnel-x
 gear
+gear-six
 gift
 github-logo
 globe
@@ -102,6 +106,7 @@ grid-four
 grid-nine
 hand-tap
 hard-drive
+hard-drives
 heart
 high-definition
 image
@@ -117,9 +122,11 @@ list
 lock
 lock-key-open
 lock-open
+lock-simple
 magic-wand
 magnifying-glass
 minus
+minus-circle
 minus-square
 money
 money-wavy
@@ -131,7 +138,9 @@ palette
 paperclip
 password
 pencil
+pencil-simple
 plus
+plus-circle
 plus-square
 prohibit
 pulse
@@ -149,7 +158,10 @@ shooting-star
 shopping-bag
 sign-in
 sign-out
+sliders
 sliders-horizontal
+sort-ascending
+sort-descending
 sparkle
 speedometer
 spinner-gap

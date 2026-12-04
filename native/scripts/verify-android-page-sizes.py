@@ -64,8 +64,12 @@ def expected_libraries():
     return expected
 
 
-def inspect_apk(path):
-    expected = expected_libraries()
+def inspect_apk(path, required_abis=None):
+    required_abis = set(MACHINES if required_abis is None else required_abis)
+    if not required_abis or not required_abis.issubset(MACHINES):
+        raise ValueError('Unsupported APK ABI selection')
+    expected = {name: digest for name, digest in expected_libraries().items()
+                if name.split('/')[1] in required_abis}
     libraries = []
     seen = set()
     with zipfile.ZipFile(path) as archive, open(path, 'rb') as file:
@@ -76,7 +80,7 @@ def inspect_apk(path):
                 raise ValueError(f'Duplicate APK native library: {entry.filename}')
             seen.add(entry.filename)
             abi = entry.filename.split('/')[1]
-            if abi not in MACHINES:
+            if abi not in required_abis:
                 raise ValueError(f'Unexpected APK ABI: {abi}')
             result = inspect_elf(archive.read(entry), entry.filename, abi)
             file.seek(entry.header_offset)
@@ -104,8 +108,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--apk', type=Path, required=True)
     parser.add_argument('--report', type=Path, required=True)
+    parser.add_argument('--abi', choices=MACHINES, action='append',
+                        help='Require this ABI. Repeat for multiple ABIs. Defaults to both supported ABIs.')
     args = parser.parse_args()
-    report = inspect_apk(args.apk)
+    report = inspect_apk(args.apk, args.abi)
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
     print(f"Verified {report['libraryCount']} APK libraries: 16KB ELF/RELRO, ZIP alignment and pinned bytes.")

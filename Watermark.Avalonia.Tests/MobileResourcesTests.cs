@@ -20,7 +20,7 @@ public sealed partial class MobileProfileAccountTests
     private static WMResourceItem Icon(string id="mark.png",string? preview=null)=>new(id,id,WMResourceKind.Logo,true,preview);
     private static WMResourceItem Font(string id="font.ttf",bool installed=false,string? preview=null)=>new(id,id,WMResourceKind.Font,installed,preview);
     private static async Task<MobileResourcesPage> OpenResources(Fixture f)
-    { f.Profile.OpenDestination(MobileProfileDestination.Resources);var page=Assert.IsType<MobileResourcesPage>(f.Shell.CurrentPage);await page.PendingLoad;f.Window.UpdateLayout();return page; }
+    { f.Hub.NavigateSettings(MobileProfileDestination.Resources);var page=Assert.IsType<MobileResourcesPage>(f.Shell.CurrentPage);await page.PendingLoad;f.Window.UpdateLayout();return page; }
     private sealed class ResourceLibrary:IWMResourceLibraryService
     {
         public List<WMResourceItem> Items=[];public List<WMResourceKind> Lists=[];public List<(WMResourceKind Kind,string Name,byte[] Bytes)> Imported=[];public List<string> Downloads=[];public List<(WMResourceKind Kind,string Id)> Deletes=[];public CancellationToken ListToken,ImportToken,DownloadToken,DeleteToken;
@@ -56,12 +56,12 @@ public sealed partial class MobileProfileAccountTests
     [AvaloniaFact]
     public async Task Resources_EmptyStatesAndNarrowImportOverviewMatchOriginalAndReturnToTheirCaller()
     {
-        await using var f=await Fixture.CreateAsync(320);var page=await OpenResources(f);Assert.Contains("还没有个人图标",Texts(page));Assert.Contains("导入常用标志，设计模板时可以直接使用。",Texts(page));await page.SelectKindAsync(WMResourceKind.Font);Assert.Contains("还没有可用字体",Texts(page));Assert.Contains("本地 0 款 · 支持 TTF、OTF",Texts(page));Assert.Empty(f.Routes);Assert.True(await f.Shell.BackAsync());await page.PendingDisposal;Assert.Same(f.Profile,f.Shell.CurrentPage);
+        await using var f=await Fixture.CreateAsync(320);var page=await OpenResources(f);Assert.Contains("还没有个人图标",Texts(page));Assert.Contains("导入常用标志，设计模板时可以直接使用。",Texts(page));await page.SelectKindAsync(WMResourceKind.Font);Assert.Contains("还没有可用字体",Texts(page));Assert.Contains("本地 0 款 · 支持 TTF、OTF",Texts(page));Assert.True(await f.Shell.BackAsync());await page.PendingDisposal;Assert.Same(f.Menu,f.Shell.CurrentPage);
     }
     [AvaloniaFact]
     public async Task Resources_ListSwitchingIsLatestWinsAndFailedLoadOffersRetry()
     {
-        await using var f=await Fixture.CreateAsync();var old=Pending<IReadOnlyList<WMResourceItem>>();f.Resources.Load=(kind,_)=>kind==WMResourceKind.Logo?old.Task:Task.FromResult<IReadOnlyList<WMResourceItem>>([Font()]);f.Profile.OpenDestination(MobileProfileDestination.Resources);var page=(MobileResourcesPage)f.Shell.CurrentPage;var stale=page.PendingLoad;var token=f.Resources.ListToken;Assert.Contains("正在加载资源…",Texts(page));await page.SelectKindAsync(WMResourceKind.Font);Assert.True(token.IsCancellationRequested);old.SetResult([Icon("stale.png")]);await stale;Assert.Contains("云端字体",Texts(page));Assert.DoesNotContain("stale",Texts(page));f.Resources.Load=(_,_)=>Task.FromException<IReadOnlyList<WMResourceItem>>(new IOException("资源离线"));await page.SelectKindAsync(WMResourceKind.Logo);Assert.True(Button(page,"重新加载资源").IsVisible);f.Resources.Load=(_,_)=>Task.FromResult<IReadOnlyList<WMResourceItem>>([Icon()]);Click(page,"重新加载资源");await page.PendingLoad;Assert.Contains("mark",Texts(page));
+        await using var f=await Fixture.CreateAsync();var old=Pending<IReadOnlyList<WMResourceItem>>();f.Resources.Load=(kind,_)=>kind==WMResourceKind.Logo?old.Task:Task.FromResult<IReadOnlyList<WMResourceItem>>([Font()]);f.Hub.NavigateSettings(MobileProfileDestination.Resources);var page=(MobileResourcesPage)f.Shell.CurrentPage;var stale=page.PendingLoad;var token=f.Resources.ListToken;Assert.Contains("正在加载资源…",Texts(page));await page.SelectKindAsync(WMResourceKind.Font);Assert.True(token.IsCancellationRequested);old.SetResult([Icon("stale.png")]);await stale;Assert.Contains("云端字体",Texts(page));Assert.DoesNotContain("stale",Texts(page));f.Resources.Load=(_,_)=>Task.FromException<IReadOnlyList<WMResourceItem>>(new IOException("资源离线"));await page.SelectKindAsync(WMResourceKind.Logo);Assert.True(Button(page,"重新加载资源").IsVisible);f.Resources.Load=(_,_)=>Task.FromResult<IReadOnlyList<WMResourceItem>>([Icon()]);Click(page,"重新加载资源");await page.PendingLoad;Assert.Contains("mark",Texts(page));
     }
     [AvaloniaTheory]
     [InlineData(WMResourceKind.Logo)]
@@ -80,7 +80,7 @@ public sealed partial class MobileProfileAccountTests
     [AvaloniaFact]
     public async Task Resources_PickerCancelIsSilentAndBusyPickerBlocksDuplicateCommandsAndNavigation()
     {
-        await using var f=await Fixture.CreateAsync();var selection=Pending<NativeResourceImportFile?>();var calls=0;var page=new MobileResourcesPage(f.Resources,f.Shell,(_,_)=>{calls++;return selection.Task;});Assert.True(f.Shell.Push(page));await page.PendingLoad;var notices=0;page.Notice+=(_,_)=>notices++;var importing=page.ImportAsync();await page.ImportAsync();await page.SelectKindAsync(WMResourceKind.Font);Assert.Equal(1,calls);Assert.Equal(WMResourceKind.Logo,page.Kind);Assert.False(await f.Shell.BackAsync());Assert.False(await f.Shell.NavigateAsync(MobileSection.Templates));selection.SetResult(null);await importing;Assert.Equal(0,notices);Assert.Empty(f.Resources.Imported);Assert.True(await f.Shell.BackAsync());await page.PendingDisposal;
+        await using var f=await Fixture.CreateAsync();var selection=Pending<NativeResourceImportFile?>();var calls=0;var page=new MobileResourcesPage(f.Resources,f.Shell,(_,_)=>{calls++;return selection.Task;});Assert.True(f.Shell.Push(page));await page.PendingLoad;var notices=0;page.Notice+=(_,_)=>notices++;var importing=page.ImportAsync();await page.ImportAsync();await page.SelectKindAsync(WMResourceKind.Font);Assert.Equal(1,calls);Assert.Equal(WMResourceKind.Logo,page.Kind);Assert.False(await f.Shell.BackAsync());selection.SetResult(null);await importing;Assert.Equal(0,notices);Assert.Empty(f.Resources.Imported);Assert.True(await f.Shell.BackAsync());await page.PendingDisposal;
     }
     [AvaloniaFact]
     public async Task Resources_ClosingPickerDisposesLateSelectionWithoutReadingItOrImporting()
@@ -129,7 +129,7 @@ public sealed partial class MobileProfileAccountTests
     [AvaloniaFact]
     public async Task Resources_DownloadInstallsThenDeletesExactFontAndRelaysOneChangePerCommit()
     {
-        await using var f=await Fixture.CreateAsync();var cloud=Font();f.Resources.Items=[cloud];var changes=0;f.Profile.ResourceLibraryChanged+=()=>{changes++;return Task.CompletedTask;};var page=await OpenResources(f);await page.SelectKindAsync(WMResourceKind.Font);await page.DownloadAsync(cloud);Assert.Equal("font.ttf",Assert.Single(f.Resources.Downloads));Assert.Equal(1,changes);Assert.Contains("本地可用",Texts(page));var deleting=page.DeleteAsync(Assert.Single(f.Resources.Items));Click(f.Shell.Dialogs,"删除");await deleting;Assert.Equal((WMResourceKind.Font,"font.ttf"),Assert.Single(f.Resources.Deletes));Assert.Equal(2,changes);
+        await using var f=await Fixture.CreateAsync();var cloud=Font();f.Resources.Items=[cloud];var changes=0;var page=await OpenResources(f);page.AssetsChanged+=()=>{changes++;return Task.CompletedTask;};await page.SelectKindAsync(WMResourceKind.Font);await page.DownloadAsync(cloud);Assert.Equal("font.ttf",Assert.Single(f.Resources.Downloads));Assert.Equal(1,changes);Assert.Contains("本地可用",Texts(page));var deleting=page.DeleteAsync(Assert.Single(f.Resources.Items));Click(f.Shell.Dialogs,"删除");await deleting;Assert.Equal((WMResourceKind.Font,"font.ttf"),Assert.Single(f.Resources.Deletes));Assert.Equal(2,changes);
     }
     [AvaloniaFact]
     public async Task Resources_BusyDownloadIsSingleFlightAndClosedPageRejectsItsLateToast()
@@ -144,14 +144,14 @@ public sealed partial class MobileProfileAccountTests
     [AvaloniaFact]
     public async Task Resources_BackCancelsAndDrainsLateListWithoutRepopulatingOrNotifying()
     {
-        await using var f=await Fixture.CreateAsync();var page=await OpenResources(f);var result=Pending<IReadOnlyList<WMResourceItem>>();f.Resources.Load=(_,_)=>result.Task;var loading=page.ReloadAsync();var token=f.Resources.ListToken;var notices=0;page.Notice+=(_,_)=>notices++;Assert.True(await f.Shell.BackAsync());Assert.True(token.IsCancellationRequested);Assert.False(page.PendingDisposal.IsCompleted);result.SetResult([Icon("late.png")]);await loading;await page.PendingDisposal;Assert.Equal(0,notices);Assert.Same(f.Profile,f.Shell.CurrentPage);
+        await using var f=await Fixture.CreateAsync();var page=await OpenResources(f);var result=Pending<IReadOnlyList<WMResourceItem>>();f.Resources.Load=(_,_)=>result.Task;var loading=page.ReloadAsync();var token=f.Resources.ListToken;var notices=0;page.Notice+=(_,_)=>notices++;Assert.True(await f.Shell.BackAsync());Assert.True(token.IsCancellationRequested);Assert.False(page.PendingDisposal.IsCompleted);result.SetResult([Icon("late.png")]);await loading;await page.PendingDisposal;Assert.Equal(0,notices);Assert.Same(f.Menu,f.Shell.CurrentPage);
     }
     [AvaloniaTheory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task Resources_TabAndMutationCompletionRestoreKeyboardFocusForEscape(bool mutation)
     {
-        await using var f=await Fixture.CreateAsync();f.Resources.Items=[Font()];var page=await OpenResources(f);Button(page,"字体库").Focus();Click(page,"字体库");await page.PendingLoad;if(mutation){Button(page,"下载字体 font.ttf").Focus();Click(page,"下载字体 font.ttf");await page.PendingAction;}await Until(()=>mutation?page.IsFocused:page.IsKeyboardFocusWithin);page.RaiseEvent(new KeyEventArgs{RoutedEvent=InputElement.KeyDownEvent,Key=Key.Escape});await Until(()=>ReferenceEquals(f.Shell.CurrentPage,f.Profile));await page.PendingDisposal;
+        await using var f=await Fixture.CreateAsync();f.Resources.Items=[Font()];var page=await OpenResources(f);Button(page,"字体库").Focus();Click(page,"字体库");await page.PendingLoad;if(mutation){Button(page,"下载字体 font.ttf").Focus();Click(page,"下载字体 font.ttf");await page.PendingAction;}await Until(()=>mutation?page.IsFocused:page.IsKeyboardFocusWithin);page.RaiseEvent(new KeyEventArgs{RoutedEvent=InputElement.KeyDownEvent,Key=Key.Escape});await Until(()=>ReferenceEquals(f.Shell.CurrentPage,f.Menu));await page.PendingDisposal;
     }
     [AvaloniaFact]
     public async Task Resources_ViewportPreviewsReusePixelsAcrossMutationAndReloadAndOnlyLoadVisibleCards()

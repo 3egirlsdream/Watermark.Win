@@ -53,11 +53,7 @@ public sealed class WMTemplateStore
         var root = Path.GetFullPath(templatesRoot);
         if (folderName is not null) EnsureSafeTemplateId(folderName);
         var directory = Path.Combine(root, folderName ?? canvas.ID);
-        WMPosterTemplateMigration.UpgradeCodeConstructedLegacy(
-            canvas,
-            File.Exists(Path.Combine(directory, DefaultImageFileName)));
-        WMPosterTemplateMigration.Normalize(canvas);
-        var errors = WMTemplateValidator.Validate(canvas, directory);
+        var errors = WMTemplateValidator.ValidateForSave(canvas, directory);
         var blocking = errors.Where(error => error.Severity == WMValidationSeverity.Error).ToList();
         if (blocking.Count > 0)
             throw new WMTemplateValidationException(blocking);
@@ -117,6 +113,8 @@ public sealed class WMTemplateStore
             }
 
             if (verifyBeforePublish is not null) await verifyBeforePublish().ConfigureAwait(false);
+            if (Directory.Exists(Path.Combine(directory, "config.json")))
+                throw new IOException("模板配置路径被同名目录占用。");
             PublishStagedDirectory(staging, directory);
             return resources.PublishedPaths;
         }

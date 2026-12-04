@@ -1,12 +1,14 @@
-using System.Text.Json.Nodes;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
-using Avalonia.Threading;
+using Avalonia.Interactivity;
 using Avalonia.VisualTree;
-using Watermark.Avalonia.Controls;
+using SkiaSharp;
 using Watermark.MobileUI;
+using Watermark.MobileUI.Export;
+using Watermark.MobileUI.Gallery;
+using Watermark.MobileUI.Studios;
 using Watermark.Razor.Workspace;
 using Watermark.Shared.Models;
 using Xunit;
@@ -15,11 +17,32 @@ namespace Watermark.Avalonia.Tests;
 
 public sealed partial class MobileProfileAccountTests
 {
-    private sealed class ApplicationPhoto : IWMPhotoImportSource
+    private sealed class ApplicationPhoto(string path) : IWMPhotoImportSource
     {
-        public string DisplayName => "原图.png"; public string? MimeType => "image/png"; public int Opens, Disposals;
-        public ValueTask<Stream> OpenReadAsync(CancellationToken token) { token.ThrowIfCancellationRequested(); Opens++; return ValueTask.FromResult<Stream>(new MemoryStream(Png())); }
+        public string DisplayName => Path.GetFileName(path);
+        public string? MimeType => "image/png";
+        public int Opens, Disposals;
+        public ValueTask<Stream> OpenReadAsync(CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            Opens++;
+            return ValueTask.FromResult<Stream>(File.OpenRead(path));
+        }
         public ValueTask DisposeAsync() { Disposals++; return ValueTask.CompletedTask; }
+    }
+    private sealed class ApplicationExportSink(string directory) : IWMExportSink
+    {
+        private readonly WMLocalExportSink local = new();
+        public List<(string Rendered, string Published)> Outputs { get; } = [];
+
+        public async Task<string> SaveAsync(string renderedPath, string suggestedFileName, WMExportFormat format,
+            WMExportDestinationKind destination, CancellationToken token = default)
+        {
+            var published = await local.SaveAsync(renderedPath, suggestedFileName, format,
+                WMExportDestinationKind.SystemPicker, directory, token);
+            Outputs.Add((renderedPath, published));
+            return published;
+        }
     }
     private sealed class ApplicationPicker : IWMPhotoPicker
     {
@@ -54,80 +77,62 @@ public sealed partial class MobileProfileAccountTests
         public readonly string Root = Path.Combine(Path.GetTempPath(), "watermark-mobile-app-" + Guid.NewGuid().ToString("N"));
         public readonly Settings Settings = new(); public readonly Accounts Accounts = new(); public readonly ApplicationPicker Picker = new();
         public readonly ApplicationAssets Assets = new(); public readonly ApplicationMarket Market = new(); public readonly PrivacyStartup Startup = new();
-        public WMNativeWorkspaceHost Workspace = null!; public WMNativeTemplateLibraryHost Templates = null!; public MobileApplicationView View = null!; public Window Window = null!;
+        public WMNativeWorkspaceHost Workspace = null!; public WMNativeTemplateLibraryHost Templates = null!; public MobileV2ApplicationView View = null!; public Window Window = null!;
+        public ApplicationExportSink Exports = null!;
         public bool AllowDisposalError;
         public static async Task<ApplicationFixture> CreateAsync(bool accepted = true, Action<ApplicationFixture>? configure = null, int width = 393, int height = 870, bool show = true)
         {
             var f = new ApplicationFixture(); Directory.CreateDirectory(f.Root);
             f.Settings.Load = (_, _) => Task.FromResult(new WMAppSettingsState(false, 3, 8, accepted));
             f.Workspace = new(Path.Combine(f.Root, "workspaces")); f.Templates = new(Path.Combine(f.Root, "library")); configure?.Invoke(f);
+            f.Exports = new(Path.Combine(f.Root, "exports"));
             f.View = new(new MobileApplicationServices
             {
                 Workspace = f.Workspace, Templates = f.Templates, Photos = f.Picker, Assets = f.Assets, OpenAssetPreview = _ => null,
                 Accounts = f.Accounts, Marketplace = f.Market, Admin = new Admin(), Membership = new Membership(), Settings = f.Settings,
                 Cache = new Cache(), Updates = new Updates(), Resources = new ResourceLibrary(), External = new External(),
-                Startup = f.Startup, Capabilities = new Capabilities(),
+                Startup = f.Startup, Capabilities = new Capabilities(), Storage = new MobileMilestone2GalleryTests.Storage(),
+                ExportSink = f.Exports,
                 Diagnostics = new(f.Workspace.Diagnostics, f.Workspace.Traces, new DiagnosticReports())
-            });
+            }, f.Root, Path.Combine(f.Root, "cache"));
             f.Window = new() { Content = f.View, Width = width, Height = height }; if (show) { f.Window.Show(); await f.View.Privacy.PendingLoad; }
             f.Window.UpdateLayout(); return f;
         }
+        public MobilePageNavigator Navigation => Assert.Single(Window.GetVisualDescendants().OfType<MobilePageNavigator>());
+
+        public async Task<MobileTemplatesPage> OpenLibraryAsync()
+        {
+            var gallery = View.Shell!;
+            await gallery.PendingLoad;
+            if (gallery.CurrentPage is not MobileManagementHubPage)
+            {
+                Window.UpdateLayout();
+                Click(gallery, "管理与设置");
+            }
+            Window.UpdateLayout();
+            if (Navigation.CurrentPage is not MobileTemplatesPage)
+            {
+                Click(Navigation, "模板库");
+                Window.UpdateLayout();
+            }
+            var library = Assert.IsType<MobileTemplatesPage>(Navigation.CurrentPage);
+            await library.PendingLoad;
+            return library;
+        }
+
+        public async Task OpenDraftAsync(string id)
+        {
+            var library = await OpenLibraryAsync();
+            var session = (await Workspace.Sessions.OpenAsync(id)).Session!;
+            await library.EditLocalAsync(session.TemplateId!);
+        }
+
         public async ValueTask DisposeAsync()
         {
             Window.Close(); View.Dispose();
             try { await View.PendingDisposal; } catch (AggregateException) when (AllowDisposalError) { }
             Directory.Delete(Root, true);
         }
-    }
-
-    [AvaloniaTheory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task MobileApplication_PrivacyDefersAllRootsAndStartupThenComposesTheRealRetainedPages(bool accepted)
-    {
-        await using var f = await ApplicationFixture.CreateAsync(accepted: false); Assert.Null(f.View.Shell); Assert.Equal(0, f.Startup.Calls);
-        await f.View.Privacy.ChooseAsync(accepted); await f.View.Privacy.PendingStartup;
-        var shell = Assert.IsType<MobileShell>(f.View.Shell); var home = Assert.IsType<MobileCreateControls>(shell.CurrentPage); Assert.Equal(accepted ? 1 : 0, f.Startup.Calls);
-        Assert.True(await shell.NavigateAsync(MobileSection.Templates)); var templates = Assert.IsType<MobileTemplatesPage>(shell.CurrentPage); await templates.PendingLoad;
-        Assert.True(await shell.NavigateAsync(MobileSection.Profile)); var profile = Assert.IsType<MobileProfilePage>(shell.CurrentPage); await profile.PendingLoad;
-        profile.OpenSettings(); f.Window.UpdateLayout(); var settings = Assert.IsType<MobileSettingsPage>(shell.CurrentPage); await settings.PendingLoad;
-        Click(settings, "隐私协议"); Assert.IsType<MobilePrivacyPolicyPage>(shell.CurrentPage); Assert.True(await shell.BackAsync()); Assert.True(await shell.BackAsync());
-        Assert.True(await shell.NavigateAsync(MobileSection.Create)); Assert.Same(home, shell.CurrentPage);
-        Assert.True(await shell.NavigateAsync(MobileSection.Templates)); Assert.Same(templates, shell.CurrentPage); Assert.Empty(f.Window.OwnedWindows);
-    }
-
-    [AvaloniaTheory]
-    [InlineData("套用模板", WMWorkspaceMode.Template, typeof(MobileTemplateCategory))]
-    [InlineData("照片调色", WMWorkspaceMode.ColorGrade, typeof(MobileColorCategory))]
-    [InlineData("多帧合成", WMWorkspaceMode.MultiFrame, typeof(MobileMultiFrameCategory))]
-    [InlineData("照片拼图", WMWorkspaceMode.Collage, typeof(MobileCollageCategory))]
-    public async Task MobileApplication_EveryHomeModeOpensTheRealWorkspaceAndReturnsToTheRetainedHomeWithOneImport(string button, WMWorkspaceMode mode, Type category)
-    {
-        var photo = new ApplicationPhoto(); await using var f = await ApplicationFixture.CreateAsync(configure: f => f.Picker.Pick = _ => Task.FromResult<IReadOnlyList<IWMPhotoImportSource>>([photo]));
-        await f.View.Privacy.PendingStartup; var shell = f.View.Shell!; var home = shell.CurrentPage;
-        Click(home, button); await Until(() => shell.CurrentPage is MobileWorkspacePage);
-        f.Window.UpdateLayout(); var page = Assert.IsType<MobileWorkspacePage>(shell.CurrentPage); var dock = Assert.Single(page.GetVisualDescendants().OfType<MobileWorkspaceDock>());
-        Assert.IsType(category, dock.CurrentCategory); Assert.Equal(mode, f.Workspace.Controller.State.Mode);
-        Assert.Equal(1, photo.Opens); Assert.Equal(1, photo.Disposals); Assert.Equal(1, f.Picker.Calls);
-        var id = f.Workspace.Controller.State.SessionId!; var before = f.Workspace.Metrics.Snapshot();
-        await f.View.OpenWorkspaceAsync(id); Assert.Same(page, shell.CurrentPage); Assert.Equal(1, shell.NavigationDepth);
-        Assert.Equal(before.Calls.GetValueOrDefault(WMWorkspaceMetricStage.Decode), f.Workspace.Metrics.Snapshot().Calls.GetValueOrDefault(WMWorkspaceMetricStage.Decode));
-        Assert.True(await shell.BackAsync()); await page.PendingDisposal; Assert.Same(home, shell.CurrentPage); Assert.Null(f.Workspace.Controller.GetMediaPreviewUrl(f.Workspace.Controller.State.CurrentMediaId!));
-        Assert.Equal(1, photo.Opens); Assert.Empty(f.Window.OwnedWindows);
-    }
-
-    [AvaloniaTheory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task MobileApplication_ClosingWhileThePickerIgnoresCancellationWaitsAndDisposesTheLateSourceWithoutImporting(bool reentrant)
-    {
-        var result = new TaskCompletionSource<IReadOnlyList<IWMPhotoImportSource>>(TaskCreationOptions.RunContinuationsAsynchronously); var photo = new ApplicationPhoto();
-        await using var f = await ApplicationFixture.CreateAsync(configure: f => f.Picker.Pick = _ => { if (reentrant) f.View.Dispose(); return result.Task; }); await f.View.Privacy.PendingStartup;
-        Click(f.View.Shell!.CurrentPage, "导入照片开始创作"); Assert.Equal(1, f.Picker.Calls); f.View.Dispose();
-        Assert.True(f.Picker.Token.IsCancellationRequested); Assert.False(f.View.PendingDisposal.IsCompleted); Assert.Equal(0, f.Assets.Disposals);
-        result.SetResult([photo]); await f.View.PendingDisposal;
-        Assert.Equal(0, photo.Opens); Assert.Equal(1, photo.Disposals); Assert.Equal(1, f.Assets.Disposals);
-        Assert.Empty(await f.Workspace.Sessions.ListRecentAsync());
     }
 
     [AvaloniaFact]
@@ -144,155 +149,323 @@ public sealed partial class MobileProfileAccountTests
     [AvaloniaFact]
     public async Task MobileApplication_MarketLoginRequiredClosesItsDetailsAndReturnsToTheSameMarketAfterLogin()
     {
-        await using var f = await ApplicationFixture.CreateAsync(); var shell = f.View.Shell!; Assert.True(await shell.NavigateAsync(MobileSection.Templates));
+        await using var f = await ApplicationFixture.CreateAsync(); await f.OpenLibraryAsync(); var shell = f.Navigation;
         var page = Assert.IsType<MobileTemplatesPage>(shell.CurrentPage); await page.PendingLoad;
         var item = new WMZipedTemplate { WatermarkId = "LOGIN", Name = "需要登录的模板" }; page.OpenCloudDetails(item); Click(shell.Dialogs, "下载到本地"); await page.PendingAction;
         Assert.Equal(0, shell.Dialogs.Count); var account = Assert.IsType<MobileAccountPage>(shell.CurrentPage); Assert.Equal(NativeAccountMode.Login, account.Mode);
         Assert.True(await shell.BackAsync()); Assert.Same(page, shell.CurrentPage);
     }
 
-    [AvaloniaFact]
-    public async Task MobileApplication_BrokenRecentRemainsReachableAndCanRemoveOnlyTheMissingMediaThroughTheExistingRecoveryService()
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TemplateLibrary_SinglePrimarySlotWatermarksEachPhotoAndReusesTheExportArtifacts(bool legacy)
     {
-        await using var f = await ApplicationFixture.CreateAsync(); await f.View.Privacy.PendingStartup;
-        var id = await f.Workspace.CreateAsync(); var path = Path.Combine(f.Root, "original.png"); await File.WriteAllBytesAsync(path, Png());
-        await f.Workspace.Controller.ImportMediaAsync([new WMPhotoImportSource("original.png", _ => Task.FromResult<Stream>(File.OpenRead(path)))]); var missing = f.Workspace.Controller.State.Media[0]; await f.Workspace.Controller.CloseAsync(); File.Delete(missing.Artifact.FilePath);
-        var home = Assert.IsType<MobileCreateControls>(f.View.Shell!.CurrentPage); await home.ReloadRecentAsync(); f.Window.UpdateLayout();
-        var recent = Assert.Single(home.GetVisualDescendants().OfType<Button>(), b => AutomationProperties.GetName(b)?.StartsWith("继续创作 ") == true);
-        recent.RaiseEvent(new(global::Avalonia.Controls.Button.ClickEvent)); await Until(() => f.View.Shell!.NavigationDepth == 1);
-        f.Window.UpdateLayout(); var recovery = Assert.Single(f.View.GetVisualDescendants().OfType<WorkspaceRecoveryControls>()); Assert.True(recovery.IsVisible);
-        Click(recovery, "移除缺失素材并继续"); await Until(() => f.View.Shell!.CurrentPage is MobileWorkspacePage);
-        Assert.Empty(f.Workspace.Controller.State.Media); Assert.Null(f.Workspace.Controller.State.Recovery); Assert.True(File.Exists(path));
-        Assert.Equal(id, f.Workspace.Controller.State.SessionId);
+        await using var f = await ApplicationFixture.CreateAsync();
+        await f.View.Privacy.PendingStartup;
+        await new MobileExportPreferencesStore(f.Root).WriteAsync(new(nameof(WMExportFormat.Png16), 100, "default", 4096,
+            nameof(WMExportDestinationKind.PlatformDefault)));
+        var first = await WriteTemplatePhotoAsync(f.Root, "first.png", SKColors.Red);
+        var second = await WriteTemplatePhotoAsync(f.Root, "second.png", SKColors.Blue);
+        var sources = new[] { new ApplicationPhoto(first), new ApplicationPhoto(second) };
+        f.Picker.Pick = _ => Task.FromResult<IReadOnlyList<IWMPhotoImportSource>>(sources);
+
+        const string id = "single-primary", name = "单槽水印";
+        var config = f.Templates.ConfigPath(id);
+        string fallback;
+        if (legacy)
+        {
+            await WriteLegacyTemplateAsync(config, $$"""
+                {"ID":"{{id}}","Name":"{{name}}","LayoutSchemaVersion":1,"CanvasType":0,"ImageProperties":{"Show":true},
+                 "Containers":[{"ID":"mark","PNode":{"PID":"0","SEQ":0},"WidthPercent":25,"HeightPercent":25,"BackgroundColor":"#00FF00"}],
+                 "Logos":[],"Lines":[],"Texts":[]}
+                """);
+            fallback = await WriteTemplatePhotoAsync(Path.GetDirectoryName(config)!, "default.jpg", SKColors.White, SKEncodedImageFormat.Jpeg);
+        }
+        else
+        {
+            fallback = await WriteTemplatePhotoAsync(f.Root, "fallback.png", SKColors.White);
+            var canvas = new WMCanvas
+            {
+                ID = id, Name = name, LayoutSchemaVersion = 2, Path = fallback,
+                ImageProperties = new() { Show = true }, CanvasSizing = new() { Mode = WMCanvasSizingMode.FollowPrimary },
+                Children = [new WMContainer
+                {
+                    ID = "mark", PNode = new(0, "0"), BackgroundColor = "#00FF00",
+                    Style = new() { Position = WMPosition.Absolute, Width = WMStyleLength.Percent(25), Height = WMStyleLength.Percent(25) }
+                }]
+            };
+            WMPosterAssetSlots.EnsurePrimary(canvas);
+            await f.Templates.Store.SaveAsync(canvas, f.Templates.TemplatesRoot);
+        }
+        var unchanged = new[] { first, second, fallback, config }.ToDictionary(path => path, File.ReadAllBytes);
+
+        var library = await f.OpenLibraryAsync();
+        var hub = Assert.IsType<MobileManagementHubPage>(f.View.Shell!.CurrentPage);
+        await StartTemplateUse(f, library, name);
+        var studio = Assert.IsType<MobileWatermarkStudioPage>(f.View.Shell.CurrentPage);
+        await studio.Initialization;
+        await studio.WaitForCanvasAsync();
+        var editor = Assert.IsType<WMTemplateEditorState>(studio.Editor);
+        Assert.Equal(id, editor.Draft.ID);
+        Assert.Equal(2, editor.Draft.LayoutSchemaVersion);
+        Assert.Equal("#FFFFFFFF", editor.Draft.BackgroundColor);
+        Assert.Single(WMPosterAssetSlots.OrderedPhotoSlots(editor.Draft));
+        Assert.False(editor.CanUndo);
+        var workspace = await AssertPrivateTemplateSessionAsync(f, studio);
+        var controller = workspace.Host.Controller;
+        Assert.Equal(new[] { "first.png", "second.png" }, controller.State.Media.Select(media => media.DisplayName));
+        Assert.All(controller.State.Media, media =>
+        {
+            Assert.Equal(id, controller.GetMediaTemplateId(media.Id));
+            Assert.StartsWith(workspace.DirectoryPath + Path.DirectorySeparatorChar, media.Artifact.FilePath);
+        });
+        Assert.Equal(1, f.Picker.Calls);
+
+        await ExportTemplateAsync(f, studio, "导出水印");
+        Assert.Equal(2, f.Exports.Outputs.Count);
+        Assert.All(f.Exports.Outputs, output => Assert.Equal(16, File.ReadAllBytes(output.Published)[24]));
+        using var firstOutput = DecodeOutput(f.Exports.Outputs[0].Published, 96, 64);
+        using var secondOutput = DecodeOutput(f.Exports.Outputs[1].Published, 96, 64);
+        AssertPixel(firstOutput, 48, 32, SKColors.Red);
+        AssertPixel(secondOutput, 48, 32, SKColors.Blue);
+        AssertPixel(firstOutput, 12, 8, SKColors.Lime);
+        AssertPixel(secondOutput, 12, 8, SKColors.Lime);
+
+        var firstExport = workspace.Host.Metrics.Snapshot();
+        await ExportTemplateAsync(f, studio, "导出水印");
+        Assert.Equal(4, f.Exports.Outputs.Count);
+        for (var index = 0; index < 2; index++)
+        {
+            Assert.Equal(f.Exports.Outputs[index].Rendered, f.Exports.Outputs[index + 2].Rendered);
+            Assert.Equal(File.ReadAllBytes(f.Exports.Outputs[index].Published), File.ReadAllBytes(f.Exports.Outputs[index + 2].Published));
+        }
+        AssertExportStagesUnchanged(firstExport, workspace.Host.Metrics.Snapshot());
+        await ReturnToLibraryAsync(f, hub, library, studio, workspace);
+        AssertReadAndReleasedOnce(sources);
+        AssertFilesUnchanged(unchanged);
     }
 
     [AvaloniaTheory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task MobileApplication_DiscardRecoveryRequiresConfirmationAndPreservesTheOriginalPhoto(bool approve)
+    public async Task TemplateLibrary_MultiSlotCollageBindsConfirmedOrderAndExportsOnePoster(bool legacy)
     {
-        await using var f = await ApplicationFixture.CreateAsync(); await f.View.Privacy.PendingStartup;
-        var id = await f.Workspace.CreateAsync(); var original = Path.Combine(f.Root, "original.png"); await File.WriteAllBytesAsync(original, Png());
-        await f.Workspace.Controller.ImportMediaAsync([new WMPhotoImportSource("original.png", _ => Task.FromResult<Stream>(File.OpenRead(original)))]);
-        await f.Workspace.Controller.CloseAsync(); var manifest = Path.Combine(f.Workspace.Sessions.GetSessionDirectory(id), "manifest.json");
-        await File.WriteAllTextAsync(manifest, "{broken");
-        await File.WriteAllTextAsync(Path.Combine(f.Workspace.Sessions.GetSessionDirectory(id), "manifest.lastgood.bak"), "{broken");
-        await f.View.OpenWorkspaceAsync(id); f.Window.UpdateLayout();
-        var shell = f.View.Shell!; f.Window.UpdateLayout(); var recovery = Assert.Single(f.View.GetVisualDescendants().OfType<WorkspaceRecoveryControls>()); Click(recovery, "放弃这个会话");
-        await Until(() => shell.Dialogs.Count == 1); Click(shell.Dialogs, approve ? "放弃" : "取消");
-        await Until(() => approve ? shell.NavigationDepth == 0 : recovery.IsEnabled);
-        Assert.Equal(!approve, File.Exists(manifest)); Assert.Equal(approve ? 0 : 1, shell.NavigationDepth); Assert.True(File.Exists(original));
-    }
+        await using var f = await ApplicationFixture.CreateAsync();
+        await f.View.Privacy.PendingStartup;
+        var first = await WriteTemplatePhotoAsync(f.Root, "first.png", SKColors.Red);
+        var second = await WriteTemplatePhotoAsync(f.Root, "second.png", SKColors.Blue);
+        var sources = new[] { new ApplicationPhoto(first), new ApplicationPhoto(second) };
+        f.Picker.Pick = _ => Task.FromResult<IReadOnlyList<IWMPhotoImportSource>>(sources);
 
-    [AvaloniaTheory]
-    [InlineData(320, 700)]
-    [InlineData(932, 430)]
-    [InlineData(1100, 900)]
-    public async Task MobileApplication_ForwardsSafeAreaThroughTheGateToTheNativeShellWithoutDuplicateTopPadding(int width, int height)
-    {
-        await using var f = await ApplicationFixture.CreateAsync(width: width, height: height); f.View.ApplySafeArea(new(8, 59, 12, 34)); f.Window.UpdateLayout();
-        var nav = Assert.Single(f.View.Shell!.GetVisualDescendants().OfType<Border>(), item => AutomationProperties.GetAutomationId(item) == "mobile-app-navigation");
-        Assert.Equal(width < 720 ? 108 : height, nav.Bounds.Height); Assert.Equal(34, nav.Padding.Bottom);
-        if (width >= 720) Assert.Equal(width < 1024 ? 84 : 220, nav.Bounds.Width);
-        var home = Assert.IsType<MobileCreateControls>(f.View.Shell!.CurrentPage); Assert.Equal(new Thickness(0), home.Padding);
-        var primary = Button(home, "导入照片开始创作"); var point = primary.TranslatePoint(default, f.Window)!.Value;
-        Assert.True(point.X >= 8); Assert.True(point.X + primary.Bounds.Width <= width - 12); Assert.Empty(f.Window.OwnedWindows);
-    }
-
-    [AvaloniaFact]
-    public async Task MobileApplication_ClosingTheColorReferencePickerDrainsItsCategoryBeforeReleasingApplicationAssets()
-    {
-        var result = new TaskCompletionSource<IReadOnlyList<IWMPhotoImportSource>>(TaskCreationOptions.RunContinuationsAsynchronously); var late = new ApplicationPhoto();
-        await using var f = await ApplicationFixture.CreateAsync(configure: f => f.Picker.Pick = _ => f.Picker.Calls == 1 ? Task.FromResult<IReadOnlyList<IWMPhotoImportSource>>([new ApplicationPhoto()]) : result.Task);
-        await f.View.Privacy.PendingStartup; Click(f.View.Shell!.CurrentPage, "照片调色"); await Until(() => f.View.Shell!.CurrentPage is MobileWorkspacePage); f.Window.UpdateLayout();
-        var dock = Assert.Single(f.View.GetVisualDescendants().OfType<MobileWorkspaceDock>()); var category = Assert.IsType<MobileColorCategory>(dock.CurrentCategory);
-        var pending = category.PickReferenceAsync(); Assert.Equal(2, f.Picker.Calls); f.View.Dispose();
-        Assert.False(f.View.PendingDisposal.IsCompleted); Assert.True(f.Picker.Token.IsCancellationRequested); Assert.Equal(0, f.Assets.Disposals);
-        result.SetResult([late]); Assert.False(await pending); await f.View.PendingDisposal;
-        Assert.Equal(0, late.Opens); Assert.Equal(1, late.Disposals); Assert.Equal(1, f.Assets.Disposals);
-    }
-
-    [AvaloniaFact]
-    public async Task MobileApplication_UnsupportedRecentVersionHasNoDestructiveRecoveryActionAndBackPreservesItsBytes()
-    {
-        await using var f = await ApplicationFixture.CreateAsync(); await f.View.Privacy.PendingStartup; var id = await f.Workspace.CreateAsync(); await f.Workspace.Controller.CloseAsync();
-        var path = Path.Combine(f.Workspace.Sessions.GetSessionDirectory(id), "manifest.json"); var json = JsonNode.Parse(await File.ReadAllTextAsync(path))!;
-        json["schemaVersion"] = WMWorkspaceSession.CurrentSchemaVersion + 1; var content = json.ToJsonString(); await File.WriteAllTextAsync(path, content);
-        await f.View.OpenWorkspaceAsync(id); f.Window.UpdateLayout(); var recovery = Assert.Single(f.View.GetVisualDescendants().OfType<WorkspaceRecoveryControls>());
-        Assert.True(recovery.IsVisible); Assert.Empty(recovery.GetVisualDescendants().OfType<Button>()); Assert.True(await f.View.Shell!.BackAsync());
-        Assert.Equal(content, await File.ReadAllTextAsync(path)); Assert.IsType<MobileCreateControls>(f.View.Shell.CurrentPage);
-    }
-
-    [AvaloniaFact]
-    public async Task MobileApplication_RecoveredBackupRequiresAcknowledgementBeforeOpeningTheWorkspace()
-    {
-        await using var f = await ApplicationFixture.CreateAsync(); await f.View.Privacy.PendingStartup; var id = await f.Workspace.CreateAsync();
-        await f.Workspace.Controller.ImportMediaAsync([new ApplicationPhoto()]); await f.Workspace.Controller.CloseAsync();
-        var path = Path.Combine(f.Workspace.Sessions.GetSessionDirectory(id), "manifest.json"); await File.WriteAllTextAsync(path, "{broken");
-        await f.View.OpenWorkspaceAsync(id); f.Window.UpdateLayout(); var recovery = Assert.Single(f.View.GetVisualDescendants().OfType<WorkspaceRecoveryControls>());
-        Assert.DoesNotContain(f.View.GetVisualDescendants(), visual => visual is MobileWorkspacePage);
-        Click(recovery, "恢复上次备份"); await Until(() => f.View.Shell!.CurrentPage is MobileWorkspacePage);
-        Assert.Null(f.Workspace.Controller.State.Recovery); Assert.NotNull(JsonNode.Parse(await File.ReadAllTextAsync(path)));
-        Assert.Equal(id, f.Workspace.Controller.State.SessionId);
-    }
-
-    [AvaloniaFact]
-    public async Task MobileApplication_UsingALocalTemplateOpensTheSameCanonicalSessionAndExportsWithoutImportingThePhotoAgain()
-    {
-        var source = new ApplicationPhoto(); await using var f = await ApplicationFixture.CreateAsync(configure: f => f.Picker.Pick = _ => Task.FromResult<IReadOnlyList<IWMPhotoImportSource>>([source]));
-        await f.View.Privacy.PendingStartup; var original = Path.Combine(f.Root, "default.png"); await File.WriteAllBytesAsync(original, Png());
-        var canvas = new WMCanvas { ID = Guid.NewGuid().ToString("N").ToUpperInvariant(), Name = "组合入口模板", LayoutSchemaVersion = 2, Path = original,
-            ImageProperties = new() { Show = true }, CanvasSizing = new() { Mode = WMCanvasSizingMode.FollowPrimary } }; WMPosterAssetSlots.EnsurePrimary(canvas);
-        await f.Templates.Store.SaveAsync(canvas, f.Templates.TemplatesRoot); Assert.True(await f.View.Shell!.NavigateAsync(MobileSection.Templates));
-        var library = Assert.IsType<MobileTemplatesPage>(f.View.Shell.CurrentPage); await library.PendingLoad; await library.UseLocalAsync(canvas.ID); f.Window.UpdateLayout();
-        Assert.IsType<MobileWorkspacePage>(f.View.Shell.CurrentPage); Assert.Equal("/mobile/templates", f.Workspace.Controller.State.ReturnPath);
-        Assert.Equal(1, source.Opens); Assert.Equal(1, source.Disposals);
-        // Import prepares the source proxy; applying the template decodes that proxy for the new operation version once.
-        Assert.Equal(2, f.Workspace.Metrics.Snapshot().Calls.GetValueOrDefault(WMWorkspaceMetricStage.Decode));
-        Assert.Equal(1, f.Workspace.Metrics.Snapshot().Calls.GetValueOrDefault(WMWorkspaceMetricStage.Replay));
-        var before = f.Workspace.Metrics.Snapshot(); var request = new WMExportRequest([f.Workspace.Controller.State.CurrentMediaId!], WMExportFormat.Png16, null, 100, WMExportDestinationKind.SystemPicker) { DestinationDirectory = Path.Combine(f.Root, "exports") };
-        var export = await f.Workspace.Controller.ExportAsync(request); Assert.True(export.IsSuccess, f.Workspace.Controller.State.ErrorMessage);
-        using var pixels = SkiaSharp.SKBitmap.Decode(Assert.Single(export.Items).DestinationHandle); Assert.Equal(80, pixels.Width); Assert.Equal(60, pixels.Height); Assert.Equal(SkiaSharp.SKColors.Coral, pixels.GetPixel(40, 30));
-        // The first 16-bit export is a different precision target from the 8-bit interactive proxy.
-        foreach (var stage in new[] { WMWorkspaceMetricStage.Decode, WMWorkspaceMetricStage.Replay, WMWorkspaceMetricStage.Encode })
-            Assert.Equal(1, f.Workspace.Metrics.Snapshot().Calls.GetValueOrDefault(stage) - before.Calls.GetValueOrDefault(stage));
-        var completed = f.Workspace.Metrics.Snapshot(); Assert.True((await f.Workspace.Controller.ExportAsync(request)).IsSuccess);
-        foreach (var stage in new[] { WMWorkspaceMetricStage.Decode, WMWorkspaceMetricStage.Replay, WMWorkspaceMetricStage.Encode }) Assert.Equal(completed.Calls.GetValueOrDefault(stage), f.Workspace.Metrics.Snapshot().Calls.GetValueOrDefault(stage));
-        Assert.True(await f.View.Shell.BackAsync()); Assert.Same(library, f.View.Shell.CurrentPage); Assert.True(File.Exists(f.Templates.ConfigPath(canvas.ID)));
-    }
-
-    [AvaloniaFact]
-    public async Task MobileApplication_LiveTemplateSessionHandoffKeepsTheSameGenerationPreviewAndRenderCounters()
-    {
-        await using var f = await ApplicationFixture.CreateAsync(); await f.View.Privacy.PendingStartup;
-        var canvas = new WMCanvas { ID = Guid.NewGuid().ToString("N").ToUpperInvariant(), Name = "纯色模板", LayoutSchemaVersion = 2,
-            ImageProperties = new() { Show = false }, BackgroundColor = "#FF0000FF", CanvasSizing = new() { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = 80, ReferenceHeight = 60 } };
-        var id = await new WMNativeTemplateWorkspaceLauncher(f.Workspace).LaunchAsync(canvas, [], "/mobile/templates", keepOpen: true);
-        Assert.True(f.Workspace.Controller.IsSessionOpen(id)); var generation = f.Workspace.Controller.State.SessionGeneration; var url = f.Workspace.Controller.State.PreviewUrl; var before = f.Workspace.Metrics.Snapshot();
-        await f.View.OpenWorkspaceAsync(id); Assert.IsType<MobileWorkspacePage>(f.View.Shell!.CurrentPage);
-        Assert.Equal(generation, f.Workspace.Controller.State.SessionGeneration); Assert.Equal(url, f.Workspace.Controller.State.PreviewUrl);
-        foreach (var stage in new[] { WMWorkspaceMetricStage.Decode, WMWorkspaceMetricStage.Replay, WMWorkspaceMetricStage.Encode }) Assert.Equal(before.Calls.GetValueOrDefault(stage), f.Workspace.Metrics.Snapshot().Calls.GetValueOrDefault(stage));
-        Assert.True(await f.View.Shell.BackAsync()); Assert.False(f.Workspace.Controller.IsSessionOpen(id));
-    }
-
-    [AvaloniaFact]
-    public async Task MobileApplication_AModalArrivingDuringSessionOpenCannotLeaveAnUnpublishedWorkspaceOrItsPreviewAlive()
-    {
-        await using var f = await ApplicationFixture.CreateAsync(); await f.View.Privacy.PendingStartup;
-        var id = await f.Workspace.CreateAsync(); await f.Workspace.Controller.ImportMediaAsync([new ApplicationPhoto()]); await f.Workspace.Controller.CloseAsync();
-        var shown = false; MobileDialog<bool>? dialog = null;
-        void Changed(WMWorkspaceState state)
+        const string id = "two-frames", name = "双槽拼图", leftId = "left", rightId = "right";
+        var config = f.Templates.ConfigPath(id);
+        if (legacy)
         {
-            if (state.Activity != WMWorkspaceActivity.Loading || shown) return;
-            shown = true; Dispatcher.UIThread.Post(() => dialog = f.View.Shell!.Dialogs.Show<bool>(new TextBlock { Text = "等待中的确认" }));
+            await WriteLegacyTemplateAsync(config, $$"""
+                {"ID":"{{id}}","Name":"{{name}}","LayoutSchemaVersion":1,"CanvasType":1,"CustomWidth":200,"CustomHeight":100,
+                 "Containers":[
+                   {"ID":"{{leftId}}","PNode":{"PID":"0","SEQ":0},"WidthPercent":50,"HeightPercent":100,"ContainerAlignment":0},
+                   {"ID":"{{rightId}}","PNode":{"PID":"0","SEQ":1},"WidthPercent":50,"HeightPercent":100,"ContainerAlignment":2}],
+                 "Logos":[],"Lines":[],"Texts":[]}
+                """);
         }
-        f.Workspace.Controller.Changed += Changed;
-        try
+        else
         {
-            await f.View.OpenWorkspaceAsync(id); Assert.True(shown); Assert.IsType<MobileCreateControls>(f.View.Shell!.CurrentPage);
-            Assert.Equal(0, f.View.Shell.NavigationDepth); Assert.Equal(1, f.View.Shell.Dialogs.Count);
-            Assert.False(f.Workspace.Controller.IsSessionOpen(id)); Assert.Null(f.Workspace.Controller.GetMediaPreviewUrl(f.Workspace.Controller.State.CurrentMediaId!));
+            var canvas = WMCollageTemplate.Create();
+            canvas.ID = id;
+            canvas.Name = name;
+            canvas.CanvasSizing.ReferenceWidth = 200;
+            canvas.CanvasSizing.ReferenceHeight = 100;
+            var left = WMCollageTemplate.AddFrame(canvas);
+            var right = WMCollageTemplate.AddFrame(canvas);
+            left.ID = leftId;
+            right.ID = rightId;
+            left.Style = FrameStyle(0);
+            right.Style = FrameStyle(50);
+            await f.Templates.Store.SaveAsync(canvas, f.Templates.TemplatesRoot);
         }
-        finally { f.Workspace.Controller.Changed -= Changed; dialog?.Close(); }
+        var unchanged = new[] { first, second, config }.ToDictionary(path => path, File.ReadAllBytes);
+
+        var library = await f.OpenLibraryAsync();
+        var hub = Assert.IsType<MobileManagementHubPage>(f.View.Shell!.CurrentPage);
+        var usingTemplate = StartTemplateUse(f, library, name);
+        await Until(() => f.Navigation.Dialogs.GetVisualDescendants().OfType<MobilePosterPhotoAssignment>().Any());
+        Assert.Same(hub, f.View.Shell.CurrentPage);
+        Assert.All(sources, source => Assert.Equal(0, source.Opens));
+        Click(f.Navigation.Dialogs, "下移照片 1");
+        Click(f.Navigation.Dialogs, "生成海报");
+        await usingTemplate;
+
+        var studio = Assert.IsType<MobileCollageStudioPage>(f.View.Shell.CurrentPage);
+        await studio.Initialization;
+        await studio.WaitForCanvasAsync();
+        var draft = Assert.IsType<WMTemplateEditorState>(studio.Editor).Draft;
+        Assert.Equal(id, draft.ID);
+        Assert.Equal(2, draft.LayoutSchemaVersion);
+        Assert.Equal("#FFFFFFFF", draft.BackgroundColor);
+        var workspace = await AssertPrivateTemplateSessionAsync(f, studio);
+        var media = workspace.Host.Controller.State.Media;
+        Assert.Equal(new[] { "second.png", "first.png" }, media.Select(item => item.DisplayName));
+        Assert.Collection(WMCollageTemplate.Frames(draft),
+            frame => Assert.Equal((leftId, media[0].Artifact.FilePath), (frame.ID, frame.Path)),
+            frame => Assert.Equal((rightId, media[1].Artifact.FilePath), (frame.ID, frame.Path)));
+        Assert.All(media, item => Assert.StartsWith(workspace.DirectoryPath + Path.DirectorySeparatorChar, item.Artifact.FilePath));
+        Assert.Equal(1, f.Picker.Calls);
+
+        var before = workspace.Host.Metrics.Snapshot();
+        await ExportTemplateAsync(f, studio, "导出拼图");
+        var output = Assert.Single(f.Exports.Outputs);
+        using var image = DecodeOutput(output.Published, 2560, 1280);
+        AssertPixel(image, 640, 640, SKColors.Blue);
+        AssertPixel(image, 1920, 640, SKColors.Red);
+        var after = workspace.Host.Metrics.Snapshot();
+        Assert.Equal(1, after.Calls.GetValueOrDefault(WMWorkspaceMetricStage.Replay) - before.Calls.GetValueOrDefault(WMWorkspaceMetricStage.Replay));
+        Assert.Equal(1, after.Calls.GetValueOrDefault(WMWorkspaceMetricStage.Encode) - before.Calls.GetValueOrDefault(WMWorkspaceMetricStage.Encode));
+        await ReturnToLibraryAsync(f, hub, library, studio, workspace);
+        Assert.True(File.Exists(output.Published));
+        AssertReadAndReleasedOnce(sources);
+        AssertFilesUnchanged(unchanged);
+
+        static WMStyle FrameStyle(int left) => new()
+        {
+            Position = WMPosition.Absolute, Left = WMStyleLength.Percent(left), Top = WMStyleLength.Percent(0),
+            Width = WMStyleLength.Percent(50), Height = WMStyleLength.Percent(100), ZIndex = int.MinValue
+        };
+    }
+
+    [AvaloniaFact]
+    public async Task TemplateLibrary_LegacyZeroSlotCollageExportsFixedCanvasWithoutPickingPhotos()
+    {
+        await using var f = await ApplicationFixture.CreateAsync();
+        await f.View.Privacy.PendingStartup;
+        var config = f.Templates.ConfigPath("legacy-zero");
+        await WriteLegacyTemplateAsync(config, """
+            {"ID":"legacy-zero","Name":"零槽旧拼图","LayoutSchemaVersion":1,"CanvasType":1,
+             "CustomWidth":160,"CustomHeight":120,"BackgroundColor":"#2986B5",
+             "Containers":[],"Logos":[],"Lines":[],"Texts":[]}
+            """);
+        var originalConfig = await File.ReadAllBytesAsync(config);
+
+        var library = await f.OpenLibraryAsync();
+        var hub = Assert.IsType<MobileManagementHubPage>(f.View.Shell!.CurrentPage);
+        await StartTemplateUse(f, library, "零槽旧拼图");
+        var studio = Assert.IsType<MobileCollageStudioPage>(f.View.Shell.CurrentPage);
+        await studio.Initialization;
+        await studio.WaitForCanvasAsync();
+        var draft = Assert.IsType<WMTemplateEditorState>(studio.Editor).Draft;
+        Assert.Equal("legacy-zero", draft.ID);
+        Assert.Equal(2, draft.LayoutSchemaVersion);
+        Assert.Equal(WMTemplateKind.Collage, draft.PosterManifest.Kind);
+        Assert.Equal(WMCanvasSizingMode.Fixed, draft.CanvasSizing.Mode);
+        Assert.Equal((160, 120), (draft.CanvasSizing.ReferenceWidth, draft.CanvasSizing.ReferenceHeight));
+        Assert.Empty(WMPosterAssetSlots.OrderedPhotoSlots(draft));
+        Assert.Equal(0, f.Picker.Calls);
+        var workspace = await AssertPrivateTemplateSessionAsync(f, studio);
+        Assert.Empty(workspace.Host.Controller.State.Media);
+
+        await ExportTemplateAsync(f, studio, "导出拼图");
+        var output = Assert.Single(f.Exports.Outputs);
+        using var image = DecodeOutput(output.Published, 2560, 1920);
+        AssertPixel(image, 1280, 960, new(41, 134, 181));
+        Assert.Empty(workspace.Host.Controller.State.Media);
+        await ReturnToLibraryAsync(f, hub, library, studio, workspace);
+        Assert.True(File.Exists(output.Published));
+        Assert.Equal(0, f.Picker.Calls);
+        Assert.Equal(originalConfig, await File.ReadAllBytesAsync(config));
+    }
+
+    private static Task StartTemplateUse(ApplicationFixture f, MobileTemplatesPage library, string name)
+    {
+        Click(library, $"查看模板 {name}");
+        Click(f.Navigation.Dialogs, "使用模板");
+        return library.PendingAction;
+    }
+
+    private static async Task<MobileEphemeralWorkspace> AssertPrivateTemplateSessionAsync(ApplicationFixture f, MobileStudioPage studio)
+    {
+        var workspace = Assert.IsType<MobileEphemeralWorkspace>(studio.Session);
+        Assert.StartsWith(Path.Combine(f.Root, "cache", "ephemeral") + Path.DirectorySeparatorChar, workspace.DirectoryPath);
+        Assert.True(Directory.Exists(workspace.DirectoryPath));
+        var privateSession = Assert.Single(await workspace.Host.Sessions.ListRecentAsync());
+        Assert.Equal(privateSession.Id, workspace.Host.Controller.State.SessionId);
+        Assert.Empty(await f.Workspace.Sessions.ListRecentAsync());
+        return workspace;
+    }
+
+    private static async Task ExportTemplateAsync(ApplicationFixture f, MobileStudioPage studio, string command)
+    {
+        Assert.True(Button(studio, command).IsEffectivelyEnabled, command);
+        Click(studio, command);
+        var overlays = f.View.Shell!.Dialogs;
+        await Until(() => !studio.IsBusy || overlays.GetVisualDescendants().OfType<MobileExportSheet>().Any());
+        var sheet = overlays.GetVisualDescendants().OfType<MobileExportSheet>().SingleOrDefault();
+        Assert.True(sheet is not null, string.Join(" | ", f.Window.GetVisualDescendants().OfType<TextBlock>()
+            .Where(text => text.IsEffectivelyVisible).Select(text => text.Text)));
+        const string start = "开始导出";
+        await Until(() => sheet.GetVisualDescendants().OfType<Button>().Any(button =>
+            button.IsEffectivelyVisible && button.IsEffectivelyEnabled && AutomationProperties.GetName(button)?.StartsWith(start, StringComparison.Ordinal) == true));
+        var export = Assert.Single(sheet.GetVisualDescendants().OfType<Button>(), button =>
+            button.IsEffectivelyVisible && AutomationProperties.GetName(button)?.StartsWith(start, StringComparison.Ordinal) == true);
+        export.RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));
+        await Until(() => sheet.GetVisualDescendants().OfType<Button>().Any(button =>
+            button.IsEffectivelyVisible && button.IsEffectivelyEnabled && AutomationProperties.GetName(button) == "完成"));
+        Click(sheet, "完成");
+        await Until(() => overlays.Count == 0 && !studio.IsBusy);
+    }
+
+    private static async Task ReturnToLibraryAsync(ApplicationFixture f, MobileManagementHubPage hub, MobileTemplatesPage library,
+        MobileStudioPage studio, MobileEphemeralWorkspace workspace)
+    {
+        Click(studio, "返回");
+        await Until(() => ReferenceEquals(hub, f.View.Shell!.CurrentPage));
+        await studio.PendingDisposal;
+        Assert.Same(library, f.Navigation.CurrentPage);
+        Assert.False(Directory.Exists(workspace.DirectoryPath));
+        Assert.Empty(await f.Workspace.Sessions.ListRecentAsync());
+    }
+
+    private static async Task WriteLegacyTemplateAsync(string config, string json)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(config)!);
+        await File.WriteAllTextAsync(config, json);
+    }
+
+    private static async Task<string> WriteTemplatePhotoAsync(string root, string name, SKColor color, SKEncodedImageFormat format = SKEncodedImageFormat.Png)
+    {
+        var path = Path.Combine(root, name);
+        using var bitmap = new SKBitmap(96, 64);
+        bitmap.Erase(color);
+        using var data = bitmap.Encode(format, 100);
+        await File.WriteAllBytesAsync(path, data.ToArray());
+        return path;
+    }
+
+    private static SKBitmap DecodeOutput(string path, int width, int height)
+    {
+        var bitmap = Assert.IsType<SKBitmap>(SKBitmap.Decode(path));
+        Assert.Equal((width, height), (bitmap.Width, bitmap.Height));
+        return bitmap;
+    }
+
+    private static void AssertPixel(SKBitmap bitmap, int x, int y, SKColor expected)
+    {
+        var pixel = bitmap.GetPixel(x, y);
+        Assert.True(Math.Abs(expected.Red - pixel.Red) <= 5 && Math.Abs(expected.Green - pixel.Green) <= 5
+            && Math.Abs(expected.Blue - pixel.Blue) <= 5, $"Pixel ({x}, {y}) was {pixel}, expected {expected}.");
+    }
+
+    private static void AssertReadAndReleasedOnce(IEnumerable<ApplicationPhoto> sources) =>
+        Assert.All(sources, source => Assert.Equal((1, 1), (source.Opens, source.Disposals)));
+
+    private static void AssertFilesUnchanged(IReadOnlyDictionary<string, byte[]> files)
+    {
+        foreach (var (path, bytes) in files) Assert.Equal(bytes, File.ReadAllBytes(path));
+    }
+
+    private static void AssertExportStagesUnchanged(WMWorkspaceMetricSnapshot before, WMWorkspaceMetricSnapshot after)
+    {
+        foreach (var stage in new[] { WMWorkspaceMetricStage.Decode, WMWorkspaceMetricStage.Scale, WMWorkspaceMetricStage.Replay, WMWorkspaceMetricStage.Encode })
+            Assert.Equal(before.Calls.GetValueOrDefault(stage), after.Calls.GetValueOrDefault(stage));
     }
 }

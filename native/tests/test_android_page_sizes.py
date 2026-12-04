@@ -95,6 +95,21 @@ class AndroidPageSizeTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'different native bytes'):
                 VERIFY.inspect_apk(wrong)
 
+    def test_arm64_only_apk_requires_explicit_abi_selection(self):
+        with tempfile.TemporaryDirectory(dir=ROOT / 'artifacts/test-results') as temporary:
+            apk = Path(temporary) / 'arm64.apk'
+            with zipfile.ZipFile(apk, 'w', zipfile.ZIP_DEFLATED, compresslevel=1) as archive:
+                for name in VERIFY.expected_libraries():
+                    if name.startswith('lib/arm64-v8a/'):
+                        archive.write(ROOT / 'native/artifacts/android' / name.removeprefix('lib/'), name)
+                for name in VERIFY.SKIA_LICENSES:
+                    archive.write(ROOT / 'native/licenses' / name, f'assets/licenses/{name}')
+            self.assertEqual(2, VERIFY.inspect_apk(apk, ['arm64-v8a'])['libraryCount'])
+            with self.assertRaisesRegex(ValueError, 'missing'):
+                VERIFY.inspect_apk(apk)
+            with self.assertRaisesRegex(ValueError, 'Unexpected APK ABI'):
+                VERIFY.inspect_apk(apk, ['x86_64'])
+
 
 if __name__ == '__main__':
     unittest.main()

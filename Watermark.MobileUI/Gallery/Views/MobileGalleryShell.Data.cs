@@ -1,0 +1,328 @@
+using Avalonia;
+using Avalonia.Threading;
+using Watermark.Avalonia.Controls;
+using Watermark.MobileUI.Platform;
+using Watermark.MobileUI.Serialization;
+
+namespace Watermark.MobileUI.Gallery;
+
+public sealed partial class MobileGalleryShell
+{
+    private async Task InitializeAsync()
+    {
+        var token = lifetime.Token;
+        galleries = await catalog.ReadAsync(token);
+        state = await preferences.ReadAsync(token);
+        ordering = new(Parse(state.SortField, PhotoSort.Added), state.SortDescending, Parse(state.GroupField, PhotoGroup.None));
+        active = state.ActiveGalleryId is { } id && (galleries.Any(item => item.Id == id) ||
+            id == Favorites || id.StartsWith(TagPrefix, StringComparison.Ordinal)) ? id : galleries[0].Id;
+        await ReloadAsync(refreshCatalog: false);
+
+        static T Parse<T>(string value, T fallback) where T : struct, Enum => Enum.TryParse<T>(value, out var parsed) ? parsed : fallback;
+    }
+
+    private void OnVolumesChanged() => Dispatcher.UIThread.Post(() =>
+    {
+        if (!disposed && operationCount == 0) PendingLoad = RunAsync(() => ReloadAsync());
+    });
+
+    public async Task SwitchGalleryAsync(string galleryId)
+    {
+        if (disposed || operationCount > 0) return;
+        if (active == galleryId) { CloseSwitcher(); return; }
+        if (!isLoading) offsets[active] = photoScroll.Offset.Y;
+        selection.Clear();
+        RebuildSelectionRanks();
+        active = galleryId;
+        filter = new();
+        CloseSwitcher();
+        CloseRightDrawer();
+        await Task.WhenAll(PersistActiveAsync(galleryId), ReloadAsync(refreshCatalog: false));
+    }
+
+    private async Task PersistActiveAsync(string galleryId)
+    {
+        await selectionWrites.WaitAsync(lifetime.Token);
+        try { await preferences.SetActiveGalleryAsync(galleryId, lifetime.Token); }
+        finally { selectionWrites.Release(); }
+    }
+
+    public Task RefreshAsync() => RunAsync(() => ReloadAsync());
+
+    private async Task ReloadAsync(bool refreshCatalog = true)
+    {
+        loading?.Cancel();
+        indexing?.Cancel();
+        indexing = null;
+        var current = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        loading = current;
+        var token = current.Token;
+        var requested = active;
+        inventory = [];
+        metadata.Clear();
+        metadataRead.Clear();
+        isLoading = true;
+        loadError = null;
+        ApplyVisibleEntries();
+        try
+        {
+            if (refreshCatalog) galleries = await catalog.ReadAsync(token);
+            token.ThrowIfCancellationRequested();
+            try { volumes = await storage.GetExternalVolumesAsync(token); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { volumes = []; }
+            token.ThrowIfCancellationRequested();
+            var gallery = CurrentGallery;
+            if (gallery is null && requested != Favorites && !requested.StartsWith(TagPrefix, StringComparison.Ordinal))
+            {
+                active = galleries[0].Id;
+                gallery = CurrentGallery;
+            }
+            online = gallery is not null && IsOnline(gallery);
+            RenderToolbar(); RenderTabs(); RenderBanner();
+            if (leftDrawer.IsVisible) leftDrawer.UpdateContents(galleries, MobilePhotoBrowserStateStore.GetAllTags(state), active);
+            var scanned = new Dictionary<string, MobilePhotoEntry>(StringComparer.Ordinal);
+            if (gallery is not null)
+            {
+                await ScanAsync(gallery, scanned, token, publish: true);
+            }
+            else
+            {
+                foreach (var item in galleries) await ScanAsync(item, scanned, token, publish: false);
+            }
+            token.ThrowIfCancellationRequested();
+            inventory = scanned.Values.ToArray();
+            if (gallery?.ExternalVolume is { } volume)
+            {
+                var selected = state.ExternalCheckedByVolume.GetValueOrDefault(volume.Id) ?? [];
+                var byPath = inventory.ToDictionary(entry => entry.RelativePath, StringComparer.Ordinal);
+                selection.Clear();
+                selection.AddRange(selected.Where(byPath.ContainsKey).Select(path => byPath[path]));
+            }
+            else
+            {
+                for (var i = selection.Count - 1; i >= 0; i--)
+                {
+                    if (scanned.TryGetValue(selection[i].EntryId, out var entry)) selection[i] = entry;
+                    else selection.RemoveAt(i);
+                }
+            }
+            RebuildSelectionRanks();
+            isLoading = false;
+            ApplyVisibleEntries();
+            RefreshSelection(); RenderBanner();
+            if (offsets.TryGetValue(active, out var offset))
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (!disposed && active == requested) photoScroll.Offset = new Vector(0, offset);
+                }, DispatcherPriority.Loaded);
+            QueueIndexIfNeeded();
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            if (token.IsCancellationRequested) return;
+            Console.Error.WriteLine("读取移动图库失败 " + ex.GetType().Name);
+            loadError = "无法读取图库。请检查存储访问权限。";
+        }
+        finally
+        {
+            if (ReferenceEquals(loading, current))
+            {
+                loading = null;
+                isLoading = false;
+                if (!disposed) RenderEmpty();
+            }
+            current.Dispose();
+        }
+    }
+
+    private async Task ScanAsync(MobileGalleryRecord gallery, Dictionary<string, MobilePhotoEntry> result,
+        CancellationToken ct, bool publish)
+    {
+        if (gallery.ExternalVolume is { } external)
+        {
+            var connected = FindConnected(gallery);
+            if (connected is not null)
+            {
+                var live = new Dictionary<string, MobilePhotoEntry>(StringComparer.Ordinal);
+                try
+                {
+                    var nextUpdate = Environment.TickCount64;
+                    await foreach (var batch in storage.ScanFolderAsync(connected with { IsReadOnly = true }, ct))
+                    {
+                        foreach (var entry in batch)
+                        {
+                            var photo = MobileGalleryCatalog.AsExternal(entry, external.Id);
+                            live[photo.EntryId] = photo;
+                        }
+                        if (publish && Environment.TickCount64 >= nextUpdate)
+                        {
+                            Publish(live.Values);
+                            nextUpdate = Environment.TickCount64 + 180;
+                        }
+                    }
+                    await catalog.UpdateExternalInventoryAsync(gallery.Id, live.Values.ToArray(), ct);
+                    foreach (var entry in live.Values) result.TryAdd(entry.EntryId, entry);
+                    return;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    if (publish) online = false;
+                }
+            }
+            foreach (var entry in MobileGalleryCatalog.GetExternalOfflineEntries(gallery)) result.TryAdd(entry.EntryId, entry);
+            return;
+        }
+        var excluded = gallery.ExcludedEntryIds.ToHashSet(StringComparer.Ordinal);
+        var nextPublish = Environment.TickCount64;
+        foreach (var folder in gallery.Folders)
+        {
+            try
+            {
+                await foreach (var batch in storage.ScanFolderAsync(new(folder.Id, folder.DisplayName, folder.RootUriOrPath,
+                    folder.Kind, folder.IsRemovable, folder.IsReadOnly, true), ct))
+                {
+                    foreach (var entry in batch)
+                    {
+                        if (excluded.Contains(entry.EntryId)) continue;
+                        // Local scans and explicit imports share a single identity for the same original.
+                        var photo = Path.IsPathFullyQualified(entry.SourceUriOrPath)
+                            ? entry with { EntryId = "file:" + entry.SourceUriOrPath, IsExternal = false, VolumeId = null }
+                            : entry with { IsExternal = false, VolumeId = null };
+                        if (!excluded.Contains(photo.EntryId)) result.TryAdd(photo.EntryId, photo);
+                    }
+                    if (publish && Environment.TickCount64 >= nextPublish)
+                    {
+                        Publish(result.Values);
+                        nextPublish = Environment.TickCount64 + 180;
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                if (publish) ShowToast($"无法读取“{folder.DisplayName}”。", true);
+            }
+        }
+        var imported = await Task.Run(() =>
+        {
+            var photos = new List<MobilePhotoEntry>(gallery.ImportedFiles.Length);
+            foreach (var path in gallery.ImportedFiles)
+            {
+                ct.ThrowIfCancellationRequested();
+                try { photos.Add(MobileGalleryCatalog.FromLocalPath(path)); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            }
+            return photos;
+        }, ct);
+        foreach (var entry in imported) result.TryAdd(entry.EntryId, entry);
+    }
+
+    private void Publish(IEnumerable<MobilePhotoEntry> entries)
+    {
+        inventory = entries.ToArray();
+        ApplyVisibleEntries();
+    }
+
+    private MobileStorageVolume? FindConnected(MobileGalleryRecord gallery)
+    {
+        if (gallery.ExternalVolume is not { } volume) return null;
+        var matches = volumes.Where(item => item.Id == volume.Id && item.IsAuthorized && item.IsOnline).ToArray();
+        return matches.FirstOrDefault(item => item.RootUriOrPath == volume.RootUriOrPath)
+            ?? (matches.Length == 1 ? matches[0] : null);
+    }
+
+    internal bool IsOnline(MobileGalleryRecord gallery) => FindConnected(gallery) is not null;
+    internal IEnumerable<MobileStorageVolume> UndiscoveredVolumes() => volumes.Where(volume =>
+        !galleries.Any(gallery => gallery.ExternalVolume?.Id == volume.Id ||
+            gallery.Folders.Any(folder => folder.RootUriOrPath == volume.RootUriOrPath)));
+
+    private void ApplyVisibleEntries()
+    {
+        var tag = active.StartsWith(TagPrefix, StringComparison.Ordinal) ? active[TagPrefix.Length..] : null;
+        var ordered = MobileGalleryOrdering.Apply(inventory, state, metadata, filter, ordering, active == Favorites, tag);
+        string? previous = null;
+        var next = ordered.Select(item =>
+        {
+            var heading = item.Group != previous ? item.Group : null;
+            previous = item.Group;
+            return new GalleryCell(item.Entry, heading);
+        }).ToArray();
+        if (!cells.SequenceEqual(next))
+        {
+            cells = next;
+            photos.ItemsSource = cells;
+        }
+        foreach (var tile in tiles) tile.RefreshNotes();
+        RenderEmpty();
+    }
+
+    public async Task ApplyFilterAsync(MobileGalleryFilter next, PhotoListOptions options)
+    {
+        filter = next with { Search = next.Search.Trim() };
+        ordering = options;
+        state = await preferences.SetViewOptionsAsync(state.GridColumns, options, lifetime.Token);
+        if (disposed) return;
+        RenderToolbar(); ApplyVisibleEntries();
+        QueueIndexIfNeeded();
+    }
+
+    private async Task CycleLayoutAsync()
+    {
+        var next = state.GridColumns switch { 3 => 4, 4 => 0, _ => 3 };
+        state = await preferences.SetViewOptionsAsync(next, ordering, lifetime.Token);
+        if (disposed) return;
+        RefreshLayout(); RenderToolbar();
+    }
+
+    private string[] CameraBrands() => metadata.Values.Select(PhotoFilter.CameraBrand).OfType<string>()
+        .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.CurrentCultureIgnoreCase).ToArray();
+
+    private event Action<bool>? MetadataIndexUpdated;
+
+    private void QueueIndexIfNeeded()
+    {
+        if (MetadataIndexUpdated is not null || filter.NeedsMetadata || MobileGalleryOrdering.NeedsMetadata(ordering))
+            _ = RunAsync(IndexMetadataAsync);
+    }
+
+    private async Task IndexMetadataAsync()
+    {
+        if (indexing is not null) return;
+        if (inventory.Length == 0) { MetadataIndexUpdated?.Invoke(true); return; }
+        var requested = inventory;
+        var current = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        indexing = current;
+        var ct = current.Token;
+        try
+        {
+            var nextUpdate = Environment.TickCount64;
+            foreach (var batch in requested.Where(entry => !metadataRead.Contains(entry.EntryId)).Chunk(16))
+            {
+                var results = await Task.WhenAll(batch.Select(async entry => (entry.EntryId, await imaging.ReadMetadataAsync(entry, ct))));
+                ct.ThrowIfCancellationRequested();
+                foreach (var (id, result) in results)
+                {
+                    metadataRead.Add(id);
+                    if (result is not null) metadata[id] = result;
+                }
+                if (Environment.TickCount64 >= nextUpdate)
+                {
+                    nextUpdate = Environment.TickCount64 + 250;
+                    Notify(finished: false);
+                }
+            }
+            Notify(finished: true);
+
+            void Notify(bool finished)
+            {
+                MetadataIndexUpdated?.Invoke(finished);
+                if (filter.NeedsMetadata || MobileGalleryOrdering.NeedsMetadata(ordering)) ApplyVisibleEntries();
+            }
+        }
+        finally
+        {
+            if (ReferenceEquals(indexing, current)) indexing = null;
+            current.Dispose();
+        }
+    }
+}

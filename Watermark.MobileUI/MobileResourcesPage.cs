@@ -13,12 +13,11 @@ using Watermark.Razor.Workspace;
 namespace Watermark.MobileUI;
 
 /// <summary>The original mobile resource manager, sharing commands, storage and bounded preview decoding.</summary>
-public sealed class MobileResourcesPage : UserControl, IMobileNavigationGuard, IMobileSafeAreaAware, IMobileAsyncPage, IMobileAppShellPage
+public sealed class MobileResourcesPage : UserControl, IMobileNavigationGuard, IMobileSafeAreaAware, IMobileAsyncPage
 {
-    public MobileNavigationItem? NavigationItem => MobileNavigationItem.Settings;
 
     private readonly NativeResourceLibrarySession session;
-    private readonly MobileShell shell;
+    private readonly MobilePageNavigator shell;
     private readonly Func<WMResourceKind, CancellationToken, Task<NativeResourceImportFile?>> picker;
     private readonly CancellationTokenSource lifetime = new();
     private readonly NativeMarketImageCache logoImages, fontImages;
@@ -54,7 +53,7 @@ public sealed class MobileResourcesPage : UserControl, IMobileNavigationGuard, I
     private sealed class Preview(Border owner, Image image, Control fallback, string url)
     { public Border Owner = owner; public Image Image = image; public Control Fallback = fallback; public string Url = url; public bool Requested; public long Version; }
 
-    public MobileResourcesPage(IWMResourceLibraryService resources, MobileShell shell,
+    public MobileResourcesPage(IWMResourceLibraryService resources, MobilePageNavigator shell,
         Func<WMResourceKind, CancellationToken, Task<NativeResourceImportFile?>>? picker = null,
         Func<string, CancellationToken, Task<Bitmap?>>? previewLoader = null)
     {

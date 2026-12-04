@@ -16,6 +16,7 @@ public sealed class MobilePrivacyStartupGate : UserControl, IMobileSafeAreaAware
     private readonly IWMApplicationStartupService startup;
     private readonly IWMExternalActionService external;
     private readonly Func<Control> createApplication;
+    private readonly bool requireConsent;
     private readonly MobilePrivacyOnboardingView onboarding = new();
     private readonly Border presenter = new();
     private readonly NativeToast toast = new();
@@ -36,8 +37,9 @@ public sealed class MobilePrivacyStartupGate : UserControl, IMobileSafeAreaAware
     public Task PendingDisposal { get; private set; } = Task.CompletedTask;
 
     public MobilePrivacyStartupGate(IWMAppSettingsService settings, IWMApplicationStartupService startup,
-        IWMExternalActionService external, Func<Control> createApplication, IWMSystemBackDispatcher back)
+        IWMExternalActionService external, Func<Control> createApplication, IWMSystemBackDispatcher back, bool requireConsent = false)
     {
+        this.requireConsent = requireConsent;
         this.settings = settings; this.startup = startup; this.external = external; this.createApplication = createApplication;
         Focusable = true; Background = MobileVisuals.Page; TopLevel.SetAutoSafeAreaPadding(this, false);
         splash = new() { Source = onboarding.AppIcon, Width = 58, Height = 58, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
@@ -82,6 +84,7 @@ public sealed class MobilePrivacyStartupGate : UserControl, IMobileSafeAreaAware
             {
                 await settings.SetPrivacyConsentAsync(accepted, lifetime.Token);
                 if (disposed || lifetime.IsCancellationRequested) return;
+                if (!accepted && requireConsent) { ShowOnboarding(); return; }
                 await ShowApplicationAsync(accepted);
             }
             finally
@@ -153,7 +156,15 @@ public sealed class MobilePrivacyStartupGate : UserControl, IMobileSafeAreaAware
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     { if (insets is not null) insets.SafeAreaChanged -= SafeAreaChanged; insets = null; base.OnDetachedFromVisualTree(e); }
     private static async Task ReleaseAsync(Control control)
-    { if (control is IAsyncDisposable asyncOwner) await asyncOwner.DisposeAsync(); else if (control is IDisposable owner) owner.Dispose(); }
+    {
+        if (control is IAsyncDisposable asyncOwner) await asyncOwner.DisposeAsync();
+        else if (control is IMobileAsyncPage page)
+        {
+            page.Dispose();
+            await page.PendingDisposal;
+        }
+        else if (control is IDisposable owner) owner.Dispose();
+    }
     public void Dispose()
     {
         if (disposed) return; disposed = true; lifetime.Cancel(); backRegistration.Dispose();

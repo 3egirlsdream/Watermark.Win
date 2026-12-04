@@ -17,7 +17,7 @@ public sealed partial class MobileProfileAccountTests
     private static async Task<MobileMembershipPage> OpenMember(Fixture f,bool authenticated=true)
     {
         if(authenticated)f.Accounts.Set(SignedIn());
-        f.Profile.OpenDestination(MobileProfileDestination.Membership);
+        f.Hub.NavigateSettings(MobileProfileDestination.Membership);
         var page=Assert.IsType<MobileMembershipPage>(f.Shell.CurrentPage);await page.PendingLoad;f.Window.UpdateLayout();return page;
     }
     private static WMMembershipResult Result(WMMembershipPaymentState state,string? order="ORDER")=>new(state,state==WMMembershipPaymentState.Pending?"等待支付宝支付。":"支付结果已更新。",order,"https://checkout.example.test");
@@ -42,8 +42,8 @@ public sealed partial class MobileProfileAccountTests
     [AvaloniaFact]
     public async Task Membership_ProfileAndSettingsOpenConcretePageAndReturnToCaller()
     {
-        await using var f=await Fixture.CreateAsync();var page=await OpenMember(f);Assert.Empty(f.Routes);Assert.True(await f.Shell.BackAsync());await page.PendingDisposal;Assert.Same(f.Profile,f.Shell.CurrentPage);
-        f.Profile.OpenSettings();var settings=Assert.IsType<MobileSettingsPage>(f.Shell.CurrentPage);await settings.PendingLoad;Click(settings,"会员与权益");page=Assert.IsType<MobileMembershipPage>(f.Shell.CurrentPage);await page.PendingLoad;Assert.Equal(2,f.Shell.NavigationDepth);Assert.True(await f.Shell.BackAsync());await page.PendingDisposal;Assert.Same(settings,f.Shell.CurrentPage);Assert.Empty(f.Routes);
+        await using var f=await Fixture.CreateAsync();var page=await OpenMember(f);Assert.True(await f.Shell.BackAsync());await page.PendingDisposal;Assert.Same(f.Menu,f.Shell.CurrentPage);
+        f.Hub.OpenSettings();var settings=Assert.IsType<MobileSettingsPage>(f.Shell.CurrentPage);await settings.PendingLoad;Click(settings,"会员与权益");page=Assert.IsType<MobileMembershipPage>(f.Shell.CurrentPage);await page.PendingLoad;Assert.Equal(2,f.Shell.NavigationDepth);Assert.True(await f.Shell.BackAsync());await page.PendingDisposal;Assert.Same(settings,f.Shell.CurrentPage);
     }
     [AvaloniaFact]
     public async Task Membership_AnonymousLoginUsesAccountFormAndReturnsToPlans()
@@ -59,7 +59,7 @@ public sealed partial class MobileProfileAccountTests
     [AvaloniaFact]
     public async Task Membership_PurchaseIsSingleFlightAndBlocksBackUntilItsResult()
     {
-        await using var f=await Fixture.CreateAsync();var page=await OpenMember(f);var pending=Pending<WMMembershipResult>();f.Members.Buy=(_,_)=>pending.Task;var button=Button(page,"会员套餐 年度会员");button.Focus();var buying=page.PurchaseAsync("year");await page.PurchaseAsync("year");Assert.Single(f.Members.Purchases);Assert.False(button.IsEnabled);Assert.False(await f.Shell.BackAsync());Assert.False(await f.Shell.NavigateAsync(MobileSection.Templates));Assert.True(page.IsBusy);
+        await using var f=await Fixture.CreateAsync();var page=await OpenMember(f);var pending=Pending<WMMembershipResult>();f.Members.Buy=(_,_)=>pending.Task;var button=Button(page,"会员套餐 年度会员");button.Focus();var buying=page.PurchaseAsync("year");await page.PurchaseAsync("year");Assert.Single(f.Members.Purchases);Assert.False(button.IsEnabled);Assert.False(await f.Shell.BackAsync());Assert.True(page.IsBusy);
         pending.SetResult(Result(WMMembershipPaymentState.Pending));await buying;Assert.False(page.IsBusy);Assert.True(Button(page,"刷新会员支付状态").IsVisible);Assert.Empty(f.External.Opened);Assert.True(await f.Shell.BackAsync());await page.PendingDisposal;
     }
     [AvaloniaFact]
@@ -111,7 +111,7 @@ public sealed partial class MobileProfileAccountTests
     {
         await using var f=await Fixture.CreateAsync();var page=await OpenMember(f);var pending=Pending<WMMembershipResult?>();Task work;CancellationToken token;
         if(query){await page.PurchaseAsync("year");f.Members.Query=async(_,_)=> (await pending.Task)!;work=page.RefreshPaymentAsync();token=f.Members.QueryToken;}else{f.Members.Recover=_=>pending.Task;work=page.ActivateAsync();token=f.Members.RecoveryToken;}
-        var notices=0;page.Notice+=(_,_)=>notices++;Assert.True(await f.Shell.BackAsync());Assert.True(token.IsCancellationRequested);Assert.False(page.PendingDisposal.IsCompleted);pending.SetResult(Result(WMMembershipPaymentState.Paid));await work;await page.PendingDisposal;Assert.Equal(0,notices);Assert.Same(f.Profile,f.Shell.CurrentPage);
+        var notices=0;page.Notice+=(_,_)=>notices++;Assert.True(await f.Shell.BackAsync());Assert.True(token.IsCancellationRequested);Assert.False(page.PendingDisposal.IsCompleted);pending.SetResult(Result(WMMembershipPaymentState.Paid));await work;await page.PendingDisposal;Assert.Equal(0,notices);Assert.Same(f.Menu,f.Shell.CurrentPage);
     }
     [AvaloniaFact]
     public async Task Membership_ClosedPurchaseCancelsAndRejectsItsLatePaidNotification()
@@ -126,12 +126,12 @@ public sealed partial class MobileProfileAccountTests
     [AvaloniaFact]
     public async Task Membership_MacAppStorePolicyHidesPurchaseAndRoutesBackWithoutServiceCalls()
     {
-        await using var f=await Fixture.CreateAsync();f.Capabilities.IsMacAppStore=true;f.Accounts.Notify();await Until(()=>!Button(f.Profile,"解锁轻影会员").IsVisible);f.Profile.OpenDestination(MobileProfileDestination.Membership);Assert.IsType<MobileSettingsPage>(f.Shell.CurrentPage);Assert.True(await f.Shell.BackAsync());
-        var page=new MobileMembershipPage(f.Members,f.Accounts,f.External,f.Capabilities,f.Shell);Assert.True(f.Shell.Push(page));await page.PendingLoad;Assert.Same(f.Profile,f.Shell.CurrentPage);await page.PendingDisposal;Assert.Empty(f.Members.Purchases);Assert.Empty(f.Members.Queries);Assert.Equal(0,f.Members.Recoveries);Assert.Empty(f.External.Opened);
+        await using var f=await Fixture.CreateAsync();f.Capabilities.IsMacAppStore=true;f.Accounts.Notify();f.Hub.NavigateSettings(MobileProfileDestination.Membership);Assert.IsType<MobileSettingsPage>(f.Shell.CurrentPage);Assert.True(await f.Shell.BackAsync());
+        var page=new MobileMembershipPage(f.Members,f.Accounts,f.External,f.Capabilities,f.Shell);Assert.True(f.Shell.Push(page));await page.PendingLoad;Assert.Same(f.Menu,f.Shell.CurrentPage);await page.PendingDisposal;Assert.Empty(f.Members.Purchases);Assert.Empty(f.Members.Queries);Assert.Equal(0,f.Members.Recoveries);Assert.Empty(f.External.Opened);
     }
     [AvaloniaFact]
     public async Task Membership_AgreementUsesExistingUrlAndPurchaseResultRestoresEscapeFocus()
     {
-        await using var f=await Fixture.CreateAsync();var page=await OpenMember(f);await page.OpenAgreementAsync();Assert.Equal("https://thankful.top/membership-agreement",Assert.Single(f.External.Opened));var button=Button(page,"会员套餐 年度会员");button.Focus();Click(page,"会员套餐 年度会员");await page.PendingAction;await Until(()=>page.IsFocused);page.RaiseEvent(new KeyEventArgs{RoutedEvent=InputElement.KeyDownEvent,Key=Key.Escape});await Until(()=>ReferenceEquals(f.Shell.CurrentPage,f.Profile));await page.PendingDisposal;
+        await using var f=await Fixture.CreateAsync();var page=await OpenMember(f);await page.OpenAgreementAsync();Assert.Equal("https://thankful.top/membership-agreement",Assert.Single(f.External.Opened));var button=Button(page,"会员套餐 年度会员");button.Focus();Click(page,"会员套餐 年度会员");await page.PendingAction;await Until(()=>page.IsFocused);page.RaiseEvent(new KeyEventArgs{RoutedEvent=InputElement.KeyDownEvent,Key=Key.Escape});await Until(()=>ReferenceEquals(f.Shell.CurrentPage,f.Menu));await page.PendingDisposal;
     }
 }

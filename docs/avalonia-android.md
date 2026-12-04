@@ -1,6 +1,12 @@
 # Avalonia Android 迁移与 16KB 验证
 
-`Watermark.Avalonia.Android` 是 .NET 10 / Avalonia 11.3.23 原生移动宿主，最低 API 24。桌面和移动界面仍分别组装；业务、模板、解码、预览、操作重放与导出继续复用现有共享入口。
+`Watermark.Avalonia.Mobile` 是 .NET 10 / Avalonia 11.3.23 原生移动宿主，最低 API 24。桌面和移动界面仍分别组装；业务、模板、解码、预览、操作重放与导出继续复用现有共享入口。
+
+## 移动图库与工坊
+
+首次同意隐私政策后进入图库。通过系统选择器导入照片，勾选后可在右侧菜单选择水印、拼图、调色、星轨或直接导出。水印、拼图、调色和星轨各自使用临时会话，退出时释放。导出完成后可以留在工坊继续编辑。模板库、账户、外置照片暂存清理和设备诊断位于图库右上角的「管理与设置」。
+
+Release APK 默认使用 Mono Full AOT 并启用裁剪。下列发布命令包含 ARM64 与 x64。如只需 ARM64，可追加 `-r android-arm64`，并在校验脚本中指定 `--abi arm64-v8a`。
 
 ## 原生库和打包所有权
 
@@ -18,10 +24,10 @@
 ```powershell
 ./native/scripts/build-native-android.ps1
 python native/scripts/build-skia-android.py
-dotnet build Watermark.Avalonia.Android/Watermark.Avalonia.Android.csproj -c Release -m:1
+dotnet publish Watermark.Avalonia.Mobile/Watermark.Avalonia.Mobile.csproj -f net10.0-android -p:WatermarkMobilePlatform=android -c Release -m:1 -o artifacts/android
 python -m unittest discover -s native/tests -p test_android_page_sizes.py -v
 python native/scripts/verify-android-page-sizes.py `
-  --apk Watermark.Avalonia.Android/bin/Release/net10.0-android/com.top.thankful.watermark.andorid-Signed.apk `
+  --apk artifacts/android/com.top.thankful.watermark.andorid-Signed.apk `
   --report artifacts/test-results/android-16kb-apk.json
 ./scripts/test-avalonia.ps1
 ```
@@ -49,7 +55,7 @@ skia_android_parity ORIGINAL.so REBUILT.so FONT.ttf
 android_raw_parity ORIGINAL.so REBUILT.so INPUT.DNG INPUT.NEF INPUT.CR3 INPUT.ORF
 ```
 
-## 本机已取得的证据
+## 旧版独立宿主的历史验收
 
 - 完整五组 Release 门禁 **2048 项、零跳过**（原生 732、Razor 499×2、共享 159×2），.NET 8/10 用例逐项一致，原模板和渲染断言未修改。结果：`artifacts/test-results/avalonia-ci/d13c657732514ea39c195e4dff2da5f3/summary.json`。
 - 页面与 APK 校验器 **9 项**反例/有效布局检查通过；Windows 原生打包回归 **47 项**通过。最终 APK 的两种 ABI 共 **26 个原生库**通过检查，四个固定库的实际 APK 哈希与仓库产物一致。
@@ -58,7 +64,7 @@ android_raw_parity ORIGINAL.so REBUILT.so INPUT.DNG INPUT.NEF INPUT.CR3 INPUT.OR
 - 四种实拍 RAW 的 **MaxEdge=512 预览**样本、掩码、分块、尺寸和原生探测信息与原版影像库一致，比较实际数组；两版分别检查取消。重建版在 16KB 环境执行相同四种 RAW 预览和取消，输出摘要与 4KB 对比环境一致。
 - 原生宿主 APK 已在独立 16KB 模拟器安装并冷启动，实际显示首次使用页面，进程存活。首屏截图：`artifacts/test-results/android-16kb-first-screen.png`。设备脚本复跑结果：`artifacts/test-results/android-runtime/865be51ac52e4e89914979815bacdf53/summary.json`。综合记录：`artifacts/test-results/android-16kb-validation.json`。
 
-## 状态栏和安全区回归
+## 旧版独立宿主的状态栏和安全区回归
 
 API 35 强制边到边布局时，Avalonia 11.3.23 的 Insets 管理器跳过了窗口 decor 配置；原首屏因此出现时钟和状态图标下沿被遮挡。宿主现在使用已有 AndroidX Activity 的 `EdgeToEdge.Enable` 补齐窗口配置，不另外注册 Insets 监听器。依据为 [固定版本实现](https://github.com/AvaloniaUI/Avalonia/blob/11.3.23/src/Android/Avalonia.Android/Platform/AndroidInsetsManager.cs)。
 
@@ -77,4 +83,4 @@ python native/tests/verify-mobile-insets.py `
 
 ## 仍需验收
 
-ARM64 当前证明源码重建、静态架构/页面/哈希与 APK 打包，尚未在 ARM64 真机执行。当前运行验证也不能替代移动完整模板操作和全分辨率导出、Photos/Files/SAF 提供方、系统权限、后台恢复、账户与支付等交互验收。首屏状态栏和安全区已经完成上述四种组合检查，业务页面仍需继续逐页对齐原版。iOS 和 macOS 的本机限制见各自迁移说明。
+ARM64 真机上的 SD 卡或 USB 拔插、SAF 提供方授权与撤回、系统分享、进程被系统回收后的恢复，以及账户与支付仍需实测。
