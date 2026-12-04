@@ -15,8 +15,10 @@ namespace Watermark.Avalonia.Tests;
 
 public sealed class DesktopMediaStripOverflowTests
 {
-    [AvaloniaFact]
-    public void WindowsMediaScrollbarKeepsAFullThumbInsideTheResizeEdge()
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WindowsMediaScrollbarKeepsAFullThumbInsideTheResizeEdge(bool dragFromRight)
     {
         var view = new DesktopMediaStrip();
         if (!OperatingSystem.IsWindows()) view.Scroller.Classes.Add("desktop-media-scroll");
@@ -32,7 +34,8 @@ public sealed class DesktopMediaStripOverflowTests
             var thumb = track.Thumb!;
             Assert.False(view.Scroller.AllowAutoHide);
             Assert.Equal(bar.Bounds.Width, thumb.Bounds.Width);
-            Assert.True(bar.TranslatePoint(new Point(bar.Bounds.Width, 0), window)!.Value.X <= window.Bounds.Width - 10);
+            var right = bar.TranslatePoint(new Point(bar.Bounds.Width, 0), window)!.Value.X;
+            Assert.Equal(2, window.ClientSize.Width - right);
             var page = track.TranslatePoint(new Point(track.Bounds.Width / 2, track.Bounds.Height * .75), window)!.Value;
             window.MouseDown(page, MouseButton.Left);
             window.MouseUp(page, MouseButton.Left);
@@ -40,7 +43,8 @@ public sealed class DesktopMediaStripOverflowTests
 
             view.Scroller.Offset = default;
             window.UpdateLayout();
-            var start = thumb.TranslatePoint(new Point(1, thumb.Bounds.Height / 2), window)!.Value;
+            var x = dragFromRight ? thumb.Bounds.Width - 1 : 1;
+            var start = thumb.TranslatePoint(new Point(x, thumb.Bounds.Height / 2), window)!.Value;
             var end = start + new Vector(0, 100);
             window.MouseMove(start);
             window.MouseDown(start, MouseButton.Left);

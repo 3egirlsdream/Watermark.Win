@@ -2,10 +2,13 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Input.Platform;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using Avalonia.VisualTree;
 using Watermark.Avalonia.Controls;
 using Watermark.Avalonia.Galleries;
 using Watermark.Razor.Workspace;
@@ -56,6 +59,26 @@ public sealed partial class PhotoWorkspaceWindow
     private readonly Dictionary<string, string> originalPathsByMediaId = new(StringComparer.Ordinal);
     private string? OriginalPath(WMWorkspaceMedia item) => originalPathsByMediaId.TryGetValue(item.Id, out var path) ? path :
         Path.IsPathFullyQualified(item.OriginalReference) ? item.OriginalReference : null;
+
+    private nint HitTestGalleryScrollBar(nint hwnd, uint message, nint wParam, nint lParam, ref bool handled)
+    {
+        const uint wmNcHitTest = 0x0084;
+        if (message != wmNcHitTest || WindowState != WindowState.Normal) return 0;
+
+        // WM_NCHITTEST packs signed screen pixels, including negative monitor coordinates.
+        var screenPoint = new PixelPoint(unchecked((short)lParam), unchecked((short)(lParam >> 16)));
+        var point = this.PointToClient(screenPoint);
+        // Only the vertical scrollbar at the right window edge can overlap the Win32 resize frame.
+        if (point.X < ClientSize.Width - 16 || point.X >= ClientSize.Width) return 0;
+        if (this.InputHitTest(point) is Visual hit &&
+            hit.FindAncestorOfType<ScrollBar>(includeSelf: true)?.TemplatedParent is ScrollViewer viewer &&
+            viewer.Classes.Contains("desktop-media-scroll"))
+        {
+            handled = true;
+            return (nint)Win32Properties.Win32HitTestValue.Client;
+        }
+        return 0;
+    }
 
     private Control CreateGalleryPane()
     {
@@ -109,7 +132,11 @@ public sealed partial class PhotoWorkspaceWindow
             Margin = new Thickness(28, 24),
             Children = { overviewHeader, externalVolumesSection, galleriesSection }
         };
-        if (OperatingSystem.IsWindows()) galleryOverview.Classes.Add("desktop-media-scroll");
+        if (OperatingSystem.IsWindows())
+        {
+            galleryOverview.Classes.Add("desktop-media-scroll");
+            Win32Properties.AddWndProcHookCallback(this, HitTestGalleryScrollBar);
+        }
         mediaPane.AddBrowserOverview(galleryOverview);
         mediaPane.ReadGalleryRatio = ReadGalleryRatioAsync;
         mediaPane.AcquireMovingThumbnail = row => closing || closed || row.Offline || row.ThumbnailKey is null ? null

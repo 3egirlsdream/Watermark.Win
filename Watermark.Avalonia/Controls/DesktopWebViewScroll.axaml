@@ -152,8 +152,7 @@
     <Setter Property="AllowAutoHide" Value="False" />
   </Style>
   <Style Selector="ScrollViewer.desktop-media-scroll /template/ ScrollBar:vertical">
-    <!-- The Win32 resize frame consumes mouse input at the outside edge. -->
-    <Setter Property="Margin" Value="0,0,10,0" />
+    <Setter Property="Margin" Value="0,0,2,0" />
     <Setter Property="Width" Value="12" />
     <Setter Property="MinWidth" Value="0" />
     <Setter Property="Background" Value="#FCFCFC" />
