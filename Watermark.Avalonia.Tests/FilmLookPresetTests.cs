@@ -45,7 +45,6 @@ public sealed class FilmLookPresetTests
         Assert.Equal(10, presets.Select(p => p.Name).Distinct().Count());
         foreach (var preset in presets)
         {
-            Assert.Matches(@"^[A-Z]{2,3} [\p{IsCJKUnifiedIdeographs}]+$", preset.Name);
             Assert.True(WMFilmLooks.IsBuiltInPreset(preset.FilmLookId));
             Assert.Contains("ProPhoto RGB", WMFilmLooks.InputSpaceNote(preset.FilmLookId));
             var lut = WMFilmLooks.ResolveLut(preset.FilmLookId, null)!;
@@ -57,9 +56,30 @@ public sealed class FilmLookPresetTests
     }
 
     [Theory]
-    [InlineData("fujifilm-classic-chrome-v1", "Classic Chrome", "DOC 纪实淡彩")]
-    [InlineData(WMFilmLooks.ClassicChrome, "Classic Chrome", "DOC 纪实淡彩")]
-    [InlineData(WMFilmLooks.ClassicNeg, "Classic Neg", "NEG 复古负片")]
+    [InlineData("fujifilm-provia-v1", "STD", "PROVIA / 标准")]
+    [InlineData("fujifilm-velvia-v1", "V", "Velvia / 鲜艳")]
+    [InlineData("fujifilm-astia-v1", "S", "ASTIA / 柔和")]
+    [InlineData("fujifilm-classic-chrome-v1", "CC", "CLASSIC CHROME / 经典正片")]
+    [InlineData("fujifilm-classic-neg-v1", "NC", "CLASSIC Neg. / 经典负片")]
+    [InlineData("fujifilm-reala-ace-v1", "RA", "REALA ACE")]
+    [InlineData("fujifilm-pro-neg-std-v1", "NS", "PRO Neg. Std")]
+    [InlineData("fujifilm-eterna-v1", "E", "ETERNA / 电影")]
+    [InlineData("fujifilm-eterna-bb-v1", "EB", "ETERNA BLEACH BYPASS / 漂白")]
+    [InlineData("fujifilm-acros-v1", "A", "ACROS")]
+    public void PresetsUseCameraIndicatorAndFilmName(string id, string code, string name)
+    {
+        var preset = Assert.Single(WMFilmLooks.CreatePresets(), item => item.Id == id);
+        Assert.Equal(code, WMFilmLooks.GetPresetAbbreviation(id));
+        Assert.Equal($"{code} · {name}", preset.DisplayName);
+        Assert.Equal(preset.DisplayName, preset.Name);
+    }
+
+    [Theory]
+    [InlineData("fujifilm-classic-chrome-v1", "Classic Chrome", "CC · CLASSIC CHROME / 经典正片")]
+    [InlineData(WMFilmLooks.ClassicChrome, "Classic Chrome", "CC · CLASSIC CHROME / 经典正片")]
+    [InlineData(WMFilmLooks.ClassicNeg, "Classic Neg", "NC · CLASSIC Neg. / 经典负片")]
+    [InlineData("fujifilm-classic-neg-v1", "NEG 复古负片", "NC · CLASSIC Neg. / 经典负片")]
+    [InlineData("fujifilm-eterna-v1", "CIN 柔调电影", "E · ETERNA / 电影")]
     public void SavedBuiltInsDisplayCurrentLabelsAndCustomCopiesKeepTheirNames(string id, string oldName, string label)
     {
         var recipe = new WMColorRecipe { Id = id, FilmLookId = id, Name = oldName };
