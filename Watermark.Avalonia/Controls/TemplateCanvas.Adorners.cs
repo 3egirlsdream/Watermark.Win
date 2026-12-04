@@ -41,6 +41,7 @@ public sealed partial class TemplateCanvas
 
     private string? HitHandle(WMDesignBounds bounds, Point point, bool touch)
     {
+        if (IsCollage && MoveGrip(DesktopOverlayBounds(bounds)).Contains(point)) return "move";
         if (CollagePhotoPreview && collageFrameNumbers.ContainsKey(bounds.ControlId)) return null;
         bounds = DesktopOverlayBounds(bounds);
         var matrix = SelectionMatrix(bounds);
@@ -162,6 +163,7 @@ public sealed partial class TemplateCanvas
             DrawLockedBadge(context, corners);
             return;
         }
+        if (IsCollage) DrawMoveGrip(context, bounds);
         if (CollagePhotoPreview && collageFrameNumbers.ContainsKey(selected.NodeId)) return;
         Point? rotationCenter = null;
         var desktopGuides = HasDesktopAlignmentGuides;

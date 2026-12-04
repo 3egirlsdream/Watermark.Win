@@ -251,7 +251,9 @@ public sealed class DesktopExportStudioView : UserControl, IAsyncDisposable
         var resGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*,*"), ColumnSpacing = 6 };
         var resDefs = new (int Edge, string Title, string Sub)[]
         {
-            (0, "原尺寸", "不缩放"),
+            snapshot.Kind == DesktopExportScenarioKind.Collage
+                ? (0, "默认", $"长边 {WMCollageTemplate.DefaultExportLongEdge}")
+                : (0, "原尺寸", "不缩放"),
             (1920, "1920", "屏幕"),
             (3840, "3840", "4K"),
             (-1, "自定义", "指定长边")
@@ -546,6 +548,7 @@ public sealed class DesktopExportStudioView : UserControl, IAsyncDisposable
             var activeEdge = draft.MaximumLongEdge ?? 0;
             resolutionValueText.Text = activeEdge switch
             {
+                0 when next.Kind == DesktopExportScenarioKind.Collage => $"{WMCollageTemplate.DefaultExportLongEdge} px",
                 0 => "原尺寸",
                 -1 => $"{draft.CustomMaximumLongEdge} px",
                 _ => $"{activeEdge} px"

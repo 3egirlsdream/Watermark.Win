@@ -337,7 +337,7 @@ public sealed class WMPosterApplicationProcessor(
         return new WMDerivedMediaOutput(artifact, operation, output.SuggestedFileName);
     }
 
-    private static async Task<string> CreateFingerprintAsync(
+    internal static async Task<string> CreateFingerprintAsync(
         string templateId,
         WMCanvas canvas,
         CancellationToken token)

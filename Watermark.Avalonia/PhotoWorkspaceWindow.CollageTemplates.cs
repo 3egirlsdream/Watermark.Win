@@ -61,8 +61,6 @@ public sealed partial class PhotoWorkspaceWindow
             Add(filled ? "更换照片" : "选择照片", () => collagePhotos.PickAsync(id));
             if (filled)
             {
-                if (WMPosterAssetSlots.Find(editor.Draft, container)?.Fit == WMPosterAssetFit.Cover)
-                    Add("调整裁切位置", () => { OpenAppliedAssetEditor(container); return Task.CompletedTask; });
                 Add("清除照片", () =>
                 {
                     editor.Mutate("清除照片", () => WMCollageTemplate.Assign(editor.Draft, container, null),

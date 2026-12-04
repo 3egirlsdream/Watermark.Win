@@ -55,6 +55,10 @@ public sealed class DesktopDesignerMouseCreationTests
             Assert.True(frame.Style.Width.Value > originalSize);
             Assert.Equal(history + 1, ui.Editor.HistoryCount);
             ui.MouseDrag(center, center + new Vector(25, 35));
+            Assert.Equal(history + 1, ui.Editor.HistoryCount);
+            var resized = ui.Canvas.CurrentFrame!.Layers.Single(layer => layer.NodeId == frameId).Bounds;
+            var moveGrip = OnCanvas(resized.X + resized.Width, resized.Y) + new Vector(-19, 19);
+            ui.MouseDrag(moveGrip, moveGrip + new Vector(25, 35));
             await ui.WaitForRenderIdleAsync();
             Assert.Equal(history + 2, ui.Editor.HistoryCount);
             Assert.True(frame.Style.Transform.OffsetXPercent > 0);

@@ -68,15 +68,31 @@ public sealed class WMFullResolutionRenderService(
             cancellationToken).ConfigureAwait(false);
     }
 
+    internal async Task<string> ExportCollageAsync(WMCanvas snapshot, string sessionDirectory, WMExportDraft draft,
+        CancellationToken token)
+    {
+        var canvas = Global.ReadConfig(Global.CanvasSerialize(snapshot));
+        canvas.Exif = snapshot.Exif;
+        var sizing = canvas.CanvasSizing;
+        var longEdge = draft.MaximumLongEdge switch { null => WMCollageTemplate.DefaultExportLongEdge, -1 => draft.CustomMaximumLongEdge, int edge => edge };
+        sizing.SetRatio(sizing.ReferenceWidth, sizing.ReferenceHeight, Math.Clamp(longEdge, 320, 16384));
+        var fingerprint = await WMPosterApplicationProcessor.CreateFingerprintAsync(canvas.ID, canvas, token).ConfigureAwait(false);
+        var artifact = new WMImageArtifact { Id = fingerprint, FilePath = "", Width = sizing.ReferenceWidth,
+            Height = sizing.ReferenceHeight, ContentHash = fingerprint };
+        var media = new WMWorkspaceMedia { Id = fingerprint, DisplayName = canvas.Name, OriginalReference = "", Artifact = artifact };
+        var plan = new WMRenderPlan(artifact, [], artifact, fingerprint, fingerprint) { CollageSource = canvas };
+        return await ExportPlanAsync(plan, media, draft.Format, draft.Quality, longEdge, token, sessionDirectory).ConfigureAwait(false);
+    }
+
     private async Task<string> ExportPlanAsync(
         WMRenderPlan plan,
         WMWorkspaceMedia media,
         WMExportFormat format,
         int quality,
         int? maximumLongEdge,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, string? sessionDirectory = null)
     {
-        var sessionDirectory = Path.GetDirectoryName(
+        sessionDirectory ??= Path.GetDirectoryName(
             Path.GetDirectoryName(plan.BaseArtifact.PreviewPath ?? plan.BaseArtifact.FilePath)!)!;
         var exportDirectory = Path.Combine(sessionDirectory, "exports");
         Directory.CreateDirectory(exportDirectory);

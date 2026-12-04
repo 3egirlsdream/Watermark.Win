@@ -11,7 +11,18 @@ public sealed partial class TemplateInspector
     {
         var canvas = editor.Draft;
         Section("画布");
-        if (MobileStyle)
+        var collage = canvas.PosterManifest.Kind == WMTemplateKind.Collage;
+        if (MobileStyle && collage)
+        {
+            Text("画布比例", WMCollageTemplate.AspectLabel(canvas.CanvasSizing), value =>
+            {
+                var ratio = WMAspectRatio.Parse(value) ?? throw new ArgumentException("画布比例请使用正数，例如 3:2。");
+                WMCollageTemplate.SetAspect(canvas.CanvasSizing, ratio);
+                WMPosterTemplateMigration.SynchronizeCompatibilityProperties(canvas);
+                RefreshLater();
+            }, WMTemplateChangeKind.Canvas);
+        }
+        else if (MobileStyle)
         {
             Options("尺寸策略", canvas.CanvasSizing.Mode,
                 new[] { (WMCanvasSizingMode.FollowPrimary, "跟随主图"), (WMCanvasSizingMode.Fixed, "固定画布") }, value =>
@@ -22,7 +33,7 @@ public sealed partial class TemplateInspector
                 }, WMTemplateChangeKind.Canvas | WMTemplateChangeKind.Resource);
         }
         ColorField("背景颜色", canvas.BackgroundColor, value => canvas.BackgroundColor = value);
-        if (canvas.PosterManifest.Kind == WMTemplateKind.Collage) return;
+        if (collage) return;
         Toggle("启用主图", canvas.HasPrimaryImage, value =>
         {
             WMPosterAssetSlots.SetPrimaryEnabled(canvas, value || canvas.CanvasSizing.Mode == WMCanvasSizingMode.FollowPrimary);
@@ -102,15 +113,22 @@ public sealed partial class TemplateInspector
     private void BuildMobileLayout(IWMControl node)
     {
         var style = node.Style;
+        var collage = editor.Draft.PosterManifest.Kind == WMTemplateKind.Collage;
         if (node is not WMLine)
         {
             Section("尺寸");
-            Length("宽度", style.Width, value => style.Width = value);
+            if (collage) PercentSize("宽度百分比", style.Width, v => style.Width = v, true);
+            else Length("宽度", style.Width, value => style.Width = value);
+            if (WMCollageTemplate.IsFrame(editor.Draft, node))
+            {
+                PercentSize("高度百分比", style.Height, v => style.Height = v, false);
+                return;
+            }
             Length("高度", style.Height, value => style.Height = value);
         }
         Section("位置");
         var root = editor.Draft.Children.Contains(node);
-        Options("定位方式", style.Position,
+        if (!collage || !root) Options("定位方式", style.Position,
             new[] { (WMPosition.Static, "流式布局"), (WMPosition.Absolute, "自由定位") },
             value =>
             {
@@ -188,6 +206,14 @@ public sealed partial class TemplateInspector
                     frame.Layers.Select(layer => layer.Bounds).ToArray(), frame.CanvasWidth, frame.CanvasHeight);
             if (!result) throw new InvalidOperationException("无法移动到该容器。");
         }, WMTemplateChangeKind.All);
+
+        void PercentSize(string label, WMStyleLength size, Action<WMStyleLength> set, bool horizontal)
+        {
+            var percent = size.IsAuto
+                ? TemplateLayoutPanel.MeasurePercent(GetFrame()?.Layers.FirstOrDefault(layer => layer.NodeId == node.ID)?.Bounds, horizontal)
+                : size.Value;
+            Number(label, Math.Round(percent), 1, 100, 1, value => set(WMStyleLength.Percent(Math.Round(value))), unit: "%");
+        }
     }
 
     private void Length(string name, WMStyleLength value, Action<WMStyleLength> set)

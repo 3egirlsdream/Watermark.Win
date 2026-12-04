@@ -39,15 +39,17 @@ public sealed partial class TemplateLayoutPanel
 
         Section("尺寸与定位", enabled);
         var isRoot = canvas.Children.Contains(node);
-        Options("定位方式", style.Position,
-            [new(WMPosition.Static, "流式布局"), new(WMPosition.Absolute, "自由定位")],
-            value =>
-            {
-                style.Position = value;
-                if (value != WMPosition.Static) return;
-                style.Top = style.Right = style.Bottom = style.Left = null;
-                style.Transform = new WMTransform();
-            }, fixedSelection: isRoot);
+        var collage = canvas.PosterManifest.Kind == WMTemplateKind.Collage;
+        if (!collage || !isRoot)
+            Options("定位方式", style.Position,
+                [new(WMPosition.Static, "流式布局"), new(WMPosition.Absolute, "自由定位")],
+                value =>
+                {
+                    style.Position = value;
+                    if (value != WMPosition.Static) return;
+                    style.Top = style.Right = style.Bottom = style.Left = null;
+                    style.Transform = new WMTransform();
+                }, fixedSelection: isRoot);
         if (style.Position == WMPosition.Static)
         {
             Options("伸缩方式", style.Flex,
@@ -56,17 +58,20 @@ public sealed partial class TemplateLayoutPanel
         }
         if (node is not WMLine)
         {
-            BuildLength("宽度", style.Width, value => style.Width = value, node, horizontal: true);
-            BuildLength("高度", style.Height, value => style.Height = value, node, horizontal: false);
+            if (collage) PercentSize("宽度", style.Width, value => style.Width = value, horizontal: true);
+            else BuildLength("宽度", style.Width, value => style.Width = value, node, horizontal: true);
+            if (WMCollageTemplate.IsFrame(canvas, node)) PercentSize("高度", style.Height, value => style.Height = value, horizontal: false);
+            else BuildLength("高度", style.Height, value => style.Height = value, node, horizontal: false);
         }
 
         if (style.Position == WMPosition.Absolute)
         {
             Section("快捷对齐与锚定", enabled);
             BuildAlignmentRow(node);
-            if (node is WMContainer) BuildPresets(style);
+            if (node is WMContainer && !WMCollageTemplate.IsFrame(canvas, node)) BuildPresets(style);
         }
 
+        if (WMCollageTemplate.IsFrame(canvas, node)) return;
         var owner = group;
         var body = new StackPanel { Spacing = 8, IsEnabled = enabled };
         group = body;
@@ -89,11 +94,20 @@ public sealed partial class TemplateLayoutPanel
         };
         AutomationProperties.SetName(advanced, "高级布局");
         AddCard(advanced);
+
+        void PercentSize(string label, WMStyleLength size, Action<WMStyleLength> set, bool horizontal)
+        {
+            var percent = size.IsAuto ? MeasurePercent(node, horizontal) : size.Value;
+            Number(label + "百分比", Math.Round(percent), 1, 100, 1,
+                value => set(WMStyleLength.Percent(Math.Round(value))));
+        }
     }
 
     private double MeasurePercent(IWMControl node, bool horizontal)
+        => MeasurePercent(GetFrame()?.Layers.FirstOrDefault(layer => layer.NodeId == node.ID)?.Bounds, horizontal);
+
+    internal static double MeasurePercent(WMDesignBounds? bounds, bool horizontal)
     {
-        var bounds = GetFrame()?.Layers.FirstOrDefault(layer => layer.NodeId == node.ID)?.Bounds;
         if (bounds is null) return 20;
         var parent = horizontal ? bounds.ParentWidth : bounds.ParentHeight;
         return parent > 0 ? (horizontal ? bounds.Width : bounds.Height) * 100 / parent : 20;
@@ -319,6 +333,7 @@ public sealed partial class TemplateLayoutPanel
 
     internal static string DescribeLayout(WMCanvas canvas, IWMControl node)
     {
+        if (WMCollageTemplate.IsFrame(canvas, node)) return "图片占位";
         if (node is WMContainer)
         {
             var style = node.Style;

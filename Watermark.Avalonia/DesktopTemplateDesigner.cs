@@ -258,7 +258,9 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
         {
             if (node is WMText && !node.IsLocked)
                 menu.Items.Add(MenuCommand("pencil", "编辑文字内容 / EXIF", () => EditTextContentAsync(node.ID)));
-            if (node is WMLogo or WMContainer && !node.IsLocked)
+            if (WMCollageTemplate.IsFrame(editor.Draft, node) && !node.IsLocked)
+                menu.Items.Add(MenuCommand("image-square", "选择照片", () => collagePhotos.PickAsync(node.ID)));
+            else if (node is WMLogo or WMContainer && !node.IsLocked)
                 menu.Items.Add(MenuCommand("image", "替换素材图片", () => { OpenAssetEditor(node); return Task.CompletedTask; }));
             if (node is WMContainer { IsLocked: false } && !WMCollageTemplate.IsFrame(editor.Draft, node))
                 AddLayerMenuItems(menu, node.ID);
@@ -429,17 +431,20 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
     {
         if (editor is null) return;
         var sizing = editor.Draft.CanvasSizing;
-        var modeText = sizing.Mode == WMCanvasSizingMode.FollowPrimary
+        var collage = editor.Draft.PosterManifest.Kind == WMTemplateKind.Collage;
+        var modeText = collage ? WMCollageTemplate.AspectLabel(sizing) : sizing.Mode == WMCanvasSizingMode.FollowPrimary
             ? "跟随主图"
             : $"固定 {sizing.ReferenceWidth}×{sizing.ReferenceHeight}";
         var layerCount = WMControlTree.Flatten(editor.Draft).Count;
+        statusHints.Text = collage ? "拖动右上角移动组件 · 拖动照片调整取景 · 滚轮或双指缩放照片"
+            : "拖动图层编辑 · 拖动空白处平移 · 滚轮缩放 · 双击文字编辑 · Alt临时关闭吸附";
         statusCanvasInfo.Text = $"{modeText}  ·  {layerCount} 图层  ·  缩放 {Math.Round(canvas.Zoom * 100):0}%";
         if (editor.SelectedControlId is { } selectedId && WMControlTree.Find(editor.Draft, selectedId) is { } selected)
         {
             var posKind = selected.Style.Position == WMPosition.Absolute ? "自由" : "流式";
             var lockText = selected.IsLocked ? " · 已锁定" : "";
             var bounds = canvas.CurrentFrame?.Layers.FirstOrDefault(l => l.NodeId == selectedId)?.Bounds;
-            var geom = bounds is not null ? $"  ({bounds.Width:0}×{bounds.Height:0}px)" : "";
+            var geom = !collage && bounds is not null ? $"  ({bounds.Width:0}×{bounds.Height:0}px)" : "";
             statusSelectionInfo.Text = $"已选：{TemplateLayerCommands.DisplayName(selected)} [{posKind}{lockText}]{geom}";
         }
         else
@@ -718,6 +723,26 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
     {
         if (assetEditor is not null) return;
         var requestedEditor = editor;
+        if (requestedEditor.Draft.PosterManifest.Kind == WMTemplateKind.Collage)
+        {
+            canvas.CommitKeyboardMove();
+            if (canvas.IsInteracting || !inspector.CommitPendingInputs() || !layoutOverlay.CommitPendingInputs()) return;
+            if (!WMCollageTemplate.Frames(requestedEditor.Draft).Any(frame => !string.IsNullOrEmpty(frame.Path)))
+            { ShowToast("请先为占位框选择照片。"); return; }
+            var root = Directory.CreateTempSubdirectory("Litograph-CollageExport-").FullName;
+            try
+            {
+                await using var host = new WMNativeWorkspaceHost(root, templateRenderer: exportRenderer, watermarkOnly: true);
+                await host.CreateAsync();
+                if (!OwnsExport()) return;
+                var owner = HostWindow;
+                var adapter = new Export.CollageDesktopExportAdapter(host, new NativeExternalActions(() => owner), requestedEditor.Draft);
+                await using var dialog = new DesktopExportDialog(adapter);
+                await dialog.ShowForAsync(owner);
+            }
+            finally { WMTemplateStore.TryDeleteDirectory(root); }
+            return;
+        }
         using var file = await HostWindow.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
         { Title = "导出当前预览", SuggestedFileName = requestedEditor.Draft.Name + (instancePreview is null ? ".jpg" : ".png"), DefaultExtension = instancePreview is null ? "jpg" : "png" });
         if (file is null || !OwnsExport()) return;

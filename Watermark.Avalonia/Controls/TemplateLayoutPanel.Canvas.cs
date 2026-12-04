@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
 using Watermark.Shared.Models;
+using Watermark.Razor.Workspace;
 
 namespace Watermark.Avalonia.Controls;
 
@@ -29,7 +30,8 @@ public sealed partial class TemplateLayoutPanel
                 ("16:9", "16:9"), ("2:3", "2:3"), ("9:16", "9:16") }, value =>
                 {
                     if (WMAspectRatio.Parse(value) is not { } ratio) return;
-                    canvas.CanvasSizing.SetRatio(ratio.Width, ratio.Height);
+                    if (canvas.PosterManifest.Kind == WMTemplateKind.Collage) WMCollageTemplate.SetAspect(canvas.CanvasSizing, ratio);
+                    else canvas.CanvasSizing.SetRatio(ratio.Width, ratio.Height);
                     WMPosterTemplateMigration.SynchronizeCompatibilityProperties(canvas);
                 }, CanvasLayout);
         }

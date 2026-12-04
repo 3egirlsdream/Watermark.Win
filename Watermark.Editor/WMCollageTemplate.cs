@@ -4,6 +4,8 @@ namespace Watermark.Razor.Workspace;
 
 public static class WMCollageTemplate
 {
+    public const int DefaultExportLongEdge = 2560;
+
     public static WMCanvas Create() => new()
     {
         Name = "未命名拼图",
@@ -13,6 +15,37 @@ public static class WMCollageTemplate
         ImageProperties = new WMImage { Show = false },
         BackgroundColor = "#FFFFFFFF"
     };
+
+    public static string AspectLabel(WMCanvasSizing sizing)
+    {
+        var width = Math.Max(1, sizing.ReferenceWidth);
+        var height = Math.Max(1, sizing.ReferenceHeight);
+        var divisor = GreatestCommonDivisor(width, height);
+        return $"{width / divisor}:{height / divisor}";
+    }
+
+    public static void SetAspect(WMCanvasSizing sizing, WMAspectRatio ratio)
+    {
+        // Preserve ratios such as 2.35:1 exactly on the integer design grid.
+        var edge = 1600;
+        if (Math.Max(ratio.Width, ratio.Height) < int.MaxValue / 1000)
+        {
+            var w = (int)Math.Round(ratio.Width * 1000);
+            var h = (int)Math.Round(ratio.Height * 1000);
+            if (w > 0 && h > 0)
+            {
+                var units = Math.Max(w, h) / GreatestCommonDivisor(w, h);
+                if (units <= edge) edge -= edge % units;
+            }
+        }
+        sizing.SetRatio(ratio.Width, ratio.Height, edge);
+    }
+
+    private static int GreatestCommonDivisor(int a, int b)
+    {
+        while (b > 0) (a, b) = (b, a % b);
+        return a;
+    }
 
     public static bool IsFrame(WMCanvas canvas, IWMControl node) =>
         canvas.PosterManifest.Kind == WMTemplateKind.Collage && WMPosterAssetSlots.Find(canvas, node)?.IsCollageFrame == true;

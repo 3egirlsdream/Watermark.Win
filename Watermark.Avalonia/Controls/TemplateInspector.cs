@@ -179,7 +179,7 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
                 if (MobileStyle)
                 {
                     BuildMobileLayout(node);
-                    if (node.Style.Position == WMPosition.Absolute) BuildMobileTransform(node);
+                    if (node.Style.Position == WMPosition.Absolute && !WMCollageTemplate.IsFrame(editor.Draft, node)) BuildMobileTransform(node);
                 }
             }
             foreach (var section in body.Children.OfType<Border>()) section.IsEnabled = !locked;

@@ -8,6 +8,7 @@ using Avalonia.Input;
 using Avalonia.VisualTree;
 using SkiaSharp;
 using Watermark.Avalonia.Controls;
+using Watermark.Avalonia.Export;
 using Watermark.Editor;
 using Watermark.Razor.Workspace;
 using Watermark.Shared.Models;
@@ -37,6 +38,10 @@ public sealed partial class DesktopPreviewWorkspaceTests
             await Until(() => HasAction("选择照片"));
             Assert.DoesNotContain(inspector.GetVisualDescendants(), c => c is InspectorResourceField);
             Assert.False(HasAction("选择背景图片"));
+            var layout = Field<TemplateLayoutPanel>(window, "appliedLayout");
+            Assert.DoesNotContain(layout.GetVisualDescendants().OfType<Control>(), item =>
+                AutomationProperties.GetName(item) is "宽度（像素）" or "高度（像素）" or "定位方式" or "宽度" or "所属容器");
+            Assert.Contains(layout.GetVisualDescendants().OfType<TextBox>(), box => box.Text == "1:1");
             var tree = Field<DesignerLayerTree>(window, "appliedLayers");
             Assert.Contains(tree.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "空框" && text.IsEffectivelyVisible);
             Field<TemplateComponentPalette>(window, "appliedComponents").ExpandPinned();
@@ -103,6 +108,11 @@ public sealed partial class DesktopPreviewWorkspaceTests
             var designer = window;
             var canvas = Field<TemplateCanvas>(window, "appliedCanvas");
             await Until(() => Field<TemplateComponentPalette>(window, "appliedComponents").IsEnabled);
+            var layout = Field<TemplateLayoutPanel>(window, "appliedLayout");
+            var ratio = layout.GetVisualDescendants().OfType<TextBox>().Single(box => AutomationProperties.GetName(box) == "画布比例");
+            ratio.Text = "4:3";
+            Assert.True(layout.CommitPendingInputs());
+            Assert.Equal("4:3", WMCollageTemplate.AspectLabel(canvas.Editor!.Draft.CanvasSizing));
             Click(Button(designer, "添加图片占位"));
             Click(Button(designer, "添加图片占位"));
             await Until(() => Button(designer, "批量选图").IsEffectivelyEnabled);
@@ -113,15 +123,50 @@ public sealed partial class DesktopPreviewWorkspaceTests
             var draft = canvas.Editor.Draft;
             Assert.Equal(2, draft.PosterManifest.AssetSlots.Count);
             window.UpdateLayout();
-            await Until(() => designer.GetVisualDescendants().OfType<Button>().Any(b => AutomationProperties.GetName(b) == "调整裁切位置"));
-            Click(Button(designer, "调整裁切位置"));
-            window.UpdateLayout();
-            var crop = designer.GetVisualDescendants().OfType<DesktopPosterAssetEditor>().Single();
-            Click(crop.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetName(b)?.Split(" (")[0] == "水平翻转"));
-            Click(Button(crop, "完成"));
+            Assert.DoesNotContain(designer.GetVisualDescendants().OfType<Button>(), b => AutomationProperties.GetName(b) == "调整裁切位置");
+            Field<TemplateComponentPalette>(window, "appliedComponents").TryClose();
+            await Until(() => canvas.IsHitTestVisible && canvas.CurrentFrame?.Layers.Count >= 2);
+            var photoBox = canvas.CurrentFrame!.Layers.Single(l => l.NodeId == frames[1].ID).Bounds;
+            var wheelPoint = canvas.TranslatePoint(new Point(photoBox.X + photoBox.Width / 2, photoBox.Y + photoBox.Height / 2)
+                .Transform(canvas.ViewTransform), window)!.Value;
+            var initialHistory = canvas.Editor.HistoryCount;
+            var initialView = canvas.ViewTransform;
+            window.MouseWheel(wheelPoint, new Vector(0, 1));
+            window.MouseWheel(wheelPoint, new Vector(0, 1));
             await Until(() => !canvas.Editor.IsTransactionActive);
             var secondSlot = WMPosterAssetSlots.Find(draft, frames[1])!;
-            Assert.True(secondSlot.Crop.Settings!.FlipHorizontal);
+            Assert.InRange(secondSlot.GetCropSettings(240, 80).VisibleHeight, .7, .9);
+            Assert.Equal(initialView, canvas.ViewTransform);
+            Assert.Equal(initialHistory + 1, canvas.Editor.HistoryCount);
+            var export = window.OpenExportDialogAsync();
+            await Until(() => Field<DesktopExportDialog?>(window, "exportDialog") is { IsVisible: true });
+            var dialog = Field<DesktopExportDialog>(window, "exportDialog");
+            try
+            {
+                Assert.Equal("导出拼图", dialog.Title);
+                var adapter = Field<IDesktopExportAdapter>(dialog.View, "adapter");
+                var settings = adapter.Snapshot.Draft with { MaximumLongEdge = -1, CustomMaximumLongEdge = 1850,
+                    Destination = WMExportDestinationKind.SystemPicker, DestinationDirectory = fixture.Root };
+                foreach (var format in new[] { WMExportFormat.Jpeg8, WMExportFormat.Png16 })
+                {
+                    await adapter.UpdateDraftAsync(settings with { Format = format });
+                    var result = Assert.Single(await adapter.StartExportAsync(false, default));
+                    Assert.True(result.Status == WMExportItemStatus.Succeeded, result.ErrorMessage);
+                    using var image = SKBitmap.Decode(result.RenderedPath);
+                    Assert.Equal(1850, image.Width);
+                    Assert.Equal(1388, image.Height);
+                    Assert.True(image.GetPixel(image.Width / 4, image.Height / 4).Red > 230);
+                    Assert.True(image.GetPixel(3 * image.Width / 4, image.Height / 4).Blue > 230);
+                }
+            }
+            finally
+            {
+                await Until(() => dialog.CanClose && !dialog.View.IsBusy);
+                dialog.Close();
+                await export.WaitAsync(TimeSpan.FromSeconds(5));
+            }
+            Assert.Same(draft, Current()!.Draft);
+            Assert.Empty(fixture.Host.Controller.State.Media);
             Click(Button(designer, "保存模板"));
             await Until(() => library.Library.Templates.Any(t => t.ID == draft.ID) && !canvas.Editor.IsDirty);
             var package = library.Library.Templates.Single(t => t.ID == draft.ID);
@@ -171,10 +216,19 @@ public sealed partial class DesktopPreviewWorkspaceTests
             using var pixels = SKBitmap.Decode(output.Artifact.FilePath);
             Assert.Equal(SKColors.White, pixels.GetPixel(pixels.Width / 4, pixels.Height / 4));
             var croppedCenter = pixels.GetPixel((int)(pixels.Width * .73), (int)(pixels.Height * .27));
-            var expectedRed = (1 - slot.GetCropSettings(240, 80).CenterX) * 240; // The saved frame is flipped horizontally.
+            var expectedRed = slot.GetCropSettings(240, 80).CenterX * 240;
             Assert.InRange((double)croppedCenter.Red, expectedRed - 3, expectedRed + 3);
             Assert.Equal(255, croppedCenter.Blue);
             Assert.Equal(before + 1, fixture.Host.Metrics.Snapshot().Calls.GetValueOrDefault(WMWorkspaceMetricStage.Encode));
+            var controller = fixture.Host.Controller;
+            await controller.UpdateExportDraftAsync(controller.State.ExportTool.Draft with { Format = WMExportFormat.Jpeg8, MaximumLongEdge = 1920 });
+            await controller.StartExportAsync([output.Id]);
+            var exported = Assert.Single(controller.State.ExportTool.Results);
+            Assert.True(exported.Status == WMExportItemStatus.Succeeded, exported.ErrorMessage);
+            using var final = SKBitmap.Decode(exported.RenderedPath);
+            Assert.Equal(1920, final.Width);
+            Assert.Equal(1440, final.Height);
+            Assert.True(final.GetPixel(final.Width * 3 / 4, final.Height / 4).Blue > 245);
 
             DesktopMenuTestAccess.Invoke(window, "desktop-titlebar-menu-templates", "我的模板");
             window.UpdateLayout();

@@ -192,24 +192,7 @@ public abstract class WorkspaceDesktopExportAdapterBase : IDesktopExportAdapter
             if (targets.Count == 0)
                 throw new InvalidOperationException(retryFailed ? "没有可重试的失败项。" : "请先选择至少一张要导出的图片。");
 
-            if (retryFailed)
-                await host.Controller.RetryExportItemsAsync(targets, linked.Token);
-            else
-                await host.Controller.StartExportAsync(targets, linked.Token);
-
-            if (!IsSessionCurrent(CurrentState) || linked.IsCancellationRequested)
-                return [];
-
-            if (CurrentState.ErrorMessage is { Length: > 0 } error)
-                throw new InvalidOperationException(error);
-
-            var results = CurrentState.ExportTool.Results;
-            if (retryFailed)
-            {
-                var attempted = targets.ToHashSet(StringComparer.Ordinal);
-                results = results.Where(result => attempted.Contains(result.MediaId)).ToArray();
-            }
-            return results;
+            return await ExportTargetsAsync(targets, retryFailed, linked.Token);
         }
         finally
         {
@@ -221,6 +204,17 @@ public abstract class WorkspaceDesktopExportAdapterBase : IDesktopExportAdapter
             completion.SetResult();
             NotifyChanged();
         }
+    }
+
+    protected virtual async Task<IReadOnlyList<WMExportItemResult>> ExportTargetsAsync(IReadOnlyList<string> targets,
+        bool retryFailed, CancellationToken token)
+    {
+        if (retryFailed) await host.Controller.RetryExportItemsAsync(targets, token);
+        else await host.Controller.StartExportAsync(targets, token);
+        if (!IsSessionCurrent(CurrentState) || token.IsCancellationRequested) return [];
+        if (CurrentState.ErrorMessage is { Length: > 0 } error) throw new InvalidOperationException(error);
+        return retryFailed ? CurrentState.ExportTool.Results.Where(item => targets.Contains(item.MediaId)).ToArray()
+            : CurrentState.ExportTool.Results;
     }
 
     public Task CancelExportAsync()
@@ -274,6 +268,41 @@ public abstract class WorkspaceDesktopExportAdapterBase : IDesktopExportAdapter
         activeExportCts?.Cancel();
         if (pending is not null)
             await pending.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+    }
+}
+
+internal sealed class CollageDesktopExportAdapter(WMNativeWorkspaceHost host, IWMExternalActionService external, WMCanvas canvas)
+    : WorkspaceDesktopExportAdapterBase(host, external)
+{
+    private IReadOnlyList<WMExportItemResult> results = [];
+    private bool busy;
+    private bool selected = true;
+    protected override DesktopExportSnapshot BuildSnapshot(WMWorkspaceState state) => new(
+        DesktopExportScenarioKind.Collage, "拼图", "导出拼图", canvas.Name, "导出拼图", "张拼图", state.ExportTool.Draft,
+        new(CanPng16, CanTiff16, false, false), [new(canvas.ID, canvas.Name, WMCollageTemplate.AspectLabel(canvas.CanvasSizing), selected)],
+        results, busy, 0, busy ? "正在导出拼图…" : "", false);
+
+    public override Task ToggleItemSelectionAsync(string itemId) => SetAllItemsSelectionAsync(!selected);
+    public override Task SetAllItemsSelectionAsync(bool value)
+    {
+        selected = value;
+        NotifyChanged();
+        return Task.CompletedTask;
+    }
+    protected override IReadOnlyList<string> ResolveExportTargetIds(WMWorkspaceState state, bool retryFailed) =>
+        selected ? [canvas.ID] : [];
+    protected override async Task<IReadOnlyList<WMExportItemResult>> ExportTargetsAsync(IReadOnlyList<string> targets,
+        bool retryFailed, CancellationToken token)
+    {
+        busy = true;
+        NotifyChanged();
+        try
+        {
+            var result = await Host.Controller.ExportCollageAsync(canvas, CurrentState.ExportTool.Draft, token);
+            results = [result];
+            return results;
+        }
+        finally { busy = false; NotifyChanged(); }
     }
 }
 

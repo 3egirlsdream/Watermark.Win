@@ -20,6 +20,7 @@ arrow-up
 arrow-up-right
 arrows-clockwise
 arrows-left-right
+arrows-out-cardinal
 arrows-out-line-horizontal
 arrows-out-line-vertical
 article

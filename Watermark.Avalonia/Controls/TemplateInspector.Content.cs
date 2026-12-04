@@ -23,8 +23,6 @@ public sealed partial class TemplateInspector
             var slot = WMPosterAssetSlots.Find(editor.Draft, container)!;
             Options("图片适配", slot.Fit, new[] { (WMPosterAssetFit.Cover, "裁切填满"), (WMPosterAssetFit.Contain, "全部显示") },
                 value => slot.Fit = value, WMTemplateChangeKind.Paint | WMTemplateChangeKind.Resource);
-            if (!CanvasImageActions && slot.Fit == WMPosterAssetFit.Cover && !string.IsNullOrEmpty(container.Path))
-                Button("调整裁切位置", "crop", () => { EditAssetRequested?.Invoke(container); return Task.CompletedTask; });
             return;
         }
         Section("容器");

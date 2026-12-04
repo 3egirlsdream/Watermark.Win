@@ -943,7 +943,16 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
             await existing.Presentation;
             return;
         }
-        if (IsEditingLibraryTemplate && !await ConfirmCloseDirectTemplateEditorAsync()) return;
+        if (adapterOverride is null && directTemplateEditor is { } designer && designer.Draft.PosterManifest.Kind == WMTemplateKind.Collage)
+        {
+            if (!CommitAppliedInputs()) return;
+            if (!WMCollageTemplate.Frames(designer.Draft).Any(frame => !string.IsNullOrEmpty(frame.Path)))
+            { ShowToast("请先为占位框选择照片。"); return; }
+            var snapshot = Global.ReadConfig(Global.CanvasSerialize(designer.Draft));
+            snapshot.Exif = designer.Draft.Exif.ToDictionary(pair => pair.Key, pair => new Dictionary<string, string>(pair.Value));
+            adapterOverride = new CollageDesktopExportAdapter(host, application.External, snapshot);
+        }
+        else if (IsEditingLibraryTemplate && !await ConfirmCloseDirectTemplateEditorAsync()) return;
         if (closed || closing) return;
 
         DismissTour();

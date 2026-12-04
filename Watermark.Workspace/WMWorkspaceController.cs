@@ -3559,6 +3559,32 @@ public sealed partial class WMWorkspaceController
         return QueuePreviewTrackedAsync(previewSession, currentEpoch, intent, cancellationToken);
     }
 
+    public async Task<WMExportItemResult> ExportCollageAsync(WMCanvas snapshot, WMExportDraft draft, CancellationToken token)
+    {
+        string sessionId;
+        CancellationToken epochToken;
+        lock (gate)
+        {
+            if (closed || session is null || epochCancellation is null) throw new InvalidOperationException("工作台会话尚未打开。");
+            EnsureExportCapability(draft.Format);
+            sessionId = session.Id;
+            epochToken = epochCancellation.Token;
+        }
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, epochToken);
+        var extension = draft.Format switch { WMExportFormat.Png16 => ".png", WMExportFormat.Tiff16 => ".tiff", _ => ".jpg" };
+        var name = string.Concat(snapshot.Name.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '-' : c)) + extension;
+        try
+        {
+            var path = await exportService.ExportCollageAsync(snapshot, sessionStore.GetSessionDirectory(sessionId), draft, linked.Token).ConfigureAwait(false);
+            var destination = await exportSink.SaveAsync(path, name, draft.Format, draft.Destination, draft.DestinationDirectory, linked.Token).ConfigureAwait(false);
+            return new(snapshot.ID, WMExportItemStatus.Succeeded, path, name, destination, null);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return new(snapshot.ID, WMExportItemStatus.Failed, null, name, null, ex.Message);
+        }
+    }
+
     private async Task<WMExportResult> ExportCoreAsync(
         WMExportRequest request,
         List<WMExportItemResult> results,
