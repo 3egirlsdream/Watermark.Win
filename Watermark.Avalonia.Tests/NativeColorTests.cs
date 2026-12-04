@@ -20,6 +20,117 @@ public sealed class NativeColorTests(ITestOutputHelper output) : IDisposable
     private readonly string root = Path.Combine(Path.GetTempPath(), "watermark-native-color", Guid.NewGuid().ToString("N"));
 
     [AvaloniaFact]
+    public async Task GalleryComparison_KeepsTheGpuFrameWhenOriginalIsHeldAndReleased()
+    {
+        Directory.CreateDirectory(root);
+        await using var tool = new DesktopGalleryImageTool(true, null, null, () => Task.FromResult<WMNativePhotoSelection?>(null),
+            () => Task.CompletedTask, action => action(), new Presets());
+        await tool.InitializeAsync([Photo("comparison.png", SKColors.CadetBlue)]);
+        var controller = tool.Host.Controller;
+        var gpu = tool.PreviewSurface.Children.OfType<NativeColorPreview>().Single();
+        var image = tool.PreviewSurface.Children.OfType<Image>().Single();
+        await controller.SetColorPreviewCapabilityAsync(new(true, Validated: true, Backend: WMInteractivePreviewBackend.NativeOpenGl));
+        var recipe = new WMColorRecipe();
+        recipe.Grade.Exposure = 1;
+        await controller.UpdateColorDraftAsync(recipe);
+        await Until(() => controller.State.PreviewPresentation.ColorProgram is not null);
+        await tool.CompareAsync(true);
+        await Until(() => !gpu.IsVisible && image.IsVisible && image.Source is not null);
+        Assert.True(controller.State.IsComparingOriginal);
+        var original = image.Source;
+        // The headless backend has no GL driver. Deliver a frame-ready notification
+        // while the original is held, just as a queued GL render can do.
+        var frameReady = typeof(NativeColorPreview).GetMethod("SetHasFrame",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        frameReady.Invoke(gpu, [true]);
+        await Until(() => gpu.Opacity == 1);
+        Assert.True(image.IsVisible);
+        await tool.CompareAsync(false);
+        await Until(() => gpu.IsVisible && !image.IsVisible);
+        Assert.True(gpu.HasFrame);
+        await tool.CompareAsync(true);
+        await Until(() => !gpu.IsVisible && image.IsVisible);
+        Assert.Same(original, image.Source);
+        Assert.True(gpu.HasFrame);
+    }
+
+    [AvaloniaFact]
+    public async Task GalleryPresets_ReselectRestoresTheGradeAndRenamingCreatesAnIndependentPreset()
+    {
+        Directory.CreateDirectory(root);
+        var library = new Presets();
+        var original = new WMColorRecipe { Name = "原风格" };
+        original.Grade.Exposure = .5f;
+        await library.SaveAsync(original, null);
+        TaskCompletionSource? pause = null;
+        var pendingCommands = 0;
+        async Task Run(Func<Task> action)
+        {
+            if (pause is not null) { pendingCommands++; await pause.Task; }
+            await action();
+        }
+        await using var tool = new DesktopGalleryImageTool(true, null, null, () => Task.FromResult<WMNativePhotoSelection?>(null),
+            () => Task.CompletedTask, Run, library);
+        var window = new Window { Content = tool, Width = 400, Height = 800 };
+        window.Show();
+        try
+        {
+            await tool.InitializeAsync([Photo("preset.png", SKColors.Coral)]);
+            var controller = tool.Host.Controller;
+            var select = tool.GetVisualDescendants().OfType<NativeSelect>().Single();
+            var exposure = tool.GetVisualDescendants().OfType<Slider>().Single(s => AutomationProperties.GetName(s) == "曝光");
+            select.IsDropDownOpen = true;
+            Assert.True(tool.TryCloseDropDown());
+            Assert.False(select.IsDropDownOpen);
+            void ChooseOriginal()
+            {
+                select.IsDropDownOpen = true;
+                window.UpdateLayout();
+                var popup = select.GetVisualDescendants().OfType<global::Avalonia.Controls.Primitives.Popup>().Single();
+                popup.Child!.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetName(b) == original.Name)
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            }
+            ChooseOriginal();
+            await Until(() => exposure.Value == .5);
+            exposure.Value = 2;
+            Assert.Equal(2, controller.State.ColorGradeTool.Draft.Grade.Exposure);
+            ChooseOriginal();
+            await Until(() => exposure.Value == .5);
+            exposure.Value = 1;
+            await controller.SaveColorPresetAsync("副本");
+            var copy = library.Load().Single(p => p.Name == "副本");
+            Assert.NotEqual(original.Id, copy.Id);
+            Assert.Equal(.5f, library.Load().Single(p => p.Id == original.Id).Grade.Exposure);
+            await Until(() => controller.State.Activity == WMWorkspaceActivity.PreviewReady && select.SelectedItem?.ToString() == copy.Name);
+            exposure.Value = 2;
+            await controller.SaveColorPresetAsync(copy.Name);
+            Assert.Equal(2, library.Load().Count);
+            Assert.Equal(2, library.Load().Single(p => p.Id == copy.Id).Grade.Exposure);
+            var inspector = tool.GetVisualDescendants().OfType<ColorGradeControls>().Single();
+            var save = inspector.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetName(b) == "保存调色风格");
+            var delete = inspector.ContextMenu!.Items.OfType<MenuItem>().Single(m => Equals(m.Header, "删除所选风格"));
+            pause = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.False(save.IsEnabled);
+            Assert.False(delete.IsEnabled);
+            save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            delete.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Assert.Equal(1, pendingCommands);
+            pause.SetResult();
+            await Until(() => save.IsEnabled && delete.IsEnabled);
+            pause = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            delete.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            delete.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Assert.Equal(2, pendingCommands);
+            Assert.False(save.IsEnabled);
+            pause.SetResult();
+            await Until(() => save.IsEnabled && library.Load().Count == 1);
+            Assert.Equal(original.Id, library.Load().Single().Id);
+        }
+        finally { pause?.TrySetResult(); window.Close(); }
+    }
+
+    [AvaloniaFact]
     public void CurvePointerFocus_DoesNotScrollTheGraphAwayFromTheDraggedNode()
     {
         var curve = new ColorCurveEditor();

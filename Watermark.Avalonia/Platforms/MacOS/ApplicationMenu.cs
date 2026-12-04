@@ -39,7 +39,8 @@ internal sealed record MacMainMenuActions(
     Action OpenWebsite,
     Action OpenFeedback,
     Action? ShowAndroidApp = null,
-    Action? CopyCommunityGroup = null);
+    Action? CopyCommunityGroup = null,
+    IObservable<bool>? ExportEnabled = null);
 
 /// <summary>Native macOS application menu and top-level menu bar compliant with Mac App Store guidelines.</summary>
 internal static class ApplicationMenu
@@ -62,13 +63,15 @@ internal static class ApplicationMenu
     internal static NativeMenu CreateMainMenu(MacMainMenuActions actions, bool isStoreBuild)
     {
         var bar = new NativeMenu();
+        var export = Item("导出…", actions.ExportPhotos, new KeyGesture(Key.E, KeyModifiers.Meta));
+        if (actions.ExportEnabled is { } enabled) export.Bind(NativeMenuItem.IsEnabledProperty, enabled);
 
         bar.Add(Submenu("文件",
             Item("新建图库", actions.CreateGallery),
             Item("管理图库", actions.ManageGalleries),
             new NativeMenuItemSeparator(),
             Item("导入图片…", actions.ImportPhotos, new KeyGesture(Key.O, KeyModifiers.Meta)),
-            Item("导出…", actions.ExportPhotos, new KeyGesture(Key.E, KeyModifiers.Meta)),
+            export,
             new NativeMenuItemSeparator(),
             Item("关闭窗口", actions.CloseWindow, new KeyGesture(Key.W, KeyModifiers.Meta))));
 

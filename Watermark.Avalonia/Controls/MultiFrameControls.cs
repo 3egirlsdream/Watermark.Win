@@ -23,6 +23,7 @@ public sealed class MultiFrameControls : UserControl
     private readonly StackPanel content=new(){Spacing=10,Margin=new Thickness(14,14,12,32),VerticalAlignment=VerticalAlignment.Top},workspace=new(),frames=new(),advanced=new(){Spacing=10};
     private readonly Dictionary<string,Frame> rows=new(StringComparer.Ordinal);
     private readonly TextBlock count=Text("0 张",12,18,"#155FCF",760),capability=Text("",16,24,"#31577F"),progressText=Text("",12,18,"#1F2937");
+    private readonly NativeCssTextBlock? advancedSummary;
     private readonly SummaryPanel summary=new();
     private readonly Border surface, frameList;
     private readonly ItemsControl? galleryFrames;
@@ -32,7 +33,8 @@ public sealed class MultiFrameControls : UserControl
     private readonly Border advancedCard;
     private readonly Border progressLayout;
     private readonly MultiFrameProgressBar progress = new() { Height = 6, CornerRadius = new(4) };
-    private readonly Button starTrail,staticSky,preview,apply;
+    private readonly Button starTrail,staticSky,preview;
+    private readonly Button? apply;
     private readonly NativeSelect alignment=Choice("多帧对齐方式"),reduction=Choice("多帧合成算法");
     private readonly NativeNumberInput sigmaLow,sigmaHigh,iterations;
     private readonly CheckBox normalize=Check("曝光归一化"),repair=Check("坏点修复"),crop=Check("有效区域自动裁切");
@@ -55,21 +57,48 @@ public sealed class MultiFrameControls : UserControl
     {
         this.starTrailOnly = starTrailOnly;
         UseLayoutRounding=false;ClipToBounds=true;FontFamily=Families;
+        if (starTrailOnly) content.Margin = new Thickness(12, 12, 12, 20);
         var heading=new Grid{ColumnDefinitions=new("*,Auto")};var title=new StackPanel{Spacing=3,HorizontalAlignment=HorizontalAlignment.Left};
         var kicker=Text("MULTI-FRAME",11,16.5,"#7B8492",760);var caption=Text("多帧影像",15,18.75,"#182131",760);title.Children.Add(kicker);title.Children.Add(caption);heading.Children.Add(title);
         var pill=new Border{Child=count,Padding=new Thickness(8,4),Background=Brush("#1F2F81FF"),BorderBrush=Brush("#472F81FF"),BorderThickness=new(1),CornerRadius=new(999),VerticalAlignment=VerticalAlignment.Center};Grid.SetColumn(pill,1);heading.Children.Add(pill);content.Children.Add(heading);
-        var hint = Text(starTrailOnly ? "以最大值合成星轨。可先预览，再生成用于导出的全分辨率母版。" : "可直接应用，或先用 1600px 代理预览；“应用合成”始终重新生成全分辨率 16-bit 母版。", 12, 17.4, "#64748B");
+        var hint = Text(starTrailOnly ? "以最大值合成星轨。点击「预览合成」查看效果，满意后点右上角「导出」保存全分辨率成片。" : "可直接应用，或先用 1600px 代理预览；“应用合成”始终重新生成全分辨率 16-bit 母版。", 12, 17.4, starTrailOnly ? "#475569" : "#64748B");
         hint.TextWrapping = TextWrapping.Wrap;
         hint.UseCjkQuoteWrapping = true;
         hint.PreserveLastLineAtNaturalHeight = true;
-        hint.Margin = new Thickness(0, 2, 0, 12);
-        var hintCard = Card(hint, 12);
+        hint.Margin = starTrailOnly ? default : new Thickness(0, 2, 0, 12);
+        Border hintCard;
+        if (starTrailOnly)
+        {
+            var hintIcon = new PhosphorIcon("moon-stars") { Width = 15, Height = 15, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 1, 0, 0) };
+            TextElement.SetForeground(hintIcon, StudioTheme.Accent);
+            var hintRow = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 8 };
+            hintRow.Children.Add(hintIcon);
+            Grid.SetColumn(hint, 1);
+            hintRow.Children.Add(hint);
+            hintCard = Card(hintRow, 0);
+            hintCard.Padding = new Thickness(11, 9);
+            hintCard.Background = Brush("#F4F7FC");
+            hintCard.BorderBrush = Brush("#DCE6F7");
+        }
+        else
+        {
+            hintCard = Card(hint, 12);
+        }
         content.Children.Add(hintCard);
         var capabilityBody=new Grid{ColumnDefinitions=new("Auto,*"),ColumnSpacing=12};var capabilityTitle=Text("配准能力受限",16,24,"#31577F",700);capabilityTitle.TextWrapping=TextWrapping.Wrap;capability.TextWrapping=TextWrapping.Wrap;capability.HorizontalAlignment=HorizontalAlignment.Left;capabilityBody.Children.Add(capabilityTitle);Grid.SetColumn(capability,1);capabilityBody.Children.Add(capability);
         capabilityCard=Card(capabilityBody,0);capabilityCard.Padding=new Thickness(12,10);capabilityCard.Background=Brush("#EEF5FF");capabilityCard.BorderBrush=Brush("#C9DFFB");capabilityCard.Margin=new Thickness(0,14,0,0);capabilityCard.IsVisible=false;workspace.Children.Add(capabilityCard);
         var modes=new StackPanel{Spacing=10};starTrail=Mode("星轨","Maximum · 不对齐",WMStackMode.StarTrail);staticSky=Mode("银河堆栈","星点配准 · Sigma",WMStackMode.StaticSky);modes.Children.Add(starTrail);modes.Children.Add(staticSky);var modeLayout=new Border{Child=modes,Padding=new Thickness(0,12)};workspace.Children.Add(modeLayout);
         if (starTrailOnly) { kicker.IsVisible = false; caption.Text = "星轨合成"; modeLayout.IsVisible = false; }
         var summaryLayout=new Border{Child=summary,Padding=new Thickness(0,0,0,12)};workspace.Children.Add(summaryLayout);
+        if (starTrailOnly)
+        {
+            var listHeader = new Grid { ColumnDefinitions = new("*,Auto"), Margin = new Thickness(2, 0, 2, 6) };
+            listHeader.Children.Add(Text("参与合成的帧", 12, 16, "#334155", 600));
+            var listHint = Text("右键可排除", 11, 16, "#737A86");
+            Grid.SetColumn(listHint, 1);
+            listHeader.Children.Add(listHint);
+            workspace.Children.Add(listHeader);
+        }
         if (starTrailOnly)
         {
             galleryFrames = new ItemsControl
@@ -106,7 +135,7 @@ public sealed class MultiFrameControls : UserControl
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             VerticalContentAlignment = VerticalAlignment.Top,
             AllowAutoHide = false,
-            Classes = { "desktop-thin-scroll" }
+            Classes = { starTrailOnly ? "desktop-webview-scroll" : "desktop-thin-scroll" }
         };
         var choicePopups = new DesktopChoicePopupHost(this, scroll);
         choicePopups.Track(alignment);
@@ -122,9 +151,20 @@ public sealed class MultiFrameControls : UserControl
         };
         var toggleBody = new StackPanel
         {
-            Orientation = Orientation.Horizontal, Spacing = 2.671875,
+            Orientation = Orientation.Horizontal, Spacing = starTrailOnly ? 6 : 2.671875,
             Children = { marker, Text("高级设置", 13, 19.5, "#344054", 700) }
         };
+        Control toggleContent = toggleBody;
+        if (starTrailOnly)
+        {
+            advancedSummary = Text("坏点修复", 11, 16, "#64748B");
+            advancedSummary.VerticalAlignment = VerticalAlignment.Center;
+            var headerRow = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 8 };
+            headerRow.Children.Add(toggleBody);
+            Grid.SetColumn(advancedSummary, 1);
+            headerRow.Children.Add(advancedSummary);
+            toggleContent = headerRow;
+        }
         var advancedLayout = new Border { Child = advanced, Padding = new Thickness(0, 12, 0, 0), IsVisible = false };
         void SetAdvancedOpen(bool open)
         {
@@ -141,7 +181,8 @@ public sealed class MultiFrameControls : UserControl
         }
         var toggle = Button("高级设置", () => SetAdvancedOpen(!advancedLayout.IsVisible));
         toggle.Classes.Add("multi-frame-disclosure");
-        toggle.Content = toggleBody;
+        toggle.Content = toggleContent;
+        if (starTrailOnly) toggle.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         toggle.Height = 19.5;
         toggle.CornerRadius = new CornerRadius(3);
         toggle.Cursor = new Cursor(StandardCursorType.Hand);
@@ -166,13 +207,20 @@ public sealed class MultiFrameControls : UserControl
             scroll.SetCurrentValue(ScrollViewer.OffsetProperty, default(Vector));
         };
         if (!starTrailOnly) workspace.Children.Add(progressLayout);
-        preview=ActionButton("预览合成",()=>PreviewRequested?.Invoke(),false);apply=ActionButton(starTrailOnly ? "生成全分辨率母版" : "应用合成",()=>ApplyRequested?.Invoke(),true);
+        preview=ActionButton("预览合成",()=>PreviewRequested?.Invoke(),starTrailOnly);
+        if (starTrailOnly) preview.Padding = new Thickness(12, 0);
         var actions = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = 8, Height = 38,
-            Children = { preview, apply }
+            ColumnDefinitions = new ColumnDefinitions(starTrailOnly ? "*" : "*,*"), ColumnSpacing = 8, Height = 38,
+            Children = { preview }
         };
-        Grid.SetColumn(apply, 1);
+        if (!starTrailOnly)
+        {
+            apply = ActionButton("应用合成", () => ApplyRequested?.Invoke(), true);
+            Id(apply, "multi-apply");
+            Grid.SetColumn(apply, 1);
+            actions.Children.Add(apply);
+        }
         var footer=new Border{Child=actions,Padding=new Thickness(12),Background=Brush("#FAFFFFFF"),BorderBrush=StudioTheme.Border,BorderThickness=new Thickness(0,1,0,0),BoxShadow=BoxShadows.Parse("0 -8 24 0 #0F233142")};
         if (starTrailOnly)
         {
@@ -185,14 +233,14 @@ public sealed class MultiFrameControls : UserControl
         shell.Children.Add(scroll);
         Grid.SetRow(footer, 1);
         shell.Children.Add(footer);
-        surface=new Border{Child=shell,Background=StudioTheme.PanelSurface,BorderBrush=StudioTheme.Border,BorderThickness=new Thickness(1,0,0,0)};
+        surface=new Border{Child=shell,Background=StudioTheme.PanelSurface,BorderBrush=StudioTheme.Border,BorderThickness=starTrailOnly ? default : new Thickness(1,0,0,0)};
         Content=surface;
         // Native configuration commands remain available without extra layout rows.
         // The original toolbar also retains export and active-job cancellation.
         save=Menu("保存素材角色与参数",()=>SaveRequested?.Invoke());discard=Menu("取消未保存配置",()=>DiscardRequested?.Invoke());export=Menu("导出成片",()=>ExportRequested?.Invoke());cancel=Menu("取消合成",()=>CancelRequested?.Invoke());
         automatic=Menu("自动选择合成算法",()=>Change(draft with{Advanced=Advanced with{AutomaticReduction=!Advanced.AutomaticReduction}}));
         ContextMenu=new ContextMenu{ItemsSource=starTrailOnly ? new object[]{export,cancel} : new object[]{save,discard,export,new Separator(),automatic,cancel}};
-        Id(this,"multi-inspector");Id(scroll,"multi-scroll");Id(content,"multi-block");Id(heading,"multi-heading");Id(kicker,"multi-kicker");Id(caption,"multi-title");Id(pill,"multi-count");Id(hintCard,"multi-hint-card");Id(hint,"multi-hint");Id(workspace,"multi-workspace");Id(capabilityCard,"multi-capability");Id(capabilityTitle,"multi-capability-title");Id(capability,"multi-capability-message");Id(modeLayout,"multi-modes");Id(summaryLayout,"multi-summary");Id(frameList,"multi-frames");Id(advancedCard,"multi-advanced");Id(toggle,"multi-advanced-toggle");Id(advancedLayout,"multi-advanced-grid");Id(progressLayout,"multi-progress");Id(progressHeading,"multi-progress-heading");Id(progress,"multi-progress-bar");Id(footer,"multi-footer");Id(preview,"multi-preview");Id(apply,"multi-apply");
+        Id(this,"multi-inspector");Id(scroll,"multi-scroll");Id(content,"multi-block");Id(heading,"multi-heading");Id(kicker,"multi-kicker");Id(caption,"multi-title");Id(pill,"multi-count");Id(hintCard,"multi-hint-card");Id(hint,"multi-hint");Id(workspace,"multi-workspace");Id(capabilityCard,"multi-capability");Id(capabilityTitle,"multi-capability-title");Id(capability,"multi-capability-message");Id(modeLayout,"multi-modes");Id(summaryLayout,"multi-summary");Id(frameList,"multi-frames");Id(advancedCard,"multi-advanced");Id(toggle,"multi-advanced-toggle");Id(advancedLayout,"multi-advanced-grid");Id(progressLayout,"multi-progress");Id(progressHeading,"multi-progress-heading");Id(progress,"multi-progress-bar");Id(footer,"multi-footer");Id(preview,"multi-preview");
     }
 
     protected override Size MeasureOverride(Size availableSize)
@@ -203,7 +251,7 @@ public sealed class MultiFrameControls : UserControl
         if (frameBorderWidth != borderWidth)
         {
             frameBorderWidth = borderWidth;
-            surface.BorderThickness = new Thickness(borderWidth, 0, 0, 0);
+            if (!starTrailOnly) surface.BorderThickness = new Thickness(borderWidth, 0, 0, 0);
             frameList.BorderThickness = new Thickness(borderWidth);
             var lastRow = frames.Children.LastOrDefault();
             foreach (var row in rows.Values)
@@ -244,7 +292,8 @@ public sealed class MultiFrameControls : UserControl
             PresentModeSelection(starTrail, draft.Mode == WMStackMode.StarTrail);
             PresentModeSelection(staticSky, draft.Mode == WMStackMode.StaticSky);
             capabilityCard.IsVisible=state.MultiFrameTool.Capability is{IsAvailable:false};capability.Text=state.MultiFrameTool.Capability?.UnavailableReason;
-            preview.IsEnabled=apply.IsEnabled=!busy&&lights>=minimum&&state.MultiFrameTool.Capability?.IsAvailable!=false;
+            preview.IsEnabled=!busy&&lights>=minimum&&state.MultiFrameTool.Capability?.IsAvailable!=false;
+            if (apply is not null) apply.IsEnabled = preview.IsEnabled;
             foreach(var child in workspace.Children)if(child!=progressLayout&&child!=advancedCard)child.IsEnabled=!busy;
             advanced.IsEnabled = !busy;
             save.IsEnabled=discard.IsEnabled=!busy&&state.TransientEditMode==WMWorkspaceMode.MultiFrame;export.IsEnabled=!busy;cancel.IsEnabled=busy;automatic.IsEnabled=!busy;
@@ -257,6 +306,7 @@ public sealed class MultiFrameControls : UserControl
             sigmaHigh.Present((decimal)Advanced.SigmaHigh, resetNumbers);
             iterations.Present(Advanced.SigmaIterations, resetNumbers);
             normalize.IsChecked=draft.NormalizeExposure;repair.IsChecked=draft.RepairHotPixels;crop.IsChecked=draft.AutoCrop;
+            if (advancedSummary is not null) advancedSummary.Text = draft.RepairHotPixels ? "坏点修复已开" : "坏点修复已关";
             progress.Value = state.MultiFrameTool.IsBusy ? state.Progress : 0;
             progressLayout.IsVisible = preparingMaster || state.MultiFrameTool.IsBusy;
             progress.IsIndeterminate = IsVisible && progressLayout.IsVisible && (!starTrailOnly || progress.Value == 0);
@@ -311,7 +361,9 @@ public sealed class MultiFrameControls : UserControl
     {
         row.Name.Text=item.DisplayName;ToolTip.SetTip(row.Name,item.DisplayName);
         row.Root.BorderThickness=new Thickness(0,0,0,last?0:frameBorderWidth);
-        Selected(row.Light,draft.Roles.GetValueOrDefault(item.Id)==WMFrameRole.Light);Selected(row.Dark,draft.Roles.GetValueOrDefault(item.Id)==WMFrameRole.Dark);Selected(row.Reference,Advanced.ReferenceMediaId==item.Id);
+        var role = draft.Roles.GetValueOrDefault(item.Id);
+        if (starTrailOnly) row.Name.Opacity = role is null ? 0.45 : 1;
+        Selected(row.Light,role==WMFrameRole.Light);Selected(row.Dark,role==WMFrameRole.Dark);Selected(row.Reference,Advanced.ReferenceMediaId==item.Id);
         foreach(var(button,label)in new[]{(row.Light,LightLabel),(row.Dark,DarkLabel),(row.Reference,"参考")})AutomationProperties.SetName(button,item.DisplayName+" "+label);
         row.Exclude.Header=item.DisplayName+" 排除";AutomationProperties.SetName(row.Exclude,item.DisplayName+" 排除");
     }
@@ -320,7 +372,11 @@ public sealed class MultiFrameControls : UserControl
     {
         Frame? row=null;
         bool Current()=>!busy&&IsEffectivelyVisible&&IsEffectivelyEnabled&&rows.TryGetValue(id,out var current)&&ReferenceEquals(current,row);
-        void Role(WMFrameRole? role){if(Current())Change(draft with{Roles=new Dictionary<string,WMFrameRole?>(draft.Roles,StringComparer.Ordinal){[id]=role}});}
+        void Role(WMFrameRole? role)
+        {
+            if (!Current() || draft.Roles.GetValueOrDefault(id) == role) return;
+            Change(draft with { Roles = new Dictionary<string, WMFrameRole?>(draft.Roles, StringComparer.Ordinal) { [id] = role } });
+        }
         var name=Text("",12,18,"#1E293B",600,TextRenderingMode.SubpixelAntialias);name.TextTrimming=TextTrimming.CharacterEllipsis;name.VerticalAlignment=VerticalAlignment.Center;
         var light=RoleButton(LightLabel,()=>Role(WMFrameRole.Light));var dark=RoleButton(DarkLabel,()=>Role(WMFrameRole.Dark));var reference=RoleButton("参考",()=>{if(Current())Change(draft with{Advanced=Advanced with{ReferenceMediaId=Advanced.ReferenceMediaId==id?null:id}});});reference.MinWidth=39;reference.CornerRadius=new(7);
         reference.IsVisible = !starTrailOnly;

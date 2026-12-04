@@ -165,6 +165,15 @@ public sealed class GpuCheckApplication : Application
         Require(viewport.Metrics == after, "相同像素的 UI 刷新重复执行了 GPU 绘制或上传。");
         report.UnchangedRefreshesReusedFrame = true;
         var contexts = 0; viewport.PerformanceMeasured += sample => { if (sample.Stage == "context-created") contexts++; };
+        viewport.IsVisible = false;
+        await Task.Delay(100, token);
+        viewport.IsVisible = true;
+        viewport.Present(unchanged, Source);
+        viewport.RequestNextFrameRendering();
+        await Until(() => contexts > 0 || viewport.Metrics is { } metrics && metrics.Frames > after.Frames, token);
+        Require(contexts == 0 && viewport.HasFrame && sourceCopies == 1 &&
+            viewport.Metrics!.TextureAllocations == after.TextureAllocations && viewport.Metrics.SourceUploads == after.SourceUploads,
+            "原图对比结束时重新创建了上下文、分配了纹理或上传了基础图。");
         body.Children.Remove(viewport); await Task.Delay(100, token); body.Children.Add(viewport);
         await Until(() => contexts > 0 && viewport.HasFrame && viewport.Capability is { Supported: true, Validated: true }, token);
         report.ContextRecreated = true;

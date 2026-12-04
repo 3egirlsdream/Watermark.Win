@@ -426,7 +426,11 @@ public sealed record WMWorkspaceMultiFrameSelection(
     string TargetMediaId,
     IReadOnlyList<string> LightMediaIds,
     IReadOnlyList<string> DarkMediaIds,
-    WMMultiFrameStackSettings Settings);
+    WMMultiFrameStackSettings Settings)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool UseOriginalFrames { get; init; }
+}
 
 public sealed record WMFrameRoleChange(string MediaId, WMFrameRole? Role);
 

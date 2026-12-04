@@ -33,8 +33,10 @@ public sealed class ColorGradeControls:UserControl
     private readonly NativeCssTextBlock referenceName=Text("",16,21,"#1F2937"),recipeName=Text("",13,19.5,"#1F2937",700),presetCount=Text("",13,19.5,"#1F2937",700),curveTitle=Text("RGB 曲线",14.72,22.08,"#252525",800);
     private readonly DesktopColorSlider strength;
     private readonly Border placeholder,referenceCard,referencePreview,referenceActions;
+    private readonly Border batchSlot=new(){IsVisible=false};
     private readonly StackPanel referenceSection;
     private readonly Button apply,save,reset,rematch,clearReference;
+    private readonly bool galleryTool;
     private readonly MenuItem cancel,export,chooseReference,clearReferenceCommand,delete,presetMenu,scopeMenu;
     private readonly TextBox presetName=new()
     {
@@ -58,8 +60,9 @@ public sealed class ColorGradeControls:UserControl
 
     public ColorGradeControls(bool galleryTool)
     {
+        this.galleryTool=galleryTool;
         UseLayoutRounding=false;ClipToBounds=true;FontFamily=Family;
-        var root=new Grid{RowDefinitions=new("*,Auto")};var body=new StackPanel{Margin=new Thickness(14,14,12,18),VerticalAlignment=VerticalAlignment.Top};
+        var root=new Grid{RowDefinitions=new("*,Auto")};var body=new StackPanel{Margin=galleryTool?new Thickness(12,12,12,16):new Thickness(14,14,12,18),VerticalAlignment=VerticalAlignment.Top};
         placeholderCheck.IsEnabled=false;placeholderCheck.Height=20;placeholder=Card(placeholderCheck,new Thickness(12,7));placeholder.MinHeight=36;placeholder.Margin=new Thickness(0,0,0,14);body.Children.Add(placeholder);
         referenceSection=new StackPanel{Spacing=10,Margin=new Thickness(0,0,0,14),IsVisible=false};var heading=new Grid();var headingCopy=new StackPanel{Spacing=3,HorizontalAlignment=HorizontalAlignment.Left};var kicker=Text("REFERENCE LOOK",11,16.5,"#7B8492",760);var title=Text("参考风格",15,18.75,"#182131",760);headingCopy.Children.Add(kicker);headingCopy.Children.Add(title);heading.Children.Add(headingCopy);referenceSection.Children.Add(heading);
         var referenceBody=new StackPanel();var metrics=new Grid{ColumnDefinitions=new("*,*"),ColumnSpacing=8,Margin=new Thickness(0,0,0,10)};
@@ -88,15 +91,31 @@ public sealed class ColorGradeControls:UserControl
         bandField.Children.Add(bandGrid);hslPanel.Children.Add(bandField);AddHsl("色相","Hue",(a,v)=>a.Hue=v);AddHsl("饱和度","Saturation",(a,v)=>a.Saturation=v);AddHsl("明度","Luminance",(a,v)=>a.Luminance=v);
         void AddHsl(string label,string key,Action<WMHslAdjustment,float> write){var f=Number("HSL "+label,-100,100,1,"0","",v=>Change(next=>write(next.Grade.Hsl[band],(float)v)),label);hsl[key]=f;hslPanel.Children.Add(f);}
         AddSection("Hsl","分色调整","红",hslPanel,false);
-        var scroll=new ScrollViewer{Content=body,HorizontalContentAlignment=HorizontalAlignment.Stretch,VerticalContentAlignment=VerticalAlignment.Top,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,AllowAutoHide=false};scroll.Styles.Add(new Style(s=>s.OfType<ScrollBar>()){Setters={new Setter(WidthProperty,10d),new Setter(MinWidthProperty,0d),new Setter(MaxWidthProperty,10d)}});root.Children.Add(scroll);
-        var actions=new Grid{ColumnDefinitions=new("*,*"),RowDefinitions=new("34,38"),ColumnSpacing=8,RowSpacing=8};
+        var scroll=new ScrollViewer{Content=body,HorizontalContentAlignment=HorizontalAlignment.Stretch,VerticalContentAlignment=VerticalAlignment.Top,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,AllowAutoHide=false};
+        if(galleryTool)scroll.Classes.Add("desktop-webview-scroll");
+        else scroll.Styles.Add(new Style(s=>s.OfType<ScrollBar>()){Setters={new Setter(WidthProperty,10d),new Setter(MinWidthProperty,0d),new Setter(MaxWidthProperty,10d)}});
+        root.Children.Add(scroll);
+        var actions=new Grid{ColumnDefinitions=new("*,*"),RowDefinitions=galleryTool?new("32,36"):new("34,38"),ColumnSpacing=8,RowSpacing=8};
         reset=ActionButton("重置人工调整",()=>Replace(new(){Name="桌面调整"}),false,subtle:false);
         save=ActionButton("保存调色风格",Save,false,subtle:true);
         apply=ActionButton("应用到当前照片",()=>ApplyRequested?.Invoke(),true,subtle:false);
+        if(galleryTool)
+        {
+            reset.Height=save.Height=32;
+            reset.BorderBrush=StudioTheme.Border;
+            reset.CornerRadius=save.CornerRadius=new(7);
+            apply.Height=36;
+        }
         actions.Children.Add(reset);
         Grid.SetColumn(save,1);actions.Children.Add(save);
         Grid.SetRow(apply,1);Grid.SetColumnSpan(apply,2);actions.Children.Add(apply);
-        var footer=new Border{Child=actions,Padding=new Thickness(12),Background=Brush("#FAFFFFFF"),BorderBrush=StudioTheme.Border,BorderThickness=new Thickness(0,1,0,0),BoxShadow=BoxShadows.Parse("0 -8 24 0 #0F233142")};Grid.SetRow(footer,1);root.Children.Add(footer);Content=new Border{Child=root,Background=StudioTheme.PanelSurface,BorderBrush=StudioTheme.Border,BorderThickness=new Thickness(1,0,0,0)};
+        Control footerBody=actions;
+        if(galleryTool)
+        {
+            batchSlot.Margin=new Thickness(0,8,0,0);
+            footerBody=new StackPanel{Children={actions,batchSlot}};
+        }
+        var footer=new Border{Child=footerBody,Padding=new Thickness(12),Background=Brush("#FAFFFFFF"),BorderBrush=StudioTheme.Border,BorderThickness=new Thickness(0,1,0,0),BoxShadow=BoxShadows.Parse("0 -8 24 0 #0F233142")};Grid.SetRow(footer,1);root.Children.Add(footer);Content=new Border{Child=root,Background=StudioTheme.PanelSurface,BorderBrush=StudioTheme.Border,BorderThickness=galleryTool?default:new Thickness(1,0,0,0)};
         cancel=Menu("取消未应用调整",()=>CancelRequested?.Invoke());export=Menu("导出成片",()=>ExportRequested?.Invoke());chooseReference=Menu("选择参考图",()=>ChooseReferenceRequested?.Invoke());clearReferenceCommand=Menu("清除参考风格",()=>ClearReferenceRequested?.Invoke());delete=Menu("删除所选风格",()=>{if(selectedPreset is{} id)DeletePresetRequested?.Invoke(id);});presetMenu=new MenuItem{Header="调色风格"};scopeMenu=new MenuItem{Header="调色应用范围",IsVisible=!galleryTool};
         foreach(var(value,label)in new[]{(WMApplyScope.Current,"当前照片"),(WMApplyScope.Selected,"选中照片")}){var item=Menu(label,()=>ScopeChanged?.Invoke(value));item.Tag=value;scopeMenu.Items.Add(item);}
         var nameBody=new StackPanel{Spacing=4};nameBody.Children.Add(Text("调色风格名称",11,16.5,"#64748B"));nameBody.Children.Add(presetName);AutomationProperties.SetName(presetName,"调色风格名称");ContextMenu=new ContextMenu{ItemsSource=new object[]{chooseReference,clearReferenceCommand,presetMenu,new MenuItem{Header=nameBody,StaysOpenOnClick=true},delete,scopeMenu,new Separator(),cancel,export}};
@@ -166,6 +185,12 @@ public sealed class ColorGradeControls:UserControl
     private bool CanEdit()=>!updating&&available&&!busy&&IsEffectivelyVisible&&IsEffectivelyEnabled;
     private void Change(Action<WMColorRecipe> mutation){if(!CanEdit())return;var next=WMColorRecipeSnapshot.Copy(recipe)!;mutation(next);next.UserAdjustments=next.Grade;Replace(next);}
     private void Replace(WMColorRecipe value){if(!CanEdit())return;recipe=WMColorRecipeSnapshot.Copy(value)!;recipe.Normalize();RefreshFields();RecipeChanged?.Invoke(WMColorRecipeSnapshot.Copy(recipe)!);}
+    public void SetBatchAction(Control? action)
+    {
+        batchSlot.Child=action;
+        batchSlot.IsVisible=action is not null;
+    }
+    public void SetBatchActionVisible(bool visible) => batchSlot.IsVisible=visible && batchSlot.Child is not null;
     public void SetPresetMutationBusy(bool value)
     {
         presetMutationBusy=value;
@@ -180,7 +205,7 @@ public sealed class ColorGradeControls:UserControl
     {
         if(!CanEdit()||presetMutationBusy)return;
         var name=(presetName.Text??recipe.DisplayName).Trim();
-        if(string.IsNullOrWhiteSpace(name)||name is "桌面调整" or "未命名调色")
+        if(string.IsNullOrWhiteSpace(name)||name is "桌面调整" or "工作台调整" or "未命名调色")
             name=$"调色预设 {DateTime.Now:MMdd HHmm}";
         presetName.Text=name;
         SavePresetRequested?.Invoke(name);

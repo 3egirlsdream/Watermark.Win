@@ -24,7 +24,7 @@ public sealed partial class PhotoWorkspaceWindow
             return [current];
         if (current is not null && selected.Contains(current, PhotoGalleryCatalog.Paths))
             return [current, .. selected.Where(p => !PhotoGalleryCatalog.Paths.Equals(p, current))];
-        return selected;
+        return clicked is null ? selected : [];
     }
 
     private async Task OpenImageToolAsync(bool color, string? clicked = null, string[]? pathsOverride = null, string? presetId = null)
@@ -75,7 +75,7 @@ public sealed partial class PhotoWorkspaceWindow
         importProgressOverlay.Present(tool.ImportProgress, state.SessionGeneration, tool);
         previewPane.IsVisible = true;
         previewPane.Present(state.CurrentMediaId, state.PreviewUrl is not null || state.PreviewPresentation.BaseUrl is not null,
-            tool.ToolTitle, false, state.IsComparingOriginal, tool.IsColor && tool.Ready);
+            tool.ToolTitle, tool.IsBusy, state.IsComparingOriginal, tool.IsColor && tool.Ready);
         UpdateTitleBarNavigation();
     }
 
@@ -141,8 +141,14 @@ public sealed partial class PhotoWorkspaceWindow
         }
         else if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None)
         {
+            if (e.Source is TextBox or NumericUpDown) return;
             e.Handled = true;
-            await RunAsync(LeaveImageToolAsync);
+            if (tool.TryCloseDropDown()) return;
+            var state = tool.Host.Controller.State;
+            if (state.CanCancel || state.ActiveJob.CanCancel || state.ColorGradeTool.ReferenceImportPending)
+                await RunAsync(tool.Host.Controller.CancelActiveJobAsync);
+            else if (!tool.IsBusy)
+                await RunAsync(LeaveImageToolAsync);
         }
     }
 }

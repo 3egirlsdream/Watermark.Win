@@ -1,10 +1,13 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Watermark.Avalonia.Controls;
 using Watermark.Avalonia.Export;
 using Watermark.Avalonia.Galleries;
@@ -29,17 +32,23 @@ internal sealed partial class DesktopGalleryImageTool : Grid, IAsyncDisposable
     private IReadOnlyDictionary<string, WMFrameRole?>? shownRoles;
     private string? shownCurrentId;
     private Action<string?, IReadOnlySet<string>>? presentInputs;
-    private readonly TextBlock status = new() { Margin = new Thickness(12, 6), TextWrapping = TextWrapping.Wrap };
+    private readonly Border statusBar;
+    private readonly PhosphorIcon statusInfoIcon = new("info") { Width = 14, Height = 14, VerticalAlignment = VerticalAlignment.Center };
+    private readonly PhosphorIcon statusErrorIcon = new("warning-circle") { Width = 14, Height = 14, VerticalAlignment = VerticalAlignment.Center, IsVisible = false };
+    private readonly TextBlock status = new() { FontSize = 11.5, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
     private readonly Button cancelJob;
     private readonly ColorGradeControls? color;
     private readonly NativeColorPreview? gpu;
     private readonly MultiFrameControls? stack;
-    private readonly NativeSelect presets = new() { PlaceholderText = "调色风格" };
+    private readonly NativeSelect presets = new() { PlaceholderText = "选择调色风格", Height = 32, HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly Grid? presetRow;
+    private readonly Button? deletePreset;
+    private readonly TextBlock? photoCountText, batchLabel;
     private IReadOnlyList<WMColorRecipe>? shownPresets;
     private readonly Button? batch, undo, redo;
     private NativePreviewBitmapCache.Lease? displayed, reference;
     private string? displayedUrl, referenceUrl;
-    private bool presenting, disposed, generating, applyingColor;
+    private bool presenting, disposed, generating, applyingColor, presetMutationBusy;
     private int refreshQueued, initialCursor;
     private readonly CancellationTokenSource lifetime = new();
     public WMNativeWorkspaceHost Host => host;
@@ -59,20 +68,23 @@ internal sealed partial class DesktopGalleryImageTool : Grid, IAsyncDisposable
                 IsColor ? "正在检查调色素材…" : "正在检查星轨素材…", -1);
         }
     }
-    public bool CanOpenExport => Ready && !applyingColor && !generating && !controller.State.MultiFrameTool.IsBusy && !controller.State.ColorGradeTool.IsBusy;
+    public bool IsBusy => !Ready || applyingColor || generating || controller.State.MultiFrameTool.IsBusy ||
+        controller.State.ColorGradeTool is { IsBusy: true } or { ReferenceImportPending: true };
+    public bool CanOpenExport => !IsBusy;
     public bool IsColor => color is not null;
     public string ToolTitle => IsColor ? "照片调色" : "星轨合成";
     public string? GalleryId { get; }
     public event Action? AvailabilityChanged;
 
     public DesktopGalleryImageTool(bool colorGrade, string? galleryId, IWMExportSink? sink,
-        Func<Task<WMNativePhotoSelection?>> pickReference, Func<Task> export, Func<Func<Task>, Task> run)
+        Func<Task<WMNativePhotoSelection?>> pickReference, Func<Task> export, Func<Func<Task>, Task> run,
+        IWMColorPresetLibrary? presetLibrary = null, IWMImageStackEngine? imageStackEngine = null)
     {
         GalleryId = galleryId;
         directory = Directory.CreateTempSubdirectory("Litograph-tool-").FullName;
-        host = new WMNativeWorkspaceHost(directory, exportSink: sink);
+        host = new WMNativeWorkspaceHost(directory, exportSink: sink, colorPresetLibrary: presetLibrary, imageStackEngine: imageStackEngine);
         controller = host.Controller;
-        RowDefinitions = new("Auto,*,Auto,Auto");
+        RowDefinitions = new("Auto,*,Auto");
         Background = StudioTheme.PanelSurface;
         AutomationProperties.SetAutomationId(this, "desktop-gallery-image-tool");
         PreviewSurface.Children.Add(image);
@@ -106,32 +118,96 @@ internal sealed partial class DesktopGalleryImageTool : Grid, IAsyncDisposable
                 _ = run(() => controller.UpdateMultiFrameDraftAsync(draft with { Roles = roles }, lifetime.Token));
             }
         };
-        var footer = new DockPanel { LastChildFill = true };
-        Grid.SetRow(footer, 3);
-        Children.Add(footer);
 
-        Button Action(string label, Func<Task> command)
+        Button IconAction(string label, string iconName, string tip, Func<Task> command, int size = 28, IBrush? iconBrush = null)
         {
-            var button = new Button { Content = label, Classes = { "ghost", "compact" } };
+            var icon = new PhosphorIcon(iconName) { Width = 14, Height = 14, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            TextElement.SetForeground(icon, iconBrush ?? StudioTheme.InkSecondary);
+            var button = new Button
+            {
+                Content = icon,
+                Width = size,
+                Height = size,
+                MinWidth = 0,
+                MinHeight = 0,
+                Padding = default,
+                CornerRadius = new CornerRadius(7),
+                Background = StudioTheme.CardSurface,
+                BorderBrush = StudioTheme.Border,
+                BorderThickness = new Thickness(1),
+                HorizontalContentAlignment = HorizontalAlignment.Center,
+                VerticalContentAlignment = VerticalAlignment.Center,
+                Cursor = new Cursor(StandardCursorType.Hand)
+            };
             AutomationProperties.SetName(button, label);
+            ToolTip.SetTip(button, tip);
             button.Click += async (_, _) => await run(command);
             return button;
         }
 
-        cancelJob = Action("取消任务", controller.CancelActiveJobAsync);
+        cancelJob = new Button
+        {
+            Height = 26,
+            MinWidth = 0,
+            MinHeight = 0,
+            Padding = new Thickness(8, 0),
+            CornerRadius = new CornerRadius(6),
+            Background = StudioTheme.CardSurface,
+            BorderBrush = StudioTheme.Brush("#FCA5A5"),
+            BorderThickness = new Thickness(1),
+            Margin = new Thickness(8, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Cursor = new Cursor(StandardCursorType.Hand)
+        };
+        var cancelIcon = new PhosphorIcon("x-circle") { Width = 13, Height = 13, VerticalAlignment = VerticalAlignment.Center };
+        TextElement.SetForeground(cancelIcon, StudioTheme.Brush("#B91C1C"));
+        cancelJob.Content = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 4,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children =
+            {
+                cancelIcon,
+                new TextBlock { Text = "取消任务", FontSize = 11.5, FontWeight = FontWeight.Medium, Foreground = StudioTheme.Brush("#B91C1C"), VerticalAlignment = VerticalAlignment.Center }
+            }
+        };
+        AutomationProperties.SetName(cancelJob, "取消任务");
+        cancelJob.Click += async (_, _) => await run(controller.CancelActiveJobAsync);
+
+        TextElement.SetForeground(statusInfoIcon, StudioTheme.Accent);
+        TextElement.SetForeground(statusErrorIcon, StudioTheme.Brush("#B91C1C"));
+        var statusIconHost = new Panel { VerticalAlignment = VerticalAlignment.Center, Children = { statusInfoIcon, statusErrorIcon } };
+        var statusCopy = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 6, VerticalAlignment = VerticalAlignment.Center };
+        statusCopy.Children.Add(statusIconHost);
+        Grid.SetColumn(status, 1);
+        statusCopy.Children.Add(status);
+        var footer = new DockPanel { LastChildFill = true };
         DockPanel.SetDock(cancelJob, Dock.Right);
         footer.Children.Add(cancelJob);
-        footer.Children.Add(status);
+        footer.Children.Add(statusCopy);
+        statusBar = new Border
+        {
+            Child = footer,
+            Padding = new Thickness(12, 8),
+            Background = StudioTheme.Brush("#F4F7FC"),
+            BorderBrush = StudioTheme.Border,
+            BorderThickness = new Thickness(0, 1, 0, 0),
+            IsVisible = false
+        };
+        Grid.SetRow(statusBar, 2);
+        Children.Add(statusBar);
+
         if (colorGrade)
         {
             color = new ColorGradeControls(galleryTool: true);
             gpu = new NativeColorPreview(host.ColorEngine);
             PreviewSurface.Children.Add(gpu);
-            gpu.FrameChanged += () => image.IsVisible = !gpu.HasFrame;
+            gpu.FrameChanged += () => image.IsVisible = !gpu.IsVisible || !gpu.HasFrame;
             gpu.CapabilityChanged += async capability => { if (Ready) await run(() => controller.SetColorPreviewCapabilityAsync(capability)); };
             gpu.PerformanceMeasured += async sample => { if (Ready) await run(() => controller.RecordColorPreviewPerformanceAsync(sample)); };
-            undo = Action("撤销", () => MoveHistoryAsync(false));
-            redo = Action("重做", () => MoveHistoryAsync(true));
+            undo = IconAction("撤销", "arrow-counter-clockwise", OperatingSystem.IsMacOS() ? "撤销 (⌘Z)" : "撤销 (Ctrl+Z)", () => MoveHistoryAsync(false));
+            redo = IconAction("重做", "arrow-clockwise", OperatingSystem.IsMacOS() ? "重做 (⇧⌘Z)" : "重做 (Ctrl+Y)", () => MoveHistoryAsync(true));
 
             async Task ChooseReferenceAsync()
             {
@@ -139,49 +215,200 @@ internal sealed partial class DesktopGalleryImageTool : Grid, IAsyncDisposable
                 if (!disposed && picked?.Sources.FirstOrDefault() is { } source)
                     await controller.ImportColorReferenceDraftAsync(source, lifetime.Token);
             }
+            async Task MutatePresetAsync(Func<Task> mutate)
+            {
+                presetMutationBusy = true;
+                color.SetPresetMutationBusy(true);
+                Present();
+                try { await run(mutate); }
+                finally
+                {
+                    presetMutationBusy = false;
+                    color.SetPresetMutationBusy(false);
+                    if (!disposed) Present();
+                }
+            }
+
             AutomationProperties.SetName(presets, "调色风格");
-            presets.SelectionChanged += async (_, _) =>
+            async void SelectPreset(object? sender, EventArgs e)
             {
                 if (!presenting && Ready && presets.SelectedItem is PresetOption item)
                     await run(() => item == ImportCubeOption ? ChooseCubeAsync() : controller.PreviewColorPresetAsync(item.Id, lifetime.Token));
+            }
+            presets.SelectionChanged += SelectPreset;
+            presets.SelectionReselected += SelectPreset;
+
+            var title = new TextBlock
+            {
+                Text = "照片调色",
+                FontSize = 15,
+                FontWeight = FontWeight.Bold,
+                Foreground = StudioTheme.Brush("#182131"),
+                VerticalAlignment = VerticalAlignment.Center
             };
-            var looks = new StackPanel { Margin = new Thickness(12, 8), Spacing = 6 };
-            var actions = new WrapPanel();
-            actions.Children.Add(Action("选择参考图…", ChooseReferenceAsync));
-            actions.Children.Add(undo);
-            actions.Children.Add(redo);
-            looks.Children.Add(actions);
-            looks.Children.Add(presets);
-            looks.Children.Add(lutSpace);
-            Children.Add(looks);
+            photoCountText = new TextBlock
+            {
+                Text = "0 张",
+                FontSize = 11,
+                FontWeight = FontWeight.Bold,
+                Foreground = StudioTheme.Brush("#155FCF"),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            var countPill = new Border
+            {
+                Child = photoCountText,
+                Padding = new Thickness(7, 2),
+                Background = StudioTheme.Brush("#1F2F81FF"),
+                BorderBrush = StudioTheme.Brush("#472F81FF"),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(999),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            var titleGroup = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 7,
+                VerticalAlignment = VerticalAlignment.Center,
+                Children = { title, countPill }
+            };
+            var historyGroup = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 4,
+                VerticalAlignment = VerticalAlignment.Center,
+                Children = { undo, redo }
+            };
+            var titleRow = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 8 };
+            titleRow.Children.Add(titleGroup);
+            Grid.SetColumn(historyGroup, 1);
+            titleRow.Children.Add(historyGroup);
+
+            var refIcon = new PhosphorIcon("image") { Width = 14, Height = 14, VerticalAlignment = VerticalAlignment.Center };
+            TextElement.SetForeground(refIcon, StudioTheme.Accent);
+            var chooseRefButton = new Button
+            {
+                Height = 32,
+                MinWidth = 0,
+                MinHeight = 0,
+                Padding = new Thickness(10, 0),
+                CornerRadius = new CornerRadius(7),
+                Background = StudioTheme.Brush("#F4F7FC"),
+                BorderBrush = StudioTheme.Brush("#DCE6F7"),
+                BorderThickness = new Thickness(1),
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Center,
+                VerticalContentAlignment = VerticalAlignment.Center,
+                Cursor = new Cursor(StandardCursorType.Hand),
+                Content = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 6,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Children =
+                    {
+                        refIcon,
+                        new TextBlock { Text = "选择参考图匹配风格", FontSize = 12, FontWeight = FontWeight.Medium, Foreground = StudioTheme.Brush("#1E3A8A"), VerticalAlignment = VerticalAlignment.Center }
+                    }
+                }
+            };
+            AutomationProperties.SetName(chooseRefButton, "选择参考图…");
+            ToolTip.SetTip(chooseRefButton, "导入参考图自动匹配色彩风格");
+            chooseRefButton.Click += async (_, _) => await run(ChooseReferenceAsync);
+
+            deletePreset = IconAction("删除所选风格", "trash", "删除当前所选风格", () =>
+            {
+                if (controller.State.ColorGradeTool.SelectedPresetId is { } id)
+                    return MutatePresetAsync(() => controller.DeleteColorPresetAsync(id, lifetime.Token));
+                return Task.CompletedTask;
+            }, size: 32, iconBrush: StudioTheme.Brush("#A84437"));
+            presetRow = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 6, IsVisible = false };
+            presetRow.Children.Add(presets);
+            Grid.SetColumn(deletePreset, 1);
+            presetRow.Children.Add(deletePreset);
+
+            var headerContent = new StackPanel { Spacing = 8, Children = { titleRow, chooseRefButton, presetRow, lutSpace } };
+            var headerBar = new Border
+            {
+                Child = headerContent,
+                Padding = new Thickness(12, 11, 12, 11),
+                Background = StudioTheme.CardSurface,
+                BorderBrush = StudioTheme.Border,
+                BorderThickness = new Thickness(0, 0, 0, 1)
+            };
+            Children.Add(headerBar);
+
             Grid.SetRow(color, 1);
             Children.Add(color);
-            batch = Action("应用到已选照片", () => ApplyColorAsync(WMApplyScope.Selected));
-            batch.Margin = new Thickness(12, 0, 12, 8);
-            batch.HorizontalAlignment = HorizontalAlignment.Stretch;
-            Grid.SetRow(batch, 2);
-            Children.Add(batch);
+
+            var batchIcon = new PhosphorIcon("check-square") { Width = 14, Height = 14, VerticalAlignment = VerticalAlignment.Center };
+            TextElement.SetForeground(batchIcon, StudioTheme.Brush("#1D4ED8"));
+            batchLabel = new TextBlock
+            {
+                Text = "应用到已选照片",
+                FontSize = 12.5,
+                FontWeight = FontWeight.SemiBold,
+                Foreground = StudioTheme.Brush("#1D4ED8"),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            batch = new Button
+            {
+                Height = 34,
+                MinWidth = 0,
+                MinHeight = 0,
+                Padding = new Thickness(12, 0),
+                CornerRadius = new CornerRadius(8),
+                Background = StudioTheme.AccentSoft,
+                BorderBrush = StudioTheme.AccentBorder,
+                BorderThickness = new Thickness(1),
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Center,
+                VerticalContentAlignment = VerticalAlignment.Center,
+                Cursor = new Cursor(StandardCursorType.Hand),
+                Content = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 6,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Children = { batchIcon, batchLabel }
+                }
+            };
+            AutomationProperties.SetName(batch, "应用到已选照片");
+            batch.Click += async (_, _) => await run(() => ApplyColorAsync(WMApplyScope.Selected));
+            color.SetBatchAction(batch);
+
             color.RecipeChanged += async recipe => await run(() => controller.UpdateColorDraftAsync(recipe, lifetime.Token));
             color.ApplyRequested += async () => await run(() => ApplyColorAsync(WMApplyScope.Current));
             color.ChooseReferenceRequested += async () => await run(ChooseReferenceAsync);
             color.ClearReferenceRequested += async () => await run(() => controller.ClearColorReferenceDraftAsync(lifetime.Token));
             color.PresetSelected += async id => await run(() => controller.PreviewColorPresetAsync(id, lifetime.Token));
-            color.SavePresetRequested += async name => await run(() => controller.SaveColorPresetAsync(name, lifetime.Token));
-            color.DeletePresetRequested += async id => await run(() => controller.DeleteColorPresetAsync(id, lifetime.Token));
+            color.SavePresetRequested += async name => await MutatePresetAsync(() => controller.SaveColorPresetAsync(name, lifetime.Token));
+            color.DeletePresetRequested += async id => await MutatePresetAsync(() => controller.DeleteColorPresetAsync(id, lifetime.Token));
             color.CancelRequested += async () => await run(() => controller.DiscardTransientEditsAsync(lifetime.Token));
             color.ExportRequested += async () => await run(export);
         }
         else
         {
             stack = new MultiFrameControls(starTrailOnly: true);
-            Grid.SetRowSpan(stack, 3);
+            Grid.SetRowSpan(stack, 2);
             Children.Add(stack);
             stack.DraftChanged += async draft => await run(() => controller.UpdateMultiFrameDraftAsync(draft, lifetime.Token));
             stack.PreviewRequested += async () => await run(() => controller.PreviewMultiFrameAsync(true, lifetime.Token));
-            stack.ApplyRequested += async () => await run(async () => await GenerateMasterAsync());
             stack.CancelRequested += async () => await run(controller.CancelActiveJobAsync);
             stack.ExportRequested += async () => await run(export);
         }
+
+        var leftBorder = new Border
+        {
+            Width = 1,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Stretch,
+            Background = StudioTheme.Border,
+            IsHitTestVisible = false,
+            ZIndex = 10
+        };
+        Grid.SetRowSpan(leftBorder, 3);
+        Children.Add(leftBorder);
+
         controller.Changed += OnStateChanged;
         Present();
     }
@@ -278,12 +505,29 @@ internal sealed partial class DesktopGalleryImageTool : Grid, IAsyncDisposable
         Present();
     }
 
+    public bool TryCloseDropDown()
+    {
+        foreach (var control in this.GetVisualDescendants().OfType<Control>())
+        {
+            if (control is NativeSelect select && select.TryHandleBack()) return true;
+            if (control.ContextMenu is { IsOpen: true } menu) { menu.Close(); return true; }
+        }
+        return false;
+    }
+
+    private bool CanMoveHistory(WMWorkspaceState state, bool forward)
+    {
+        if (!IsColor || IsBusy) return false;
+        if (state.HasTransientEdits) return !forward && state.TransientEditMode == WMWorkspaceMode.ColorGrade;
+        return forward ? state.CanRedo : state.HistoryCursor > initialCursor;
+    }
+
     private Task MoveHistoryCoreAsync(bool forward)
     {
         var state = controller.State;
-        if (!Ready || applyingColor || !IsColor || state.HasTransientEdits || state.ColorGradeTool.IsBusy) return Task.CompletedTask;
-        if (forward && state.CanRedo) return controller.RedoAsync(lifetime.Token);
-        return !forward && state.HistoryCursor > initialCursor ? controller.UndoAsync(lifetime.Token) : Task.CompletedTask;
+        if (!CanMoveHistory(state, forward)) return Task.CompletedTask;
+        if (state.HasTransientEdits) return controller.DiscardTransientEditsAsync(lifetime.Token);
+        return forward ? controller.RedoAsync(lifetime.Token) : controller.UndoAsync(lifetime.Token);
     }
 
     private async Task<bool> ApplyColorAsync(WMApplyScope scope)
@@ -301,16 +545,18 @@ internal sealed partial class DesktopGalleryImageTool : Grid, IAsyncDisposable
         finally { applyingColor = false; if (!disposed) Present(); }
     }
 
-    private async Task<bool> GenerateMasterAsync()
+    private async Task<bool> GenerateMasterAsync(CancellationToken cancellationToken)
     {
         if (!Ready || disposed || generating || controller.State.MultiFrameTool.IsBusy) return false;
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token, cancellationToken);
+        linked.Token.ThrowIfCancellationRequested();
         generating = true;
-        Present();
         try
         {
-            if (controller.GetGalleryStarTrailMasterId() is null) controller.ClearExportResults();
-            if (controller.State.HasTransientEdits) await controller.CommitMultiFrameDraftAsync(lifetime.Token);
-            await controller.ExecuteMultiFrameAsync(true, lifetime.Token);
+            Present();
+            controller.ClearExportResults();
+            if (controller.State.HasTransientEdits) await controller.CommitMultiFrameDraftAsync(linked.Token);
+            await Task.Run(() => controller.ExecuteMultiFrameAsync(useOriginalFrames: true, linked.Token), linked.Token);
             return controller.GetGalleryStarTrailMasterId() is not null;
         }
         finally { generating = false; if (!disposed) Present(); }
@@ -318,7 +564,7 @@ internal sealed partial class DesktopGalleryImageTool : Grid, IAsyncDisposable
 
     public IDesktopExportAdapter CreateExportAdapter(IWMExternalActionService external, Func<WMWorkspaceMedia, IImage?> thumbnail) => IsColor
         ? new ColorGradeDesktopExportAdapter(host, external, thumbnail, commitPendingGradeAsync: () => ApplyColorAsync(WMApplyScope.Current))
-        : new StarTrailDesktopExportAdapter(host, external, thumbnailProvider: thumbnail, commitPendingStackAsync: GenerateMasterAsync);
+        : new StarTrailDesktopExportAdapter(host, external, GenerateMasterAsync, thumbnailProvider: thumbnail);
 
     private void OnStateChanged(WMWorkspaceState state)
     {
@@ -354,27 +600,33 @@ internal sealed partial class DesktopGalleryImageTool : Grid, IAsyncDisposable
                 {
                     shownPresets = state.ColorGradeTool.Presets;
                     presets.ItemsSource = shownPresets.Select(p => new PresetOption(p.Id, p.Name)).Append(ImportCubeOption).ToArray();
-                    presets.IsVisible = true;
+                    presetRow!.IsVisible = true;
                 }
                 presets.SelectedItem = presets.Items.OfType<PresetOption>().FirstOrDefault(p => p.Id == state.ColorGradeTool.SelectedPresetId);
+                deletePreset!.IsEnabled = !IsBusy && !presetMutationBusy && state.ColorGradeTool.SelectedPresetId is not null && !WMFilmLooks.IsBuiltInPreset(state.ColorGradeTool.SelectedPresetId);
+                photoCountText!.Text = $"{state.Media.Count} 张";
                 lutSpace.Text = WMFilmLooks.InputSpaceNote(state.ColorGradeTool.Draft.FilmLookId);
                 lutSpace.IsVisible = lutSpace.Text is not null;
                 color.Present(state, host.ColorEngine.Capability.IsAvailable, reference?.Bitmap);
                 if (previous != reference) previous?.Dispose();
-                gpu!.Present(state.PreviewPresentation, key =>
-                {
-                    if (key == displayedUrl && displayed is not null) return NativeColorSource.Capture(key, displayed.Bitmap);
-                    using var lease = pixels.Acquire(key, () => host.Surfaces.OpenRead(key));
-                    return lease is null ? null : NativeColorSource.Capture(key, lease.Bitmap);
-                });
+                gpu!.IsVisible = !state.IsComparingOriginal;
+                if (gpu.IsVisible)
+                    gpu.Present(state.PreviewPresentation, key =>
+                    {
+                        if (key == displayedUrl && displayed is not null) return NativeColorSource.Capture(key, displayed.Bitmap);
+                        using var lease = pixels.Acquire(key, () => host.Surfaces.OpenRead(key));
+                        return lease is null ? null : NativeColorSource.Capture(key, lease.Bitmap);
+                    });
+                image.IsVisible = !gpu.IsVisible || !gpu.HasFrame;
                 color.IsEnabled = Ready && !applyingColor && host.ColorEngine.Capability.IsAvailable;
                 var count = state.Media.Count(m => m.IsSelected);
-                batch!.IsVisible = count > 1;
-                batch.IsEnabled = color.IsEnabled && !state.ColorGradeTool.IsBusy;
-                batch.Content = $"应用到已选 {count} 张";
-                AutomationProperties.SetName(batch, (string)batch.Content);
-                undo!.IsEnabled = Ready && !applyingColor && !state.HasTransientEdits && state.HistoryCursor > initialCursor;
-                redo!.IsEnabled = Ready && !applyingColor && !state.HasTransientEdits && state.CanRedo;
+                var batchText = $"应用到已选 {count} 张";
+                color.SetBatchActionVisible(count > 1);
+                batch!.IsEnabled = color.IsEnabled && !state.ColorGradeTool.IsBusy;
+                batchLabel!.Text = batchText;
+                AutomationProperties.SetName(batch, batchText);
+                undo!.IsEnabled = CanMoveHistory(state, false);
+                redo!.IsEnabled = CanMoveHistory(state, true);
             }
             else
             {
@@ -383,10 +635,22 @@ internal sealed partial class DesktopGalleryImageTool : Grid, IAsyncDisposable
             }
             Inputs.IsEnabled = CanOpenExport;
             PresentInputs(state);
-            status.Text = state.ErrorMessage ?? (IsColor && !host.ColorEngine.Capability.IsAvailable
-                ? host.ColorEngine.Capability.Error : !Ready ? "正在载入照片…" : state.Message);
-            status.IsVisible = !string.IsNullOrWhiteSpace(status.Text);
+            var errorMessage = state.ErrorMessage ?? (IsColor && !host.ColorEngine.Capability.IsAvailable ? host.ColorEngine.Capability.Error : null);
+            var statusText = errorMessage ?? (!Ready ? "正在载入照片…" : state.Message);
+            var hasError = !string.IsNullOrWhiteSpace(errorMessage);
+            status.Text = statusText;
+            status.IsVisible = !string.IsNullOrWhiteSpace(statusText);
             cancelJob.IsVisible = state.MultiFrameTool.IsBusy;
+            statusBar.IsVisible = status.IsVisible || cancelJob.IsVisible;
+            if (statusBar.IsVisible)
+            {
+                statusBar.Background = hasError ? StudioTheme.Brush("#FEF2F2") : StudioTheme.Brush("#F4F7FC");
+                statusBar.BorderBrush = hasError ? StudioTheme.Brush("#FECACA") : StudioTheme.Border;
+                var ink = hasError ? StudioTheme.Brush("#B91C1C") : StudioTheme.InkSecondary;
+                status.Foreground = ink;
+                statusInfoIcon.IsVisible = status.IsVisible && !hasError;
+                statusErrorIcon.IsVisible = status.IsVisible && hasError;
+            }
         }
         finally { presenting = false; }
         AvailabilityChanged?.Invoke();

@@ -208,6 +208,10 @@ public sealed class DesktopStandaloneExportTests
             Click(ByName<Button>(window, "打开图库 观测"));
             var gallery = Field<DesktopMediaStrip>(window, "mediaPane");
             await UntilAsync(() => gallery.VisibleRows.Count == paths.Length);
+            var missingPhotoCommand = gallery.CreateMediaCommands!(Path.Combine(root, "not-indexed.png"))
+                .OfType<MenuItem>().Single(item => Equals(item.Header, "照片调色…"));
+            missingPhotoCommand.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Assert.Null(Field<DesktopGalleryImageTool?>(window, "imageTool"));
             window.UpdateLayout();
             gallery.Scroller.Offset = new Vector(0, 480);
             window.UpdateLayout();
@@ -227,10 +231,33 @@ public sealed class DesktopStandaloneExportTests
             await UntilAsync(() => !tool.Inputs.IsEffectivelyVisible);
             Click(sidebar);
             await UntilAsync(() => tool.Inputs.IsEffectivelyVisible && tool.Inputs.Bounds.Width >= 180);
+            var fileMenu = ById<Button>(window, "desktop-titlebar-menu-file").ContextMenu!;
+            var exportItem = fileMenu.Items.OfType<MenuItem>().Single(m => Equals(m.Header, "导出…"));
+            var busy = ById<Border>(window, "desktop-preview-busy");
+            var pendingRead = new TaskCompletionSource<Stream>(TaskCreationOptions.RunContinuationsAsynchronously);
+            await using var source = new WMPhotoImportSource("reference.png", token => pendingRead.Task.WaitAsync(token));
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            var import = session.ImportColorReferenceDraftAsync(source, timeout.Token);
+            await UntilAsync(() => busy.IsVisible && !exportItem.IsEnabled);
+            window.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => import);
+            Assert.False(timeout.IsCancellationRequested);
+            Assert.Same(tool, Field<DesktopGalleryImageTool>(window, "imageTool"));
+            await UntilAsync(() => !busy.IsVisible && exportItem.IsEnabled);
+
+            var cursor = session.State.HistoryCursor;
+            var numericText = ByName<NumericUpDown>(tool, "曝光").GetVisualDescendants().OfType<TextBox>().Single();
+            numericText.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+            Assert.True(tool.Ready);
+            var exposure = ByName<Slider>(tool, "曝光");
+            exposure.Value = 1;
+            await UntilAsync(() => ByName<Button>(tool, "撤销").IsEnabled);
+            window.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Z, KeyModifiers = KeyModifiers.Control });
+            await UntilAsync(() => !session.State.HasTransientEdits && exposure.Value == 0);
+            Assert.Equal(cursor, session.State.HistoryCursor);
             ByName<Slider>(tool, "曝光").Value = 1;
             await UntilAsync(() => session.State.HasTransientEdits);
-            var fileMenu = ById<Button>(window, "desktop-titlebar-menu-file").ContextMenu!;
-            fileMenu.Items.OfType<MenuItem>().Single(m => Equals(m.Header, "导出…")).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            exportItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             await UntilAsync(() => window.OwnedWindows.OfType<DesktopExportDialog>().Any(d => d.IsVisible));
             var dialog = Assert.Single(window.OwnedWindows.OfType<DesktopExportDialog>());
             Assert.Equal("导出调色图片", dialog.Title);
@@ -247,6 +274,7 @@ public sealed class DesktopStandaloneExportTests
             Assert.Equal(offset, gallery.Scroller.Offset);
             Assert.Equal(paths.Length + 1, gallery.VisibleRows.Count);
             Assert.Empty(gallery.SelectedVisibleRows);
+            Assert.True(exportItem.IsEnabled);
             Assert.Equal(name, Path.GetFileName(Field<string>(window, "currentPath")));
         }
         finally { await CloseAndCleanupAsync(window, root); }
@@ -284,6 +312,16 @@ public sealed class DesktopStandaloneExportTests
             var menus = ById<Button>(window, "desktop-titlebar-menu-media").ContextMenu!;
             menus.Items.OfType<MenuItem>().Single(m => Equals(m.Header, "全选素材")).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             await UntilAsync(() => strip.SelectedVisibleRows.Count() == 3);
+            var dayTile = ByName<Button>(strip, "day.png").GetVisualAncestors().OfType<Control>()
+                .First(c => AutomationProperties.GetAutomationId(c) == "desktop-media-tile");
+            ById<CheckBox>(dayTile, "desktop-media-check").IsChecked = false;
+            await UntilAsync(() => strip.SelectedVisibleRows.Count() == 2);
+            MenuItem StackCommand(string path) => strip.CreateMediaCommands!(path).OfType<MenuItem>().Single(m => Equals(m.Header, "合成星轨…"));
+            var uncheckedCommand = StackCommand(paths[2]);
+            Assert.False(uncheckedCommand.IsEnabled);
+            uncheckedCommand.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Assert.Null(Field<DesktopGalleryImageTool?>(window, "imageTool"));
+            Assert.True(StackCommand(paths[0]).IsEnabled);
             ApplyFilter("night");
             await UntilAsync(() => strip.SelectedVisibleRows.Count() == 2);
 
@@ -304,6 +342,11 @@ public sealed class DesktopStandaloneExportTests
             Click(ByName<Button>(tool, "应用到当前照片"));
             await UntilAsync(() => session.State.HistoryCursor == baseline + 1 && !session.State.HasTransientEdits);
             await UntilAsync(() => tool.CanOpenExport && ByName<Button>(tool, "撤销").IsEffectivelyEnabled);
+            exposure.Value = 2;
+            await UntilAsync(() => session.State.HasTransientEdits);
+            Click(ByName<Button>(tool, "撤销"));
+            await UntilAsync(() => !session.State.HasTransientEdits && exposure.Value == 1);
+            Assert.Equal(baseline + 1, session.State.HistoryCursor);
             Click(ByName<Button>(tool, "撤销"));
             await UntilAsync(() => session.State.HistoryCursor == baseline);
             Assert.False(session.HasAppliedColorGrade(session.State.CurrentMediaId!));
@@ -356,18 +399,26 @@ public sealed class DesktopStandaloneExportTests
             dialog = await ExportDialogAsync();
             Assert.Equal("导出星轨图片", dialog.Title);
             primary = ById<Button>(dialog, "export-primary-button");
-            Assert.False(primary.IsEnabled);
-            Click(ById<Button>(dialog, "export-apply-pending"));
-            await UntilAsync(() => !dialog.View.IsBusy && primary.IsEnabled);
+            Assert.True(primary.IsEnabled);
+            Assert.Equal("导出 1 张星轨成片", AutomationProperties.GetName(primary));
+            Assert.False(ById<Border>(dialog, "export-unapplied-banner").IsVisible);
+            Assert.False(ById<Button>(dialog, "export-apply-pending").IsVisible);
+            Assert.Contains(ById<ScrollViewer>(dialog, "export-queue-list").GetVisualDescendants().OfType<TextBlock>(),
+                text => text.Text == "64 × 48 · 星轨合成");
+            Assert.Null(session.GetGalleryStarTrailMasterId());
+            Click(ByName<Button>(dialog, "JPEG"));
+            Click(primary);
+            await UntilAsync(() => sink.Saved.Count == 4 && !dialog.View.IsBusy);
             var master = session.State.CurrentMedia!.Artifact;
             Assert.Equal(WMImageOperationKind.MultiFrameStack, master.SourceOperation);
             var masterDir = Path.GetDirectoryName(master.FilePath)!;
             var masterPath = master.HighPrecision!.FilePath;
             Assert.True(File.Exists(masterPath));
-            Click(ByName<Button>(dialog, "JPEG"));
-            Click(primary);
-            await UntilAsync(() => sink.Saved.Count == 4 && !dialog.View.IsBusy);
-            var exportedMaster = (await catalog.ReadAsync()).Single().Files.Last();
+            Assert.Single(Directory.GetFiles(masterDir, "*.stack.json"));
+            var registered = (await catalog.ReadAsync()).Single().Files;
+            Assert.Equal(7, registered.Length);
+            var exportedMaster = registered.Last();
+            Assert.Equal(".jpg", Path.GetExtension(exportedMaster));
             Assert.True(File.Exists(exportedMaster));
             Click(ByName<Button>(dialog, "PNG 16"));
             sink.BeforeSave = _ => throw new IOException("测试写入失败");
@@ -377,34 +428,75 @@ public sealed class DesktopStandaloneExportTests
             sink.BeforeSave = null;
             Click(ById<Button>(dialog, "export-retry-button"));
             await UntilAsync(() => sink.Saved.Count == 5 && !dialog.View.IsBusy);
+            var exportedPng = (await catalog.ReadAsync()).Single().Files.Last();
+            Assert.Equal(".png", Path.GetExtension(exportedPng));
+            Assert.Equal(16, File.ReadAllBytes(exportedPng)[24]); // IHDR bit depth
             Assert.Single(Directory.GetFiles(masterDir, "*.stack.json"));
             Assert.Equal(masterPath, session.State.CurrentMedia!.Artifact.HighPrecision!.FilePath);
             await CloseExportAsync(dialog);
+
+            // A preview started after a successful master still has its own cancellation.
+            var escaped = false;
+            void CancelPreview(WMWorkspaceState s)
+            {
+                if (escaped || !s.MultiFrameTool.IsBusy || !s.CanCancel) return;
+                escaped = true;
+                window.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+            }
+            session.Changed += CancelPreview;
+            try { Click(ById<Button>(tool, "multi-preview")); }
+            finally { session.Changed -= CancelPreview; }
+            Assert.True(escaped);
+            await UntilAsync(() => tool.CanOpenExport && !session.State.CanCancel);
+            Assert.Equal(master.Id, session.State.CurrentMedia!.Artifact.Id);
+            Assert.Equal(WMWorkspaceJobStatus.Completed, session.State.ActiveJob.Status);
 
             var dark = ByName<Button>(tool, session.State.Media.Last().DisplayName + " 暗场");
             Click(dark);
             await UntilAsync(() => session.State.MultiFrameTool.Draft.Roles.Values.Contains(WMFrameRole.Dark));
             Assert.Null(session.GetGalleryStarTrailMasterId());
-            await UntilAsync(() => !ById<Button>(tool, "multi-apply").IsEnabled);
+            dialog = await ExportDialogAsync();
+            Assert.False(ById<Button>(dialog, "export-primary-button").IsEnabled);
+            Assert.Contains(dialog.GetVisualDescendants().OfType<TextBlock>(),
+                text => text.IsEffectivelyVisible && text.Text?.Contains("至少两张亮场帧") == true);
+            await CloseExportAsync(dialog);
             Click(ByName<Button>(tool, session.State.Media.Last().DisplayName + " 亮场"));
-            await UntilAsync(() => ById<Button>(tool, "multi-apply").IsEnabled);
-            Click(ById<Button>(tool, "multi-apply"));
-            await UntilAsync(() => !session.State.HasTransientEdits && tool.CanOpenExport && session.GetGalleryStarTrailMasterId() is not null);
+            await UntilAsync(() => session.GetGalleryStarTrailMasterId() is not null);
+            Assert.True(session.State.HasTransientEdits);
+            dialog = await ExportDialogAsync();
+            Assert.True(ById<Button>(dialog, "export-primary-button").IsEnabled);
+            Assert.False(ById<Button>(dialog, "export-apply-pending").IsVisible);
+            Click(ById<Button>(dialog, "export-primary-button"));
+            await UntilAsync(() => sink.Saved.Count == 6 && !dialog.View.IsBusy);
+            Assert.Equal(master.Id, session.State.CurrentMedia!.Artifact.Id);
+            Assert.True(session.State.HasTransientEdits);
+            await CloseExportAsync(dialog);
             Assert.Single(Directory.GetFiles(masterDir, "*.stack.json"));
             Click(ById<Button>(tool, "multi-advanced-toggle"));
             var repair = ByName<CheckBox>(tool, "坏点修复");
             var originalRepair = repair.IsChecked;
             repair.IsChecked = !originalRepair;
             await UntilAsync(() => session.GetGalleryStarTrailMasterId() is null);
-            Click(ById<Button>(tool, "multi-apply"));
-            await UntilAsync(() => session.GetGalleryStarTrailMasterId() is not null && tool.CanOpenExport);
+            dialog = await ExportDialogAsync();
+            Click(ByName<Button>(dialog, "导出 1 张星轨成片"));
+            await UntilAsync(() => sink.Saved.Count == 7 && !dialog.View.IsBusy);
+            await CloseExportAsync(dialog);
             var changedMaster = session.State.CurrentMedia!.Artifact;
             Assert.NotEqual(master.Id, changedMaster.Id);
             Assert.Equal(master.ParentArtifactIds, changedMaster.ParentArtifactIds);
-            repair.IsChecked = originalRepair;
-            Click(ById<Button>(tool, "multi-apply"));
-            await UntilAsync(() => session.State.CurrentMedia?.Artifact.Id == master.Id && !session.State.MultiFrameTool.IsBusy);
             Assert.Equal(2, Directory.GetFiles(masterDir, "*.stack.json").Length);
+            repair.IsChecked = originalRepair;
+            await UntilAsync(() => session.GetGalleryStarTrailMasterId() is null);
+            dialog = await ExportDialogAsync();
+            Assert.Equal(master.Id, session.GetGalleryStarTrailExportMedia().Media!.Artifact.Id);
+            Assert.Contains(dialog.GetVisualDescendants().OfType<TextBlock>(),
+                text => text.IsEffectivelyVisible && text.Text?.Contains("会复用这份 16-bit 结果") == true);
+            Click(ByName<Button>(dialog, "导出 1 张星轨成片"));
+            await UntilAsync(() => sink.Saved.Count == 8 && !dialog.View.IsBusy);
+            Assert.Equal(master.Id, session.State.CurrentMedia!.Artifact.Id);
+            Assert.Equal(masterPath, session.State.CurrentMedia.Artifact.HighPrecision!.FilePath);
+            Assert.Equal(2, Directory.GetFiles(masterDir, "*.stack.json").Length);
+            await CloseExportAsync(dialog);
             await BackAsync();
             Assert.Empty(Host(window).Controller.State.Media);
 
@@ -419,7 +511,7 @@ public sealed class DesktopStandaloneExportTests
             dialog = await ExportDialogAsync();
             Assert.Equal("导出水印图片", dialog.Title);
             Click(ById<Button>(dialog, "export-primary-button"));
-            await UntilAsync(() => sink.Saved.Count == 6 && !dialog.View.IsBusy);
+            await UntilAsync(() => sink.Saved.Count == 9 && !dialog.View.IsBusy);
             await CloseExportAsync(dialog);
             for (var i = 0; i < paths.Length; i++) Assert.Equal(originalBytes[i], File.ReadAllBytes(paths[i]));
 
@@ -472,6 +564,101 @@ public sealed class DesktopStandaloneExportTests
             }
         }
         finally { await CloseAndCleanupAsync(window, root); }
+    }
+
+    [AvaloniaFact]
+    public async Task StarTrailExport_CancelingDestinationSkipsStack_AndCancelingStackDiscardsPartialFiles()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        var sink = new RecordingExportSink { OutputDirectory = Path.Combine(root.FullName, "out") };
+        var stager = new PauseOnSecondFrame();
+        await using var tool = new DesktopGalleryImageTool(false, null, sink, () => Task.FromResult<WMNativePhotoSelection?>(null),
+            () => Task.CompletedTask, action => action(), imageStackEngine: new WMMultiFrameStackEngine(stager));
+        var picker = new CanceledFolderPicker();
+        try
+        {
+            var names = new[] { "first.png", "second.png" };
+            foreach (var name in names) CreateSampleSource(root.FullName, name, SKColors.MidnightBlue);
+            await tool.InitializeAsync(names.Select(name => Path.Combine(root.FullName, name)).ToArray());
+            var session = tool.Host.Controller;
+            var adapter = tool.CreateExportAdapter(picker, _ => null);
+            await using var dialog = new DesktopExportDialog(adapter);
+            dialog.Show();
+            try
+            {
+                var draft = adapter.Snapshot.Draft;
+                using var pickTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                foreach (var needsDirectory in new[] { draft with { Destination = WMExportDestinationKind.SystemPicker },
+                             draft with { Format = WMExportFormat.Tiff16 } })
+                {
+                    await adapter.UpdateDraftAsync(needsDirectory);
+                    Assert.Empty(await adapter.StartExportAsync(false, pickTimeout.Token));
+                }
+                Assert.False(pickTimeout.IsCancellationRequested);
+                Assert.Equal(2, picker.Picks);
+                Assert.Equal(0, stager.Frames);
+                Assert.Null(session.GetGalleryStarTrailMasterId());
+
+                await adapter.UpdateDraftAsync(draft);
+                await Assert.ThrowsAsync<InvalidOperationException>(() => adapter.StartExportAsync(true, pickTimeout.Token));
+                Assert.Equal(0, stager.Frames);
+                var primary = ById<Button>(dialog, "export-primary-button");
+                Click(primary);
+                var stackDirectory = await stager.SecondFrame.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                var progress = ById<Border>(dialog, "export-progress-panel");
+                await UntilAsync(() => progress.IsVisible && progress.GetVisualDescendants().OfType<TextBlock>()
+                    .Any(t => t.Text?.Contains("2/2") == true));
+                Assert.True(adapter.Snapshot.IsBusy && dialog.View.IsBusy && session.State.MultiFrameTool.IsBusy);
+                Assert.True(primary.IsEnabled);
+                Assert.Equal("取消导出", AutomationProperties.GetName(primary));
+                Click(primary);
+                await UntilAsync(() => !dialog.View.IsBusy && tool.CanOpenExport);
+                Assert.False(adapter.Snapshot.IsBusy);
+                Assert.False(progress.IsVisible);
+                Assert.Equal(WMWorkspaceJobStatus.Canceled, session.State.ActiveJob.Status);
+                Assert.Null(session.GetGalleryStarTrailMasterId());
+                Assert.Empty(Directory.GetFileSystemEntries(stackDirectory));
+                Assert.Empty(sink.Saved);
+                Assert.False(Directory.Exists(sink.OutputDirectory));
+
+                Assert.True(primary.IsEnabled);
+                Click(primary);
+                await UntilAsync(() => sink.Saved.Count == 1 && !dialog.View.IsBusy);
+                Assert.Single(Directory.GetFiles(stackDirectory, "*.stack.json"));
+            }
+            finally
+            {
+                stager.Resume.TrySetResult();
+                await UntilAsync(() => !dialog.View.IsBusy);
+                dialog.Close();
+            }
+        }
+        finally { root.Delete(true); }
+    }
+
+    private sealed class PauseOnSecondFrame : IWMSourceStager
+    {
+        public int Frames;
+        public TaskCompletionSource<string> SecondFrame { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Resume { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async Task<WMStagedSource> StageAsync(string source, string sessionDirectory, CancellationToken cancellationToken)
+        {
+            if (Interlocked.Increment(ref Frames) == 2)
+            {
+                SecondFrame.SetResult(Directory.GetParent(sessionDirectory)!.Parent!.FullName);
+                await Resume.Task.WaitAsync(cancellationToken);
+            }
+            return new WMStagedSource(source, source, false);
+        }
+    }
+
+    private sealed class CanceledFolderPicker : IWMExternalActionService
+    {
+        public int Picks { get; private set; }
+        public Task<string?> PickFolderAsync() { Picks++; return Task.FromResult<string?>(null); }
+        public Task OpenUrlAsync(string url) => throw new NotSupportedException();
+        public Task CopyTextAsync(string text) => throw new NotSupportedException();
     }
 
     [AvaloniaFact]

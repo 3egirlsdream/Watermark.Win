@@ -584,17 +584,13 @@ public sealed class DesktopExportStudioView : UserControl, IAsyncDisposable
             directoryPathText.Text = draft.DestinationDirectory ?? string.Empty;
             ToolTip.SetTip(directoryBadge, draft.DestinationDirectory);
 
-            var generatingMaster = applyingPending && next.Kind == DesktopExportScenarioKind.StarTrail;
-            progressPanel.IsVisible = next.IsBusy || generatingMaster;
+            progressPanel.IsVisible = next.IsBusy;
             if (progressPanel.IsVisible)
             {
                 var clamped = Math.Clamp(next.Progress, 0, 1);
-                progressBar.IsIndeterminate = generatingMaster && clamped == 0;
-                progressPercentText.IsVisible = !progressBar.IsIndeterminate;
                 progressBar.Value = clamped;
                 progressPercentText.Text = $"{Math.Round(clamped * 100):0}%";
-                var defaultMessage = generatingMaster ? "正在生成全分辨率母版…" : $"正在{next.ActionVerb}…";
-                progressLabel.Text = string.IsNullOrWhiteSpace(next.ProgressMessage) ? defaultMessage : next.ProgressMessage;
+                progressLabel.Text = string.IsNullOrWhiteSpace(next.ProgressMessage) ? $"正在{next.ActionVerb}…" : next.ProgressMessage;
             }
 
             var failedCount = next.RetryableFailedIds.Count;
@@ -619,9 +615,7 @@ public sealed class DesktopExportStudioView : UserControl, IAsyncDisposable
             }
             else
             {
-                var label = next.Capabilities.SupportsBatchSelection
-                    ? $"导出 {next.SelectedCount} {next.ItemNoun}"
-                    : next.ActionVerb;
+                var label = $"导出 {next.SelectedCount} {next.ItemNoun}";
                 primaryButtonText.Text = label;
                 primaryButton.IsEnabled = !nowBusy && !next.HasUnappliedEdits && next.SelectedCount > 0;
                 AutomationProperties.SetName(primaryButton, label);

@@ -959,7 +959,8 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         if (libraryPage.IsVisible) ShowLibrary(false);
 
         var leases = new Dictionary<string, (string Url, NativePreviewBitmapCache.Lease Lease)>(StringComparer.Ordinal);
-        var adapter = adapterOverride ?? tool?.CreateExportAdapter(application.External, media => ExportThumbnail(tool.Host, media, leases)) ?? CreateWatermarkExportAdapter(leases);
+        var adapter = adapterOverride ?? tool?.CreateExportAdapter(application.External,
+            media => ExportThumbnail(tool.Host, media, leases, useArtifact: !tool.IsColor)) ?? CreateWatermarkExportAdapter(leases);
         try
         {
             await using var dialog = exportDialog = new DesktopExportDialog(adapter);
@@ -976,14 +977,15 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
     }
 
     private IImage? ExportThumbnail(WMNativeWorkspaceHost source, WMWorkspaceMedia media,
-        Dictionary<string, (string Url, NativePreviewBitmapCache.Lease Lease)> leases)
+        Dictionary<string, (string Url, NativePreviewBitmapCache.Lease Lease)> leases, bool useArtifact = false)
     {
         if (closing || closed) return null;
-        var url = source.Controller.GetMediaPreviewUrl(media.Id);
+        // A cached star trail can differ from the artifact currently published for this media ID.
+        var url = useArtifact ? media.Artifact.PreviewPath ?? media.Artifact.FilePath : source.Controller.GetMediaPreviewUrl(media.Id);
         if (string.IsNullOrEmpty(url)) return null;
         if (leases.TryGetValue(media.Id, out var cached) && string.Equals(cached.Url, url, StringComparison.Ordinal))
             return cached.Lease.Bitmap;
-        var lease = thumbnails.AcquirePhotoThumbnail(url, () => source.Surfaces.OpenRead(url), mediaPane.ThumbnailPixels);
+        var lease = thumbnails.AcquirePhotoThumbnail(url, () => useArtifact ? File.OpenRead(url) : source.Surfaces.OpenRead(url), mediaPane.ThumbnailPixels);
         if (lease is null) return null;
         if (leases.TryGetValue(media.Id, out var previous)) previous.Lease.Dispose();
         leases[media.Id] = (url, lease);

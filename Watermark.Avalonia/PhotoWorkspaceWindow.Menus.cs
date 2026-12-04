@@ -32,6 +32,7 @@ public sealed partial class PhotoWorkspaceWindow
     private Button? openTitleBarMenuButton;
     private MenuItem? toggleMediaPaneMenuItem;
     private MenuItem? returnToMainMenuItem;
+    private MenuItem fileExportCommand = null!;
     private readonly Func<string, CancellationToken, Task<Bitmap?>>? commonImageLoader;
     private readonly HashSet<DesktopCommonImageDialog> commonImageDialogs = [];
     private DesktopCommonImageDialog? commonImageDialog;
@@ -100,7 +101,8 @@ public sealed partial class PhotoWorkspaceWindow
                 await clipboard.SetTextAsync("836325187");
                 ShowToast("已复制交流群号：836325187");
             }
-        }));
+        }),
+        ExportEnabled: fileExportCommand.GetObservable(IsEnabledProperty));
 
     private void RunFromMenu(Func<Task> action, bool allowTool = false)
     {
@@ -178,7 +180,7 @@ public sealed partial class PhotoWorkspaceWindow
             fileMenu.Items.Add(item);
         }
         fileMenu.Items.Add(fileImportCommand = MoreCommand("导入图片…", "image-square", ImportAsync, new KeyGesture(Key.O, KeyModifiers.Meta)));
-        fileMenu.Items.Add(MoreCommand("导出…", "export", () => OpenExportDialogAsync(), new KeyGesture(Key.E, KeyModifiers.Meta)));
+        fileMenu.Items.Add(fileExportCommand = MoreCommand("导出…", "export", () => OpenExportDialogAsync(), new KeyGesture(Key.E, KeyModifiers.Meta)));
         fileMenu.Items.Add(new Separator());
         fileMenu.Items.Add(MoreCommand("关闭窗口", "x", () => { Close(); return Task.CompletedTask; }, new KeyGesture(Key.W, KeyModifiers.Meta)));
         var fileButton = AddTitleBarMenu(menusPanel, "文件", "desktop-titlebar-menu-file", fileMenu);
@@ -349,6 +351,7 @@ public sealed partial class PhotoWorkspaceWindow
         exportFrame.IsVisible = galleryReturn.IsVisible || !fullScreenMode && activeTab is not null && galleryMode && galleryLutExportAvailable;
         if (imageTool is { } tool) exportFrame.IsEnabled = tool.CanOpenExport;
         else if (galleryMode) exportFrame.IsEnabled = galleryLutExportAvailable;
+        fileExportCommand.IsEnabled = imageTool?.CanOpenExport ?? true;
         if (fullScreenMode)
             cancel.IsVisible = false;
         else

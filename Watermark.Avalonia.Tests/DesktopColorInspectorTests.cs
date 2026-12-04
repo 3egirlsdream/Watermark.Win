@@ -18,6 +18,32 @@ namespace Watermark.Avalonia.Tests;
 public sealed class DesktopColorInspectorTests
 {
     [AvaloniaFact]
+    public void WorkspaceDefaultNameAndBusyPresetCommandsSurvivePresentation()
+    {
+        var state = DesktopColorInspectorSamples.Create("basic");
+        state.ColorGradeTool.Draft.Name = "工作台调整";
+        var view = new ColorGradeControls(galleryTool: true);
+        var names = new List<string>();
+        view.SavePresetRequested += names.Add;
+        var window = new Window { Content = view };
+        window.Show();
+        try
+        {
+            view.Present(state, true, null);
+            var save = view.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetName(b) == "保存调色风格");
+            view.SetPresetMutationBusy(true);
+            view.Present(state, true, null);
+            Assert.False(save.IsEnabled);
+            save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Empty(names);
+            view.SetPresetMutationBusy(false);
+            save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.StartsWith("调色预设 ", Assert.Single(names));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
     public void ColorInspector_NumericEscapeRestoresRecipeAndFixedActionsRemainExplicit()
     {
         var view=new ColorGradeControls();var state=DesktopColorInspectorSamples.Create("basic");view.Present(state,true,null);var changes=new List<WMColorRecipe>();view.RecipeChanged+=changes.Add;var applied=0;var names=new List<string>();view.ApplyRequested+=()=>applied++;view.SavePresetRequested+=names.Add;

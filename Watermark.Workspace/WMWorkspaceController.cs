@@ -1459,7 +1459,7 @@ public sealed partial class WMWorkspaceController
         var normalized = NormalizeRecipe(recipe);
         return createHistoryEntry
             ? CommitColorGradeAsync(normalized, scope, cancellationToken)
-            : PreviewColorGradeAsync(normalized, scope, cancellationToken);
+            : PreviewColorGradeAsync(cancellationToken, normalized, scope);
     }
 
     public void SetApplyScope(WMApplyScope scope) =>
@@ -1516,7 +1516,7 @@ public sealed partial class WMWorkspaceController
         Changed.Invoke(State);
         var task = useGpu
             ? PreviewColorDraftGpuAsync(normalized, currentEpoch, currentIntent, cancellationToken)
-            : PreviewColorDraftAfterDelayAsync(normalized, debounce!, debounceToken);
+            : PreviewColorDraftAfterDelayAsync(debounce!, debounceToken);
         TrackOwned(task);
         return Task.CompletedTask;
     }
@@ -1526,9 +1526,8 @@ public sealed partial class WMWorkspaceController
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(capability);
-        WMColorRecipe? fallbackRecipe = null;
+        bool fallbackToCpu;
         WMColorRecipe? resumedRecipe = null;
-        WMApplyScope fallbackScope = WMApplyScope.Current;
         lock (gate)
         {
             var wasAvailable = gpuColorPreviewAvailable == true;
@@ -1537,13 +1536,9 @@ public sealed partial class WMWorkspaceController
             if (!wasAvailable && gpuColorPreviewAvailable.Value && colorPipelineCompiler is not null
                 && state.HasTransientEdits && state.Mode == WMWorkspaceMode.ColorGrade)
                 resumedRecipe = CloneRecipe(draftColorRecipe ?? state.ColorGradeTool.Draft);
-            if (!gpuColorPreviewAvailable.Value
+            fallbackToCpu = !gpuColorPreviewAvailable.Value
                 && state.HasTransientEdits
-                && state.Mode == WMWorkspaceMode.ColorGrade)
-            {
-                fallbackRecipe = CloneRecipe(draftColorRecipe ?? state.ColorGradeTool.Draft);
-                fallbackScope = state.ApplyScope;
-            }
+                && state.Mode == WMWorkspaceMode.ColorGrade;
             state = state with
             {
                 PreviewPresentation = state.PreviewPresentation with
@@ -1578,11 +1573,7 @@ public sealed partial class WMWorkspaceController
             });
         if (resumedRecipe is not null)
             return Task.WhenAll(diagnostic, UpdateColorDraftAsync(resumedRecipe, cancellationToken));
-        return fallbackRecipe is null
-            ? diagnostic
-            : Task.WhenAll(
-                diagnostic,
-                PreviewColorGradeAsync(fallbackRecipe, fallbackScope, cancellationToken));
+        return fallbackToCpu ? Task.WhenAll(diagnostic, PreviewColorGradeAsync(cancellationToken)) : diagnostic;
     }
 
     public Task RecordColorPreviewPerformanceAsync(WMColorPreviewPerformanceSample sample)
@@ -1614,16 +1605,13 @@ public sealed partial class WMWorkspaceController
     }
 
     private async Task PreviewColorDraftAfterDelayAsync(
-        WMColorRecipe recipe,
         CancellationTokenSource debounce,
         CancellationToken token)
     {
         try
         {
             await Task.Delay(100, token).ConfigureAwait(false);
-            WMApplyScope scope;
-            lock (gate) scope = state.ApplyScope;
-            await PreviewColorGradeAsync(recipe, scope, token).ConfigureAwait(false);
+            await PreviewColorGradeAsync(token).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -1735,7 +1723,7 @@ public sealed partial class WMWorkspaceController
                     FallbackReason = ex.Message
                 }
             });
-            await PreviewColorGradeAsync(recipe, State.ApplyScope, requestToken).ConfigureAwait(false);
+            await PreviewColorGradeAsync(requestToken).ConfigureAwait(false);
         }
         finally { gpuPreviews.Complete(requestCancellation); requestCancellation.Dispose(); }
     }
@@ -2024,22 +2012,38 @@ public sealed partial class WMWorkspaceController
         lock (gate)
         {
             if (closed || session is null || epochCancellation is null) throw new InvalidOperationException("工作台会话尚未打开。");
-            var cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, epochCancellation.Token);
-            var recipe = CloneRecipe(draftColorRecipe ?? state.ColorGradeTool.Draft)!;
+            var tool = state.ColorGradeTool;
+            var recipe = CloneRecipe(draftColorRecipe ?? tool.Draft)!;
             if (!string.IsNullOrWhiteSpace(name)) recipe.Name = name.Trim();
-            var task = SaveColorPresetCoreAsync(recipe, colorReferencePath, epoch, cancellation, cancellation.Token);
+            var selected = tool.Presets.FirstOrDefault(item => item.Id == tool.SelectedPresetId);
+            var referencePath = colorReferencePath;
+            if (selected is null || selected.Id != recipe.Id || selected.Name != recipe.Name)
+            {
+                referencePath ??= colorPresetLibrary.GetReferenceThumbnailPath(recipe);
+                recipe.Id = Guid.NewGuid().ToString("N");
+            }
+            var cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, epochCancellation.Token);
+            var task = SaveColorPresetCoreAsync(recipe, tool.Draft, referencePath, epoch, cancellation, cancellation.Token);
             TrackOwned(task); return task;
         }
     }
 
-    private async Task SaveColorPresetCoreAsync(WMColorRecipe recipe, string? referencePath, long currentEpoch,
+    private async Task SaveColorPresetCoreAsync(WMColorRecipe recipe, WMColorRecipe sourceDraft, string? referencePath, long currentEpoch,
         CancellationTokenSource cancellation, CancellationToken token)
     {
         try
         {
             await colorPresetLibrary!.SaveAsync(recipe, referencePath, token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
-            RefreshColorPresets(currentEpoch);
+            var presets = colorPresetLibrary.Load();
+            TryUpdate(currentEpoch, null, value =>
+            {
+                var tool = value.ColorGradeTool with { Presets = presets };
+                if (!ReferenceEquals(tool.Draft, sourceDraft))
+                    return value with { ColorGradeTool = tool with { SelectedPresetId = FindColorPreset(presets, tool.Draft.Id) } };
+                if (draftColorRecipe is not null) draftColorRecipe = CloneRecipe(recipe);
+                return value with { ColorGradeTool = UseColorDraft(tool, recipe), ColorRecipe = CloneRecipe(recipe) };
+            });
         }
         finally { cancellation.Dispose(); }
     }
@@ -2390,11 +2394,9 @@ public sealed partial class WMWorkspaceController
 
     public Task ExecuteMultiFrameAsync(bool useOriginalFrames, CancellationToken cancellationToken = default)
     {
-        var draft = State.MultiFrameTool.Draft;
-        var lights = draft.Roles.Where(pair => pair.Value == WMFrameRole.Light)
-            .Select(pair => pair.Key).ToArray();
-        var darks = draft.Roles.Where(pair => pair.Value == WMFrameRole.Dark)
-            .Select(pair => pair.Key).ToArray();
+        var current = State;
+        var draft = current.MultiFrameTool.Draft;
+        var (lights, darks) = GetStackFrameIds(draft, current.Media, useOriginalFrames);
         return ExecuteMultiFrameAsync(
             BuildMultiFrameSettings(draft),
             lights,
@@ -2437,11 +2439,7 @@ public sealed partial class WMWorkspaceController
         try
         {
             token.ThrowIfCancellationRequested();
-            var available = snapshot.Media.Select(media => media.Id).ToHashSet(StringComparer.Ordinal);
-            var lights = draft.Roles.Where(pair => pair.Value == WMFrameRole.Light)
-                .Select(pair => pair.Key).Where(available.Contains).Distinct(StringComparer.Ordinal).ToArray();
-            var darks = draft.Roles.Where(pair => pair.Value == WMFrameRole.Dark)
-                .Select(pair => pair.Key).Where(available.Contains).Except(lights, StringComparer.Ordinal).Distinct(StringComparer.Ordinal).ToArray();
+            var (lights, darks) = GetStackFrameIds(draft, snapshot.Media, useOriginalFrames);
             var minimum = draft.Mode == WMStackMode.StarTrail ? 2 : 3;
             if (lights.Length < minimum)
                 throw new InvalidOperationException($"{(draft.Mode == WMStackMode.StarTrail ? "星轨" : "静态星空/降噪")}至少需要 {minimum} 张 Light 照片。");
@@ -2640,10 +2638,12 @@ public sealed partial class WMWorkspaceController
             var (inputs, normalizedSettings) = ResolveStackInputs(context.Session, lights, darks, referenceMediaId, settings, useOriginalFrames);
             EnsureMultiFrameCapability(normalizedSettings.Mode, inputs);
             var targetMediaId = lights[0];
-            var selection = new WMWorkspaceMultiFrameSelection(targetMediaId, lights, darks, normalizedSettings);
+            var selection = new WMWorkspaceMultiFrameSelection(targetMediaId, lights, darks, normalizedSettings) { UseOriginalFrames = useOriginalFrames };
             var selectionJson = JsonSerializer.Serialize(selection, WMWorkspaceOperationJsonContext.Default.WMWorkspaceMultiFrameSelection);
-            var cached = useOriginalFrames ? FindStackMaster(context.Session, selectionJson, inputs) : null;
-            if (cached is not null && context.Session.CurrentMediaId == targetMediaId &&
+            var cached = useOriginalFrames ? FindStackMaster(context.Session, selection, inputs) : null;
+            var currentArtifacts = new Dictionary<string, string>(context.Session.CurrentArtifactIdsByMediaId, StringComparer.Ordinal);
+            var restored = useOriginalFrames && RestoreOtherStackFrames(context.Session.Media, context.Session.Artifacts, currentArtifacts, targetMediaId);
+            if (cached is not null && !restored && context.Session.CurrentMediaId == targetMediaId &&
                 context.Session.CurrentArtifactIdsByMediaId.GetValueOrDefault(targetMediaId) == cached.Outputs[0].Id)
             {
                 long previewIntent;
@@ -2657,6 +2657,7 @@ public sealed partial class WMWorkspaceController
 
             using var operation = jobs.Begin(context.Token);
             WMWorkspaceSession? pendingCheckpoint = null;
+            WMOperationResult? result = null;
             var resultPublished = false;
             try
             {
@@ -2706,7 +2707,7 @@ public sealed partial class WMWorkspaceController
                 });
                 var operationToken = operation.Token;
                 var progress = new Progress<WMOperationProgress>(report => ReportMultiFrameProgress(context.Epoch, checkpoint.Id, operationToken, report));
-                var result = cached ?? await imageStackEngine.ExecuteAsync(
+                result = cached ?? await imageStackEngine.ExecuteAsync(
                     new WMOperationRequest(
                         inputs,
                         normalizedSettings,
@@ -2728,11 +2729,7 @@ public sealed partial class WMWorkspaceController
                     .GroupBy(item => item.Id, StringComparer.Ordinal)
                     .Select(group => group.Last())
                     .ToArray();
-                var currentArtifacts = new Dictionary<string, string>(
-                    checkpointSession.CurrentArtifactIdsByMediaId, StringComparer.Ordinal)
-                {
-                    [targetMediaId] = output.Id
-                };
+                currentArtifacts[targetMediaId] = output.Id;
                 var recordedOperation = result.Operation with
                 {
                     ParametersJson = selectionJson
@@ -2790,7 +2787,7 @@ public sealed partial class WMWorkspaceController
                     output.ContentHash,
                     checkpoint.Id,
                     "multi-frame-completed",
-                    cacheHit: false,
+                    cacheHit: cached is not null,
                     canceled: false,
                     errorCode: null).ConfigureAwait(false);
             }
@@ -2818,6 +2815,9 @@ public sealed partial class WMWorkspaceController
             }
             finally
             {
+                // The backend can finish writing just before cancellation wins the publication lock.
+                if (!resultPublished && cached is null && result is not null)
+                    DeleteUnpublishedStack(result, workingDirectory, context.Session);
                 jobs.Complete(operation);
                 TryUpdate(context.Epoch, null, value => value with
                 {
@@ -2825,6 +2825,21 @@ public sealed partial class WMWorkspaceController
                 });
             }
         }, cancellationToken);
+    }
+
+    private static void DeleteUnpublishedStack(WMOperationResult result, string directory, WMWorkspaceSession session)
+    {
+        static IEnumerable<string?> Files(WMImageArtifact artifact) =>
+            [artifact.FilePath, artifact.PreviewPath, artifact.HighPrecision?.FilePath, artifact.ProcessingManifestPath];
+
+        var published = session.Artifacts.Concat(session.Media.Select(m => m.Artifact)).SelectMany(Files);
+        foreach (var path in result.Outputs.SelectMany(Files).Except(published, StringComparer.Ordinal))
+        {
+            if (path is null || Path.GetDirectoryName(path) != directory) continue;
+            try { File.Delete(path); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
     }
 
     private void ReportMultiFrameProgress(long requiredEpoch, string jobId, CancellationToken token, WMOperationProgress report)
@@ -3098,11 +3113,10 @@ public sealed partial class WMWorkspaceController
             SelectedPresetId = FindColorPreset(tool.Presets, recipe?.Id)
         };
 
-    private void RefreshColorPresets(long? requiredEpoch = null)
+    private void RefreshColorPresets()
     {
         var presets = colorPresetLibrary?.Load() ?? [];
-        var currentEpoch = requiredEpoch ?? epoch;
-        TryUpdate(currentEpoch, null, value => value with
+        UpdateCurrent(value => value with
         {
             ColorGradeTool = value.ColorGradeTool with
             {
@@ -3175,11 +3189,19 @@ public sealed partial class WMWorkspaceController
         return targets.Length == 0 ? Task.CompletedTask : StartExportJobAsync(snapshot, targets, cancellationToken, snapshot.ExportTool.Results);
     }
 
+    public Task ExportGalleryStarTrailMasterAsync(string targetId, bool retryFailed, CancellationToken token)
+    {
+        var snapshot = State;
+        if (retryFailed && !snapshot.GetRetryableExportMediaIds().Contains(targetId)) return Task.CompletedTask;
+        return StartExportJobAsync(snapshot, [targetId], token, retryFailed ? snapshot.ExportTool.Results : null, requireStackMaster: true);
+    }
+
     private Task StartExportJobAsync(
         WMWorkspaceState stateSnapshot,
         IReadOnlyList<string> targets,
         CancellationToken cancellationToken,
-        IReadOnlyList<WMExportItemResult>? previousResults = null)
+        IReadOnlyList<WMExportItemResult>? previousResults = null,
+        bool requireStackMaster = false)
     {
         if (stateSnapshot.ExportTool.IsBusy)
             return Task.FromException(new InvalidOperationException("正在导出图片，请稍候。"));
@@ -3212,7 +3234,7 @@ public sealed partial class WMWorkspaceController
         {
             DestinationDirectory = draft.DestinationDirectory
         };
-        var task = RunExportJobAsync(request, stateSnapshot.SessionGeneration, previousResults, cancellationToken);
+        var task = RunExportJobAsync(request, stateSnapshot.SessionGeneration, previousResults, requireStackMaster, cancellationToken);
         TrackOwned(task);
         return task;
     }
@@ -3221,6 +3243,7 @@ public sealed partial class WMWorkspaceController
         WMExportRequest request,
         long expectedGeneration,
         IReadOnlyList<WMExportItemResult>? previousResults,
+        bool requireStackMaster,
         CancellationToken cancellationToken)
     {
         using var jobCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -3260,7 +3283,9 @@ public sealed partial class WMWorkspaceController
                     context.Token.ThrowIfCancellationRequested();
                     if (state.ExportTool.IsBusy)
                         throw new InvalidOperationException("正在导出图片，请稍候。");
-                    if (state.HasTransientEdits)
+                    if (requireStackMaster && GetGalleryStarTrailMasterId() != request.MediaIds.Single())
+                        throw new InvalidOperationException("当前星轨合成结果已失效，请重新导出。");
+                    if (state.HasTransientEdits && !(requireStackMaster && state.TransientEditMode == WMWorkspaceMode.MultiFrame))
                         throw new InvalidOperationException("请先应用或取消当前调整再导出");
                     activeExportCancellation = jobCancellation;
                     exportSession = context.Session;
@@ -3421,15 +3446,27 @@ public sealed partial class WMWorkspaceController
     public Task CancelActiveJobAsync()
     {
         string? jobId;
+        bool stackPreview;
         lock (gate)
         {
-            if (!state.ActiveJob.CanCancel && !state.CanCancel) return Task.CompletedTask;
-            jobId = state.ActiveJob.Id;
             if (state.ActiveJob.Kind == WMWorkspaceJobKind.Export && state.ExportTool.IsBusy
                 && activeExportCancellation is { } exportCancellation)
                 return state.ActiveJob.CanCancel ? exportCancellation.CancelAsync() : Task.CompletedTask;
+            if (state.ColorGradeTool.ReferenceImportPending)
+            {
+                colorReferences.Cancel();
+                return Task.CompletedTask;
+            }
+            if (!state.ActiveJob.CanCancel && !state.CanCancel) return Task.CompletedTask;
+            jobId = state.ActiveJob.Id;
+            stackPreview = state.MultiFrameTool.IsBusy && state.ActiveJob.Status != WMWorkspaceJobStatus.Running;
         }
         CancelCurrentOperation();
+        if (stackPreview)
+        {
+            UpdateCurrent(value => value with { MultiFrameTool = value.MultiFrameTool with { IsBusy = false } });
+            return Task.CompletedTask;
+        }
         UpdateCurrent(value => value.ActiveJob.Id != jobId || value.ActiveJob.Status == WMWorkspaceJobStatus.Completed ? value : value with
         {
             ActiveJob = value.ActiveJob with
@@ -3526,9 +3563,9 @@ public sealed partial class WMWorkspaceController
         }, cancellationToken);
 
     private Task PreviewColorGradeAsync(
-        WMColorRecipe recipe,
-        WMApplyScope scope,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        WMColorRecipe? recipe = null,
+        WMApplyScope? scope = null)
     {
         WMWorkspaceSession previewSession;
         long currentEpoch;
@@ -3539,16 +3576,19 @@ public sealed partial class WMWorkspaceController
             if (closed || session is null || epochCancellation is null)
                 throw new InvalidOperationException("工作台会话尚未打开。");
             currentEpoch = epoch;
-            draftColorRecipe = CloneRecipe(recipe);
-            previewSession = CreateColorPreviewSession(session, recipe, scope);
+            // A debounced slider preview consumes the published draft. Saving a preset
+            // can change its identity while the pixels are waiting to render.
+            if (recipe is not null)
+            {
+                draftColorRecipe = CloneRecipe(recipe);
+                state = state with { ColorRecipe = CloneRecipe(recipe), ColorGradeTool = UseColorDraft(state.ColorGradeTool, recipe) };
+            }
+            if (draftColorRecipe is null) return Task.CompletedTask;
+            previewSession = CreateColorPreviewSession(session, draftColorRecipe, scope ?? state.ApplyScope);
             intent = ++intentRevision;
             state = state with
             {
-                ColorRecipe = CloneRecipe(recipe),
-                ColorGradeTool = UseColorDraft(state.ColorGradeTool, recipe) with
-                {
-                    IsBusy = false
-                },
+                ColorGradeTool = state.ColorGradeTool with { IsBusy = false },
                 HasTransientEdits = true,
                 TransientEditMode = WMWorkspaceMode.ColorGrade,
                 IsComparingOriginal = false,
@@ -4640,6 +4680,16 @@ public sealed partial class WMWorkspaceController
             Roles = new Dictionary<string, WMFrameRole?>(draft.Roles, StringComparer.Ordinal)
         };
 
+    private static (string[] Lights, string[] Darks) GetStackFrameIds(WMMultiFrameDraft draft,
+        IReadOnlyList<WMWorkspaceMedia> media, bool useOriginalFrames)
+    {
+        // Gallery roles are a map. Keep the original import order for the target and the cache key.
+        var mediaIds = media.Select(m => m.Id);
+        var ordered = useOriginalFrames ? mediaIds : draft.Roles.Keys.Intersect(mediaIds, StringComparer.Ordinal);
+        return (ordered.Where(id => draft.Roles.GetValueOrDefault(id) == WMFrameRole.Light).ToArray(),
+            ordered.Where(id => draft.Roles.GetValueOrDefault(id) == WMFrameRole.Dark).ToArray());
+    }
+
     private static (WMImageArtifact[] Inputs, WMMultiFrameStackSettings Settings) ResolveStackInputs(
         WMWorkspaceSession session, string[] lights, string[] darks, string? referenceId,
         WMMultiFrameStackSettings settings, bool originalFrames)
@@ -4653,33 +4703,57 @@ public sealed partial class WMWorkspaceController
         });
     }
 
-    private static WMOperationResult? FindStackMaster(WMWorkspaceSession session, string selectionJson, WMImageArtifact[] inputs)
+    private static bool RestoreOtherStackFrames(IReadOnlyList<WMWorkspaceMedia> media, IReadOnlyList<WMImageArtifact> artifacts,
+        Dictionary<string, string> currentArtifacts, string targetMediaId)
     {
+        var stackIds = artifacts.Where(item => item.SourceOperation == WMImageOperationKind.MultiFrameStack)
+            .Select(item => item.Id).ToHashSet(StringComparer.Ordinal);
+        var restored = false;
+        foreach (var frame in media)
+        {
+            if (frame.Id == targetMediaId || !currentArtifacts.TryGetValue(frame.Id, out var id) ||
+                id == frame.Artifact.Id || !stackIds.Contains(id)) continue;
+            currentArtifacts[frame.Id] = frame.Artifact.Id;
+            restored = true;
+        }
+        return restored;
+    }
+
+    private static WMOperationResult? FindStackMaster(WMWorkspaceSession session, WMWorkspaceMultiFrameSelection selection, WMImageArtifact[] inputs)
+    {
+        var json = WMWorkspaceOperationJsonContext.Default.WMWorkspaceMultiFrameSelection;
+        var key = JsonSerializer.Serialize(selection, json);
+        var legacyKey = JsonSerializer.Serialize(selection with { UseOriginalFrames = false }, json);
         var inputIds = inputs.Select(frame => frame.Id).ToArray();
         var operation = session.Operations.LastOrDefault(op => op.Kind == WMImageOperationKind.MultiFrameStack &&
-            op.ParametersJson == selectionJson && op.InputArtifactIds.SequenceEqual(inputIds));
+            (op.ParametersJson == key || op.ParametersJson == legacyKey) && op.InputArtifactIds.SequenceEqual(inputIds));
         if (operation?.OutputArtifactIds.FirstOrDefault() is not { } id) return null;
         var artifact = session.Artifacts.FirstOrDefault(item => item.Id == id);
         return artifact?.HighPrecision is { } master && File.Exists(master.FilePath) && File.Exists(artifact.FilePath)
             ? new([artifact], operation) : null;
     }
 
-    // An isolated gallery tool always stacks its imported sources, even after a master
-    // has been assigned to the first light frame. Export only a matching, live master.
     public string? GetGalleryStarTrailMasterId()
+    {
+        var (media, active) = GetGalleryStarTrailExportMedia();
+        return active ? media?.Id : null;
+    }
+
+    // The export queue can show a cached master before it is restored to the first light frame.
+    public (WMWorkspaceMedia? Media, bool IsMasterActive) GetGalleryStarTrailExportMedia()
     {
         lock (gate)
         {
-            if (session is null) return null;
+            if (session is null) return default;
             var draft = state.MultiFrameTool.Draft;
-            var lights = draft.Roles.Where(p => p.Value == WMFrameRole.Light).Select(p => p.Key).ToArray();
-            if (lights.Length < 2 || draft.Mode != WMStackMode.StarTrail) return null;
-            var darks = draft.Roles.Where(p => p.Value == WMFrameRole.Dark).Select(p => p.Key).ToArray();
+            var (lights, darks) = GetStackFrameIds(draft, session.Media, useOriginalFrames: true);
+            if (lights.Length < 2 || draft.Mode != WMStackMode.StarTrail) return default;
             var (inputs, settings) = ResolveStackInputs(session, lights, darks, draft.Advanced?.ReferenceMediaId, BuildMultiFrameSettings(draft), true);
-            var key = JsonSerializer.Serialize(new WMWorkspaceMultiFrameSelection(lights[0], lights, darks, settings),
-                WMWorkspaceOperationJsonContext.Default.WMWorkspaceMultiFrameSelection);
-            return FindStackMaster(session, key, inputs) is { } master && session.CurrentArtifactIdsByMediaId.GetValueOrDefault(lights[0]) == master.Outputs[0].Id
-                ? lights[0] : null;
+            var selection = new WMWorkspaceMultiFrameSelection(lights[0], lights, darks, settings) { UseOriginalFrames = true };
+            var frame = session.Media.First(media => media.Id == lights[0]);
+            if (FindStackMaster(session, selection, inputs) is not { } master) return (frame, false);
+            var artifact = master.Outputs[0];
+            return (frame with { Artifact = artifact }, session.CurrentArtifactIdsByMediaId.GetValueOrDefault(frame.Id) == artifact.Id);
         }
     }
 
@@ -5088,6 +5162,8 @@ public sealed partial class WMWorkspaceController
                 if (selection is null
                     || string.IsNullOrWhiteSpace(outputId)
                     || !value.Artifacts.Any(item => item.Id == outputId)) continue;
+                if (selection.UseOriginalFrames)
+                    RestoreOtherStackFrames(catalog, value.Artifacts, currentArtifacts, selection.TargetMediaId);
                 currentArtifacts[selection.TargetMediaId] = outputId;
                 mediaByArtifact[outputId] = selection.TargetMediaId;
             }

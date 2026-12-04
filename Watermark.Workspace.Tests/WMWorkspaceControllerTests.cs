@@ -700,6 +700,63 @@ public sealed partial class WMWorkspaceControllerTests : IDisposable
     }
 
     [Theory]
+    [InlineData(WMFrameRole.Dark)]
+    [InlineData(null)]
+    public async Task GalleryStack_RestoresFormerTargetAndReusesBothMasters(WMFrameRole? role)
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var path = Path.Combine(root.CreateSubdirectory("sources").FullName, "frame.png");
+            WriteImage(path, SKColors.Navy);
+            var media = Enumerable.Range(1, 3).Select(i => new WMWorkspaceMedia
+            {
+                Id = $"frame-{i}", DisplayName = $"frame-{i}.png", OriginalReference = path,
+                Artifact = new() { Id = $"source-{i}", FilePath = path, Width = 32, Height = 24 }
+            }).ToArray();
+            var store = new RecordingSessionStore(new WMWorkspaceSession
+                { Id = "gallery-stack", Mode = WMWorkspaceMode.MultiFrame, Media = media, CurrentMediaId = media[0].Id });
+            var engine = new RecordingStackEngine();
+            var controller = new WMWorkspaceController(store, new StrictlyIncreasingRenderCoordinator(path),
+                new NoopObjectUrlRegistry(), CreatePreviewService(), null!, null!, imageStackEngine: engine);
+            Assert.True(await controller.OpenAsync("gallery-stack"));
+            var allLights = controller.State.MultiFrameTool.Draft;
+            var changed = allLights with { Roles = new Dictionary<string, WMFrameRole?>(allLights.Roles) { [media[0].Id] = role } };
+            async Task Generate(WMMultiFrameDraft draft)
+            {
+                await controller.UpdateMultiFrameDraftAsync(draft);
+                await controller.CommitMultiFrameDraftAsync();
+                await controller.ExecuteMultiFrameAsync(useOriginalFrames: true);
+            }
+            await Generate(allLights);
+            var firstMaster = Assert.Single(engine.Outputs).Id;
+            await controller.UpdateMultiFrameDraftAsync(changed);
+            await controller.CommitMultiFrameDraftAsync();
+            Assert.False(controller.State.HasTransientEdits);
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                controller.ExportGalleryStarTrailMasterAsync(media[0].Id, false, CancellationToken.None));
+            await Generate(changed);
+            Assert.Equal(media[1].Id, controller.GetGalleryStarTrailMasterId());
+            var secondMaster = controller.State.CurrentMedia!.Artifact.Id;
+            Assert.NotEqual(firstMaster, secondMaster);
+            await controller.SelectMediaAsync(media[0].Id);
+            Assert.Equal(media[0].Artifact.Id, controller.State.CurrentMedia!.Artifact.Id);
+            await controller.UndoAsync();
+            Assert.Equal(firstMaster, controller.State.CurrentMedia!.Artifact.Id);
+            await controller.RedoAsync();
+            Assert.Equal(media[0].Artifact.Id, controller.State.CurrentMedia!.Artifact.Id);
+            await Generate(allLights with { Roles = allLights.Roles.Reverse().ToDictionary() });
+            Assert.Equal(firstMaster, controller.State.CurrentMedia!.Artifact.Id);
+            Assert.Equal(media[1].Artifact.Id, store.Saved!.CurrentArtifactIdsByMediaId[media[1].Id]);
+            await Generate(changed);
+            Assert.Equal(secondMaster, controller.State.CurrentMedia!.Artifact.Id);
+            Assert.Equal(2, engine.Outputs.Count);
+            await controller.CloseAsync();
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task MultiFrameJob_RejectsLateProgressAfterCancellationOrCompletion_AndCanceledBackendOutput(bool cancel)
@@ -726,7 +783,11 @@ public sealed partial class WMWorkspaceControllerTests : IDisposable
             Assert.Equal(cancel ? before.HistoryCursor : before.HistoryCursor + 1, controller.State.HistoryCursor);
             Assert.Equal(cancel ? WMWorkspaceJobStatus.Canceled : WMWorkspaceJobStatus.Completed, controller.State.ActiveJob.Status);
             Assert.Equal(settled.ActiveJob.Status, store.Saved!.ActiveJobCheckpoint!.Status);
-            if (cancel) Assert.Empty(store.Saved.ActiveJobCheckpoint.StableArtifactIds);
+            if (cancel)
+            {
+                Assert.Empty(store.Saved.ActiveJobCheckpoint.StableArtifactIds);
+                Assert.Empty(Directory.GetFiles(Path.Combine(root, "artifacts", "multi-frame")));
+            }
             if (cancel) Assert.Equal(before.CurrentMedia!.Artifact.Id, controller.State.CurrentMedia!.Artifact.Id);
         }
         finally { engine.Release.TrySetResult(); await controller.CloseAsync(); }
@@ -2870,7 +2931,8 @@ public sealed partial class WMWorkspaceControllerTests : IDisposable
             cancellationToken.ThrowIfCancellationRequested();
             Settings.Add(settings);
             Directory.CreateDirectory(request.WorkingDirectory);
-            var outputPath = Path.Combine(request.WorkingDirectory, "stack-output.png");
+            var outputId = $"stack-output-{Outputs.Count + 1}";
+            var outputPath = Path.Combine(request.WorkingDirectory, outputId + ".png");
             WriteImage(outputPath, SKColors.SteelBlue);
             var operation = WMImageOperation.Create(
                 WMImageOperationKind.MultiFrameStack,
@@ -2879,15 +2941,17 @@ public sealed partial class WMWorkspaceControllerTests : IDisposable
                 settings);
             var output = new WMImageArtifact
             {
-                Id = "stack-output",
+                Id = outputId,
                 FilePath = outputPath,
-                ContentHash = "stack-output",
+                ContentHash = outputId,
+                HighPrecision = new() { FilePath = Path.ChangeExtension(outputPath, ".wm16") },
                 ParentArtifactIds = request.Inputs.Select(item => item.Id).ToArray(),
                 SourceOperation = WMImageOperationKind.MultiFrameStack,
                 OperationId = operation.Id,
                 Width = 32,
                 Height = 24
             };
+            File.WriteAllBytes(output.HighPrecision.FilePath, [1]);
             operation = operation with { OutputArtifactIds = [output.Id] };
             Outputs.Add(output);
             return Task.FromResult(new WMOperationResult([output], operation));

@@ -48,6 +48,8 @@ public abstract class WorkspaceDesktopExportAdapterBase : IDesktopExportAdapter
 
     protected abstract DesktopExportSnapshot BuildSnapshot(WMWorkspaceState state);
 
+    protected virtual Task PrepareExportAsync(CancellationToken token) => Task.CompletedTask;
+
     protected virtual IReadOnlyList<string> ResolveExportTargetIds(WMWorkspaceState state, bool retryFailed)
     {
         if (retryFailed)
@@ -56,6 +58,9 @@ public abstract class WorkspaceDesktopExportAdapterBase : IDesktopExportAdapter
     }
 
     protected virtual bool IsEffectApplied(WMWorkspaceState state, WMWorkspaceMedia media) => false;
+
+    protected virtual Task ExportItemsAsync(IReadOnlyList<string> targets, bool retryFailed, CancellationToken token) =>
+        retryFailed ? host.Controller.RetryExportItemsAsync(targets, token) : host.Controller.StartExportAsync(targets, token);
 
     protected DesktopExportItem CreateMediaItem(WMWorkspaceState state, WMWorkspaceMedia media, string effectLabel, bool isSelected)
     {
@@ -187,6 +192,12 @@ public abstract class WorkspaceDesktopExportAdapterBase : IDesktopExportAdapter
             if (!IsSessionCurrent(CurrentState) || linked.IsCancellationRequested)
                 return [];
 
+            if (retryFailed && Snapshot.RetryableFailedIds.Count == 0)
+                throw new InvalidOperationException("没有可重试的失败项。");
+            await PrepareExportAsync(linked.Token);
+            if (!IsSessionCurrent(CurrentState) || linked.IsCancellationRequested)
+                return [];
+
             var current = CurrentState;
             var targets = ResolveExportTargetIds(current, retryFailed);
             if (targets.Count == 0)
@@ -209,8 +220,7 @@ public abstract class WorkspaceDesktopExportAdapterBase : IDesktopExportAdapter
     protected virtual async Task<IReadOnlyList<WMExportItemResult>> ExportTargetsAsync(IReadOnlyList<string> targets,
         bool retryFailed, CancellationToken token)
     {
-        if (retryFailed) await host.Controller.RetryExportItemsAsync(targets, token);
-        else await host.Controller.StartExportAsync(targets, token);
+        await ExportItemsAsync(targets, retryFailed, token);
         if (!IsSessionCurrent(CurrentState) || token.IsCancellationRequested) return [];
         if (CurrentState.ErrorMessage is { Length: > 0 } error) throw new InvalidOperationException(error);
         return retryFailed ? CurrentState.ExportTool.Results.Where(item => targets.Contains(item.MediaId)).ToArray()
@@ -362,25 +372,44 @@ public sealed class WatermarkDesktopExportAdapter(
 public sealed class StarTrailDesktopExportAdapter(
     WMNativeWorkspaceHost host,
     IWMExternalActionService external,
-    string? targetMediaId = null,
+    Func<CancellationToken, Task<bool>> ensureMasterAsync,
     string stackTitle = "星轨",
-    Func<WMWorkspaceMedia, IImage?>? thumbnailProvider = null,
-    Func<Task<bool>>? commitPendingStackAsync = null)
-    : WorkspaceDesktopExportAdapterBase(host, external, thumbnailProvider, commitPendingStackAsync)
+    Func<WMWorkspaceMedia, IImage?>? thumbnailProvider = null)
+    : WorkspaceDesktopExportAdapterBase(host, external, thumbnailProvider)
 {
-    private WMWorkspaceMedia? ResolveMasterMedia(WMWorkspaceState state)
+    private const string InvalidDraftMessage = "请返回工具选择至少两张亮场帧，并确认合成能力可用。";
+    private bool preparingMaster;
+
+    protected override async Task PrepareExportAsync(CancellationToken token)
     {
-        var id = Host.Controller.GetGalleryStarTrailMasterId();
-        return id is not null && (targetMediaId is null || targetMediaId == id)
-            ? state.Media.FirstOrDefault(media => media.Id == id) : null;
+        var (media, active) = Host.Controller.GetGalleryStarTrailExportMedia();
+        if (CurrentState.MultiFrameTool.Capability?.IsAvailable != true || media is null)
+            throw new InvalidOperationException(InvalidDraftMessage);
+        if (active) return;
+
+        preparingMaster = true;
+        try
+        {
+            NotifyChanged();
+            var ready = await ensureMasterAsync(token);
+            token.ThrowIfCancellationRequested();
+            if (!ready) throw new InvalidOperationException(CurrentState.ErrorMessage ?? "全分辨率星轨合成未完成。");
+        }
+        finally
+        {
+            preparingMaster = false;
+            NotifyChanged();
+        }
     }
 
     protected override bool IsEffectApplied(WMWorkspaceState state, WMWorkspaceMedia media) => true;
+    protected override Task ExportItemsAsync(IReadOnlyList<string> targets, bool retryFailed, CancellationToken token) =>
+        Host.Controller.ExportGalleryStarTrailMasterAsync(targets.Single(), retryFailed, token);
 
     protected override IReadOnlyList<string> ResolveExportTargetIds(WMWorkspaceState state, bool retryFailed)
     {
-        var master = ResolveMasterMedia(state);
-        return master is not null && (!retryFailed || state.GetRetryableExportMediaIds().Contains(master.Id)) ? [master.Id] : [];
+        var id = Host.Controller.GetGalleryStarTrailMasterId();
+        return id is not null && (!retryFailed || state.GetRetryableExportMediaIds().Contains(id)) ? [id] : [];
     }
 
     public override Task ToggleItemSelectionAsync(string itemId) => Task.CompletedTask;
@@ -388,14 +417,21 @@ public sealed class StarTrailDesktopExportAdapter(
 
     protected override DesktopExportSnapshot BuildSnapshot(WMWorkspaceState state)
     {
-        var master = ResolveMasterMedia(state);
-        IReadOnlyList<DesktopExportItem> items = master is null
+        var (media, active) = state.MultiFrameTool.Capability?.IsAvailable == true
+            ? Host.Controller.GetGalleryStarTrailExportMedia() : default;
+        var cached = media?.Artifact.SourceOperation == WMImageOperationKind.MultiFrameStack;
+        IReadOnlyList<DesktopExportItem> items = media is null
             ? []
-            : [CreateMediaItem(state, master, $"{stackTitle}合成母版", isSelected: true)];
-        var hasHighPrecision = master?.Artifact.HighPrecision is { FilePath.Length: > 0 };
-        var hasUnapplied = master is null || state.HasTransientEdits;
-        var canGenerate = state.MultiFrameTool.Draft.Roles.Values.Count(role => role == WMFrameRole.Light) >= 2 &&
-            state.MultiFrameTool.Capability?.IsAvailable != false;
+            : [CreateMediaItem(state, media, cached ? "16-bit 全分辨率合成" : $"{stackTitle}合成", isSelected: true)];
+        var stacking = preparingMaster && state.ActiveJob is { Kind: WMWorkspaceJobKind.MultiFrame, Status: WMWorkspaceJobStatus.Running };
+        var progress = state.ExportTool.IsBusy ? ResolveExportProgress(state) : 0;
+        var message = state.ExportTool.IsBusy ? state.ActiveJob.Message : string.Empty;
+        if (preparingMaster)
+        {
+            progress = stacking ? state.ActiveJob.Progress / 100d : 0;
+            message = stacking && !string.IsNullOrWhiteSpace(state.ActiveJob.Message)
+                ? state.ActiveJob.Message : "正在合成全分辨率星轨…";
+        }
         return new DesktopExportSnapshot(
             Kind: DesktopExportScenarioKind.StarTrail,
             ScenarioBadge: $"{stackTitle}合成",
@@ -411,16 +447,14 @@ public sealed class StarTrailDesktopExportAdapter(
                 SupportsEffectFilter: false,
                 RecommendedFormat: CanPng16 ? WMExportFormat.Png16 : WMExportFormat.Jpeg8),
             Items: items,
-            Results: state.ExportTool.Results,
-            IsBusy: state.ExportTool.IsBusy,
-            Progress: state.MultiFrameTool.IsBusy ? state.Progress / 100d : state.ExportTool.IsBusy ? ResolveExportProgress(state) : 0,
-            ProgressMessage: state.MultiFrameTool.IsBusy ? state.Message : state.ExportTool.IsBusy ? state.ActiveJob.Message : string.Empty,
-            HasUnappliedEdits: hasUnapplied,
-            UnappliedEditsMessage: hasUnapplied ? canGenerate ? $"请先生成{stackTitle}的全分辨率母版。" : "请返回工具检查合成能力，并选择至少两张亮场帧。" : null,
-            UnappliedEditsActionLabel: hasUnapplied && canGenerate && CanApplyUnappliedEdits ? "生成全分辨率母版" : null,
-            ScenarioHint: hasHighPrecision
-                ? "已就绪 16-bit 全分辨率合成母版，导出时直接复用该母版编码，不会重复堆栈。"
-                : "建议使用 PNG 16 或 TIFF 16 保留星轨高光过渡与后期空间。");
+            Results: active ? state.ExportTool.Results : [],
+            IsBusy: preparingMaster || state.ExportTool.IsBusy,
+            Progress: progress,
+            ProgressMessage: message,
+            HasUnappliedEdits: false,
+            ScenarioHint: media is null ? InvalidDraftMessage : cached
+                ? "全分辨率星轨已就绪，导出时会复用这份 16-bit 结果。"
+                : "导出时会自动完成全分辨率星轨合成。建议选择 PNG 16 或 TIFF 16 保留更多细节。");
     }
 }
 
