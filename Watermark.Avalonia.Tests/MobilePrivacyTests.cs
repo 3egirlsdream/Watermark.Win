@@ -11,6 +11,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media.Imaging;
 using Avalonia.Media;
+using Avalonia.Media.TextFormatting;
 using SkiaSharp;
 using Avalonia.Platform;
 using Avalonia.Threading;
@@ -143,9 +144,19 @@ public sealed partial class MobileProfileAccountTests
             else Assert.Equal(FontWeight.Bold, label.FontWeight);
         }
         var hero = view.GetVisualDescendants().OfType<TextBlock>().Single(x => x.Text == "你的照片，只留在设备里");
+        Assert.Equal(TextWrapping.Wrap, hero.TextWrapping);
+        using var naturalTitle = new TextLayout(hero.Text, new Typeface(hero.FontFamily, hero.FontStyle, hero.FontWeight, hero.FontStretch),
+            hero.FontSize, hero.Foreground, textWrapping: TextWrapping.Wrap, maxWidth: hero.Bounds.Width, letterSpacing: hero.LetterSpacing);
+        Assert.Equal(naturalTitle.TextLines.Select(line => line.Height), hero.TextLayout.TextLines.Select(line => line.Height));
+        Assert.True(hero.Bounds.Height >= naturalTitle.Height);
+        var introduction = view.GetVisualDescendants().OfType<TextBlock>().Single(x => x.Text == "模板、调色与导出默认在本机完成，不会为了处理照片而上传原图。");
+        Assert.True(hero.TranslatePoint(new(0, hero.Bounds.Height), view)!.Value.Y < introduction.TranslatePoint(default, view)!.Value.Y);
         var card = view.GetVisualDescendants().OfType<TextBlock>().Single(x => x.Text == "按需授权"); Assert.Equal(width >= 720, card.TranslatePoint(default, view)!.Value.X > hero.TranslatePoint(default, view)!.Value.X + 100);
         var image = Assert.Single(view.GetVisualDescendants().OfType<Image>()); Assert.Equal(height <= 700 ? 38 : 44, image.Bounds.Width); Assert.Equal(92, Assert.IsType<Bitmap>(image.Source).PixelSize.Width);
-        var buttonY = accept.TranslatePoint(default, f.Window)!.Value.Y; var scroll = view.GetVisualDescendants().OfType<ScrollViewer>().Single(); scroll.Offset = new(0, 500); f.Window.UpdateLayout(); Assert.Equal(buttonY, accept.TranslatePoint(default, f.Window)!.Value.Y);
+        var buttonY = accept.TranslatePoint(default, f.Window)!.Value.Y;
+        var scroll = view.GetVisualDescendants().OfType<ScrollViewer>().Single();
+        Assert.True(scroll.TranslatePoint(new(0, scroll.Bounds.Height), f.Window)!.Value.Y < buttonY);
+        scroll.Offset = new(0, 500); f.Window.UpdateLayout(); Assert.Equal(buttonY, accept.TranslatePoint(default, f.Window)!.Value.Y);
         Assert.True(f.Back.TryDispatch()); Assert.True(f.Gate.RequiresConsent); Assert.Empty(f.Settings.Consents); Assert.Equal(0, f.Creates); Assert.Equal(0, f.Startup.Calls); Assert.Empty(f.Window.OwnedWindows);
     }
 

@@ -85,6 +85,7 @@ public sealed partial class MobileApp : global::Avalonia.Application
             platform = services;
             try
             {
+                await IOSGalleryPaths.RestoreAfterContainerMoveAsync(Global.AppPath.BasePath, token);
                 return await MobileApplicationFactory.CreateV2Async(services.Storage, services, external,
                     new IOSUpdateHost(external), new IOSAlipayLauncher(), IOSIdentity.Key, new Capabilities(), services, Back,
                     new IOSHapticFeedback(), services.Storage, services, memoryPressure, new IOSSystemAppearance(),

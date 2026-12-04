@@ -84,7 +84,8 @@ public sealed class MobilePrivacyOnboardingView : UserControl, IMobileSafeAreaAw
         scrollFrame.Padding = new(Math.Max(wide ? 32 : 18, safe.Left), Math.Max(wide ? 28 : shortScreen ? 8 : 12, safe.Top), Math.Max(wide ? 32 : 18, safe.Right), wide ? 28 : 14);
         brand.ColumnDefinitions = new($"{(shortScreen ? 40 : 46)},*,Auto"); logoSurface.Width = logoSurface.Height = shortScreen ? 40 : 46; logoSurface.CornerRadius = new(shortScreen ? 11 : 13);
         content.ColumnDefinitions = new(wide ? "0.9*,1.1*" : "*"); if (wide) content.ColumnDefinitions[1].MinWidth = 360; content.RowDefinitions = new(wide ? "Auto" : "Auto,Auto"); content.ColumnSpacing = wide ? 34 : 0; content.RowSpacing = shortScreen ? 10 : 14; content.Margin = new(0, wide ? 44 : shortScreen ? 10 : 16, 0, 0); Grid.SetColumn(access, wide ? 1 : 0); Grid.SetRow(access, wide ? 0 : 1);
-        title.FontSize = Math.Clamp(Bounds.Width * .071, 27.52, 40.8); title.LineHeight = title.FontSize * 1.08; title.LetterSpacing = -.055 * title.FontSize; hero.Margin = new(0, wide ? 8 : 0, 0, 0);
+        // Use the font's line metrics so the title's glyphs fit within the TextBlock.
+        title.FontSize = Math.Clamp(Bounds.Width * .071, 27.52, 40.8); title.LetterSpacing = -.055 * title.FontSize; hero.Margin = new(0, wide ? 8 : 0, 0, 0);
         ((TextBlock)hero.Children[2]).Margin = new(0, shortScreen ? 5 : 8, 0, 0); badge.MinHeight = shortScreen ? 29 : 32; badge.Margin = new(0, shortScreen ? 7 : 10, 0, 0);
         access.Padding = new(15, shortScreen ? 10 : 14, 15, shortScreen ? 9 : 12); foreach (var row in accessRows) { row.MinHeight = shortScreen ? 51 : 57; row.Padding = new(0, shortScreen ? 5 : 7); }
         actions.Padding = new(Math.Max(wide ? 32 : 18, safe.Left), shortScreen ? 7 : 9, Math.Max(wide ? 32 : 18, safe.Right), Math.Max(8, safe.Bottom));
