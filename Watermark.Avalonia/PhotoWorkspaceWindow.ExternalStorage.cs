@@ -507,7 +507,7 @@ public sealed partial class PhotoWorkspaceWindow
         saveExternal.IsEnabled = !ExternalOffline && galleryFiles.Length > 0 && galleryLoad is null;
         galleryImport.IsVisible = !IsExternal;
         mediaPane.ExternalReadOnly = IsExternal;
-        if (fileImportCommand is not null) fileImportCommand.IsEnabled = !IsExternal;
+        if (fileImportCommand is not null) fileImportCommand.IsEnabled = !IsExternal && imageTool is null;
         offlineBar.IsVisible = galleryMode && ExternalOffline;
         if (offlineBar.IsVisible) offlineMessage.Text = $"外置磁盘「{activeGallery!.External!.Volume.Name}」未连接，请重新连接后继续选片与保存";
         externalDialog?.SetOnline(!ExternalOffline);

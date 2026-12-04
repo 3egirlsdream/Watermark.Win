@@ -258,6 +258,12 @@ public sealed partial class PhotoWorkspaceWindow
 
     private void LayoutPhotoDetails()
     {
+        if (imageTool is not null)
+        {
+            galleryDetailsHost.IsVisible = details.IsVisible = false;
+            workspaceInspector.IsVisible = true;
+            return;
+        }
         var parent = galleryMode ? galleryDetailsHost : workspacePage;
         if (!ReferenceEquals(details.Parent, parent))
         {

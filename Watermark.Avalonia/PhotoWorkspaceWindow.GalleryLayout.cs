@@ -33,6 +33,7 @@ public sealed partial class PhotoWorkspaceWindow
 
     private async Task ReturnToGalleryAsync()
     {
+        if (imageTool is not null) { await LeaveImageToolAsync(); return; }
         if (openingGalleryPhotos || !CanUseAssetCommands(host.Controller.State)) return;
         if (IsEditingLibraryTemplate && !await ConfirmCloseDirectTemplateEditorAsync()) return;
         DismissTour();
@@ -86,25 +87,26 @@ public sealed partial class PhotoWorkspaceWindow
 
     private void ApplyGalleryLayout()
     {
+        var browsing = galleryMode && imageTool is null;
         var left = applicationContent.ColumnDefinitions[0];
         var right = applicationContent.ColumnDefinitions[2];
         var visible = !libraryPage.IsVisible;
-        Grid.SetColumn(assetHoverLayer, galleryMode ? 0 : 2);
-        Grid.SetColumnSpan(assetHoverLayer, galleryMode ? 3 : 1);
-        galleryToolbar.IsVisible = galleryMode;
+        Grid.SetColumn(assetHoverLayer, browsing ? 0 : 2);
+        Grid.SetColumnSpan(assetHoverLayer, browsing ? 3 : 1);
+        galleryToolbar.IsVisible = browsing;
         UpdateExternalActions();
-        mediaPane.ShowGalleryColumns = galleryMode;
+        if (imageTool is null) mediaPane.ShowGalleryColumns = browsing;
         galleryOverview.IsVisible = ShowingGalleryOverview;
-        mediaPane.IsVisible = mediaPaneHost.IsVisible = visible && (galleryMode || mediaPaneVisible);
+        (imageTool?.Inputs ?? mediaPane).IsVisible = mediaPaneHost.IsVisible = visible && (browsing || mediaPaneVisible);
         mediaSplitter.IsEnabled = true;
-        mediaSplitter.IsVisible = visible && !galleryMode && mediaPaneVisible;
-        workspacePage.IsVisible = visible && !galleryMode;
-        left.MaxWidth = galleryMode ? double.PositiveInfinity : MaxMediaPaneWidth;
-        left.MinWidth = !galleryMode && mediaPaneVisible ? MinMediaPaneWidth : 0;
-        right.MinWidth = galleryMode ? 0 : 420;
-        right.Width = galleryMode ? new GridLength(0) : GridLength.Star;
-        left.Width = galleryMode ? GridLength.Star : new GridLength(mediaPaneVisible ? lastExpandedMediaWidth : 0);
-        applicationContent.ColumnDefinitions[1].Width = new GridLength(!galleryMode && mediaPaneVisible ? 1 : 0);
+        mediaSplitter.IsVisible = visible && !browsing && mediaPaneVisible;
+        workspacePage.IsVisible = visible && !browsing;
+        left.MaxWidth = browsing ? double.PositiveInfinity : MaxMediaPaneWidth;
+        left.MinWidth = !browsing && mediaPaneVisible ? MinMediaPaneWidth : 0;
+        right.MinWidth = browsing ? 0 : 420;
+        right.Width = browsing ? new GridLength(0) : GridLength.Star;
+        left.Width = browsing ? GridLength.Star : new GridLength(mediaPaneVisible ? lastExpandedMediaWidth : 0);
+        applicationContent.ColumnDefinitions[1].Width = new GridLength(!browsing && mediaPaneVisible ? 1 : 0);
         UpdateWorkspaceColumns(Bounds.Width);
         UpdateSidebarToggleVisual();
         UpdateTitleBarNavigation();

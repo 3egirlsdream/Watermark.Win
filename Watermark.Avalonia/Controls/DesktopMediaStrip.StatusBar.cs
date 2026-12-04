@@ -191,8 +191,20 @@ public sealed partial class DesktopMediaStrip
         return base.MeasureOverride(availableSize);
     }
 
+    private bool toolInputs;
+
+    public void UseToolInputs()
+    {
+        toolInputs = true;
+        status.ColumnDefinitions = new("*,Auto");
+        foreach (var child in status.Children) child.IsVisible = child == count || child == viewModes;
+        Grid.SetColumn(count, 0);
+        Grid.SetColumn(viewModes, 1);
+    }
+
     private void UpdateStatusLayout(double width)
     {
+        if (toolInputs) return;
         var narrowPad = width < 390;
         var compactFilter = width < 230;
         filterLabel.IsVisible = !compactFilter;

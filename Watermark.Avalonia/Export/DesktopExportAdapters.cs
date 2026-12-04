@@ -193,7 +193,7 @@ public abstract class WorkspaceDesktopExportAdapterBase : IDesktopExportAdapter
                 throw new InvalidOperationException(retryFailed ? "没有可重试的失败项。" : "请先选择至少一张要导出的图片。");
 
             if (retryFailed)
-                await host.Controller.RetryFailedExportAsync(linked.Token);
+                await host.Controller.RetryExportItemsAsync(targets, linked.Token);
             else
                 await host.Controller.StartExportAsync(targets, linked.Token);
 
@@ -341,20 +341,17 @@ public sealed class StarTrailDesktopExportAdapter(
 {
     private WMWorkspaceMedia? ResolveMasterMedia(WMWorkspaceState state)
     {
-        if (!string.IsNullOrWhiteSpace(targetMediaId))
-        {
-            var matched = state.Media.FirstOrDefault(media => string.Equals(media.Id, targetMediaId, StringComparison.Ordinal));
-            if (matched is not null) return matched;
-        }
-        return state.CurrentMedia ?? state.Media.FirstOrDefault();
+        var id = Host.Controller.GetGalleryStarTrailMasterId();
+        return id is not null && (targetMediaId is null || targetMediaId == id)
+            ? state.Media.FirstOrDefault(media => media.Id == id) : null;
     }
 
     protected override bool IsEffectApplied(WMWorkspaceState state, WMWorkspaceMedia media) => true;
 
     protected override IReadOnlyList<string> ResolveExportTargetIds(WMWorkspaceState state, bool retryFailed)
     {
-        if (retryFailed) return base.ResolveExportTargetIds(state, retryFailed: true);
-        return ResolveMasterMedia(state) is { } master ? [master.Id] : [];
+        var master = ResolveMasterMedia(state);
+        return master is not null && (!retryFailed || state.GetRetryableExportMediaIds().Contains(master.Id)) ? [master.Id] : [];
     }
 
     public override Task ToggleItemSelectionAsync(string itemId) => Task.CompletedTask;
@@ -367,7 +364,9 @@ public sealed class StarTrailDesktopExportAdapter(
             ? []
             : [CreateMediaItem(state, master, $"{stackTitle}合成母版", isSelected: true)];
         var hasHighPrecision = master?.Artifact.HighPrecision is { FilePath.Length: > 0 };
-        var hasUnapplied = state.HasTransientEdits && state.TransientEditMode == WMWorkspaceMode.MultiFrame;
+        var hasUnapplied = master is null || state.HasTransientEdits;
+        var canGenerate = state.MultiFrameTool.Draft.Roles.Values.Count(role => role == WMFrameRole.Light) >= 2 &&
+            state.MultiFrameTool.Capability?.IsAvailable != false;
         return new DesktopExportSnapshot(
             Kind: DesktopExportScenarioKind.StarTrail,
             ScenarioBadge: $"{stackTitle}合成",
@@ -388,8 +387,8 @@ public sealed class StarTrailDesktopExportAdapter(
             Progress: ResolveExportProgress(state),
             ProgressMessage: state.ActiveJob.Kind == WMWorkspaceJobKind.Export ? state.ActiveJob.Message : string.Empty,
             HasUnappliedEdits: hasUnapplied,
-            UnappliedEditsMessage: hasUnapplied ? $"当前{stackTitle}仅为预览，需先生成全分辨率合成母版后再导出。" : null,
-            UnappliedEditsActionLabel: hasUnapplied && CanApplyUnappliedEdits ? "生成全分辨率母版" : null,
+            UnappliedEditsMessage: hasUnapplied ? canGenerate ? $"请先生成{stackTitle}的全分辨率母版。" : "请返回工具检查合成能力，并选择至少两张亮场帧。" : null,
+            UnappliedEditsActionLabel: hasUnapplied && canGenerate && CanApplyUnappliedEdits ? "生成全分辨率母版" : null,
             ScenarioHint: hasHighPrecision
                 ? "已就绪 16-bit 全分辨率合成母版，导出时直接复用该母版编码，不会重复堆栈。"
                 : "建议使用 PNG 16 或 TIFF 16 保留星轨高光过渡与后期空间。");
@@ -404,15 +403,45 @@ public sealed class ColorGradeDesktopExportAdapter(
     Func<Task<bool>>? commitPendingGradeAsync = null)
     : WorkspaceDesktopExportAdapterBase(host, external, thumbnailProvider, commitPendingGradeAsync)
 {
+    // Export checkboxes belong to this dialog. They must not change the editing scope.
+    private readonly HashSet<string> excluded = new(StringComparer.Ordinal);
+
     protected override bool IsEffectApplied(WMWorkspaceState state, WMWorkspaceMedia media) =>
-        state.ColorGradeTool.Draft.ReferenceMapping.Enabled || !string.IsNullOrWhiteSpace(state.ColorGradeTool.SelectedPresetId);
+        Host.Controller.HasAppliedColorGrade(media.Id);
+
+    public override Task ToggleItemSelectionAsync(string itemId)
+    {
+        if (IsSessionCurrent(CurrentState) && !CurrentState.ExportTool.IsBusy && Host.Controller.HasAppliedColorGrade(itemId))
+        {
+            if (!excluded.Add(itemId)) excluded.Remove(itemId);
+            NotifyChanged();
+        }
+        return Task.CompletedTask;
+    }
+
+    public override Task SetAllItemsSelectionAsync(bool selected)
+    {
+        if (IsSessionCurrent(CurrentState) && !CurrentState.ExportTool.IsBusy)
+        {
+            excluded.Clear();
+            if (!selected) excluded.UnionWith(CurrentState.Media.Where(m => Host.Controller.HasAppliedColorGrade(m.Id)).Select(m => m.Id));
+            NotifyChanged();
+        }
+        return Task.CompletedTask;
+    }
+
+    protected override IReadOnlyList<string> ResolveExportTargetIds(WMWorkspaceState state, bool retryFailed)
+    {
+        var applied = state.Media.Where(media => IsEffectApplied(state, media)).Select(media => media.Id);
+        return retryFailed ? applied.Intersect(state.GetRetryableExportMediaIds()).ToArray() : applied.Except(excluded).ToArray();
+    }
 
     protected override DesktopExportSnapshot BuildSnapshot(WMWorkspaceState state)
     {
-        var items = state.Media
-            .Select(media => CreateMediaItem(state, media, "已调色", media.IsSelected))
-            .ToArray();
-        var hasUnapplied = state.HasTransientEdits && state.TransientEditMode == WMWorkspaceMode.ColorGrade;
+        var items = state.Media.Where(media => IsEffectApplied(state, media))
+            .Select(media => CreateMediaItem(state, media, "已调色", !excluded.Contains(media.Id))).ToArray();
+        var hasUnapplied = state.CurrentMediaId is not null && (items.Length == 0 ||
+            state.HasTransientEdits && state.TransientEditMode == WMWorkspaceMode.ColorGrade);
         var recipeName = string.IsNullOrWhiteSpace(state.ColorGradeTool.Draft.Name)
             ? null
             : state.ColorGradeTool.Draft.Name;

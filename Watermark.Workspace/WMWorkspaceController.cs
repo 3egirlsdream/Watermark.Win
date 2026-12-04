@@ -2,6 +2,7 @@
 
 using Watermark.Shared.Models;
 using System.Runtime.CompilerServices;
+using System.Text.Json;
 
 namespace Watermark.Razor.Workspace;
 
@@ -2383,7 +2384,9 @@ public sealed partial class WMWorkspaceController
         return resultMediaIds;
     }
 
-    public Task ExecuteMultiFrameAsync(CancellationToken cancellationToken = default)
+    public Task ExecuteMultiFrameAsync(CancellationToken cancellationToken = default) => ExecuteMultiFrameAsync(false, cancellationToken);
+
+    public Task ExecuteMultiFrameAsync(bool useOriginalFrames, CancellationToken cancellationToken = default)
     {
         var draft = State.MultiFrameTool.Draft;
         var lights = draft.Roles.Where(pair => pair.Value == WMFrameRole.Light)
@@ -2395,17 +2398,19 @@ public sealed partial class WMWorkspaceController
             lights,
             darks,
             draft.Advanced?.ReferenceMediaId,
-            cancellationToken);
+            cancellationToken, useOriginalFrames);
     }
 
-    public Task PreviewMultiFrameAsync(CancellationToken cancellationToken = default)
+    public Task PreviewMultiFrameAsync(CancellationToken cancellationToken = default) => PreviewMultiFrameAsync(false, cancellationToken);
+
+    public Task PreviewMultiFrameAsync(bool useOriginalFrames, CancellationToken cancellationToken = default)
     {
-        var task = PreviewMultiFrameCoreAsync(cancellationToken);
+        var task = PreviewMultiFrameCoreAsync(cancellationToken, useOriginalFrames);
         TrackOwned(task);
         return task;
     }
 
-    private async Task PreviewMultiFrameCoreAsync(CancellationToken cancellationToken)
+    private async Task PreviewMultiFrameCoreAsync(CancellationToken cancellationToken, bool useOriginalFrames)
     {
         if (imageStackEngine is null)
             throw new PlatformNotSupportedException("当前宿主未注册多帧影像后端。");
@@ -2438,16 +2443,8 @@ public sealed partial class WMWorkspaceController
             if (lights.Length < minimum)
                 throw new InvalidOperationException($"{(draft.Mode == WMStackMode.StarTrail ? "星轨" : "静态星空/降噪")}至少需要 {minimum} 张 Light 照片。");
 
-            var orderedIds = lights.Concat(darks).ToArray();
-            var inputs = orderedIds.Select(id => ResolveArtifact(snapshot, snapshot.Media.First(item => item.Id == id))).ToArray();
-            var referenceMediaId = draft.Advanced?.ReferenceMediaId;
-            var settings = BuildMultiFrameSettings(draft) with
-            {
-                DarkArtifactIds = darks.Select(id => ResolveArtifact(snapshot, snapshot.Media.First(item => item.Id == id)).Id).ToArray(),
-                ReferenceArtifactId = referenceMediaId is not null && snapshot.Media.Any(item => item.Id == referenceMediaId)
-                    ? ResolveArtifact(snapshot, snapshot.Media.First(item => item.Id == referenceMediaId)).Id
-                    : null
-            };
+            var (inputs, settings) = ResolveStackInputs(snapshot, lights, darks, draft.Advanced?.ReferenceMediaId,
+                BuildMultiFrameSettings(draft), useOriginalFrames);
             EnsureMultiFrameCapability(settings.Mode, inputs);
             var workingDirectory = Path.Combine(ResolveSessionDirectory(inputs[0]), "preview", "multi-frame");
             var progress = new Progress<WMOperationProgress>(report =>
@@ -2615,7 +2612,7 @@ public sealed partial class WMWorkspaceController
         IReadOnlyList<string> lightMediaIds,
         IReadOnlyList<string> darkMediaIds,
         string? referenceMediaId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, bool useOriginalFrames = false)
     {
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(lightMediaIds);
@@ -2637,22 +2634,20 @@ public sealed partial class WMWorkspaceController
                 throw new InvalidOperationException(
                     $"{(settings.Mode == WMStackMode.StarTrail ? "星轨" : "静态星空/降噪")}至少需要 {minimumLights} 张 Light 照片。");
 
-            var orderedIds = lights.Concat(darks).ToArray();
-            var inputs = orderedIds.Select(mediaId =>
-                ResolveArtifact(context.Session,
-                    context.Session.Media.First(item => item.Id == mediaId))).ToArray();
-            var normalizedSettings = settings with
-            {
-                DarkArtifactIds = darks.Select(mediaId => ResolveArtifact(
-                    context.Session,
-                    context.Session.Media.First(item => item.Id == mediaId)).Id).ToArray(),
-                ReferenceArtifactId = referenceMediaId is not null && availableMediaIds.Contains(referenceMediaId)
-                    ? ResolveArtifact(context.Session,
-                        context.Session.Media.First(item => item.Id == referenceMediaId)).Id
-                    : settings.ReferenceArtifactId
-            };
+            var (inputs, normalizedSettings) = ResolveStackInputs(context.Session, lights, darks, referenceMediaId, settings, useOriginalFrames);
             EnsureMultiFrameCapability(normalizedSettings.Mode, inputs);
             var targetMediaId = lights[0];
+            var selection = new WMWorkspaceMultiFrameSelection(targetMediaId, lights, darks, normalizedSettings);
+            var selectionJson = JsonSerializer.Serialize(selection, WMWorkspaceOperationJsonContext.Default.WMWorkspaceMultiFrameSelection);
+            var cached = useOriginalFrames ? FindStackMaster(context.Session, selectionJson, inputs) : null;
+            if (cached is not null && context.Session.CurrentMediaId == targetMediaId &&
+                context.Session.CurrentArtifactIdsByMediaId.GetValueOrDefault(targetMediaId) == cached.Outputs[0].Id)
+            {
+                long previewIntent;
+                lock (gate) previewIntent = ++intentRevision;
+                await QueuePreviewTrackedAsync(context.Session, context.Epoch, previewIntent, context.Token).ConfigureAwait(false);
+                return;
+            }
             var workingDirectory = Path.Combine(
                 ResolveSessionDirectory(inputs[0]), "artifacts", "multi-frame");
             Directory.CreateDirectory(workingDirectory);
@@ -2668,9 +2663,7 @@ public sealed partial class WMWorkspaceController
                     Guid.NewGuid().ToString("N"),
                     WMWorkspaceJobKind.MultiFrame,
                     WMWorkspaceJobStatus.Running,
-                    System.Text.Json.JsonSerializer.Serialize(new WMWorkspaceMultiFrameSelection(
-                        targetMediaId, lights, darks, normalizedSettings),
-                        WMWorkspaceOperationJsonContext.Default.WMWorkspaceMultiFrameSelection),
+                    selectionJson,
                     [],
                     DateTime.UtcNow,
                     DateTime.UtcNow);
@@ -2710,7 +2703,7 @@ public sealed partial class WMWorkspaceController
                 });
                 var operationToken = operation.Token;
                 var progress = new Progress<WMOperationProgress>(report => ReportMultiFrameProgress(context.Epoch, checkpoint.Id, operationToken, report));
-                var result = await imageStackEngine.ExecuteAsync(
+                var result = cached ?? await imageStackEngine.ExecuteAsync(
                     new WMOperationRequest(
                         inputs,
                         normalizedSettings,
@@ -2737,11 +2730,9 @@ public sealed partial class WMWorkspaceController
                 {
                     [targetMediaId] = output.Id
                 };
-                var selection = new WMWorkspaceMultiFrameSelection(
-                    targetMediaId, lights, darks, normalizedSettings);
                 var recordedOperation = result.Operation with
                 {
-                    ParametersJson = System.Text.Json.JsonSerializer.Serialize(selection, WMWorkspaceOperationJsonContext.Default.WMWorkspaceMultiFrameSelection)
+                    ParametersJson = selectionJson
                 };
                 var cursor = Math.Clamp(
                     checkpointSession.HistoryCursor, 0, checkpointSession.Transactions.Count);
@@ -3171,9 +3162,14 @@ public sealed partial class WMWorkspaceController
     {
         var stateSnapshot = State;
         var targets = stateSnapshot.GetRetryableExportMediaIds();
-        return targets.Count == 0
-            ? Task.CompletedTask
-            : StartExportJobAsync(stateSnapshot, targets, cancellationToken, stateSnapshot.ExportTool.Results);
+        return RetryExportItemsAsync(targets, cancellationToken);
+    }
+
+    public Task RetryExportItemsAsync(IReadOnlyList<string> ids, CancellationToken cancellationToken)
+    {
+        var snapshot = State;
+        var targets = snapshot.GetRetryableExportMediaIds().Intersect(ids, StringComparer.Ordinal).ToArray();
+        return targets.Length == 0 ? Task.CompletedTask : StartExportJobAsync(snapshot, targets, cancellationToken, snapshot.ExportTool.Results);
     }
 
     private Task StartExportJobAsync(
@@ -4614,6 +4610,54 @@ public sealed partial class WMWorkspaceController
         {
             Roles = new Dictionary<string, WMFrameRole?>(draft.Roles, StringComparer.Ordinal)
         };
+
+    private static (WMImageArtifact[] Inputs, WMMultiFrameStackSettings Settings) ResolveStackInputs(
+        WMWorkspaceSession session, string[] lights, string[] darks, string? referenceId,
+        WMMultiFrameStackSettings settings, bool originalFrames)
+    {
+        var media = session.Media.ToDictionary(item => item.Id);
+        WMImageArtifact Frame(string id) => originalFrames ? media[id].Artifact : ResolveArtifact(session, media[id]);
+        return (lights.Concat(darks).Select(Frame).ToArray(), settings with
+        {
+            DarkArtifactIds = darks.Select(id => Frame(id).Id).ToArray(),
+            ReferenceArtifactId = referenceId is not null && media.ContainsKey(referenceId) ? Frame(referenceId).Id : settings.ReferenceArtifactId
+        });
+    }
+
+    private static WMOperationResult? FindStackMaster(WMWorkspaceSession session, string selectionJson, WMImageArtifact[] inputs)
+    {
+        var inputIds = inputs.Select(frame => frame.Id).ToArray();
+        var operation = session.Operations.LastOrDefault(op => op.Kind == WMImageOperationKind.MultiFrameStack &&
+            op.ParametersJson == selectionJson && op.InputArtifactIds.SequenceEqual(inputIds));
+        if (operation?.OutputArtifactIds.FirstOrDefault() is not { } id) return null;
+        var artifact = session.Artifacts.FirstOrDefault(item => item.Id == id);
+        return artifact?.HighPrecision is { } master && File.Exists(master.FilePath) && File.Exists(artifact.FilePath)
+            ? new([artifact], operation) : null;
+    }
+
+    // An isolated gallery tool always stacks its imported sources, even after a master
+    // has been assigned to the first light frame. Export only a matching, live master.
+    public string? GetGalleryStarTrailMasterId()
+    {
+        lock (gate)
+        {
+            if (session is null) return null;
+            var draft = state.MultiFrameTool.Draft;
+            var lights = draft.Roles.Where(p => p.Value == WMFrameRole.Light).Select(p => p.Key).ToArray();
+            if (lights.Length < 2 || draft.Mode != WMStackMode.StarTrail) return null;
+            var darks = draft.Roles.Where(p => p.Value == WMFrameRole.Dark).Select(p => p.Key).ToArray();
+            var (inputs, settings) = ResolveStackInputs(session, lights, darks, draft.Advanced?.ReferenceMediaId, BuildMultiFrameSettings(draft), true);
+            var key = JsonSerializer.Serialize(new WMWorkspaceMultiFrameSelection(lights[0], lights, darks, settings),
+                WMWorkspaceOperationJsonContext.Default.WMWorkspaceMultiFrameSelection);
+            return FindStackMaster(session, key, inputs) is { } master && session.CurrentArtifactIdsByMediaId.GetValueOrDefault(lights[0]) == master.Outputs[0].Id
+                ? lights[0] : null;
+        }
+    }
+
+    public bool HasAppliedColorGrade(string mediaId)
+    {
+        lock (gate) return !watermarkOnly && session is not null && GetEffectiveColorRecipe(session, mediaId) is not null;
+    }
 
     private static WMMultiFrameStackSettings BuildMultiFrameSettings(WMMultiFrameDraft draft)
     {

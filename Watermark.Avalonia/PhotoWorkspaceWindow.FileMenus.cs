@@ -49,6 +49,13 @@ public sealed partial class PhotoWorkspaceWindow
             menu.AddRange(OrganizationCommands(targets, Current, path));
             menu.Add(new Separator());
         }
+        if (galleryMode)
+        {
+            menu.Add(MoreCommand("照片调色…", "sliders-horizontal", () => Current() ? OpenImageToolAsync(true, path) : Task.CompletedTask));
+            var stack = MoreCommand("合成星轨…", "moon-stars", () => Current() ? OpenImageToolAsync(false, path) : Task.CompletedTask);
+            stack.IsEnabled = ImageToolPaths(false, path).Length >= 2;
+            menu.Add(stack);
+        }
         menu.Add(MoreCommand("水印编辑", "frame-corners", () => Current() ? EditGalleryPhotosAsync(paths) : Task.CompletedTask));
         var expected = host.Controller.State;
         var (watermarkPaths, checkedCount) = WatermarkTargets(path);

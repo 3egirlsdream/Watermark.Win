@@ -59,11 +59,11 @@ public sealed partial class PhotoWorkspaceWindow
         CreateGallery: () => RunFromMenu(CreateGalleryAsync),
         ManageGalleries: () => RunFromMenu(() => ManageGalleriesAsync()),
         ImportPhotos: () => RunFromMenu(ImportAsync),
-        ExportPhotos: () => RunFromMenu(() => OpenExportDialogAsync()),
+        ExportPhotos: () => RunFromMenu(() => OpenExportDialogAsync(), allowTool: true),
         CloseWindow: () => RunSyncFromMenu(Close),
         NewTemplate: () => RunFromMenu(StartNewTemplateFlowAsync),
         ImportTemplate: () => RunFromMenu(ImportTemplateAsync),
-        ShowMyTemplates: () => RunSyncFromMenu(() => ShowLibrary(true)),
+        ShowMyTemplates: () => RunFromMenu(() => { ShowLibrary(true); return Task.CompletedTask; }),
         ShowTemplateMarket: () => RunFromMenu(ShowMarketAsync),
         ShowFavoriteTemplates: () => RunFromMenu(ShowMarketFavoritesAsync),
         ShowResourceLibrary: () => RunFromMenu(ShowResourcesAsync),
@@ -74,7 +74,7 @@ public sealed partial class PhotoWorkspaceWindow
         ClearMediaSelection: () => RunFromMenu(() => SetAllMediaSelectionAsync(false)),
         ToggleMediaPane: () => RunSyncFromMenu(ToggleMediaPane),
         ResetWorkspaceLayout: () => RunSyncFromMenu(ResetWorkspaceLayout),
-        ReturnToMainWorkspace: () => RunSyncFromMenu(() => { if (libraryPage.IsVisible) ShowLibrary(false); }),
+        ReturnToMainWorkspace: () => RunFromMenu(async () => { if (imageTool is not null) await LeaveImageToolAsync(); else if (libraryPage.IsVisible) ShowLibrary(false); }, allowTool: true),
         ToggleFullScreen: () => RunSyncFromMenu(ToggleFullScreen),
         MinimizeWindow: () =>
         {
@@ -101,9 +101,9 @@ public sealed partial class PhotoWorkspaceWindow
             }
         }));
 
-    private void RunFromMenu(Func<Task> action)
+    private void RunFromMenu(Func<Task> action, bool allowTool = false)
     {
-        if (closed || closing || IsCaptionBlocked) return;
+        if (closed || closing || IsCaptionBlocked || imageTool is not null && !allowTool) return;
         RestoreAndActivateFromMenu();
         _ = RunAsync(action);
     }
@@ -215,16 +215,15 @@ public sealed partial class PhotoWorkspaceWindow
             return Task.CompletedTask;
         }));
         viewMenu.Items.Add(new Separator());
-        returnToMainMenuItem = MoreCommand("返回主界面", "arrow-left", () =>
+        returnToMainMenuItem = MoreCommand("返回主界面", "arrow-left", async () =>
         {
-            ShowLibrary(false);
-            return Task.CompletedTask;
+            if (imageTool is not null) await LeaveImageToolAsync(); else ShowLibrary(false);
         });
         viewMenu.Items.Add(returnToMainMenuItem);
         viewMenu.Opening += (_, _) =>
         {
             if (returnToMainMenuItem is not null)
-                returnToMainMenuItem.IsEnabled = libraryPage.IsVisible;
+                returnToMainMenuItem.IsEnabled = libraryPage.IsVisible || imageTool is not null;
         };
         AddTitleBarMenu(menusPanel, "视图", "desktop-titlebar-menu-view", viewMenu);
 
@@ -324,26 +323,24 @@ public sealed partial class PhotoWorkspaceWindow
     private void HandleTitleBarBack()
     {
         if (closed || closing) return;
-        if (libraryPage.IsVisible)
-            ShowLibrary(false);
+        if (libraryPage.IsVisible) ShowLibrary(false);
     }
 
     private void UpdateTitleBarNavigation()
     {
         var fullScreenMode = libraryPage.IsVisible;
-
         if (titleBarMenusPanel is not null) titleBarMenusPanel.IsVisible = !fullScreenMode;
         if (titleBarBackStrip is not null) titleBarBackStrip.IsVisible = fullScreenMode;
         if (titleBarPageTitle is not null) titleBarPageTitle.Text = libraryPage.CurrentTitle;
-        if (titleBarBackButton is not null)
+        if (imageTool is not null)
         {
-            const string label = "返回主界面";
-            AutomationProperties.SetName(titleBarBackButton, label);
-            ToolTip.SetTip(titleBarBackButton, label);
+            accountButton.IsEnabled = false;
+            foreach (var (button, _) in titleBarMenus)
+                button.IsEnabled = button == primaryMenuFocusTarget || AutomationProperties.GetAutomationId(button) == "desktop-titlebar-menu-view";
         }
-        galleryReturn.IsVisible = !galleryMode && !fullScreenMode;
-        exportFrame.IsVisible = !galleryMode && !fullScreenMode;
-        accountButton.IsVisible = true;
+        galleryColor.IsVisible = galleryStarTrail.IsVisible = imageTool is null && !fullScreenMode && galleryMode && activeTab is not null;
+        galleryReturn.IsVisible = exportFrame.IsVisible = (!galleryMode || imageTool is not null) && !fullScreenMode;
+        if (imageTool is { } tool) exportFrame.IsEnabled = tool.CanOpenExport;
         if (fullScreenMode)
             cancel.IsVisible = false;
         else
@@ -408,13 +405,13 @@ public sealed partial class PhotoWorkspaceWindow
         var label = mediaPaneVisible ? "收起素材库" : "展开素材库";
         if (toggleMediaPaneMenuItem is not null)
         {
-            var menuLabel = galleryMode ? "进入水印工作台" : label;
+            var menuLabel = galleryMode && imageTool is null ? "进入水印工作台" : label;
             toggleMediaPaneMenuItem.Header = menuLabel;
             AutomationProperties.SetName(toggleMediaPaneMenuItem, menuLabel);
         }
         if (sidebarToggleButton is not null)
         {
-            sidebarToggleButton.IsVisible = !galleryMode;
+            sidebarToggleButton.IsVisible = !galleryMode || imageTool is not null;
             AutomationProperties.SetName(sidebarToggleButton, label);
             ToolTip.SetTip(sidebarToggleButton, label);
         }

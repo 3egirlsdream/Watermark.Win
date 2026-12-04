@@ -1002,6 +1002,8 @@ public sealed class DesktopExportStudioView : UserControl, IAsyncDisposable
         }
     }
 
+    internal Func<IReadOnlyList<WMExportItemResult>, Task>? RegisterOutputsAsync { get; set; }
+
     private async Task RunExportCoreAsync(bool retryFailed, CancellationToken cancellationToken)
     {
         try
@@ -1017,6 +1019,8 @@ public sealed class DesktopExportStudioView : UserControl, IAsyncDisposable
                 .FirstOrDefault(path => !string.IsNullOrWhiteSpace(path));
             if (!string.IsNullOrWhiteSpace(folder))
                 lastExportFolder = folder;
+
+            if (completed > 0 && RegisterOutputsAsync is not null) await RegisterOutputsAsync(results);
 
             if (completed == 0)
                 Notice?.Invoke(failed > 0 ? $"导出失败，共 {failed} 张未能保存。" : "没有生成可保存的图片。", true);

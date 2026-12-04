@@ -503,6 +503,10 @@ public sealed partial class PhotoWorkspaceWindow
         mediaPane.SetEmptyMessage(title, hint);
         mediaPane.PresentGallery(galleryRows, currentPath, LoadGalleryThumbnailAsync, marked.Contains, checkedPaths,
             row => closing || closed || row.Offline ? null : galleryThumbnails.TryAcquireCachedPhoto(row.ThumbnailKey!, mediaPane.ThumbnailPixels));
+        galleryColor.IsVisible = galleryStarTrail.IsVisible = galleryMode && activeTab is not null && imageTool is null && !libraryPage.IsVisible;
+        var visibleChecks = checkedPaths.Count(p => mediaPane.InFilter(p) && indexedGalleryFiles.ContainsKey(p));
+        galleryColor.IsEnabled = !ExternalOffline && (visibleChecks > 0 || currentPath is { } path && mediaPane.InFilter(path));
+        galleryStarTrail.IsEnabled = !ExternalOffline && visibleChecks >= 2;
         removeMedia.IsEnabled = !IsExternal && checkedPaths.Any(mediaPane.InFilter);
         SyncPhotoDetails();
         if (galleryMode && IsGalleryTourActive) SyncTourWithWorkspaceState();
@@ -513,10 +517,12 @@ public sealed partial class PhotoWorkspaceWindow
 
     private string GalleryPhotoVersion(DesktopAssetRow row) => $"{NoteKey(row.Id)}|{row.Facts?.Bytes}|{row.Facts?.Modified}";
 
-    private async Task<double?> ReadGalleryRatioAsync(DesktopAssetRow row, CancellationToken token)
+    private Task<double?> ReadGalleryRatioAsync(DesktopAssetRow row, CancellationToken token) =>
+        ReadGalleryRatioAsync(row, mediaPane.ThumbnailPixels, token);
+
+    private async Task<double?> ReadGalleryRatioAsync(DesktopAssetRow row, int edge, CancellationToken token)
     {
         if (closing || closed || row.Offline || ExternalOffline) return null;
-        var edge = mediaPane.ThumbnailPixels;
         using (var cached = galleryThumbnails.TryAcquireCachedPhoto(row.ThumbnailKey!, edge))
             if (cached is not null) return (double)cached.Bitmap.PixelSize.Width / cached.Bitmap.PixelSize.Height;
 

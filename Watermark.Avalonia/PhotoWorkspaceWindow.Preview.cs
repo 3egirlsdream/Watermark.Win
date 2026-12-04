@@ -39,6 +39,7 @@ public sealed partial class PhotoWorkspaceWindow
 
     private async Task HoldComparisonAsync(bool active)
     {
+        if (imageTool is { } tool) { await RunAsync(() => tool.CompareAsync(active)); return; }
         if (active)
         {
             if (closing || closed || editingApplied || appliedCanvas.IsInteracting || appliedSession.Editor?.IsTransactionActive == true) return;

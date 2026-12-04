@@ -54,7 +54,9 @@ public sealed class ColorGradeControls:UserControl
     public event Action? ApplyRequested,CancelRequested,ChooseReferenceRequested,ClearReferenceRequested,ExportRequested;
     public event Action<string>? SavePresetRequested,PresetSelected,DeletePresetRequested;
 
-    public ColorGradeControls()
+    public ColorGradeControls() : this(false) { }
+
+    public ColorGradeControls(bool galleryTool)
     {
         UseLayoutRounding=false;ClipToBounds=true;FontFamily=Family;
         var root=new Grid{RowDefinitions=new("*,Auto")};var body=new StackPanel{Margin=new Thickness(14,14,12,18),VerticalAlignment=VerticalAlignment.Top};
@@ -95,7 +97,7 @@ public sealed class ColorGradeControls:UserControl
         Grid.SetColumn(save,1);actions.Children.Add(save);
         Grid.SetRow(apply,1);Grid.SetColumnSpan(apply,2);actions.Children.Add(apply);
         var footer=new Border{Child=actions,Padding=new Thickness(12),Background=Brush("#FAFFFFFF"),BorderBrush=StudioTheme.Border,BorderThickness=new Thickness(0,1,0,0),BoxShadow=BoxShadows.Parse("0 -8 24 0 #0F233142")};Grid.SetRow(footer,1);root.Children.Add(footer);Content=new Border{Child=root,Background=StudioTheme.PanelSurface,BorderBrush=StudioTheme.Border,BorderThickness=new Thickness(1,0,0,0)};
-        cancel=Menu("取消未应用调整",()=>CancelRequested?.Invoke());export=Menu("导出成片",()=>ExportRequested?.Invoke());chooseReference=Menu("选择参考图",()=>ChooseReferenceRequested?.Invoke());clearReferenceCommand=Menu("清除参考风格",()=>ClearReferenceRequested?.Invoke());delete=Menu("删除所选风格",()=>{if(selectedPreset is{} id)DeletePresetRequested?.Invoke(id);});presetMenu=new MenuItem{Header="调色风格"};scopeMenu=new MenuItem{Header="调色应用范围"};
+        cancel=Menu("取消未应用调整",()=>CancelRequested?.Invoke());export=Menu("导出成片",()=>ExportRequested?.Invoke());chooseReference=Menu("选择参考图",()=>ChooseReferenceRequested?.Invoke());clearReferenceCommand=Menu("清除参考风格",()=>ClearReferenceRequested?.Invoke());delete=Menu("删除所选风格",()=>{if(selectedPreset is{} id)DeletePresetRequested?.Invoke(id);});presetMenu=new MenuItem{Header="调色风格"};scopeMenu=new MenuItem{Header="调色应用范围",IsVisible=!galleryTool};
         foreach(var(value,label)in new[]{(WMApplyScope.Current,"当前照片"),(WMApplyScope.Selected,"选中照片")}){var item=Menu(label,()=>ScopeChanged?.Invoke(value));item.Tag=value;scopeMenu.Items.Add(item);}
         var nameBody=new StackPanel{Spacing=4};nameBody.Children.Add(Text("调色风格名称",11,16.5,"#64748B"));nameBody.Children.Add(presetName);AutomationProperties.SetName(presetName,"调色风格名称");ContextMenu=new ContextMenu{ItemsSource=new object[]{chooseReference,clearReferenceCommand,presetMenu,new MenuItem{Header=nameBody,StaysOpenOnClick=true},delete,scopeMenu,new Separator(),cancel,export}};
         delete.Icon=Icon("trash",16,"#A84437");

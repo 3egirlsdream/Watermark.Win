@@ -154,6 +154,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         IExternalStorageService? externalStorage = null, Func<string?, string, Task<string?>>? externalFolderPicker = null,
         Func<string?, string, Task<string[]>>? externalFoldersPicker = null)
     {
+        imageToolExportSink = exportSink;
         var galleriesRoot = Path.Combine(workingRoot ?? NativeApplicationPaths.DataRoot, "Galleries");
         this.externalFolderPicker = externalFolderPicker;
         this.externalFoldersPicker = externalFoldersPicker;
@@ -272,7 +273,14 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         cancel = ToolbarCommand("stop-circle", "取消任务", CancelWorkspaceJobAsync);
         cancel.IsVisible = false;
         galleryReturn = ToolbarCommand("images", "返回图库", ReturnToGalleryAsync);
+        AutomationProperties.SetAutomationId(galleryReturn, "desktop-return-to-gallery");
         galleryReturn.IsVisible = false;
+        galleryColor = ToolbarCommand("sliders-horizontal", "照片调色", () => OpenImageToolAsync(true));
+        galleryStarTrail = ToolbarCommand("moon-stars", "合成星轨…", () => OpenImageToolAsync(false));
+        AutomationProperties.SetAutomationId(galleryColor, "gallery-color-grade");
+        AutomationProperties.SetAutomationId(galleryStarTrail, "gallery-star-trail");
+        actions.Children.Add(galleryColor);
+        actions.Children.Add(galleryStarTrail);
         actions.Children.Add(galleryReturn);
         actions.Children.Add(cancel);
 
@@ -304,7 +312,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         workspacePage.ColumnDefinitions[2].MaxWidth = 520;
         AutomationProperties.SetAutomationId(workspacePage, "desktop-workspace");
 
-        mediaPaneHost = new Border { ClipToBounds = true, Child = CreateGalleryPane() };
+        mediaPaneHost = new Border { ClipToBounds = true, Child = galleryPane = CreateGalleryPane() };
         root.Children.Add(mediaPaneHost);
         mediaSplitter = CreateLayoutSplitter("workspace-media-splitter", () =>
         {
@@ -579,6 +587,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
             closing = true;
             try
             {
+                await LeaveImageToolAsync();
                 await CancelAndSettleWorkspaceJobsAsync();
                 if(posterAssignmentDialog is{} assigning)await assigning.DisposeAsync();
                 if (membershipDialog is { } membershipEnding) await membershipEnding.DisposeAsync();
@@ -906,7 +915,9 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
     public async Task OpenExportDialogAsync(IDesktopExportAdapter? adapterOverride = null)
     {
         if (closed || closing || !initialized || recovering || host.Controller.State.Recovery is not null) return;
-        if (galleryMode && adapterOverride is null)
+        var tool = imageTool;
+        if (tool is not null && !tool.CanOpenExport) return;
+        if (tool is null && galleryMode && adapterOverride is null)
         {
             var photos = SelectedGalleryPaths();
             if (photos.Length == 0) { ShowToast("请先选择要导出的图片。"); return; }
@@ -930,10 +941,11 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         if (libraryPage.IsVisible) ShowLibrary(false);
 
         var leases = new Dictionary<string, (string Url, NativePreviewBitmapCache.Lease Lease)>(StringComparer.Ordinal);
-        var adapter = adapterOverride ?? CreateWatermarkExportAdapter(leases);
+        var adapter = adapterOverride ?? tool?.CreateExportAdapter(application.External, media => ExportThumbnail(tool.Host, media, leases)) ?? CreateWatermarkExportAdapter(leases);
         try
         {
             await using var dialog = exportDialog = new DesktopExportDialog(adapter);
+            if (tool?.GalleryId is { } galleryId) dialog.View.RegisterOutputsAsync = results => RegisterToolOutputsAsync(galleryId, results);
             await dialog.ShowForAsync(this);
         }
         finally
@@ -945,24 +957,27 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         }
     }
 
+    private IImage? ExportThumbnail(WMNativeWorkspaceHost source, WMWorkspaceMedia media,
+        Dictionary<string, (string Url, NativePreviewBitmapCache.Lease Lease)> leases)
+    {
+        if (closing || closed) return null;
+        var url = source.Controller.GetMediaPreviewUrl(media.Id);
+        if (string.IsNullOrEmpty(url)) return null;
+        if (leases.TryGetValue(media.Id, out var cached) && string.Equals(cached.Url, url, StringComparison.Ordinal))
+            return cached.Lease.Bitmap;
+        var lease = thumbnails.AcquirePhotoThumbnail(url, () => source.Surfaces.OpenRead(url), mediaPane.ThumbnailPixels);
+        if (lease is null) return null;
+        if (leases.TryGetValue(media.Id, out var previous)) previous.Lease.Dispose();
+        leases[media.Id] = (url, lease);
+        return lease.Bitmap;
+    }
+
     private WatermarkDesktopExportAdapter CreateWatermarkExportAdapter(
         Dictionary<string, (string Url, NativePreviewBitmapCache.Lease Lease)> leases) =>
         new(
             host,
             application.External,
-            thumbnailProvider: media =>
-            {
-                if (closing || closed) return null;
-                var url = host.Controller.GetMediaPreviewUrl(media.Id);
-                if (string.IsNullOrEmpty(url)) return null;
-                if (leases.TryGetValue(media.Id, out var cached) && string.Equals(cached.Url, url, StringComparison.Ordinal))
-                    return cached.Lease.Bitmap;
-                var lease = thumbnails.AcquirePhotoThumbnail(url, () => host.Surfaces.OpenRead(url), mediaPane.ThumbnailPixels);
-                if (lease is null) return null;
-                if (leases.TryGetValue(media.Id, out var previous)) previous.Lease.Dispose();
-                leases[media.Id] = (url, lease);
-                return lease.Bitmap;
-            },
+            thumbnailProvider: media => ExportThumbnail(host, media, leases),
             hasPendingTemplateEdits: () => appliedSession.HasEdits,
             commitPendingTemplateEditsAsync: async () =>
             {
@@ -1127,6 +1142,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
     private void Refresh()
     {
         applicationContent.IsEnabled = !editingApplied;
+        if (imageTool is not null) { UpdateTitleBarNavigation(); return; }
         var state = host.Controller.State;
         if (galleryMode && !enteredEditor && !openingGalleryPhotos && (state.CurrentMediaId is not null || state.Recovery is not null))
             EnterWatermarkWorkspace(refresh: false);
@@ -1362,6 +1378,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
             || directTemplateExitDialog is { IsOpen: true } || posterAssignmentDialog is { IsOpen: true }
             || accountDialog is { IsOpen: true } || membershipDialog is { IsOpen: true } || templateUploadDialog is { IsOpen: true }
             || confirmationDialog is { IsOpen: true } || commonImageDialog is { IsOpen: true }) return;
+        if (imageTool is { } tool) { await HandleImageToolKeyAsync(e, tool); return; }
         if (e.Key == Key.Escape && tourOverlay.IsActive)
         {
             DismissTour();
@@ -1602,13 +1619,14 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
 
     private void ToggleMediaPane()
     {
-        if (galleryMode)
+        if (galleryMode && imageTool is null)
         {
             var paths = SelectedGalleryPaths();
             if (paths.Length > 0) _ = RunAsync(() => EditGalleryPhotosAsync(paths));
             else EnterWatermarkWorkspace();
             return;
         }
+        var strip = imageTool?.Inputs ?? mediaPane;
         var startWidth = applicationContent.ColumnDefinitions[0].Width.Value;
         var wasAnimating = mediaPaneAnimating;
         StopMediaPaneAnimation();
@@ -1634,7 +1652,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         if (!canAnimate)
         {
             var showMedia = mediaPaneVisible && !libraryPage.IsVisible;
-            mediaPane.IsVisible = showMedia;
+            strip.IsVisible = showMedia;
             mediaPaneHost.IsVisible = showMedia;
             mediaSplitter.IsVisible = showMedia;
             applicationContent.ColumnDefinitions[0].MinWidth = mediaPaneVisible ? MinMediaPaneWidth : 0;
@@ -1649,9 +1667,9 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         var generation = ++mediaPaneAnimationGeneration;
         mediaPaneAnimating = true;
         mediaPaneHost.IsVisible = true;
-        mediaPane.IsVisible = true;
-        mediaPane.Width = expandedWidth;
-        mediaPane.HorizontalAlignment = HorizontalAlignment.Right;
+        strip.IsVisible = true;
+        strip.Width = expandedWidth;
+        strip.HorizontalAlignment = HorizontalAlignment.Right;
         mediaSplitter.IsVisible = true;
         applicationContent.ColumnDefinitions[0].MinWidth = 0;
         applicationContent.ColumnDefinitions[1].Width = new GridLength(1);
@@ -1667,16 +1685,16 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
             var eased = 1 - Math.Pow(1 - t, 3);
             var width = startWidth + (targetWidth - startWidth) * eased;
             applicationContent.ColumnDefinitions[0].Width = new GridLength(Math.Max(0, width));
-            mediaPane.Opacity = expandedWidth > 0 ? Math.Clamp(0.25 + 0.75 * (width / expandedWidth), 0, 1) : 1;
+            strip.Opacity = expandedWidth > 0 ? Math.Clamp(0.25 + 0.75 * (width / expandedWidth), 0, 1) : 1;
 
             if (t >= 1)
             {
                 mediaPaneAnimating = false;
-                mediaPane.Width = double.NaN;
-                mediaPane.HorizontalAlignment = HorizontalAlignment.Stretch;
-                mediaPane.Opacity = 1;
+                strip.Width = double.NaN;
+                strip.HorizontalAlignment = HorizontalAlignment.Stretch;
+                strip.Opacity = 1;
                 var showMedia = expanding && !libraryPage.IsVisible;
-                mediaPane.IsVisible = showMedia;
+                strip.IsVisible = showMedia;
                 mediaPaneHost.IsVisible = showMedia;
                 mediaSplitter.IsVisible = showMedia;
                 applicationContent.ColumnDefinitions[0].MinWidth = expanding ? MinMediaPaneWidth : 0;
@@ -1693,13 +1711,13 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
 
     private void ResetWorkspaceLayout()
     {
-        if (galleryMode) return;
+        if (galleryMode && imageTool is null) return;
         StopMediaPaneAnimation();
         mediaPaneVisible = true;
         lastExpandedMediaWidth = DefaultMediaPaneWidth;
         UpdateSidebarToggleVisual();
         var showMedia = !libraryPage.IsVisible;
-        mediaPane.IsVisible = showMedia;
+        (imageTool?.Inputs ?? mediaPane).IsVisible = showMedia;
         mediaPaneHost.IsVisible = showMedia;
         mediaSplitter.IsVisible = showMedia;
         applicationContent.ColumnDefinitions[0].MinWidth = MinMediaPaneWidth;
@@ -1711,7 +1729,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
 
     private void UpdateWorkspaceColumns(double width)
     {
-        if (galleryMode || mediaPaneAnimating) return;
+        if (galleryMode && imageTool is null || mediaPaneAnimating) return;
         var compact = width <= 1120;
         if (mediaPaneVisible)
         {
@@ -1760,7 +1778,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
     private bool CanAcceptPhotoDrop()
     {
         var state = host.Controller.State;
-        return !IsExternal && initialized && !closed && !closing && !recovering && !editingApplied
+        return imageTool is null && !IsExternal && initialized && !closed && !closing && !recovering && !editingApplied
             && !appliedSession.IsBusy && galleryManager is null && !choosingImportGallery && !galleryNameOpen && !pickingPhotoFiles && !importingDroppedPhotos
             && state.SessionId is not null && state.Recovery is null && state.Activity != WMWorkspaceActivity.Loading
             && !state.ExportTool.IsBusy;

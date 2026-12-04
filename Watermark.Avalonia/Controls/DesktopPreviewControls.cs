@@ -167,6 +167,17 @@ public sealed class DesktopPreviewControls : UserControl, IDisposable
         Present(null, false, "模板预览", false, false, false);
     }
 
+    private Control? imageToolContent;
+
+    public void SetImageToolContent(Control? content)
+    {
+        EndComparison();
+        if (imageToolContent is not null) surface.Children.Remove(imageToolContent);
+        imageToolContent = content;
+        surface.Children[0].IsVisible = content is null;
+        if (content is not null) surface.Children.Add(content);
+    }
+
     public void Present(string? identity, bool hasPreview, string label, bool busy, bool original, bool enableCompare,
         bool applyingTemplate = false, bool appliedReady = true, bool updatingApplied = false,
         bool hasAppliedTemplate = false, bool isLibraryTemplateMode = false)
@@ -184,16 +195,16 @@ public sealed class DesktopPreviewControls : UserControl, IDisposable
         ambientGlow.Opacity = darkStage ? 0 : 1;
         mode.Text = isLibraryTemplateMode ? label : (applyingTemplate ? "模板设计" : label);
         surface.IsVisible = !isLibraryTemplateMode && hasPreview && (!applyingTemplate || original);
-        emptyFrame.IsVisible = !isLibraryTemplateMode && !hasPreview && !applyingTemplate;
+        emptyFrame.IsVisible = imageToolContent is null && !isLibraryTemplateMode && !hasPreview && !applyingTemplate;
         toolbar.IsVisible = isLibraryTemplateMode || hasPreview;
-        designTemplate.IsVisible = !isLibraryTemplateMode && hasPreview && !applyingTemplate;
+        designTemplate.IsVisible = imageToolContent is null && !isLibraryTemplateMode && hasPreview && !applyingTemplate;
         designTemplate.IsEnabled = canCompare;
         var designActionLabel = hasAppliedTemplate ? "编辑模板" : "设计模板";
         designTemplateText.Text = designActionLabel;
         AutomationProperties.SetName(designTemplate, designActionLabel);
         ToolTip.SetTip(designTemplate, hasAppliedTemplate ? "在主界面编辑当前图片的模板" : "基于当前图片在主界面开始设计模板");
-        hold.IsVisible = !isLibraryTemplateMode;
-        exif.IsVisible = !isLibraryTemplateMode;
+        hold.IsVisible = !isLibraryTemplateMode && (imageToolContent is null || enableCompare);
+        exif.IsVisible = !isLibraryTemplateMode && imageToolContent is null;
         toolbarDivider.IsVisible = !isLibraryTemplateMode;
         originalBadge.IsVisible = !isLibraryTemplateMode && hasPreview && original;
         busyLayer.IsVisible = busyFrame.IsVisible = showBusy;
