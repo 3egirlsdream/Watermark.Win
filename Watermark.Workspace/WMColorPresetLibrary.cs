@@ -6,7 +6,8 @@ namespace Watermark.Razor.Workspace;
 
 public sealed class WMColorPresetLibrary : IWMColorPresetLibrary
 {
-    public IReadOnlyList<WMColorRecipe> Load() => PresetManager.LoadAllRecipes();
+    public IReadOnlyList<WMColorRecipe> Load() =>
+        [.. WMFilmLooks.CreatePresets(), .. PresetManager.LoadAllRecipes().Where(preset => !WMFilmLooks.IsBuiltInPreset(preset.Id))];
 
     public Task SaveAsync(
         WMColorRecipe recipe,
@@ -14,10 +15,11 @@ public sealed class WMColorPresetLibrary : IWMColorPresetLibrary
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        if (WMFilmLooks.IsBuiltInPreset(recipe.Id)) recipe.Id = Guid.NewGuid().ToString("N");
         return PresetManager.SaveRecipeAsync(recipe, referenceImagePath);
     }
 
-    public bool Delete(string presetId) => PresetManager.Delete(presetId);
+    public bool Delete(string presetId) => !WMFilmLooks.IsBuiltInPreset(presetId) && PresetManager.Delete(presetId);
 
     public string? GetReferenceThumbnailPath(WMColorRecipe recipe) =>
         PresetManager.GetReferenceThumbnailPath(recipe);

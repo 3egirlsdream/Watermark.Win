@@ -174,7 +174,7 @@ public sealed class ColorGradeControls:UserControl
     private void RefreshPresetCommands()
     {
         save.IsEnabled=presetName.IsEnabled=available&&!busy&&!presetMutationBusy;
-        delete.IsEnabled=selectedPreset is not null&&!busy&&!presetMutationBusy;
+        delete.IsEnabled = selectedPreset is not null && !WMFilmLooks.IsBuiltInPreset(selectedPreset) && !busy && !presetMutationBusy;
     }
     private void Save()
     {

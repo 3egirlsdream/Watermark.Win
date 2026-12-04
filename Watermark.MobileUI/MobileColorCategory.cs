@@ -248,7 +248,7 @@ public sealed class MobileColorCategory : MobileWorkspaceCategory
             var content = (StackPanel)button.Content!; var name = (TextBlock)content.Children[1]; name.MaxWidth = 94; name.TextTrimming = TextTrimming.CharacterEllipsis; content.Children.Add(MobileVisuals.Text("预览", 8.8, MobileDockVisuals.Muted)); MobileDockVisuals.Selected(button, state.ColorGradeTool.SelectedPresetId == preset.Id); presetCards.Children.Add(button);
         }
         presetCards.Children.Add(ActionCard("重置", "arrow-counter-clockwise", ResetAsync)); presetCards.Children.Add(ActionCard("保存预设", "floppy-disk", PromptSavePresetAsync));
-        if (!string.IsNullOrWhiteSpace(state.ColorGradeTool.SelectedPresetId)) presetCards.Children.Add(ActionCard("删除预设", "trash", DeleteSelectedPresetAsync));
+        if (!string.IsNullOrWhiteSpace(state.ColorGradeTool.SelectedPresetId) && !WMFilmLooks.IsBuiltInPreset(state.ColorGradeTool.SelectedPresetId)) presetCards.Children.Add(ActionCard("删除预设", "trash", DeleteSelectedPresetAsync));
     }
     public override bool TryHandleBack() { foreach (var field in numbers.Values) if (field.IsPickerOpen) { field.ClosePicker(true); return true; } if (operating) { operationCancellation?.Cancel(); return true; } return false; }
     public override void Deactivate() { CloseNumbers(); operationCancellation?.Cancel(); nameDialog?.Close(); deleteDialog?.Close(); base.Deactivate(); }

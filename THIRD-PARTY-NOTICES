@@ -84,3 +84,30 @@ This inventory is part of the standalone macOS, iOS, Android and Windows release
 payload. Native implementation sources and download archives are not bundled with
 the application. Their exact corresponding sources are identified by the locked
 download addresses, versions and SHA-256 values.
+
+FujiLUT — Classic Chrome and Classic Neg
+Source: https://github.com/sohan-shingade/fujiLUT/tree/f3bead9b6d8dbc3f8ea489b70850fbc42fb4db46
+Copyright (c) FujiLUT contributors
+License: MIT (as stated in the upstream README).
+The two embedded RGB tables are derived from the upstream 33-point default
+recipes, with no additional adjustments. The tables store sRGB triplets as
+little-endian unsigned 16-bit values with the red input index changing fastest.
+These community approximations are independent of FUJIFILM Corporation.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.

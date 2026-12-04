@@ -114,6 +114,17 @@ public sealed class GpuCheckApplication : Application
             report.FirstManualFrameMilliseconds = firstFrame;
         }
         await Compare("自动匹配＋残差 LUT＋八组 HSL＋RGB 曲线", chart);
+        using (var compiler = new WMColorPipelineCompiler(new WMColorLookMapper(), new WMColorAnalysisService(), engine))
+        {
+            var target = new WMImageArtifact { Id = "film-chart", FilePath = "film-chart" };
+            var films = WMFilmLooks.CreatePresets();
+            foreach (var film in new[] { films[0], films[1], films[0] })
+            {
+                var compiled = await compiler.CompileAsync(target, film, token);
+                var expected = validator.CreateRequest(new(ReferenceLut: WMFilmLooks.ResolveLut(film.FilmLookId, null)), film.Grade);
+                await Compare(film.Name, expected with { Program = compiled.GpuProgram });
+            }
+        }
         using var processor = engine.CreateProcessor(new(), new(new()));
         var hsl = new WMColorGradeSettings();
         foreach (var (band, i) in Enum.GetValues<WMHslBand>().Select((band, index) => (band, index))) hsl.Hsl[band] = new() { Hue = i % 2 == 0 ? 24 : -24, Saturation = 32, Luminance = -18 };

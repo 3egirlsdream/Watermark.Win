@@ -97,12 +97,14 @@ public sealed class WMColorPipelineCompiler(
         var normalized = CloneRecipe(recipe);
         normalized.UpgradeToCurrentSchema();
         var look = await GetLookAsync(target, normalized, token).ConfigureAwait(false);
-        var staticKey = $"{normalized.PipelineVersion}|{look?.CacheKey ?? "identity"}|srgb-srgb";
+        var lookKey = look?.CacheKey ?? "identity";
+        if (normalized.FilmLookId is { } film) lookKey += "|" + film;
+        var staticKey = $"{normalized.PipelineVersion}|{lookKey}|srgb-srgb";
         var entry = AcquireProcessor(staticKey, () =>
         {
             using var measurement = metrics?.Measure(WMWorkspaceMetricStage.ProcessorCompile);
             return colorEngine.CreateProcessor(
-                new WMColorPipelineDefinition(look?.BaseGrade, look?.ResidualLut),
+                new WMColorPipelineDefinition(look?.BaseGrade, WMFilmLooks.ResolveLut(normalized.FilmLookId, look?.ResidualLut)),
                 new WMColorDynamicState(normalized.Grade));
         });
         WMColorGpuProgram gpuProgram;
@@ -120,7 +122,7 @@ public sealed class WMColorPipelineCompiler(
         }
         finally { ReleaseProcessor(entry); }
         var material = JsonSerializer.Serialize(
-            new WMColorProgramFingerprint(normalized.PipelineVersion, look?.CacheKey ?? "identity",
+            new WMColorProgramFingerprint(normalized.PipelineVersion, lookKey,
                 gpuProgram.ShaderCacheId, normalized.Grade),
             WMWorkspaceOperationJsonContext.Default.WMColorProgramFingerprint);
         var fingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(material)));

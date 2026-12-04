@@ -199,9 +199,13 @@ public sealed unsafe class NativeColorGlRenderer : IDisposable
             item = new Texture(gl.GenTexture(), target); textures[description.SamplerName] = item;
         }
         gl.ActiveTexture(Texture0 + unit); gl.BindTexture(target, item.Id); Parameters(target, description.Interpolation == 1);
-        if (!item.Uploaded || description.SamplerName.StartsWith("wm_dynamic_", StringComparison.Ordinal))
+        var sameSize = item.Width == w && item.Height == h && item.Depth == d;
+        // Different OCIO looks can reuse the same shader, sampler name and LUT dimensions.
+        var isDynamic = description.SamplerName.StartsWith("wm_dynamic_", StringComparison.Ordinal);
+        if (isDynamic || !sameSize || item.Channels != description.Channels ||
+            !description.Values.AsSpan().SequenceEqual(item.Values))
         {
-            var data = TextureRgba(description); var sameSize = item.Width == w && item.Height == h && item.Depth == d;
+            var data = TextureRgba(description);
             fixed (float* pointer = data)
             {
                 if (target == Texture3D)
@@ -213,7 +217,8 @@ public sealed unsafe class NativeColorGlRenderer : IDisposable
                 else gl.TexImage2D(target, 0, Rgba32F, w, h, 0, Rgba, Float, (IntPtr)pointer);
             }
             if (sameSize) updates++; else allocations++;
-            item.Width = w; item.Height = h; item.Depth = d; item.Uploaded = true;
+            item.Width = w; item.Height = h; item.Depth = d; item.Channels = description.Channels;
+            item.Values = isDynamic ? null : description.Values;
         }
         var location = gl.GetUniformLocationString(program, description.SamplerName); if (location >= 0) uniformInt(location, unit);
     }
@@ -280,7 +285,7 @@ public sealed unsafe class NativeColorGlRenderer : IDisposable
         sourceTexture = vertexBuffer = vertexArray = 0;
     }
     private sealed class Texture(int id, int target)
-    { public int Id = id, Target = target, Width, Height, Depth; public bool Uploaded; }
+    { public int Id = id, Target = target, Width, Height, Depth, Channels; public float[]? Values; }
     [UnmanagedFunctionPointer(CallingConvention.Winapi)] private delegate void GetInteger(int name, int* value);
     [UnmanagedFunctionPointer(CallingConvention.Winapi)] private delegate int GetError();
     [UnmanagedFunctionPointer(CallingConvention.Winapi)] private delegate void UniformInt(int location, int value);
