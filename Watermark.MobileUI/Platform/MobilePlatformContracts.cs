@@ -20,6 +20,8 @@ public interface IMobileGalleryStorageService
     event Action? VolumesChanged;
     Task<IReadOnlyList<MobileStorageVolume>> GetExternalVolumesAsync(CancellationToken ct = default);
     Task<MobileStorageVolume?> PickFolderAsync(bool preferExternal, CancellationToken ct = default);
+    Task<MobileStorageVolume?> PickExternalFolderAsync(MobileStorageVolume volume, CancellationToken ct = default) =>
+        PickFolderAsync(preferExternal: true, ct);
     Task<IReadOnlyList<IWMPhotoImportSource>> PickPhotosAsync(bool allowMultiple, bool includeRawFiles, CancellationToken ct = default);
     IAsyncEnumerable<IReadOnlyList<MobilePhotoEntry>> ScanFolderAsync(MobileStorageVolume folder, CancellationToken ct = default);
     Task<Stream> OpenReadAsync(MobilePhotoEntry entry, CancellationToken ct = default);

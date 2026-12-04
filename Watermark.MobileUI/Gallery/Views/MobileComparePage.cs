@@ -75,10 +75,10 @@ public sealed class MobileComparePage : UserControl, IMobileSafeAreaAware, IMobi
         var actions = new Grid { ColumnDefinitions = new("*,*,*,*"), Height = 60 };
         var commands = new[]
         {
-            Button("选定 A", () => _ = shell.RunAsync(() => SelectAsync(LeftEntry)), ink: Brushes.White),
-            Button("选定 B", () => _ = shell.RunAsync(() => SelectAsync(RightEntry)), ink: Brushes.White),
-            Button("收藏 A", () => _ = shell.RunAsync(() => FavoriteAsync(LeftEntry)), ink: Brushes.White),
-            Button("收藏 B", () => _ = shell.RunAsync(() => FavoriteAsync(RightEntry)), ink: Brushes.White)
+            Button("保留 A", () => _ = shell.RunAsync(() => KeepAsync(LeftEntry, RightEntry)), ink: Brushes.White),
+            Button("保留 B", () => _ = shell.RunAsync(() => KeepAsync(RightEntry, LeftEntry)), ink: Brushes.White),
+            Button("将 A 设为 5 星", () => _ = shell.RunAsync(() => RateAsync(LeftEntry)), "star", "A", ink: Brushes.White),
+            Button("将 B 设为 5 星", () => _ = shell.RunAsync(() => RateAsync(RightEntry)), "star", "B", ink: Brushes.White)
         };
         for (var i = 0; i < commands.Length; i++)
         {
@@ -119,16 +119,16 @@ public sealed class MobileComparePage : UserControl, IMobileSafeAreaAware, IMobi
         }
     }
 
-    private async Task SelectAsync(MobilePhotoEntry entry)
+    private async Task KeepAsync(MobilePhotoEntry keep, MobilePhotoEntry other)
     {
-        if (shell.SelectionIndex(entry) == 0) await shell.ToggleSelectionAsync(entry);
-        shell.ShowToast($"已选定 {entry.DisplayName}");
+        await shell.KeepComparisonPhotoAsync(keep, other);
+        shell.ShowToast($"已保留 {keep.DisplayName}");
     }
 
-    private async Task FavoriteAsync(MobilePhotoEntry entry)
+    private async Task RateAsync(MobilePhotoEntry entry)
     {
-        await shell.ToggleFavoriteAsync(entry);
-        shell.ShowToast(shell.GetNote(entry).Favorite ? "已收藏" : "已取消收藏");
+        await shell.SetRatingAsync(entry, 5);
+        shell.ShowToast($"已将 {entry.DisplayName} 设为 5 星");
     }
 
     private void StartDrag(object? sender, PointerPressedEventArgs e)

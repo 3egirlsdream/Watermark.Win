@@ -14,9 +14,17 @@ public sealed partial class TemplateCanvas
 
     private DispatcherTimer? mobileHold;
     private string? mobileFrame, mobileTarget;
+    private string? mobileSwapSource;
     private bool mobileDragging, mobileMoved, mobileBlank;
     private Point mobileStart;
     private (long Time, Point Position)? lastMobileBlankTap;
+
+    internal void SetMobileCollageSwapSource(string? nodeId)
+    {
+        if (mobileSwapSource == nodeId) return;
+        mobileSwapSource = nodeId;
+        InvalidateVisual();
+    }
 
     private bool BeginMobilePress(Point point, WMDesignSceneLayer? hit, PointerType pointerType)
     {
@@ -110,10 +118,19 @@ public sealed partial class TemplateCanvas
 
     private void DrawMobileSwapTarget(DrawingContext context)
     {
-        if (mobileTarget is null || frame?.Layers.FirstOrDefault(l => l.NodeId == mobileTarget) is not { } target) return;
-        var bounds = target.Bounds;
-        using var transform = context.PushTransform(SelectionMatrix(bounds));
-        var outline = new SolidColorBrush(StudioTheme.AccentColor, .26);
-        context.DrawRectangle(outline, new Pen(selectionBrush, 3 / Zoom), new Rect(0, 0, bounds.Width, bounds.Height), 3, 3);
+        if (frame is null || mobileTarget is null && mobileSwapSource is null) return;
+        foreach (var layer in frame.Layers)
+        {
+            var isDragTarget = layer.NodeId == mobileTarget;
+            if (!isDragTarget && (mobileSwapSource is null || layer.NodeId == mobileSwapSource ||
+                !collageFrameNumbers.ContainsKey(layer.NodeId) || IsLocked(layer))) continue;
+            var bounds = layer.Bounds;
+            var matrix = SelectionMatrix(bounds);
+            var scale = Math.Max(.001, new Vector(matrix.M11, matrix.M12).Length);
+            using var transform = context.PushTransform(matrix);
+            var fill = isDragTarget ? new SolidColorBrush(StudioTheme.AccentColor, .26) : null;
+            var outline = new Pen(selectionBrush, (isDragTarget ? 3 : 2) / scale, isDragTarget ? null : DashStyle.Dash);
+            context.DrawRectangle(fill, outline, new Rect(0, 0, bounds.Width, bounds.Height));
+        }
     }
 }

@@ -344,6 +344,88 @@ public sealed class MobileMilestone2GalleryTests : IDisposable
             Assert.Equal(0.95, compare.SplitRatio);
             Assert.Equal("A.jpg", compare.LeftEntry.DisplayName);
             Assert.Equal("B.jpg", compare.RightEntry.DisplayName);
+            Click(compare, "保留 A");
+            await WaitAsync(() => shell.SelectionIndex(compare.LeftEntry) == 1 && shell.SelectionIndex(compare.RightEntry) == 0);
+            Click(compare, "将 A 设为 5 星");
+            await WaitAsync(() => shell.GetNote(compare.LeftEntry).Rating == 5);
+            Click(compare, "保留 B");
+            await WaitAsync(() => shell.SelectionIndex(compare.RightEntry) == 1 && shell.SelectionIndex(compare.LeftEntry) == 0);
+            Assert.Equal(0, shell.GetNote(compare.RightEntry).Rating);
+        }
+        finally { await CloseAsync(window, shell); }
+    }
+
+    [AvaloniaFact]
+    public async Task TouchSweepAddsInterveningPhotosInOrderWithoutReopeningDrawer()
+    {
+        var catalog = new MobileGalleryCatalog(root);
+        var storage = new Storage
+        {
+            Entries = Enumerable.Range(0, 6).Select(i => Entry($"photo-{i}", $"{i}.jpg", $"test://{i}")).ToArray(),
+            Open = _ => new MemoryStream(Jpeg(80, 60))
+        };
+        await catalog.AddFolderAsync("default", Folder("device"));
+        var (window, shell, _) = OpenShell(catalog, storage);
+        try
+        {
+            await shell.PendingLoad;
+            await shell.ApplyFilterAsync(new(), new(PhotoSort.Name, false));
+            Pump(window);
+            Click(shell, "勾选 0.jpg");
+            Assert.True(shell.TryHandleBack());
+            Pump(window);
+
+            var start = FindButton(shell, "勾选 3.jpg");
+            var end = FindButton(shell, "勾选 5.jpg");
+            var startPoint = start.TranslatePoint(new Point(start.Bounds.Width / 2, start.Bounds.Height / 2), window)!.Value;
+            var endPoint = end.TranslatePoint(new Point(end.Bounds.Width / 2, end.Bounds.Height / 2), window)!.Value;
+            using var finger = new Pointer(Pointer.GetNextFreeId(), PointerType.Touch, true);
+            var properties = new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.Other);
+            start.RaiseEvent(new PointerPressedEventArgs(start, finger, window, startPoint, 0, properties, KeyModifiers.None));
+            start.RaiseEvent(new PointerEventArgs(InputElement.PointerMovedEvent, start, finger, window, endPoint, 1, properties, KeyModifiers.None));
+            start.RaiseEvent(new PointerReleasedEventArgs(start, finger, window, endPoint, 2, properties, KeyModifiers.None, MouseButton.Left));
+
+            await WaitAsync(() => shell.SelectedCount == 4);
+            Assert.Equal(new[] { 1, 0, 0, 2, 3, 4 }, shell.VisibleEntries.Select(shell.SelectionIndex));
+            Assert.False(shell.IsRightDrawerOpen);
+        }
+        finally { await CloseAsync(window, shell); }
+    }
+
+    [AvaloniaFact]
+    public async Task SelectingDetectedCardOpensThatCardAndReconnectionOffersSelection()
+    {
+        var catalog = new MobileGalleryCatalog(root);
+        var volume = External();
+        var alternate = volume with { Id = "usb", DisplayName = "USB", RootUriOrPath = "test://usb" };
+        var storage = new Storage
+        {
+            Volumes = [alternate with { IsAuthorized = false }, volume with { IsAuthorized = false }],
+            PickExternal = selected => selected with { IsAuthorized = true }
+        };
+        var (window, shell, _) = OpenShell(catalog, storage);
+        try
+        {
+            await shell.PendingLoad;
+            Pump(window);
+            Click(shell, "切换图库");
+            Pump(window);
+            Click(shell, volume.DisplayName);
+            await WaitAsync(() => !shell.IsLeftDrawerOpen);
+            Assert.Equal(volume.Id, storage.RequestedVolume?.Id);
+            var gallery = Assert.Single(await catalog.ReadAsync(), record => record.ExternalVolume is not null);
+            Assert.Equal(volume.Id, gallery.ExternalVolume?.Id);
+            await shell.SwitchGalleryAsync("default");
+            storage.ChangeVolumes(volume with { IsOnline = false });
+            Pump(window);
+            await shell.PendingLoad;
+            storage.ChangeVolumes(volume);
+            Pump(window);
+            await shell.PendingLoad;
+            Pump(window);
+            Click(shell, "立即选片");
+            await WaitAsync(() => Labels(shell).Any(label => label?.StartsWith("外置存储只读", StringComparison.Ordinal) == true));
+            Assert.Equal(gallery.Id, (await new MobilePhotoBrowserStateStore(root).ReadAsync()).ActiveGalleryId);
         }
         finally { await CloseAsync(window, shell); }
     }
@@ -429,10 +511,23 @@ public sealed class MobileMilestone2GalleryTests : IDisposable
         public Func<MobilePhotoEntry, bool>? Delete { get; init; }
         public int Opens;
         public int Materializations;
-        public event Action? VolumesChanged { add { } remove { } }
+        public MobileStorageVolume[] Volumes { get; set; } = [];
+        public Func<MobileStorageVolume, MobileStorageVolume?>? PickExternal { get; init; }
+        public MobileStorageVolume? RequestedVolume { get; private set; }
+        public event Action? VolumesChanged;
+        public void ChangeVolumes(params MobileStorageVolume[] volumes)
+        {
+            Volumes = volumes;
+            VolumesChanged?.Invoke();
+        }
         public Task<IReadOnlyList<MobileStorageVolume>> GetExternalVolumesAsync(CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<MobileStorageVolume>>([]);
+            Task.FromResult<IReadOnlyList<MobileStorageVolume>>(Volumes);
         public Task<MobileStorageVolume?> PickFolderAsync(bool preferExternal, CancellationToken ct = default) => Task.FromResult<MobileStorageVolume?>(null);
+        public Task<MobileStorageVolume?> PickExternalFolderAsync(MobileStorageVolume volume, CancellationToken ct = default)
+        {
+            RequestedVolume = volume;
+            return Task.FromResult(PickExternal?.Invoke(volume));
+        }
         public Task<IReadOnlyList<IWMPhotoImportSource>> PickPhotosAsync(bool allowMultiple, bool includeRawFiles, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<IWMPhotoImportSource>>([]);
         public async IAsyncEnumerable<IReadOnlyList<MobilePhotoEntry>> ScanFolderAsync(MobileStorageVolume folder, [EnumeratorCancellation] CancellationToken ct = default)

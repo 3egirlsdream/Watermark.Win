@@ -50,8 +50,7 @@ public sealed class MobileCollageStudioPage : MobileStudioPage
         foreach (var button in new[] { posterMode, lineMode })
         {
             button.Padding = new(4, 0);
-            button.MinHeight = 36;
-            button.CornerRadius = new(18);
+            button.CornerRadius = new(22);
         }
         Heading.Child = Horizontal(Row(2, posterMode, lineMode));
         lineStage = Vertical(lineImage);
@@ -131,6 +130,14 @@ public sealed class MobileCollageStudioPage : MobileStudioPage
         if (id is not null && FindFrame(id) is not { IsLocked: false, Path.Length: > 0 }) return;
         swapSource = id;
         swapPrompt.IsVisible = !linear && id is not null;
+        Canvas.SetMobileCollageSwapSource(id);
+    }
+
+    protected override bool CloseFeatureOverlay()
+    {
+        if (swapSource is null) return false;
+        SetSwapSource(null);
+        return true;
     }
 
     public void SwapFrames(string from, string to)
@@ -181,7 +188,12 @@ public sealed class MobileCollageStudioPage : MobileStudioPage
     protected override string? ActionState(IWMControl control) => control is WMContainer frame
         ? string.IsNullOrEmpty(frame.Path) ? "empty" : "filled" : null;
     protected override void SelectionChanged() { if (Ready && ActiveTab == 2) RefreshPanel(); }
-    protected override void EditorChanged() { if (!syncing && Editor?.IsTransactionActive != true) PresentGridFields(); }
+    protected override void EditorChanged()
+    {
+        if (swapSource is { } source && FindFrame(source) is not { IsLocked: false, Path.Length: > 0 })
+            SetSwapSource(null);
+        if (!syncing && Editor?.IsTransactionActive != true) PresentGridFields();
+    }
     protected override void OnElementAdded() => SelectTab(2);
 
     private WMContainer? FindFrame(string id) => Editor is { } editor && WMControlTree.Find(editor.Draft, id) is WMContainer frame
@@ -330,18 +342,26 @@ public sealed class MobileCollageStudioPage : MobileStudioPage
 
     private Control LayoutPanel()
     {
+        const WMTemplateMarketCategory category = WMTemplateMarketCategory.Collage;
         var presets = Row(4);
         var count = Math.Max(launchCount, Editor is { } editor ? WMCollageTemplate.Frames(editor.Draft).Count(f => !string.IsNullOrEmpty(f.Path)) : 0);
         foreach (var preset in MobileCollageGridPresets.ForPhotoCount(count))
             presets.Children.Add(ActionButton(preset.Name, () => { ApplyGrid(preset); return Task.CompletedTask; }, icon: "squares-four"));
-        return PanelContent(Horizontal(presets), ActionButton("另存为拼图模板", SaveTemplateAsync),
-            LocalTemplates(WMTemplateKind.Collage, item => Run(() =>
-            {
-                var draft = WMTemplateEditorState.Create(item.Canvas).Draft;
-                WMTemplateDocument.ResolveResourcePaths(draft, Path.GetDirectoryName(item.Path)!);
-                ApplyLayout(draft, true);
-                return Task.CompletedTask;
-            })));
+        var tabs = Row(4, LocalTemplateButton(), MarketTemplateButton(category), ActionButton("另存为拼图模板", SaveTemplateAsync));
+        var templates = ShowingTemplateMarket
+            ? MarketTemplates(category, UseCollageTemplateAsync)
+            : LocalTemplates(WMTemplateKind.Collage, item => Run(() => UseCollageTemplateAsync(item), exclusive: true), count);
+        return PanelContent(Horizontal(presets), Horizontal(tabs), templates);
+    }
+
+    private Task UseCollageTemplateAsync(WMTemplateList item)
+    {
+        if (item.Canvas.PosterManifest.Kind != WMTemplateKind.Collage)
+            throw new InvalidDataException("此模板缺少拼图照片框。");
+        var draft = WMTemplateEditorState.Create(item.Canvas).Draft;
+        WMTemplateDocument.ResolveResourcePaths(draft, Path.GetDirectoryName(item.Path)!);
+        ApplyLayout(draft, true);
+        return Task.CompletedTask;
     }
 
     public void ApplyGrid(MobileCollageGridPreset preset) => ApplyLayout(preset.Create(), false);

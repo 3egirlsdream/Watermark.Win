@@ -23,7 +23,15 @@ public sealed partial class MobileGalleryShell
 
     private void OnVolumesChanged() => Dispatcher.UIThread.Post(() =>
     {
-        if (!disposed && operationCount == 0) PendingLoad = RunAsync(() => ReloadAsync());
+        if (!disposed && operationCount == 0) PendingLoad = RunAsync(async () =>
+        {
+            var previouslyOnline = galleries.Where(IsOnline).Select(gallery => gallery.Id).ToHashSet(StringComparer.Ordinal);
+            await ReloadAsync();
+            if (disposed || pages.Count > 0 || Dialogs.Count > 0) return;
+            var reconnected = galleries.FirstOrDefault(gallery => !previouslyOnline.Contains(gallery.Id) && IsOnline(gallery));
+            if (reconnected is not null)
+                toast.Show($"已连接“{reconnected.Name}”", false, "立即选片", () => _ = RunAsync(() => SwitchGalleryAsync(reconnected.Id)));
+        });
     });
 
     public async Task SwitchGalleryAsync(string galleryId)

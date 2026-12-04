@@ -249,13 +249,14 @@ public sealed partial class TemplateCanvas : Control, IDisposable
 
     public const double MinimumZoom = .1;
     public const double MaximumZoom = 4;
+    private double MinimumViewportZoom => MobileStyle ? .4 : MinimumZoom;
     public double Zoom => zoom;
     public event Action<double>? ZoomChanged;
 
     public void SetZoom(double value)
     {
         if (disposed || !double.IsFinite(value)) return;
-        var next = Math.Clamp(value, MinimumZoom, MaximumZoom);
+        var next = Math.Clamp(value, MinimumViewportZoom, MaximumZoom);
         if (next.Equals(zoom)) return;
         CommitKeyboardMove(); CancelGesture(); SetZoomCore(next);
     }
@@ -806,7 +807,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
             UpdatePhotoView(initial.Midpoint, midpoint, Math.Max(1, ((Vector)(points[1] - points[0])).Length) / initial.Distance);
             return;
         }
-        var next = Math.Clamp(initial.Zoom * Math.Max(1, ((Vector)(points[1] - points[0])).Length) / initial.Distance, MinimumZoom, MaximumZoom);
+        var next = Math.Clamp(initial.Zoom * Math.Max(1, ((Vector)(points[1] - points[0])).Length) / initial.Distance, MinimumViewportZoom, MaximumZoom);
         var factor = next / initial.Zoom; var center = new Point(Bounds.Width / 2, Bounds.Height / 2);
         pan = initial.Pan * factor + (Vector)(center - initial.Midpoint) * (factor - 1) + (Vector)(midpoint - initial.Midpoint);
         SetZoomCore(next); InvalidateVisual();

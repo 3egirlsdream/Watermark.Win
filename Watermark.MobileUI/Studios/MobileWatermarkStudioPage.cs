@@ -288,19 +288,8 @@ public sealed class MobileWatermarkStudioPage : MobileStudioPage
         if (marketSelected) RefreshPanel();
     }
 
-    private Task DownloadAsync(WMZipedTemplate item) => Run(async () =>
-    {
-        var local = Services.Templates.Library.FindPackage(item.WatermarkId, null);
-        if (local is null)
-        {
-            var result = await Services.Marketplace.DownloadAsync(item, Token);
-            if (!result.IsSuccess) throw new IOException(result.Message ?? "无法下载模板。");
-            await Services.Templates.Library.RefreshChangedAsync(Token);
-            local = Services.Templates.Library.FindPackage(item.WatermarkId, null);
-        }
-        if (local?.Canvas is not { } canvas) throw new IOException("已下载的模板无法读取。");
-        await UseTemplateCoreAsync(canvas, Path.GetDirectoryName(local.Path));
-    }, exclusive: true);
+    private Task DownloadAsync(WMZipedTemplate item) =>
+        DownloadMarketTemplateAsync(item, local => UseTemplateCoreAsync(local.Canvas, Path.GetDirectoryName(local.Path)));
 
     private Task ImportTemplateAsync() => Run(async () =>
     {

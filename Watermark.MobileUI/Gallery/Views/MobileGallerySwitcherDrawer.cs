@@ -79,7 +79,12 @@ public sealed class MobileGallerySwitcherDrawer : Grid
                 status ? "在线" : "离线", status);
         }
         foreach (var volume in owner.UndiscoveredVolumes())
-            AddChoice(volume.DisplayName, "hard-drives", owner.ConnectExternalAsync, false, volume.IsOnline ? volume.IsAuthorized ? "在线" : "待授权" : "离线", volume.IsOnline);
+        {
+            var item = Choice(volume.DisplayName, "hard-drives", () => owner.ConnectExternalAsync(volume), false,
+                volume.IsOnline ? volume.IsAuthorized ? "在线" : "待授权" : "离线", volume.IsOnline);
+            item.IsEnabled = volume.IsOnline;
+            contents.Children.Add(item);
+        }
         AddChoice("连接外置存储 / SD 卡", "plus", owner.ConnectExternalAsync);
         Header("我的图库");
         foreach (var gallery in galleries.Where(item => item.ExternalVolume is null))

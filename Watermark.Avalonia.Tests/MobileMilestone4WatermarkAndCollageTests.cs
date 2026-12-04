@@ -201,6 +201,47 @@ public sealed partial class MobileMilestone4WatermarkAndCollageTests : IDisposab
     }
 
     [AvaloniaFact]
+    public async Task CollageMarketAppliesDownloadedLayoutWithoutChangingSelectedPhotos()
+    {
+        var template = MobileCollageGridPresets.ForPhotoCount(2)[0].Create();
+        template.Name = "市场拼图";
+        template.BackgroundColor = "#345678";
+        var offer = new WMZipedTemplate { WatermarkId = template.ID, Name = template.Name };
+        var photos = Photos(2);
+        await using var fixture = await OpenGalleryAsync(photos, new Sink(root),
+            query =>
+            {
+                Assert.Equal(WMTemplateMarketCategory.Collage, query.Category);
+                return new(WMTemplateMarketplaceStatus.Succeeded, [offer]);
+            },
+            async item =>
+            {
+                Assert.Equal(template.ID, item.WatermarkId);
+                var package = Path.Combine(root, "library", "Templates", template.ID);
+                Directory.CreateDirectory(package);
+                await File.WriteAllTextAsync(Path.Combine(package, "config.json"), Global.CanvasSerialize(template));
+                return new(WMTemplateMarketplaceStatus.Succeeded);
+            });
+        await SelectAsync(fixture, photos);
+        Click(fixture.Shell, "拼图");
+        var window = fixture.Window;
+        await UntilAsync(window, () => fixture.Shell.CurrentPage is MobileCollageStudioPage);
+        var page = Assert.IsType<MobileCollageStudioPage>(fixture.Shell.CurrentPage);
+        await page.Initialization;
+        await page.WaitForCanvasAsync();
+        Pump(window);
+        var editor = Assert.IsType<WMTemplateEditorState>(page.Editor);
+        var paths = WMCollageTemplate.Frames(editor.Draft).Select(frame => frame.Path).ToArray();
+        Click(page, "模板市场");
+        await UntilAsync(window, () => !page.IsBusy && Find(page, template.Name) is not null);
+        Click(page, template.Name);
+        await UntilAsync(window, () => !page.IsBusy && editor.Draft.BackgroundColor == template.BackgroundColor);
+        Assert.Equal(paths, WMCollageTemplate.Frames(editor.Draft).Select(frame => frame.Path));
+        Assert.Equal(new[] { "Camera A", "Camera B" },
+            WMCollageTemplate.Frames(editor.Draft).Select(frame => editor.Draft.Exif[frame.ID]["Make"]));
+    }
+
+    [AvaloniaFact]
     public async Task CollageDrawerRouteEditsSlotsAndExportsPosterAndLinearThroughTheSameSheet()
     {
         var photos = Photos(3);
@@ -233,6 +274,9 @@ public sealed partial class MobileMilestone4WatermarkAndCollageTests : IDisposab
         Pump(window);
         Click(page, "互换");
         Assert.Equal(a, page.SwapSourceId);
+        Assert.False(await fixture.Shell.PopPageAsync());
+        Assert.Null(page.SwapSourceId);
+        Click(page, "互换");
         var history = editor.HistoryCount;
         page.TapFrame(b);
         Assert.Equal(history + 1, editor.HistoryCount);
@@ -339,12 +383,14 @@ public sealed partial class MobileMilestone4WatermarkAndCollageTests : IDisposab
         }).ToArray();
     }
 
-    private async Task<GalleryFixture> OpenGalleryAsync(IReadOnlyList<MobilePhotoEntry> photos, Sink sink)
+    private async Task<GalleryFixture> OpenGalleryAsync(IReadOnlyList<MobilePhotoEntry> photos, Sink sink,
+        Func<WMTemplateMarketplaceQuery, WMTemplateMarketplacePageResult>? search = null,
+        Func<WMZipedTemplate, Task<WMTemplateMarketplaceResult>>? download = null)
     {
         var storage = new Storage { Entries = photos, Materialize = photo => photo.SourceUriOrPath };
         var catalog = new MobileGalleryCatalog(root);
         await catalog.AddFolderAsync("default", new("local", "测试相册", root, MobileStorageVolumeKind.Internal, false, true, true));
-        var services = MobileProfileAccountTests.Milestone4Services(root, storage, sink);
+        var services = MobileProfileAccountTests.Milestone4Services(root, storage, sink, search, download);
         var app = new MobileV2ApplicationView(services, root, Path.Combine(root, "cache"));
         var window = new Window { Width = 393, Height = 850, Content = app };
         window.Show();
@@ -445,14 +491,16 @@ public sealed partial class MobileMilestone4WatermarkAndCollageTests : IDisposab
 
 public sealed partial class MobileProfileAccountTests
 {
-    internal static MobileApplicationServices Milestone4Services(string root, IMobileGalleryStorageService storage, IWMExportSink sink)
+    internal static MobileApplicationServices Milestone4Services(string root, IMobileGalleryStorageService storage, IWMExportSink sink,
+        Func<WMTemplateMarketplaceQuery, WMTemplateMarketplacePageResult>? search = null,
+        Func<WMZipedTemplate, Task<WMTemplateMarketplaceResult>>? download = null)
     {
         var workspace = new WMNativeWorkspaceHost(Path.Combine(root, "workspaces"));
         return new MobileApplicationServices
         {
             Workspace = workspace, Templates = new(Path.Combine(root, "library")), Photos = new ApplicationPicker(),
             Assets = new ApplicationAssets(), OpenAssetPreview = _ => null, Accounts = new Accounts(),
-            Marketplace = new ApplicationMarket(), Admin = new Admin(), Membership = new Membership(),
+            Marketplace = new ApplicationMarket { Search = search, Download = download }, Admin = new Admin(), Membership = new Membership(),
             Settings = new Settings { Load = (_, _) => Task.FromResult(new WMAppSettingsState(false, 3, 8, false)) },
             Cache = new Cache(), Updates = new Updates(), Resources = new ResourceLibrary(),
             External = new External(), Startup = new PrivacyStartup(), Capabilities = new Capabilities(),

@@ -57,13 +57,19 @@ internal sealed class AndroidGalleryStorageService(MobileStagingCache cache) : I
 
     public async Task<MobileStorageVolume?> PickFolderAsync(bool preferExternal, CancellationToken ct = default)
     {
-        AndroidUri? initial = null;
-        if (preferExternal)
-        {
-            var external = (await GetExternalVolumesAsync(ct).ConfigureAwait(false)).FirstOrDefault(volume => volume.IsOnline);
-            if (external is not null) initial = AndroidUri.Parse(external.RootUriOrPath);
-        }
-        var tree = await MainActivity.Require().PickDocumentTreeAsync(initial, ct).ConfigureAwait(false);
+        var external = preferExternal
+            ? (await GetExternalVolumesAsync(ct).ConfigureAwait(false)).FirstOrDefault(volume => volume.IsOnline)
+            : null;
+        return await PickTreeAsync(external?.RootUriOrPath, ct).ConfigureAwait(false);
+    }
+
+    public Task<MobileStorageVolume?> PickExternalFolderAsync(MobileStorageVolume volume, CancellationToken ct = default) =>
+        PickTreeAsync(volume.RootUriOrPath, ct);
+
+    private async Task<MobileStorageVolume?> PickTreeAsync(string? initialUri, CancellationToken ct)
+    {
+        using var initial = initialUri is null ? null : AndroidUri.Parse(initialUri);
+        using var tree = await MainActivity.Require().PickDocumentTreeAsync(initial, ct).ConfigureAwait(false);
         if (tree is null) return null;
         var result = await Task.Run(() => DescribeTree(tree, FindVolume(tree), ct), ct).ConfigureAwait(false);
         NotifyVolumesChanged();

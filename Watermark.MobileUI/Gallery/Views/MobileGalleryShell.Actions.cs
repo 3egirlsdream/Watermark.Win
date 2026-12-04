@@ -40,6 +40,25 @@ public sealed partial class MobileGalleryShell
         else selection.Add(entry);
     });
 
+    internal Task KeepComparisonPhotoAsync(MobilePhotoEntry keep, MobilePhotoEntry other) => ChangeSelectionAsync(() =>
+    {
+        if (SelectionIndex(other) is var index && index > 0) selection.RemoveAt(index - 1);
+        if (SelectionIndex(keep) == 0) selection.Add(keep);
+    }, openDrawerOnFirstSelection: false);
+
+    internal MobileGalleryTile? FindSweepTile(Point position)
+    {
+        if (photoScroll.TranslatePoint(default, this) is not { } viewport ||
+            !new Rect(viewport, photoScroll.Bounds.Size).Contains(position)) return null;
+        return tiles.FirstOrDefault(tile => this.TranslatePoint(position, tile) is { } local &&
+            new Rect(tile.Bounds.Size).Contains(local));
+    }
+
+    internal Task AddSweptPhotosAsync(IReadOnlyList<MobilePhotoEntry> entries) => ChangeSelectionAsync(() =>
+    {
+        selection.AddRange(entries.Where(entry => SelectionIndex(entry) == 0));
+    }, openDrawerOnFirstSelection: false);
+
     private Task ClearSelectionAsync() => ChangeSelectionAsync(() => { selection.Clear(); CloseRightDrawer(); });
 
     private Task ToggleAllAsync() => ChangeSelectionAsync(() =>
@@ -56,7 +75,7 @@ public sealed partial class MobileGalleryShell
         }
     });
 
-    private async Task ChangeSelectionAsync(Action change)
+    private async Task ChangeSelectionAsync(Action change, bool openDrawerOnFirstSelection = true)
     {
         await selectionWrites.WaitAsync(lifetime.Token);
         try
@@ -84,7 +103,7 @@ public sealed partial class MobileGalleryShell
             }
             if (disposed) return;
             RefreshSelection();
-            if (previous.Length == 0 && SelectedCount == 1)
+            if (openDrawerOnFirstSelection && previous.Length == 0 && SelectedCount == 1)
             {
                 OpenActionDrawer();
                 ActionDrawerOpenRequested?.Invoke();
@@ -141,15 +160,17 @@ public sealed partial class MobileGalleryShell
         var body = Sheet("导入照片与文件夹");
         var dialog = ShowSheet<bool>(Scroll(body));
         var local = CurrentGallery is { ExternalVolume: null };
-        Add("添加文件夹", "folder-plus", () => AddFolderAsync(active), local);
-        Add("从相册导入照片", "images", () => ImportAsync(raw: false), local);
-        Add("导入照片 / RAW 文件", "file-image", () => ImportAsync(raw: true), local);
-        Add("连接外置存储 / SD 卡", "hard-drives", ConnectExternalAsync, true);
-        Add("取消", "x", () => Task.CompletedTask, true);
+        Add("添加文件夹", "绑定目录，今后可随时重新扫描", "folder-plus", () => AddFolderAsync(active), local);
+        Add("从相册导入照片", "从系统相册多选照片", "images", () => ImportAsync(raw: false), local);
+        Add("导入照片 / RAW 文件", "从文件选择器导入相机原片", "file-image", () => ImportAsync(raw: true), local);
+        Add("连接外置存储 / SD 卡", "以只读方式浏览读卡器或 U 盘", "hard-drives", ConnectExternalAsync, true);
 
-        void Add(string label, string icon, Func<Task> action, bool enabled)
+        void Add(string label, string detail, string icon, Func<Task> action, bool enabled)
         {
-            var item = Button(label, () => { dialog.Close(); _ = RunAsync(action); }, icon, label);
+            var item = Button(label, () => { dialog.Close(); _ = RunAsync(action); });
+            item.MinHeight = 54;
+            item.HorizontalContentAlignment = HorizontalAlignment.Left;
+            item.Content = Row(10, Icon(icon, 20), Column(2, Text(label, 13, true), Text(detail, 11)));
             item.IsEnabled = enabled; item.HorizontalAlignment = HorizontalAlignment.Stretch;
             body.Children.Add(item);
         }
@@ -192,13 +213,17 @@ public sealed partial class MobileGalleryShell
         finally { operationCount--; }
     }
 
-    internal async Task ConnectExternalAsync()
+    internal Task ConnectExternalAsync() => ConnectExternalAsync(null);
+
+    internal async Task ConnectExternalAsync(MobileStorageVolume? detected)
     {
         if (operationCount > 0) return;
         operationCount++;
         try
         {
-            if (await storage.PickFolderAsync(preferExternal: true, lifetime.Token) is not { } volume) return;
+            var volume = detected is null ? await storage.PickFolderAsync(preferExternal: true, lifetime.Token)
+                : detected.IsAuthorized ? detected : await storage.PickExternalFolderAsync(detected, lifetime.Token);
+            if (volume is null) return;
             if (!volume.IsRemovable && volume.Kind == MobileStorageVolumeKind.Internal)
             {
                 await catalog.ReleaseUnusedFolderAsync(volume.RootUriOrPath, storage, lifetime.Token);

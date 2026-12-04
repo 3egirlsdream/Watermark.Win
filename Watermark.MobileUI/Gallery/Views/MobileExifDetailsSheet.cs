@@ -34,28 +34,44 @@ public sealed class MobileExifDetailsSheet : UserControl, IDisposable
         PendingLoad = LoadAsync(imaging, lifetime.Token);
     }
 
-    private async Task LoadAsync(MobileThumbnailAndMetadataService imaging, CancellationToken ct)
+    private Task LoadAsync(MobileThumbnailAndMetadataService imaging, CancellationToken ct) =>
+        Task.WhenAll(LoadDetailsAsync(imaging, ct), LoadHistogramAsync(imaging, ct));
+
+    private async Task LoadDetailsAsync(MobileThumbnailAndMetadataService imaging, CancellationToken ct)
     {
         try
         {
-            var read = imaging.GetDetailsAsync(entry, ct);
-            var compute = imaging.ComputeHistogramAsync(entry, ct);
-            await Task.WhenAll(read, compute);
+            var details = await imaging.GetDetailsAsync(entry, ct);
             ct.ThrowIfCancellationRequested();
-            var details = await read;
             photo = details.Metadata ?? new();
             exposureBias = details.ExposureBias;
-            histogram.Data = await compute;
-            status.Text = histogram.Data is null ? "预览不可用，无法计算直方图。" : null;
-            status.IsVisible = histogram.Data is null;
-            histogram.InvalidateVisual();
             RenderCards();
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         catch (Exception ex)
         {
             Console.Error.WriteLine("照片信息读取失败 " + ex.GetType().Name);
-            if (!ct.IsCancellationRequested) status.Text = "无法读取部分照片信息。";
+            if (!ct.IsCancellationRequested) cards.Children.Add(Text("无法读取照片参数。", 12));
+        }
+    }
+
+    private async Task LoadHistogramAsync(MobileThumbnailAndMetadataService imaging, CancellationToken ct)
+    {
+        status.Text = "正在计算直方图…";
+        try
+        {
+            var data = await imaging.ComputeHistogramAsync(entry, ct);
+            ct.ThrowIfCancellationRequested();
+            histogram.Data = data;
+            status.Text = histogram.Data is null ? "预览不可用，无法计算直方图。" : null;
+            status.IsVisible = histogram.Data is null;
+            histogram.InvalidateVisual();
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine("照片直方图计算失败 " + ex.GetType().Name);
+            if (!ct.IsCancellationRequested) status.Text = "无法计算直方图。";
         }
     }
 
@@ -71,7 +87,8 @@ public sealed class MobileExifDetailsSheet : UserControl, IDisposable
                 ("光圈", "aperture fnumber", photo.FNumber is { } f ? $"ƒ/{f:0.##}" : null),
                 ("快门", "shutter exposure", photo.ToExifDictionary().GetValueOrDefault("ExposureTime")),
                 ("ISO", "sensitivity", photo.Iso?.ToString()), ("曝光补偿", "exposure bias compensation", Unit(exposureBias, "EV")) }),
-            ("图像规格", new[] { ("分辨率", "resolution dimensions", photo.Width is { } w && photo.Height is { } h ? $"{w} × {h}" : null),
+            ("图像规格", new[] { (MobilePhotoExtensions.IsRawExtension(entry.DisplayName) ? "EXIF 记录尺寸" : "分辨率",
+                "resolution dimensions", photo.Width is { } w && photo.Height is { } h ? $"{w} × {h}" : null),
                 ("大小", "size bytes", new PhotoFileFacts(Bytes: entry.FileSize).SizeText),
                 ("格式", "format", MobilePhotoExtensions.GetFormatBadge(entry.DisplayName)),
                 ("色彩空间", "color colour space", photo.ColorSpace),

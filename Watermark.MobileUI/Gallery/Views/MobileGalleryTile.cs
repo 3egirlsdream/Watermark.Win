@@ -33,6 +33,9 @@ internal sealed class MobileGalleryTile : Border
     private NativePreviewBitmapCache.Lease? lease;
     private Point pressed;
     private IPointer? pointer;
+    private IPointer? sweepPointer;
+    private Point sweepStart, lastSweepPoint;
+    private List<(MobileGalleryTile Tile, MobilePhotoEntry Photo)>? swept;
     private bool consumed, list;
 
     public MobileGalleryTile(MobileGalleryShell owner)
@@ -75,6 +78,10 @@ internal sealed class MobileGalleryTile : Border
         check.Padding = new(0);
         check.HorizontalAlignment = HorizontalAlignment.Right;
         check.VerticalAlignment = VerticalAlignment.Top;
+        check.AddHandler(PointerPressedEvent, StartSweep, RoutingStrategies.Tunnel);
+        check.AddHandler(PointerMovedEvent, MoveSweep, RoutingStrategies.Tunnel);
+        check.AddHandler(PointerReleasedEvent, FinishSweep, RoutingStrategies.Tunnel);
+        check.PointerCaptureLost += (_, e) => { if (sweepPointer == e.Pointer) ResetSweep(); };
         Child = surface;
         hold.Tick += (_, _) =>
         {
@@ -107,6 +114,66 @@ internal sealed class MobileGalleryTile : Border
     };
 
     private void StopHold() { hold.Stop(); pointer = null; }
+
+    private void StartSweep(object? sender, PointerPressedEventArgs e)
+    {
+        if (e.Pointer.Type != PointerType.Touch || owner.SelectedCount == 0 || list || sweepPointer is not null) return;
+        sweepPointer = e.Pointer;
+        sweepStart = lastSweepPoint = e.GetPosition(owner);
+        sweepPointer.Capture(check);
+        e.PreventGestureRecognition();
+        e.Handled = true;
+    }
+
+    private void MoveSweep(object? sender, PointerEventArgs e)
+    {
+        if (sweepPointer != e.Pointer) return;
+        var point = e.GetPosition(owner);
+        if (swept is null && ((Vector)(point - sweepStart)).Length < 10) return;
+        if (swept is null)
+        {
+            swept = [];
+            AddSweepTile(this);
+        }
+        // Sample the segment so a fast drag still visits the intervening cells.
+        var delta = (Vector)(point - lastSweepPoint);
+        var count = Math.Max(1, (int)Math.Ceiling(delta.Length / 12));
+        for (var i = 1; i <= count; i++)
+            if (owner.FindSweepTile(lastSweepPoint + delta * (i / (double)count)) is { } tile) AddSweepTile(tile);
+        lastSweepPoint = point;
+        e.Handled = true;
+    }
+
+    private void AddSweepTile(MobileGalleryTile tile)
+    {
+        if (swept is not { } entries || tile.cell is not { Entry: var photo } || owner.SelectionIndex(photo) > 0 ||
+            entries.Any(item => item.Photo.EntryId == photo.EntryId)) return;
+        entries.Add((tile, photo));
+        tile.check.Content = CheckMark(owner.SelectedCount + entries.Count);
+    }
+
+    private void FinishSweep(object? sender, PointerReleasedEventArgs e)
+    {
+        if (sweepPointer != e.Pointer) return;
+        MoveSweep(sender, e);
+        var entries = swept?.Select(item => item.Photo).ToArray();
+        var tap = entries is null && cell is { } current && new Rect(check.Bounds.Size).Contains(e.GetPosition(check))
+            ? current.Entry : null;
+        ResetSweep();
+        if (entries is { Length: > 0 }) _ = owner.RunAsync(() => owner.AddSweptPhotosAsync(entries));
+        else if (tap is not null) _ = owner.RunAsync(() => owner.ToggleSelectionAsync(tap));
+        e.Handled = true;
+    }
+
+    private void ResetSweep()
+    {
+        var contact = sweepPointer;
+        sweepPointer = null;
+        if (contact?.Captured == check) contact.Capture(null);
+        if (swept is null) return;
+        foreach (var item in swept) item.Tile.RefreshNotes();
+        swept = null;
+    }
 
     public void Prepare(MobileGalleryShell.GalleryCell value, bool asList)
     {
@@ -232,6 +299,7 @@ internal sealed class MobileGalleryTile : Border
         photo.Source = null;
         lease?.Dispose(); lease = null;
         StopHold();
+        ResetSweep();
         consumed = false;
     }
 

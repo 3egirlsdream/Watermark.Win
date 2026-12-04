@@ -56,7 +56,7 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
     private readonly TranslateTransform drawerTranslation = new();
     private readonly Transitions drawerSlide = new()
     {
-        new DoubleTransition { Property = TranslateTransform.XProperty, Duration = TimeSpan.FromMilliseconds(200), Easing = new CubicEaseOut() }
+        new DoubleTransition { Property = TranslateTransform.XProperty, Duration = TimeSpan.FromMilliseconds(220), Easing = new CubicEaseOut() }
     };
     private readonly MobileActionDrawer actionDrawer;
     private bool drawerOpen;
@@ -285,13 +285,14 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
         var detected = UndiscoveredVolumes().FirstOrDefault(volume => volume.IsOnline && !volume.IsAuthorized);
         if (CurrentGallery?.ExternalVolume is not null)
         {
-            Banner($"外置存储只读模式 · {inventory.Length} 张（{(online ? "在线" : "离线")}）", "拷回本地",
+            var rawCount = inventory.Count(entry => MobilePhotoExtensions.IsRawExtension(entry.DisplayName));
+            Banner($"外置存储只读 · {inventory.Length} 张（{(online ? "在线" : "离线")}）· RAW {rawCount}", "拷回本地",
                 () => _ = RunAsync(OpenCopyAsync), StudioTheme.InfoSoft, online && inventory.Length > 0);
         }
         else if (detected is not null)
         {
             Banner($"检测到外置存储“{detected.DisplayName}” · 点击授权读取", "授权",
-                () => _ = RunAsync(ConnectExternalAsync), StudioTheme.WarningSoft, true);
+                () => _ = RunAsync(() => ConnectExternalAsync(detected)), StudioTheme.WarningSoft, true);
         }
         else banner.IsVisible = false;
 
@@ -469,7 +470,7 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
     {
         base.OnSizeChanged(e);
         if (disposed) return;
-        rightDrawer.Width = Bounds.Width >= 720 ? 320 : Math.Min(304, Math.Max(260, Bounds.Width * 0.78));
+        rightDrawer.Width = Bounds.Width >= 720 ? 320 : Math.Min(304, Bounds.Width * 0.78);
         leftDrawer.UpdateWidth(Bounds.Width);
         RefreshLayout();
     }

@@ -61,11 +61,15 @@ public sealed partial class MobileProfileAccountTests
     private sealed class ApplicationMarket : IWMTemplateMarketplaceService
     {
         public WMTemplateMarketplaceResult Mutation = new(WMTemplateMarketplaceStatus.LoginRequired);
-        public Task<WMTemplateMarketplacePageResult> SearchAsync(WMTemplateMarketplaceQuery query, CancellationToken token = default) => Task.FromResult(new WMTemplateMarketplacePageResult(WMTemplateMarketplaceStatus.Succeeded, []));
+        public Func<WMTemplateMarketplaceQuery, WMTemplateMarketplacePageResult>? Search { get; init; }
+        public Func<WMZipedTemplate, Task<WMTemplateMarketplaceResult>>? Download { get; init; }
+        public Task<WMTemplateMarketplacePageResult> SearchAsync(WMTemplateMarketplaceQuery query, CancellationToken token = default) =>
+            Task.FromResult(Search?.Invoke(query) ?? new(WMTemplateMarketplaceStatus.Succeeded, []));
         public Task<WMTemplateMarketplacePageResult> GetFavoritesAsync(CancellationToken token = default) => Task.FromResult(new WMTemplateMarketplacePageResult(WMTemplateMarketplaceStatus.Succeeded, []));
         public Task<WMTemplateMarketplaceResult> SetFavoriteAsync(WMZipedTemplate template, bool favorite, CancellationToken token = default) => Task.FromResult(Mutation);
         public Task<WMTemplateMarketplaceResult> SetRecommendedAsync(WMZipedTemplate template, bool value, CancellationToken token = default) => Task.FromResult(Mutation);
-        public Task<WMTemplateMarketplaceResult> DownloadAsync(WMZipedTemplate template, CancellationToken token = default) => Task.FromResult(Mutation);
+        public Task<WMTemplateMarketplaceResult> DownloadAsync(WMZipedTemplate template, CancellationToken token = default) =>
+            Download?.Invoke(template) ?? Task.FromResult(Mutation);
         public Task<WMLocalTemplateResult> CreateLocalAsync(IWMPhotoImportSource source, string name, CancellationToken token = default) => throw new NotSupportedException();
         public Task<WMTemplateMarketplaceResult> UploadLocalAsync(WMTemplateUploadRequest request, CancellationToken token = default) => Task.FromResult(Mutation);
         public Task<WMTemplateUploadDefaults?> GetUploadDefaultsAsync(string id, CancellationToken token = default) => Task.FromResult<WMTemplateUploadDefaults?>(null);

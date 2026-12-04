@@ -33,7 +33,7 @@ public abstract class MobileStudioPage : UserControl, IMobileSafeAreaAware, IMob
     private readonly Border canvasActions = new()
     {
         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom,
-        Margin = new(8, 0, 8, 9), CornerRadius = new(21), Height = 42, IsVisible = false
+        Margin = new(8, 0, 8, 9), CornerRadius = new(22), Height = 44, IsVisible = false
     };
     private readonly Button undo, redo, export, collapse, stageAppearance;
     private readonly bool mediaStudio;
@@ -50,9 +50,14 @@ public abstract class MobileStudioPage : UserControl, IMobileSafeAreaAware, IMob
     private readonly TemplateInspector inspector;
     private readonly MobileNudgePad nudge;
     private readonly List<Button> tabButtons = [];
+    private readonly List<WMZipedTemplate> marketTemplates = [];
+    private NativeMarketImageCache? marketPreviews;
+    private int marketStart;
+    private bool marketHasMore = true;
     private Func<Control>[] sections = [];
     private Thickness safeArea;
-    private bool darkStage, stageOverridden, wide, collapsed, nudging, disposing, ready, busy;
+    private bool darkStage = true;
+    private bool wide, collapsed, nudging, disposing, ready, busy;
     private int tab;
     private Control? appliedFilmstrip;
     private string? selectedId;
@@ -79,9 +84,9 @@ public abstract class MobileStudioPage : UserControl, IMobileSafeAreaAware, IMob
         if (extraToolbar is not null)
             foreach (var command in extraToolbar) commands.Children.Add(command);
         export = ActionButton("导出", ExportAsync, exportName, primary: true);
-        export.Height = export.MinHeight = mediaStudio ? 44 : 36;
-        export.MinWidth = mediaStudio ? 56 : 0;
-        export.CornerRadius = new(mediaStudio ? 22 : 18);
+        export.Height = export.MinHeight = 44;
+        export.MinWidth = 56;
+        export.CornerRadius = new(22);
         commands.Children.Add(export);
         Grid.SetColumn(commands, 2);
         heading.Children.Add(commands);
@@ -97,8 +102,8 @@ public abstract class MobileStudioPage : UserControl, IMobileSafeAreaAware, IMob
         fit.VerticalAlignment = VerticalAlignment.Top;
         fit.Padding = new(10, 0);
         fit.Margin = new(8);
-        fit.MinHeight = 32;
-        fit.CornerRadius = new(16);
+        fit.MinHeight = fit.MinWidth = 44;
+        fit.CornerRadius = new(22);
         fit.Background = MobileVisuals.Brush("#B322252A");
         fit.Click += (_, _) => Fit();
         Canvas.ZoomChanged += value => zoom.Text = $"{value:P0}";
@@ -108,7 +113,6 @@ public abstract class MobileStudioPage : UserControl, IMobileSafeAreaAware, IMob
         Stage.Children.Add(fit);
         stageAppearance = IconButton("切换舞台明暗", "moon", () =>
         {
-            stageOverridden = true;
             darkStage = !darkStage;
             PresentTheme();
             return Task.CompletedTask;
@@ -116,9 +120,8 @@ public abstract class MobileStudioPage : UserControl, IMobileSafeAreaAware, IMob
         stageAppearance.HorizontalAlignment = HorizontalAlignment.Right;
         stageAppearance.VerticalAlignment = VerticalAlignment.Bottom;
         stageAppearance.Margin = new(8);
-        stageAppearance.Height = stageAppearance.Width = stageAppearance.MinHeight = 34;
         stageAppearance.Background = MobileVisuals.Brush("#B322252A");
-        stageAppearance.CornerRadius = new(17);
+        stageAppearance.CornerRadius = new(22);
         stageAppearance.IsVisible = !mediaStudio;
         Stage.Children.Add(stageAppearance);
         Stage.Children.Add(canvasActions);
@@ -589,9 +592,68 @@ public abstract class MobileStudioPage : UserControl, IMobileSafeAreaAware, IMob
         return await dialog.Result.WaitAsync(Token);
     }
 
-    protected Control LocalTemplates(WMTemplateKind kind, Func<WMTemplateList, Task> use)
+    protected bool ShowingTemplateMarket { get; private set; }
+
+    protected Button LocalTemplateButton() => ActionButton("本地模板", () =>
+    {
+        ShowingTemplateMarket = false;
+        RefreshPanel();
+        return Task.CompletedTask;
+    }, primary: !ShowingTemplateMarket);
+
+    protected Button MarketTemplateButton(WMTemplateMarketCategory category) => ActionButton("模板市场", () => Run(async () =>
+    {
+        ShowingTemplateMarket = true;
+        RefreshPanel();
+        if (marketTemplates.Count == 0) await LoadMarketTemplatesAsync(category);
+    }, exclusive: true), primary: ShowingTemplateMarket);
+
+    protected Control MarketTemplates(WMTemplateMarketCategory category, Func<WMTemplateList, Task> use)
+    {
+        marketPreviews ??= new(null, decodeWidth: 180);
+        var cards = CardGrid(marketTemplates.Select(item => TemplateCard(item.Name ?? "未命名模板", item.Src,
+            () => DownloadMarketTemplateAsync(item, use), marketPreviews)));
+        var more = ActionButton(marketTemplates.Count == 0 ? "加载模板" : "加载更多",
+            () => Run(() => LoadMarketTemplatesAsync(category), exclusive: true));
+        more.IsVisible = marketHasMore;
+        return Column(cards, more, new TextBlock { Text = "暂无市场模板", Foreground = CurrentInk,
+            IsVisible = !marketHasMore && marketTemplates.Count == 0, Margin = new(4) });
+    }
+
+    private async Task LoadMarketTemplatesAsync(WMTemplateMarketCategory category)
+    {
+        if (!marketHasMore) return;
+        var page = await Services.Marketplace.SearchAsync(new(category, "", marketStart), Token);
+        if (!page.IsSuccess) throw new IOException(page.Message ?? "无法读取模板市场。");
+        foreach (var item in page.Items)
+        {
+            if (!marketTemplates.Any(existing => existing.WatermarkId == item.WatermarkId))
+                marketTemplates.Add(item);
+        }
+        marketHasMore = page.HasMore && page.NextStart > marketStart;
+        marketStart = page.NextStart;
+        if (ShowingTemplateMarket && ActiveTab == 0) RefreshPanel();
+    }
+
+    protected Task DownloadMarketTemplateAsync(WMZipedTemplate item, Func<WMTemplateList, Task> use) => Run(async () =>
+    {
+        var local = Services.Templates.Library.FindPackage(item.WatermarkId, null);
+        if (local is null)
+        {
+            var result = await Services.Marketplace.DownloadAsync(item, Token);
+            if (!result.IsSuccess) throw new IOException(result.Message ?? "无法下载模板。");
+            await Services.Templates.Library.RefreshChangedAsync(Token);
+            local = Services.Templates.Library.FindPackage(item.WatermarkId, null);
+        }
+        if (local?.Canvas is null) throw new IOException("已下载的模板无法读取。");
+        await use(local);
+    }, exclusive: true);
+
+    protected Control LocalTemplates(WMTemplateKind kind, Func<WMTemplateList, Task> use, int? photoCount = null)
     {
         var items = Services.Templates.Library.Templates.Where(item => (item.Canvas?.PosterManifest.Kind ?? WMTemplateKind.Watermark) == kind).ToArray();
+        if (kind == WMTemplateKind.Collage && photoCount is { } count)
+            items = items.OrderBy(item => WMCollageTemplate.Frames(item.Canvas).Count != count).ToArray();
         return items.Length == 0 ? new TextBlock { Text = "暂无本地模板", Foreground = CurrentInk, Margin = new(4) }
             : CardGrid(items.Select(item =>
             {
@@ -729,7 +791,6 @@ public abstract class MobileStudioPage : UserControl, IMobileSafeAreaAware, IMob
         header.BorderBrush = inspectorPanel.BorderBrush = tools.BorderBrush = divider;
         foreach (var icon in header.GetVisualDescendants().OfType<PhosphorIcon>())
             global::Avalonia.Controls.Documents.TextElement.SetForeground(icon, CurrentInk);
-        if (!stageOverridden) darkStage = dark;
         Canvas.StageBackground = Stage.Background = MobileVisuals.Brush(mediaStudio ? "#181A1F" : darkStage ? "#1B1D21" : "#E9EDF2");
         stageAppearance.Content = MobileVisuals.Icon(darkStage ? "sun" : "moon", 17, Brushes.White);
     }
@@ -743,6 +804,14 @@ public abstract class MobileStudioPage : UserControl, IMobileSafeAreaAware, IMob
             Gallery.Dialogs.TryHandleBack();
             return false;
         }
+        if (nudging)
+        {
+            nudge.Finish();
+            nudging = false;
+            RefreshPanel();
+            return false;
+        }
+        if (CloseFeatureOverlay()) return false;
         if ((!mediaStudio && busy) || !await ConfirmLeaveAsync()) return false;
         Dispose();
         await PendingDisposal;
@@ -750,6 +819,7 @@ public abstract class MobileStudioPage : UserControl, IMobileSafeAreaAware, IMob
     }
 
     protected virtual Task<bool> ConfirmLeaveAsync() => Task.FromResult(true);
+    protected virtual bool CloseFeatureOverlay() => false;
 
     public void Dispose()
     {
@@ -779,6 +849,7 @@ public abstract class MobileStudioPage : UserControl, IMobileSafeAreaAware, IMob
         }
         finally
         {
+            marketPreviews?.Dispose();
             foreach (var lease in thumbs.Values) lease.Dispose();
             Bitmaps.Dispose();
             lifetime.Dispose();
@@ -786,14 +857,14 @@ public abstract class MobileStudioPage : UserControl, IMobileSafeAreaAware, IMob
     }
 
     protected Button ActionButton(string label, Func<Task> action, string? automation = null, bool primary = false,
-        string? icon = null, double height = 40)
+        string? icon = null, double height = 44)
     {
         var ink = primary ? Brushes.White : CurrentInk;
         var text = MobileVisuals.Text(label, 13, ink, FontWeight.SemiBold);
         var button = MobileVisuals.Button(automation ?? label, icon is null ? text : Row(6, MobileVisuals.Icon(icon, 17, ink), text));
         button.Padding = new(10, 0);
-        button.MinHeight = mediaStudio ? Math.Max(44, height) : height;
-        if (mediaStudio) button.MinWidth = 44;
+        button.MinHeight = Math.Max(44, height);
+        button.MinWidth = 44;
         button.HorizontalContentAlignment = HorizontalAlignment.Center;
         button.CornerRadius = new(9);
         button.Background = primary ? StudioTheme.Accent : Brushes.Transparent;

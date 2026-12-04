@@ -21,7 +21,9 @@
   <ItemGroup>
     <ProjectReference Include="../Watermark.MobileUI/Watermark.MobileUI.csproj" />
     <PackageReference Include="Masa.Blazor" Version="1.11.9" ExcludeAssets="all" />
-    <TrimmerRootAssembly Include="Watermark.Shared;Watermark.Editor;Watermark.Workspace;Watermark.NativeUI;Watermark.MobileUI;Watermark.Avalonia.Mobile" RootMode="All" />
+    <TrimmerRootAssembly Include="Watermark.Shared;Watermark.Editor;Watermark.Workspace;Watermark.NativeUI;Watermark.MobileUI" RootMode="All" />
+    <!-- NativeAOT roots the entry assembly itself. The Android pre-link pass cannot resolve it. -->
+    <TrimmerRootAssembly Include="Watermark.Avalonia.Mobile" RootMode="All" Condition="'$(UseAndroidNativeAot)' != 'true'" />
   </ItemGroup>
 
   <PropertyGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">
