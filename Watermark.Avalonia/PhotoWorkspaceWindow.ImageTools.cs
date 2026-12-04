@@ -10,7 +10,6 @@ public sealed partial class PhotoWorkspaceWindow
 {
     private DesktopGalleryImageTool? imageTool;
     private readonly IWMExportSink? imageToolExportSink;
-    private Button galleryColor = null!, galleryStarTrail = null!;
     private Control galleryPane = null!;
     private bool leavingImageTool;
     private Vector imageToolGalleryOffset;

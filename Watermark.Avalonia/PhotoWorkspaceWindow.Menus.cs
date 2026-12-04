@@ -345,7 +345,6 @@ public sealed partial class PhotoWorkspaceWindow
             foreach (var (button, _) in titleBarMenus)
                 button.IsEnabled = button == primaryMenuFocusTarget || AutomationProperties.GetAutomationId(button) == "desktop-titlebar-menu-view";
         }
-        galleryColor.IsVisible = galleryStarTrail.IsVisible = imageTool is null && !fullScreenMode && galleryMode && activeTab is not null;
         galleryReturn.IsVisible = (!galleryMode || imageTool is not null) && !fullScreenMode;
         exportFrame.IsVisible = galleryReturn.IsVisible || !fullScreenMode && activeTab is not null && galleryMode && galleryLutExportAvailable;
         if (imageTool is { } tool) exportFrame.IsEnabled = tool.CanOpenExport;

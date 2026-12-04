@@ -503,10 +503,6 @@ public sealed partial class PhotoWorkspaceWindow
         mediaPane.SetEmptyMessage(title, hint);
         mediaPane.PresentGallery(galleryRows, currentPath, LoadGalleryThumbnailAsync, marked.Contains, checkedPaths,
             row => closing || closed || row.Offline ? null : galleryThumbnails.TryAcquireCachedPhoto(row.ThumbnailKey!, mediaPane.ThumbnailPixels));
-        galleryColor.IsVisible = galleryStarTrail.IsVisible = galleryMode && activeTab is not null && imageTool is null && !libraryPage.IsVisible;
-        var visibleChecks = checkedPaths.Count(p => mediaPane.InFilter(p) && indexedGalleryFiles.ContainsKey(p));
-        galleryColor.IsEnabled = !ExternalOffline && (visibleChecks > 0 || currentPath is { } path && mediaPane.InFilter(path));
-        galleryStarTrail.IsEnabled = !ExternalOffline && visibleChecks >= 2;
         var canExportGrades = galleryMode && !ExternalOffline && browser.ColorEdits.Count > 0 &&
             SelectedGalleryPaths().Any(p => GalleryRecipe(p) is not null);
         if (galleryLutExportAvailable != canExportGrades)

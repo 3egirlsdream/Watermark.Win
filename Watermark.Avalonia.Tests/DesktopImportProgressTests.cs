@@ -279,7 +279,14 @@ public sealed class DesktopImportProgressTests
             await UntilAsync(() => strip.SelectedVisibleRows.Count() == paths.Length);
 
             var overlay = Field<DesktopImportProgressOverlay>(window, "importProgressOverlay");
-            Click(ById("gallery-star-trail"));
+            void OpenStarTrail()
+            {
+                window.UpdateLayout();
+                var photo = strip.GetVisualDescendants().OfType<Button>().First(button =>
+                    AutomationProperties.GetAutomationId(button) == "desktop-media-open");
+                DesktopMenuTestAccess.GalleryPhotoCommand(photo, "合成星轨…").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            }
+            OpenStarTrail();
             var tool = Field<DesktopGalleryImageTool>(window, "imageTool");
             Assert.True(overlay.IsVisible);
             Assert.Equal(SmoothProgressPhase.Active, overlay.Animator.Phase);
@@ -321,7 +328,7 @@ public sealed class DesktopImportProgressTests
             await UntilAsync(() => Field<DesktopGalleryImageTool?>(window, "imageTool") is null);
             Assert.False(overlay.IsVisible);
             File.Delete(paths[^1]);
-            Click(ById("gallery-star-trail"));
+            OpenStarTrail();
             Assert.True(overlay.IsVisible);
             await UntilAsync(() => Field<DesktopGalleryImageTool?>(window, "imageTool") is null);
             Assert.False(overlay.IsVisible);

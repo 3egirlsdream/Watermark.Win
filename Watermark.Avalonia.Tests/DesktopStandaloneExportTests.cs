@@ -215,8 +215,7 @@ public sealed class DesktopStandaloneExportTests
             Assert.True(offset.Y > 0);
             var photo = gallery.GetVisualDescendants().OfType<Button>().First(b => AutomationProperties.GetAutomationId(b) == "desktop-media-open");
             var name = AutomationProperties.GetName(photo)!;
-            Click(photo);
-            Click(ById<Button>(window, "gallery-color-grade"));
+            DesktopMenuTestAccess.GalleryPhotoCommand(photo, "照片调色…").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             await UntilAsync(() => Field<DesktopGalleryImageTool?>(window, "imageTool")?.Ready == true);
             var tool = Field<DesktopGalleryImageTool>(window, "imageTool");
             var session = tool.Host.Controller;
@@ -277,14 +276,18 @@ public sealed class DesktopStandaloneExportTests
             Click(ByName<Button>(window, "打开图库 夜空"));
             var strip = window.GetVisualDescendants().OfType<DesktopMediaStrip>().Single();
             await UntilAsync(() => strip.VisibleRows.Count == 3);
-            Assert.False(ById<Button>(window, "gallery-star-trail").IsEnabled);
+            window.UpdateLayout();
+            Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), button =>
+                AutomationProperties.GetAutomationId(button) is "gallery-color-grade" or "gallery-star-trail");
+            MenuItem PhotoCommand(string label) => DesktopMenuTestAccess.GalleryPhotoCommand(ByName<Button>(strip, names[0]), label);
+            Assert.False(PhotoCommand("合成星轨…").IsEnabled);
             var menus = ById<Button>(window, "desktop-titlebar-menu-media").ContextMenu!;
             menus.Items.OfType<MenuItem>().Single(m => Equals(m.Header, "全选素材")).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             await UntilAsync(() => strip.SelectedVisibleRows.Count() == 3);
             ApplyFilter("night");
             await UntilAsync(() => strip.SelectedVisibleRows.Count() == 2);
 
-            Click(ById<Button>(window, "gallery-color-grade"));
+            PhotoCommand("照片调色…").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             var tool = await ToolAsync();
             var session = tool.Host.Controller;
             Assert.Equal(2, session.State.Media.Count);
@@ -343,7 +346,7 @@ public sealed class DesktopStandaloneExportTests
 
             Assert.Equal("night", strip.Filter.Query);
             Assert.Equal(2, strip.SelectedVisibleRows.Count());
-            Click(ById<Button>(window, "gallery-star-trail"));
+            PhotoCommand("合成星轨…").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             tool = await ToolAsync();
             var stackHost = tool.Host;
             session = stackHost.Controller;

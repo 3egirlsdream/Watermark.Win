@@ -275,12 +275,6 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         galleryReturn = ToolbarCommand("images", "返回图库", ReturnToGalleryAsync);
         AutomationProperties.SetAutomationId(galleryReturn, "desktop-return-to-gallery");
         galleryReturn.IsVisible = false;
-        galleryColor = ToolbarCommand("sliders-horizontal", "照片调色", () => OpenImageToolAsync(true));
-        galleryStarTrail = ToolbarCommand("moon-stars", "合成星轨…", () => OpenImageToolAsync(false));
-        AutomationProperties.SetAutomationId(galleryColor, "gallery-color-grade");
-        AutomationProperties.SetAutomationId(galleryStarTrail, "gallery-star-trail");
-        actions.Children.Add(galleryColor);
-        actions.Children.Add(galleryStarTrail);
         actions.Children.Add(galleryReturn);
         actions.Children.Add(cancel);
 
