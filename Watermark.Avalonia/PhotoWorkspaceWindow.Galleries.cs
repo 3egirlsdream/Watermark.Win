@@ -111,6 +111,7 @@ public sealed partial class PhotoWorkspaceWindow
         };
         if (OperatingSystem.IsWindows()) galleryOverview.Classes.Add("desktop-media-scroll");
         mediaPane.AddBrowserOverview(galleryOverview);
+        mediaPane.ReadGalleryRatio = ReadGalleryRatioAsync;
         mediaPane.AcquireMovingThumbnail = row => closing || closed || row.Offline || row.ThumbnailKey is null ? null
             : row.WorkspaceMedia is null ? galleryThumbnails.TryAcquireCachedPhoto(row.ThumbnailKey, 160)
             : thumbnails.TryAcquireCachedPhoto(row.ThumbnailKey, 160);
@@ -483,11 +484,29 @@ public sealed partial class PhotoWorkspaceWindow
     private Task<NativePreviewBitmapCache.Lease?> LoadGalleryThumbnailAsync(DesktopAssetRow row, CancellationToken token) =>
         LoadGalleryPhotoAsync(row, mediaPane.ThumbnailPixels, token);
 
+    private string GalleryPhotoVersion(DesktopAssetRow row) => $"{NoteKey(row.Id)}|{row.Facts?.Bytes}|{row.Facts?.Modified}";
+
+    private async Task<double?> ReadGalleryRatioAsync(DesktopAssetRow row, CancellationToken token)
+    {
+        if (closing || closed || row.Offline || ExternalOffline) return null;
+        var edge = mediaPane.ThumbnailPixels;
+        using (var cached = galleryThumbnails.TryAcquireCachedPhoto(row.ThumbnailKey!, edge))
+            if (cached is not null) return (double)cached.Bitmap.PixelSize.Width / cached.Bitmap.PixelSize.Height;
+
+        var version = GalleryPhotoVersion(row);
+        var ratio = await Task.Run(() => galleryThumbnailStore.ReadDisplayRatio(row.Id, version, edge), token);
+        if (ratio.HasValue || token.IsCancellationRequested) return ratio;
+
+        // Use the normal thumbnail pipeline for formats without a readable image header.
+        using var preview = await LoadGalleryPhotoAsync(row, edge, token);
+        return preview is null ? null : (double)preview.Bitmap.PixelSize.Width / preview.Bitmap.PixelSize.Height;
+    }
+
     private Task<NativePreviewBitmapCache.Lease?> LoadGalleryPhotoAsync(DesktopAssetRow row, int edge,
         CancellationToken token, bool embeddedOnly = false)
     {
         if (closing || closed || row.Offline || ExternalOffline) return Task.FromResult<NativePreviewBitmapCache.Lease?>(null);
-        var version = $"{NoteKey(row.Id)}|{row.Facts?.Bytes}|{row.Facts?.Modified}";
+        var version = GalleryPhotoVersion(row);
         return galleryThumbnails.AcquireDecodedPhotoAsync(row.ThumbnailKey!,
             () => galleryThumbnailStore.Load(row.Id, version, edge, token, embeddedOnly), edge, token);
     }

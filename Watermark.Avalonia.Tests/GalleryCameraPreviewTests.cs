@@ -130,6 +130,133 @@ public sealed class GalleryCameraPreviewTests
     }
 
     [AvaloniaFact]
+    public async Task WaterfallShowsOrientedWidthsBeforeThumbnailsAndReusesTheVersionedDiskCache()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var store = new GalleryThumbnailStore(Path.Combine(root.FullName, "cache"));
+            var wide = Path.Combine(root.FullName, "wide.jpg");
+            var portrait = Path.Combine(root.FullName, "rotated.jpg");
+            File.WriteAllBytes(wide, Jpeg(SKColors.Blue, 240, 120));
+            var landscape = Jpeg(SKColors.Red, 180, 120);
+            // JPEG APP1 containing EXIF orientation 6 (90 degrees clockwise).
+            byte[] exif = [0xff, 0xe1, 0, 34, 69, 120, 105, 102, 0, 0,
+                73, 73, 42, 0, 8, 0, 0, 0, 1, 0, 0x12, 1, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0];
+            File.WriteAllBytes(portrait, [.. landscape[..2], .. exif, .. landscape[2..]]);
+            DesktopAssetRow[] rows = [new(wide, "wide.jpg", false, wide), new(portrait, "rotated.jpg", false, portrait)];
+
+            foreach (var warm in new[] { false, true })
+            {
+                using var cache = new NativePreviewBitmapCache();
+                var strip = new DesktopMediaStrip();
+                strip.SetAppearance(new(120));
+                var headers = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                var pixels = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                strip.ReadGalleryRatio = async (row, token) =>
+                {
+                    await headers.Task.WaitAsync(token);
+                    return store.ReadDisplayRatio(row.Id, row.ThumbnailKey!, 320);
+                };
+                strip.PresentGallery(rows, null, async (row, token) =>
+                {
+                    await pixels.Task.WaitAsync(token);
+                    return await cache.AcquireDecodedPhotoAsync(row.Id, () => store.Load(row.Id, row.Id, 320, token), 320, token);
+                }, _ => false, new HashSet<string>());
+
+                var window = new Window { Width = 920, Height = 440, Content = strip };
+                window.Show();
+                try
+                {
+                    window.UpdateLayout();
+                    Assert.Empty(Tiles());
+                    headers.SetResult();
+                    await Until(() => Tiles().Length == 2);
+                    Assert.Equal(0, cache.DecodeCount);
+                    Assert.Equal(new double[] { 240, 80 }, Widths());
+
+                    pixels.SetResult();
+                    await Until(() => Tiles().All(t => t.GetVisualDescendants().OfType<Image>().Single().Source is not null));
+                    Assert.Equal(new double[] { 240, 80 }, Widths());
+                    Assert.Equal(2, cache.DecodeCount);
+
+                    Control[] Tiles() => strip.GetVisualDescendants().OfType<Control>()
+                        .Where(t => AutomationProperties.GetAutomationId(t) == "desktop-media-tile" && t.Opacity > 0).ToArray();
+                    double[] Widths() => Tiles().Select(t => t.Bounds.Width).ToArray();
+                    async Task Until(Func<bool> condition)
+                    {
+                        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                        do { await Task.Delay(10, timeout.Token); window.UpdateLayout(); } while (!condition());
+                    }
+                }
+                finally { window.Close(); }
+
+                if (!warm)
+                {
+                    File.Delete(wide);
+                    File.Delete(portrait);
+                    Assert.Null(store.ReadDisplayRatio(portrait, "replacement version", 320));
+                }
+            }
+        }
+        finally { root.Delete(true); }
+    }
+
+    [AvaloniaFact]
+    public async Task WaterfallCancelsStaleMeasurementsAndOnlyReadsNearTheViewport()
+    {
+        var strip = new DesktopMediaStrip();
+        strip.SetAppearance(new(120, Compact: false));
+        var firstRead = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finishOld = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var measured = new HashSet<string>();
+        CancellationToken oldToken = default;
+        strip.ReadGalleryRatio = async (row, token) =>
+        {
+            if (row.ThumbnailKey == "old")
+            {
+                oldToken = token;
+                firstRead.TrySetResult();
+                await finishOld.Task;
+                return 2;
+            }
+            measured.Add(row.Id);
+            if (row.Id == "2") throw new IOException("Image is unavailable");
+            return 0.75;
+        };
+        var selection = new HashSet<string>();
+        void Show(DesktopAssetRow[] rows) => strip.PresentGallery(rows, null,
+            (_, _) => Task.FromResult<NativePreviewBitmapCache.Lease?>(null), _ => false, selection);
+        Show([new("same", "old.jpg", false, "old")]);
+        var window = new Window { Width = 640, Height = 400, Content = strip };
+        window.Show();
+        try
+        {
+            window.UpdateLayout();
+            Assert.False(firstRead.Task.IsCompleted);
+            strip.SetAppearance(strip.Appearance with { Compact = true });
+            window.UpdateLayout();
+            await firstRead.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Show(Enumerable.Range(0, 3000).Select(i => new DesktopAssetRow(i == 0 ? "same" : i.ToString(), $"{i}.jpg", false, $"new-{i}")).ToArray());
+            Assert.True(oldToken.IsCancellationRequested);
+            finishOld.SetResult();
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            Control[] tiles;
+            do
+            {
+                await Task.Delay(10, timeout.Token);
+                window.UpdateLayout();
+                tiles = strip.GetVisualDescendants().OfType<Control>()
+                    .Where(t => AutomationProperties.GetAutomationId(t) == "desktop-media-tile" && t.Opacity > 0).ToArray();
+            } while (tiles.Length < 8);
+            Assert.Equal(tiles[0].Bounds.Width, tiles[1].Bounds.Width, 0);
+            Assert.Equal(1.8, tiles[2].Bounds.Width / tiles[1].Bounds.Width, 1);
+            Assert.InRange(measured.Count, tiles.Length, 70);
+        }
+        finally { finishOld.TrySetResult(); window.Close(); }
+    }
+
+    [AvaloniaFact]
     public async Task ScrollingStartsColdReadsOnlyForTheSettledViewport()
     {
         var strip = new DesktopMediaStrip();

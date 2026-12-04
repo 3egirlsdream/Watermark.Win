@@ -22,6 +22,7 @@ public sealed record PhotoGridAppearance(double Size = 144, bool Compact = true,
 internal sealed class PhotoGroupLayout
 {
     internal const double HeaderHeight = 30;
+    internal const double DefaultRatio = 1.35;
     internal sealed record Section(int Start, int Count, string Label)
     {
         internal double Top;
@@ -68,7 +69,7 @@ internal sealed class PhotoGroupLayout
             var h = photo?.Height ?? item.WorkspaceMedia?.Artifact.Height;
             var ratio = w is > 0 && h is > 0 ? (double)w.Value / h.Value : 0;
             if (photo?.Orientation is >= 5 and <= 8 && ratio > 0) ratio = 1 / ratio;
-            if (ratio <= 0) ratio = thumbnails.GetValueOrDefault(item.ThumbnailKey ?? item.Id, 1.35);
+            if (ratio <= 0) ratio = thumbnails.GetValueOrDefault(item.ThumbnailKey ?? item.Id, DefaultRatio);
             ratio = Math.Clamp(ratio, .6, 2.4);
             if (i == 0) uniformRatio = ratio;
             else if (ratio != uniformRatio) uniformRatio = 0;
@@ -162,6 +163,8 @@ internal sealed class PhotoGroupLayout
                 (widths[index + 1] - widths[index]) * row.UnitWidth, cellHeight);
         return new(col * (row.UnitWidth + gap), row.Y, row.UnitWidth, cellHeight);
     }
+
+    internal int RowStart(int index) => GetRow(RowFor(index)).Start;
 
     private int RowFor(int index)
     {

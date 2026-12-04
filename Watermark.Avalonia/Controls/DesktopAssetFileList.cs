@@ -90,12 +90,7 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
             if (IsViewportMoving && Appearance.Compact && !isListView) return;
             ratioRefresh.Stop();
             if (!Appearance.Compact || isListView) return;
-            var anchor = Anchor();
-            groups.SetRatios(items, thumbnailRatios);
-            Reflow(anchor);
-            InvalidateMeasure();
-            backdropLayer.InvalidateVisual();
-            RaiseScrollInvalidated(EventArgs.Empty);
+            ApplyWaterfallRatios();
         };
     }
 
@@ -164,6 +159,7 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
         {
             if (isListView == value) return;
             EndBoxSelection();
+            CancelWaterfallRead();
             isListView = value;
             if (!value && Appearance.Compact) groups.SetRatios(items, thumbnailRatios);
             CloseMenus();
@@ -217,6 +213,7 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
     {
         EndBoxSelection();
         StopMorph();
+        CancelWaterfallRead();
         var oldIndex = VisibleRange().First;
         var anchor = keepAnchor && oldIndex < items.Count ? items[oldIndex].Id : null;
         var remainder = anchor is null ? 0 : -TileBounds(oldIndex).Y;
@@ -245,6 +242,7 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
 
     public void ClearThumbnails()
     {
+        CancelWaterfallRead();
         viewportIdle.Stop();
         foreach (var tile in realized.Values)
         {
@@ -409,6 +407,8 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
         var start = !isListView && animate && ReduceMotion?.Invoke() != true && DesktopExportControls.ClientAreaAnimationsEnabled &&
             TopLevel.GetTopLevel(this)?.TryGetPlatformHandle() is { Handle: not 0 }
             ? realized.Values.ToDictionary(tile => tile.MediaId, tile => MovingBounds(tile.MediaId, TileBounds(tile.Index))) : null;
+        if (value.Compact != Appearance.Compact) refreshThumbnails = true;
+        if (!value.Compact) CancelWaterfallRead();
         var oldStyle = Appearance;
         if (value.Compact && !Appearance.Compact) groups.SetRatios(items, thumbnailRatios);
         Appearance = value;
@@ -427,12 +427,14 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
 
     private static int CaptionSizeBand(double size) => size <= 96 ? 0 : size <= 140 ? 1 : 2;
 
-    private void RememberRatio(string key, IImage image)
+    private void RememberRatio(DesktopAssetRow row, IImage image)
     {
-        if (image.Size.Height <= 0 || image.Size.Width <= 0) return;
+        if (row.Facts?.Photo is { Width: > 0, Height: > 0 } || image.Size.Height <= 0 || image.Size.Width <= 0) return;
+        if (row.WorkspaceMedia is null && ReadGalleryRatio is not null && Appearance.Compact && !isListView) return;
+        var key = row.ThumbnailKey ?? row.Id;
         var ratio = image.Size.Width / image.Size.Height;
         ratio = Math.Clamp(ratio, .6, 2.4);
-        if (Math.Abs(thumbnailRatios.GetValueOrDefault(key, 1.35) - ratio) < .015) return;
+        if (Math.Abs(thumbnailRatios.GetValueOrDefault(key, PhotoGroupLayout.DefaultRatio) - ratio) < .015) return;
         thumbnailRatios[key] = ratio;
         if (Appearance.Compact && !isListView && !ratioRefresh.IsEnabled) ratioRefresh.Start();
     }
@@ -563,6 +565,7 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
         if (!refresh && realizedRange == range) return;
         realizedRange = range;
         var (first, end, start, last) = range;
+        var readyEnd = ReadyWaterfallEnd(first, end);
         if (Grouped)
         {
             foreach (var i in headers.Keys.Where(i => i < start || i > last).ToArray())
@@ -650,6 +653,7 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
             var item = items[index];
             if (realized.TryGetValue(item.Id, out var tile))
             {
+                tile.SetLayoutReady(index < readyEnd);
                 if (refresh) PresentTile(tile, item);
                 continue;
             }
@@ -666,6 +670,7 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
             }
             tile.MediaId = item.Id;
             tile.Index = index;
+            tile.SetLayoutReady(index < readyEnd);
             realized.Add(item.Id, tile);
             PresentTile(tile, item);
         }
@@ -701,9 +706,11 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
         if (loadThumbnail is { } load)
         {
             var (visibleFirst, visibleEnd) = VisibleRange();
+            visibleFirst = Math.Clamp(visibleFirst, first, readyEnd);
+            visibleEnd = Math.Clamp(visibleEnd, visibleFirst, readyEnd);
             LoadRange(visibleFirst, visibleEnd);
             LoadRange(first, visibleFirst);
-            LoadRange(visibleEnd, end);
+            LoadRange(visibleEnd, readyEnd);
 
             void LoadRange(int from, int to)
             {
@@ -739,7 +746,7 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
             var bounds = MovingBounds(id, TileBounds(index));
             var isCurrent = id == currentId;
             var isHovered = hovered?.MediaId == id;
-            var isFocused = realized.TryGetValue(id, out var tile) && tile.Open.IsFocused
+            var isFocused = realized.TryGetValue(id, out var tile) && tile.Opacity > 0 && tile.Open.IsFocused
                 && tile.Open.Classes.Contains(":focus-visible");
 
             if (isListView)
@@ -1202,6 +1209,12 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
         }
 
         public void SetResizing(bool value) => glass?.SetResizing(value);
+        public void SetLayoutReady(bool ready)
+        {
+            if (IsHitTestVisible == ready) return;
+            IsHitTestVisible = ready;
+            Opacity = ready ? 1 : 0;
+        }
         public void ForgetRow() => presentedRow = null;
         public string MediaId { get; set; }
         public int Index { get; set; }
@@ -1287,9 +1300,8 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
             thumbnailLease = lease;
             Thumbnail.Source = image;
             glass?.InvalidateImage();
-            if (rememberRatio && image is not null && owner.indices.TryGetValue(MediaId, out var index)
-                && owner.items[index].Facts?.Photo is not { Width: > 0, Height: > 0 })
-                owner.RememberRatio(owner.items[index].ThumbnailKey ?? MediaId, image);
+            if (rememberRatio && image is not null && owner.indices.TryGetValue(MediaId, out var index))
+                owner.RememberRatio(owner.items[index], image);
             placeholder.Opacity = image is null ? 1 : 0;
             previous?.Dispose();
         }

@@ -17,11 +17,32 @@ internal sealed class GalleryThumbnailStore(string directory)
     private long bytesSincePrune = PruneIntervalBytes;
     private int pruning;
 
+    private string CachedPath(string version, int edge)
+    {
+        var digest = SHA256.HashData(Encoding.UTF8.GetBytes($"{edge}|{version}"));
+        return Path.Combine(directory, Convert.ToHexString(digest) + ".png");
+    }
+
+    internal double? ReadDisplayRatio(string path, string version, int edge)
+    {
+        var cached = CachedPath(version, edge);
+        if (File.Exists(cached) && HeaderRatio(cached) is { } ratio) return ratio;
+        // RAW thumbnails may come from a different, oriented preview inside the container.
+        return WMImageImportService.IsRaw(path) ? null : HeaderRatio(path);
+
+        static double? HeaderRatio(string file)
+        {
+            using var codec = WMImageBitmap.OpenCodec(file);
+            if (codec?.Info is not { Width: > 0, Height: > 0 } info) return null;
+            return codec.EncodedOrigin is >= SKEncodedOrigin.LeftTop and <= SKEncodedOrigin.LeftBottom
+                ? (double)info.Height / info.Width : (double)info.Width / info.Height;
+        }
+    }
+
     public Bitmap? Load(string path, string version, int edge, CancellationToken token, bool embeddedOnly = false)
     {
         if (token.IsCancellationRequested) return null;
-        var digest = SHA256.HashData(Encoding.UTF8.GetBytes($"{edge}|{version}"));
-        var cached = Path.Combine(directory, Convert.ToHexString(digest) + ".png");
+        var cached = CachedPath(version, edge);
         try
         {
             if (File.Exists(cached))

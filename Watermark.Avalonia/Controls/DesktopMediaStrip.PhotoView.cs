@@ -51,6 +51,10 @@ public sealed partial class DesktopMediaStrip
     {
         set => files.AcquireMovingThumbnail = value;
     }
+    public Func<DesktopAssetRow, CancellationToken, Task<double?>>? ReadGalleryRatio
+    {
+        set => files.ReadGalleryRatio = value;
+    }
     public int ThumbnailPixels => files.ThumbnailPixels;
     public bool IsThumbnailViewportMoving => files.IsViewportMoving;
     public Func<bool>? ReducePhotoMotion { get => files.ReduceMotion; set => files.ReduceMotion = value; }
