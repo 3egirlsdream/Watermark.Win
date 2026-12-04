@@ -56,6 +56,49 @@ public sealed class MobileMilestone4WatermarkAndCollageTests : IDisposable
         Assert.Empty(Directory.EnumerateDirectories(Path.Combine(root, "ephemeral")));
     }
 
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LocalWatermarkWithLegacyShortColorOpensExportFromToolbar(bool showCanvas)
+    {
+        var photos = Photos(1);
+        var template = new WMCanvas
+        {
+            Name = "经典水印相框", LayoutSchemaVersion = 2, BackgroundColor = "#FFF",
+            ImageProperties = new WMImage { Show = true },
+            CanvasSizing = new() { Mode = WMCanvasSizingMode.FollowPrimary }
+        };
+        WMPosterAssetSlots.EnsurePrimary(template);
+        var package = Path.Combine(root, "library", "Templates", template.ID);
+        Directory.CreateDirectory(package);
+        await File.WriteAllTextAsync(Path.Combine(package, "config.json"), Global.CanvasSerialize(template));
+
+        await using var fixture = await OpenGalleryAsync(photos, new Sink(root));
+        await SelectAsync(fixture, photos);
+        Click(fixture.Shell, "加水印");
+        var window = fixture.Window;
+        await UntilAsync(window, () => fixture.Shell.CurrentPage is MobileWatermarkStudioPage);
+        var page = Assert.IsType<MobileWatermarkStudioPage>(fixture.Shell.CurrentPage);
+        await page.Initialization;
+        await UntilAsync(window, () => Find(page, template.Name) is not null);
+        Click(page, template.Name);
+        await UntilAsync(window, () => !page.IsBusy && page.Editor?.Draft.ID == template.ID);
+        if (showCanvas)
+            Click(page, "画布");
+
+        Pump(window);
+        var export = ButtonByName(page, "导出水印");
+        Assert.True(export.IsEffectivelyEnabled);
+        var center = export.TranslatePoint(new Point(export.Bounds.Width / 2, export.Bounds.Height / 2), window)!.Value;
+        window.MouseDown(center, MouseButton.Left);
+        window.MouseUp(center, MouseButton.Left);
+        await UntilAsync(window, () => fixture.Shell.Dialogs.GetVisualDescendants().OfType<MobileExportSheet>()
+            .Any(sheet => FindStart(sheet) is { IsEffectivelyEnabled: true }));
+        Assert.Equal("#FFF", page.Editor!.Draft.BackgroundColor);
+        Click(fixture.Shell.Dialogs, "关闭导出");
+        await UntilAsync(window, () => fixture.Shell.Dialogs.Count == 0 && !page.IsBusy);
+    }
+
     [AvaloniaFact]
     public async Task WatermarkDrawerRouteSupportsBatchNudgeExifCompareAndExport()
     {
