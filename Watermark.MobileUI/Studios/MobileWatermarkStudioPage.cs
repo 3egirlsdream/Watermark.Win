@@ -8,6 +8,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Watermark.Avalonia.Controls;
 using Watermark.Editor;
 using Watermark.MobileUI.Export;
@@ -30,6 +31,7 @@ public sealed class MobileWatermarkStudioPage : MobileStudioPage
     private readonly WMCanvas? initialTemplate;
     private string? currentId;
     private WMTemplateEditorState? observedEditor;
+    private bool layerRefreshQueued;
     private bool marketSelected, marketMore = true;
     private int marketStart;
 
@@ -73,8 +75,10 @@ public sealed class MobileWatermarkStudioPage : MobileStudioPage
             var path = await PickFileAsync("选择默认主图", ["*.jpg", "*.jpeg", "*.png", "*.webp"]);
             if (path is not null) canvasControls.Mutate("更换默认主图", canvas => canvas.Path = path);
         });
+        var layerPanel = PanelContent(Layers);
+        Layers.AttachedToVisualTree += LayerPanelAttached;
         SetTabs(("模板", "layout", TemplatePanel), ("画布", "frame-corners", CanvasPanel),
-            ("元素", "sliders", () => PanelContent(ElementInspector())), ("图层", "stack", () => PanelContent(Layers)),
+            ("元素", "sliders", () => PanelContent(ElementInspector())), ("图层", "stack", () => layerPanel),
             ("添加", "plus-circle", () => PanelContent(AddElements(true))));
         services.Templates.Library.Changed += LibraryChanged;
         Start(cacheDir, "watermark", context, true, ct);
@@ -183,10 +187,10 @@ public sealed class MobileWatermarkStudioPage : MobileStudioPage
     private void ShowCurrentEditor()
     {
         var editor = edits[currentId!];
-        if (observedEditor is not null) observedEditor.DetailedChanged -= BatchChanged;
+        if (observedEditor is not null) observedEditor.DetailedChanged -= StudioEditorChanged;
         observedEditor = editor;
         PresentEditor(editor);
-        editor.DetailedChanged += BatchChanged;
+        editor.DetailedChanged += StudioEditorChanged;
         canvasControls.Present();
     }
 
@@ -214,8 +218,25 @@ public sealed class MobileWatermarkStudioPage : MobileStudioPage
 
     protected override void EditorChanged() => canvasControls.Present();
 
-    private void BatchChanged(WMTemplateChangeSet change)
+    private void LayerPanelAttached(object? sender, VisualTreeAttachmentEventArgs e) => QueueLayerRefresh();
+
+    private void QueueLayerRefresh()
     {
+        if (layerRefreshQueued || !Ready || !Layers.IsAttachedToVisualTree()) return;
+        layerRefreshQueued = true;
+        // Let a layer command finish its own refresh and selection before presenting the latest draft.
+        Dispatcher.UIThread.Post(() =>
+        {
+            layerRefreshQueued = false;
+            if (Ready && Layers.IsAttachedToVisualTree()) Layers.Present(Editor);
+        });
+    }
+
+    private void StudioEditorChanged(WMTemplateChangeSet change)
+    {
+        if (change.Phase is WMTemplateChangePhase.Commit or WMTemplateChangePhase.Cancel)
+            QueueLayerRefresh();
+
         if (!ApplyToAll || change.IsSelectionOnly || Editor is not { IsTransactionActive: false } editor
             || change.Phase is WMTemplateChangePhase.Begin or WMTemplateChangePhase.Cancel) return;
         foreach (var id in edits.Keys.ToArray()) edits[id] = editor;
@@ -373,7 +394,8 @@ public sealed class MobileWatermarkStudioPage : MobileStudioPage
     protected override void ReleaseFeatureControls()
     {
         Services.Templates.Library.Changed -= LibraryChanged;
-        if (observedEditor is not null) observedEditor.DetailedChanged -= BatchChanged;
+        if (observedEditor is not null) observedEditor.DetailedChanged -= StudioEditorChanged;
+        Layers.AttachedToVisualTree -= LayerPanelAttached;
         canvasControls.Dispose();
         remotePreviews.Dispose();
         original.Source = null;

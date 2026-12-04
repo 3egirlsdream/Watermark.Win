@@ -22,7 +22,7 @@ using Storage = Watermark.Avalonia.Tests.MobileMilestone2GalleryTests.Storage;
 
 namespace Watermark.Avalonia.Tests;
 
-public sealed class MobileMilestone4WatermarkAndCollageTests : IDisposable
+public sealed partial class MobileMilestone4WatermarkAndCollageTests : IDisposable
 {
     private readonly string root = Path.Combine(Path.GetTempPath(), $"litograph-m4-{Guid.NewGuid():N}");
 
