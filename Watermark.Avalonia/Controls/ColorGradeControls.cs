@@ -131,11 +131,11 @@ public sealed class ColorGradeControls:UserControl
         {
             var has=recipe.ReferenceProfile is not null;referenceSection.IsVisible=has;placeholder.IsVisible=false;referenceEnabled.IsChecked=recipe.ReferenceMapping.Enabled;preserveLuminance.IsChecked=recipe.ReferenceMapping.PreserveLuminance;
             referenceEnabled.IsEnabled=preserveLuminance.IsEnabled=strength.IsEnabled=clearReferenceCommand.IsEnabled=has&&available&&!busy;referenceImage.Source=reference;referencePreview.IsVisible=referenceActions.IsVisible=has&&reference is not null;
-            referenceName.Text=state.ColorGradeTool.Reference.DisplayName??recipe.ReferenceProfile?.SourceName??"";recipeName.Text=recipe.Name;presetCount.Text=state.ColorGradeTool.Presets.Count.ToString();
+            referenceName.Text=state.ColorGradeTool.Reference.DisplayName??recipe.ReferenceProfile?.SourceName??"";recipeName.Text=recipe.DisplayName;presetCount.Text=state.ColorGradeTool.Presets.Count.ToString();
             apply.IsEnabled=available&&!busy&&state.CurrentMediaId is not null;var applyLabel=state.ApplyScope==WMApplyScope.Current?"应用到当前照片":"应用到选中照片";((TextBlock)apply.Content!).Text=applyLabel;AutomationProperties.SetName(apply,applyLabel);reset.IsEnabled=rematch.IsEnabled=clearReference.IsEnabled=available&&!busy;
             cancel.IsEnabled=state.HasTransientEdits&&state.TransientEditMode==WMWorkspaceMode.ColorGrade;chooseReference.IsEnabled=available&&!busy;export.IsEnabled=!busy;selectedPreset=state.ColorGradeTool.SelectedPresetId;
             var nameOwner=(state.SessionGeneration,recipe.Id);
-            var suggestion=state.ColorGradeTool.Presets.FirstOrDefault(preset=>preset.Id==selectedPreset)?.Name??recipe.Name;
+            var suggestion=state.ColorGradeTool.Presets.FirstOrDefault(preset=>preset.Id==selectedPreset)?.Name??recipe.DisplayName;
             if(presetNameOwner!=nameOwner||presetName.Text==suggestedPresetName)
                 presetName.Text=suggestion;
             presetNameOwner=nameOwner;
@@ -179,7 +179,7 @@ public sealed class ColorGradeControls:UserControl
     private void Save()
     {
         if(!CanEdit()||presetMutationBusy)return;
-        var name=(presetName.Text??recipe.Name).Trim();
+        var name=(presetName.Text??recipe.DisplayName).Trim();
         if(string.IsNullOrWhiteSpace(name)||name is "桌面调整" or "未命名调色")
             name=$"调色预设 {DateTime.Now:MMdd HHmm}";
         presetName.Text=name;

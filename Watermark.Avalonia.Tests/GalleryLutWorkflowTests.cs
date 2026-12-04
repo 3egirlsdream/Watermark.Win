@@ -56,10 +56,14 @@ public sealed class GalleryLutWorkflowTests
             await Wait(() => lut.Items.OfType<MenuItem>().Any(m => Equals(m.Header, custom.Name)));
             var choices = lut.Items.OfType<MenuItem>().Where(m => m.IsEnabled).ToArray();
             Assert.Equal(11, choices.Length);
+            var labels = WMFilmLooks.CreatePresets().Select(p => p.Name).ToArray();
+            Assert.All(labels, name => Assert.Contains(choices, choice => Equals(choice.Header, name)));
             choices.Single(m => Equals(m.Header, custom.Name)).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             DesktopGalleryImageTool? Tool() => window.GetVisualDescendants().OfType<DesktopGalleryImageTool>().SingleOrDefault();
             await Wait(() => Tool()?.Host.Controller.GetGalleryColorAssignments().Count == 2 && Tool()?.CanOpenExport == true);
             var tool = Tool()!;
+            var selector = tool.GetVisualDescendants().OfType<NativeSelect>().Single(c => AutomationProperties.GetName(c) == "调色风格");
+            Assert.All(labels, name => Assert.Contains(selector.Items, item => item?.ToString() == name));
             Assert.Equal(new[] { "one.png", "two.png" }, tool.Host.Controller.State.Media.Select(m => m.DisplayName).Order().ToArray());
             Assert.Contains(tool.GetVisualDescendants().OfType<TextBlock>(), t => t.IsVisible && t.Text?.Contains("ProPhoto RGB") == true);
             await tool.MoveHistoryAsync(false);

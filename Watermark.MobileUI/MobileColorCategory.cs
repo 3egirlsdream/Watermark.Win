@@ -185,7 +185,7 @@ public sealed class MobileColorCategory : MobileWorkspaceCategory
     public Task<bool> PromptSavePresetAsync() => RunLocalAsync(async token =>
     {
         var panel = new StackPanel { Margin = new Thickness(22), Spacing = 16 }; panel.Children.Add(MobileVisuals.Text("保存调色预设", 18, weight: FontWeight.SemiBold));
-        var input = new TextBox { Text = State.ColorGradeTool.Draft.Name, Watermark = "预设名称", Height = 44, VerticalContentAlignment = VerticalAlignment.Center, HorizontalContentAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center }; AutomationProperties.SetName(input, "预设名称"); panel.Children.Add(input);
+        var input = new TextBox { Text = State.ColorGradeTool.Draft.DisplayName, Watermark = "预设名称", Height = 44, VerticalContentAlignment = VerticalAlignment.Center, HorizontalContentAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center }; AutomationProperties.SetName(input, "预设名称"); panel.Children.Add(input);
         var actions = new UniformGrid { Columns = 2 }; var no = MobileVisuals.Button("取消保存预设", MobileVisuals.Text("取消", 14)); var yes = MobileVisuals.Button("确认保存预设", MobileVisuals.Text("保存", 14, Brushes.White)); yes.Background = MobileVisuals.Primary;
         no.HorizontalContentAlignment = yes.HorizontalContentAlignment = HorizontalAlignment.Center; actions.Children.Add(no); actions.Children.Add(yes); panel.Children.Add(actions);
         nameDialog = overlays.Show<string>(panel); var dialog = nameDialog; no.Click += (_, _) => dialog.Close(); yes.Click += (_, _) => { if (!string.IsNullOrWhiteSpace(input.Text)) dialog.Close(input.Text.Trim()); };

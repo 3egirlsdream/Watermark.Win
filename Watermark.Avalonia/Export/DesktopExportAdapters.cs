@@ -442,9 +442,9 @@ public sealed class ColorGradeDesktopExportAdapter(
             .Select(media => CreateMediaItem(state, media, "已调色", !excluded.Contains(media.Id))).ToArray();
         var hasUnapplied = state.CurrentMediaId is not null && (items.Length == 0 ||
             state.HasTransientEdits && state.TransientEditMode == WMWorkspaceMode.ColorGrade);
-        var recipeName = string.IsNullOrWhiteSpace(state.ColorGradeTool.Draft.Name)
+        var recipeName = string.IsNullOrWhiteSpace(state.ColorGradeTool.Draft.DisplayName)
             ? null
-            : state.ColorGradeTool.Draft.Name;
+            : state.ColorGradeTool.Draft.DisplayName;
         var hint = recipeName is null
             ? "按已应用的调色配方与色彩配置输出成片。"
             : $"当前调色配方：{recipeName}，导出将复用全分辨率调色管线。";

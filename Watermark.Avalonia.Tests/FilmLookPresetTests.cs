@@ -45,6 +45,7 @@ public sealed class FilmLookPresetTests
         Assert.Equal(10, presets.Select(p => p.Name).Distinct().Count());
         foreach (var preset in presets)
         {
+            Assert.Matches(@"^[A-Z]{2,3} [\p{IsCJKUnifiedIdeographs}]+$", preset.Name);
             Assert.True(WMFilmLooks.IsBuiltInPreset(preset.FilmLookId));
             Assert.Contains("ProPhoto RGB", WMFilmLooks.InputSpaceNote(preset.FilmLookId));
             var lut = WMFilmLooks.ResolveLut(preset.FilmLookId, null)!;
@@ -53,6 +54,22 @@ public sealed class FilmLookPresetTests
         }
         AssertNode(WMFilmLooks.ResolveLut("fujifilm-classic-chrome-v1", null)!, 24, 12, 4, 50477, 25247, 9366);
         AssertNode(WMFilmLooks.ResolveLut("fujifilm-classic-neg-v1", null)!, 4, 12, 24, 20168, 32094, 51075);
+    }
+
+    [Theory]
+    [InlineData("fujifilm-classic-chrome-v1", "Classic Chrome", "DOC 纪实淡彩")]
+    [InlineData(WMFilmLooks.ClassicChrome, "Classic Chrome", "DOC 纪实淡彩")]
+    [InlineData(WMFilmLooks.ClassicNeg, "Classic Neg", "NEG 复古负片")]
+    public void SavedBuiltInsDisplayCurrentLabelsAndCustomCopiesKeepTheirNames(string id, string oldName, string label)
+    {
+        var recipe = new WMColorRecipe { Id = id, FilmLookId = id, Name = oldName };
+        var json = JsonSerializer.Serialize(recipe, WMImageJsonContext.Default.WMColorRecipe);
+        var restored = JsonSerializer.Deserialize(json, WMImageJsonContext.Default.WMColorRecipe)!;
+        Assert.Equal(label, restored.DisplayName);
+        Assert.Equal(oldName, restored.Name);
+        Assert.Equal(json, JsonSerializer.Serialize(restored, WMImageJsonContext.Default.WMColorRecipe));
+        restored.Id = "custom-copy";
+        Assert.Equal(oldName, restored.DisplayName);
     }
 
     private static void AssertNode(WMColorLut3D lut, int r, int g, int b, int red, int green, int blue)
