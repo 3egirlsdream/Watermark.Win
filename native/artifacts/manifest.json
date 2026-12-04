@@ -1,10 +1,10 @@
 {
   "schemaVersion": 3,
-  "generatedAtUtc": "2026-12-04T06:31:08Z",
+  "generatedAtUtc": "2026-12-04T16:42:16Z",
   "nativeAbiVersion": 4,
   "artifactSetAbiVersion": 4,
   "artifactSetReady": true,
-  "dependencyLockSha256": "d642cc0e0def9ae37c3f992616342fdb629c1e6e06a1ba2ef4def5b0e9e4ba7e",
+  "dependencyLockSha256": "dfdce35b589998e1e53c73e43316f8560309e092632c4986ab14997b8466d88d",
   "source": {
     "name": "LibRaw",
     "version": "0.22.1",
@@ -125,7 +125,7 @@
         "arm64-v8a"
       ],
       "nativeAbiVersion": 4,
-      "binarySha256": "b47c72a086d08e07070af35f1406df5c4c6ee4000a4ad30c06b9fbb23c7f0da7",
+      "binarySha256": "bfb516e18889ad894ce8dbe4f7b76bae70109329943acb1234d818b83b17a1d0",
       "minimumApi": 24
     },
     "androidX86_64": {
@@ -134,7 +134,7 @@
         "x86_64"
       ],
       "nativeAbiVersion": 4,
-      "binarySha256": "c7bef2b82e22a3356545035e0e79f146ec250aa581c30c25619e3e7903e44251",
+      "binarySha256": "c081da9a826f650b2018d9e1701cbb12fbcf653fe8243035b7811fb6d6d9ee79",
       "minimumApi": 24
     }
   },
