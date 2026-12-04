@@ -621,6 +621,23 @@ public class WMTemplateLibraryService : IAsyncDisposable
 
     private async Task<string> CreatePreviewPathAsync(string folder, string packageFingerprint, WMCanvas canvas, CancellationToken token)
     {
+        var cover = Path.Combine(folder, WMTemplateStore.CollagePreviewFile);
+        if (canvas.PosterManifest.Kind == WMTemplateKind.Collage && File.Exists(cover))
+        {
+            // Keep the index lease keyed by content even when a local cover is replaced in place.
+            var cached = Path.Combine(previewRoot, packageFingerprint + ".jpg");
+            if (!File.Exists(cached))
+            {
+                var temporary = cached + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                try
+                {
+                    File.Copy(cover, temporary);
+                    File.Move(temporary, cached, overwrite: true);
+                }
+                finally { File.Delete(temporary); }
+            }
+            return cached;
+        }
         var paths = WatermarkHelper.EnumerateLogoResources(canvas).Select(item => Path.GetFullPath(item.Path))
             .Distinct(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
         StringBuilder? external = null;

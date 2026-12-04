@@ -58,7 +58,7 @@ public sealed class DesignerToolbar : Border
     private bool snapEnabled = true;
     private bool attached, isSaving;
 
-    public DesignerToolbar(bool instanceMode = false)
+    public DesignerToolbar(bool instanceMode = false, string? primaryAction = null)
     {
         Height = 50;
         Background = StudioTheme.ChromeSurface;
@@ -166,7 +166,7 @@ public sealed class DesignerToolbar : Border
         moreButton.Click += (_, _) => OpenMoreMenu(moreButton);
         trailing.Children.Add(moreButton);
 
-        saveLabel = instanceMode ? "完成" : "保存";
+        saveLabel = primaryAction ?? (instanceMode ? "完成" : "保存");
         saveText.Text = saveLabel;
         var saveContent = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, VerticalAlignment = VerticalAlignment.Center };
         TextElement.SetForeground(saveIcon, Brushes.White);
@@ -182,7 +182,7 @@ public sealed class DesignerToolbar : Border
         save.Styles.Add(new Style(s => s.OfType<Button>().Class(":pointerover")) { Setters = { new Setter(BackgroundProperty, StudioTheme.AccentHover) } });
         save.Styles.Add(new Style(s => s.OfType<Button>().Class(":pressed")) { Setters = { new Setter(BackgroundProperty, StudioTheme.AccentPressed) } });
         DisabledStyle(save);
-        AutomationProperties.SetName(save, instanceMode ? "应用到工作台" : "保存");
+        AutomationProperties.SetName(save, primaryAction ?? (instanceMode ? "应用到工作台" : "保存"));
         ToolTip.SetTip(save, instanceMode ? "应用到工作台 (Ctrl+S)" : "保存模板 (Ctrl+S)");
         save.Click += (_, _) => SaveRequested?.Invoke();
         trailing.Children.Add(new Border { Child = save, CornerRadius = new CornerRadius(7), BoxShadow = StudioTheme.PrimaryButtonShadow });

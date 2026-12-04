@@ -22,6 +22,7 @@ public sealed partial class TemplateInspector
                 }, WMTemplateChangeKind.Canvas | WMTemplateChangeKind.Resource);
         }
         ColorField("背景颜色", canvas.BackgroundColor, value => canvas.BackgroundColor = value);
+        if (canvas.PosterManifest.Kind == WMTemplateKind.Collage) return;
         Toggle("启用主图", canvas.HasPrimaryImage, value =>
         {
             WMPosterAssetSlots.SetPrimaryEnabled(canvas, value || canvas.CanvasSizing.Mode == WMCanvasSizingMode.FollowPrimary);

@@ -2213,7 +2213,7 @@ public sealed partial class WMWorkspaceController
         WMWorkspaceTemplateEdit edit,
         IReadOnlyList<IWMPhotoImportSource> sources,
         bool imagesFirst,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, IReadOnlyList<string>? collageSlotIds = null)
     {
         ArgumentNullException.ThrowIfNull(edit);
         ArgumentNullException.ThrowIfNull(sources);
@@ -2248,7 +2248,9 @@ public sealed partial class WMWorkspaceController
                 var importedIds = imported.Select(item => item.Id).ToArray();
                 var template = Global.ReadConfig(edit.CanvasJson);
                 var selectedArtifactIds = imported.Select(item => item.Artifact.Id).ToArray();
-                var plan = (imagesFirst
+                var plan = (collageSlotIds is not null
+                    ? WMPosterApplicationPlanner.FromCollage(template, collageSlotIds, selectedArtifactIds)
+                    : imagesFirst
                     ? WMPosterApplicationPlanner.FromImagesFirst(template, selectedArtifactIds)
                     : WMPosterApplicationPlanner.FromTemplateFirst(template, selectedArtifactIds))
                     with { DefaultPrimaryPath = edit.DefaultPrimaryPath };

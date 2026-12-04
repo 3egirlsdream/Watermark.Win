@@ -102,7 +102,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         IsVisible = false, DesktopDesignerViewport = true,
         StageBackground = Brushes.Transparent, ShowStageGrid = false, ShowEmptyContainerWireframes = false
     };
-    private readonly TemplateInspector appliedInspector = new() { EditDefaultPrimary = false };
+    private readonly TemplateInspector appliedInspector = new() { EditDefaultPrimary = false, WatermarkToolsOnly = true };
     private readonly DesignerLayerTree appliedLayers = new(showAddMenu: false);
     private readonly TemplateComponentPalette appliedComponents;
     private readonly TemplateLayoutPanel appliedLayout;
@@ -567,6 +567,11 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
                 activeMembership.KeepFocus();
                 return;
             }
+            if (collageDesigner is { IsOpen: true } activeCollage)
+            {
+                await activeCollage.Designer.RequestCloseAsync(waitForSave: true);
+                return;
+            }
             if (templateUploadDialog is { IsOpen: true } activeUpload)
             {
                 activeUpload.KeepFocus();
@@ -716,13 +721,21 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         control.OpenLibraryRequested += () => ShowLibrary(true);
         control.OpenMarketRequested += async () => await RunAsync(ShowMarketAsync);
         control.RefreshRequested += async () => await RunAsync(() => templateLibrary.Library.RefreshChangedAsync());
-        control.CreateRequested += async () => await RunAsync(StartNewTemplateFlowAsync);
-        control.EditRequested += async item => await RunAsync(() => OpenLibraryTemplateEditorAsync(item.ID, item.Path));
+        control.CreateRequested += async () => await RunAsync(control.Category == WMTemplateKind.Collage
+            ? () => OpenCollageDesignerAsync(null, use: false) : StartNewTemplateFlowAsync);
+        control.PickCollagePhotosRequested += async item => await RunAsync(() => OpenCollageDesignerAsync(item, use: true, pickFirst: true));
+        control.EditRequested += async item => await RunAsync(() => item.Canvas.PosterManifest.Kind == WMTemplateKind.Collage
+            ? OpenCollageDesignerAsync(item, use: false) : OpenLibraryTemplateEditorAsync(item.ID, item.Path));
         control.DeleteRequested += async item => await RunAsync(() => DeleteTemplateAsync(item));
         control.UploadRequested += async item => await RunAsync(() => UploadTemplateAsync(item));
         control.UndoDeleteRequested += async () => await RunAsync(UndoDeleteTemplateAsync);
         control.ApplyRequested += async item => await RunAsync(async () =>
         {
+            if (item.Canvas.PosterManifest.Kind == WMTemplateKind.Collage)
+            {
+                await OpenCollageDesignerAsync(item, use: true);
+                return;
+            }
             if (libraryPage.IsVisible) ShowLibrary(false);
             await ApplyTemplateCoreAsync(fromTemplateCard: true, requested: item);
         });
@@ -1376,7 +1389,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         if (externalDialog is not null || galleryNameOpen || galleryManager is not null || choosingImportGallery || closed || closing || libraryPage.IsVisible || editingApplied || appliedSession.IsBusy || appliedLayers.IsBusy
             || exportDialog is { IsVisible: true }
             || directTemplateExitDialog is { IsOpen: true } || posterAssignmentDialog is { IsOpen: true }
-            || accountDialog is { IsOpen: true } || membershipDialog is { IsOpen: true } || templateUploadDialog is { IsOpen: true }
+            || collageDesigner is { IsOpen: true } || accountDialog is { IsOpen: true } || membershipDialog is { IsOpen: true } || templateUploadDialog is { IsOpen: true }
             || confirmationDialog is { IsOpen: true } || commonImageDialog is { IsOpen: true }) return;
         if (imageTool is { } tool) { await HandleImageToolKeyAsync(e, tool); return; }
         if (e.Key == Key.Escape && tourOverlay.IsActive)
@@ -1925,20 +1938,20 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         return edit with { CanvasJson = Global.CanvasSerialize(instance) };
     }
 
-    private Task<bool> StartPosterAsync(WMWorkspaceTemplateEdit edit, IReadOnlyList<IWMPhotoImportSource> sources)
+    private Task<bool> StartPosterAsync(WMWorkspaceTemplateEdit edit, IReadOnlyList<IWMPhotoImportSource> sources, IReadOnlyList<string>? collageSlotIds = null)
     {
         if (posterRun is { IsCompleted: false }) return Task.FromResult(false);
-        return posterRun = GeneratePosterAsync(edit, sources, host.Controller.State);
+        return posterRun = GeneratePosterAsync(edit, sources, host.Controller.State, collageSlotIds);
     }
 
     private async Task<bool> GeneratePosterAsync(WMWorkspaceTemplateEdit edit, IReadOnlyList<IWMPhotoImportSource> sources,
-        WMWorkspaceState expected)
+        WMWorkspaceState expected, IReadOnlyList<string>? collageSlotIds)
     {
         using var cancellation = new CancellationTokenSource();
         posterCancellation = cancellation;
         try
         {
-            var results = await host.Controller.ApplyPosterAsync(edit, sources, imagesFirst: false, cancellation.Token);
+            var results = await host.Controller.ApplyPosterAsync(edit, sources, imagesFirst: false, cancellation.Token, collageSlotIds);
             return results.Count > 0 && IsWorkspaceContextCurrent(expected);
         }
         catch (OperationCanceledException)

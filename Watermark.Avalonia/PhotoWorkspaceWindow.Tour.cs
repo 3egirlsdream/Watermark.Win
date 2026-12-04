@@ -23,6 +23,12 @@ public sealed partial class PhotoWorkspaceWindow
         if (IsEditingLibraryTemplate && !await ConfirmCloseDirectTemplateEditorAsync()) return;
         if (closed || closing || !CanUseAssetCommands(host.Controller.State)) return;
 
+        if (templatePage.IsVisible && templatePage.Category == Watermark.Shared.Models.WMTemplateKind.Collage)
+        {
+            await OpenCollageDesignerAsync(null, use: false);
+            return;
+        }
+
         CloseTitleBarMenus();
         accountButton.Close();
         previewPane.EndComparison();

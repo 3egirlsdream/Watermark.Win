@@ -66,8 +66,10 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
     public DesktopTemplateDesigner(WMCanvas? document = null, string? configPath = null, string? defaultTemplatesRoot = null,
         Func<WMCanvas, Task>? applyInstance = null, IWMResourceLibraryService? resources = null, NativeTemplateInstancePresenter? instancePreview = null,
         Func<WMCanvas, string, Task>? saveTemplate = null, IWMPosterAssetLibrary? posterAssets = null,
-        Func<string, Stream?>? openAssetPreview = null, WMNativeTemplateLibraryHost? templateLibrary = null, IWMTemplateRenderer? exportRenderer = null)
+        Func<string, Stream?>? openAssetPreview = null, WMNativeTemplateLibraryHost? templateLibrary = null, IWMTemplateRenderer? exportRenderer = null,
+        Func<string, bool, IWMPhotoPicker>? collagePhotoPicker = null)
     {
+        this.collagePhotoPicker = collagePhotoPicker;
         this.exportRenderer = exportRenderer ?? new WMTemplateRenderer(new WatermarkHelper());
         this.instancePreview = instancePreview;
         applyInstance ??= instancePreview is null ? null : draft => instancePreview.CommitDirectAsync(draft);
@@ -95,7 +97,7 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
         Focusable = true; ClipToBounds = true;
         Background = StudioTheme.PanelSurface;
         var root = editorRoot = new Grid { RowDefinitions = new RowDefinitions("50,*,28") };
-        toolbar = new DesignerToolbar(applyInstance is not null);
+        toolbar = new DesignerToolbar(applyInstance is not null, document?.PosterManifest.Kind == WMTemplateKind.Collage && applyInstance is not null ? "生成拼图" : null);
         toolbar.ExitRequested += Close;
         toolbar.UndoRequested += () => { if (!saving && !editingContent && !pickingResource && !layers.IsBusy) editor.Undo(); };
         toolbar.RedoRequested += () => { if (!saving && !editingContent && !pickingResource && !layers.IsBusy) editor.Redo(); };
@@ -130,7 +132,11 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
         layers.ConfirmDeleteAsync = (name, descendants) => ConfirmLayerDeleteAsync(name, descendants, fromInspector: false);
         layers.Failed += message => ShowToast(message, true);
         layers.BusyChanged += OnLayerBusyChanged;
-        work.Children.Add(layers);
+        var left = new Grid { RowDefinitions = new RowDefinitions("Auto,*") };
+        left.Children.Add(collagePanel);
+        Grid.SetRow(layers, 1);
+        left.Children.Add(layers);
+        work.Children.Add(left);
         var leftSplitter = CreateStudioSplitter();
         work.Children.Add(At(leftSplitter, 0, 1));
         layoutOverlay = new TemplateLayoutOverlay(canvas) { ReportError = message => ShowToast(message, true) };
@@ -221,7 +227,7 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
         if (editor.SelectedControlId is not { } selection) return null;
         var container = WMControlTree.Find(editor.Draft, selection) as WMContainer
             ?? WMControlTree.FindParent(editor.Draft, selection);
-        if (container is null || container.IsLocked) return null;
+        if (container is null || WMCollageTemplate.IsFrame(editor.Draft, container) || container.IsLocked) return null;
         return type == typeof(WMContainer) && WMControlTree.FindParent(editor.Draft, container.ID) is not null
             ? null : container;
     }
@@ -253,7 +259,7 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
                 menu.Items.Add(MenuCommand("pencil", "编辑文字内容 / EXIF", () => EditTextContentAsync(node.ID)));
             if (node is WMLogo or WMContainer && !node.IsLocked)
                 menu.Items.Add(MenuCommand("image", "替换素材图片", () => { OpenAssetEditor(node); return Task.CompletedTask; }));
-            if (node is WMContainer { IsLocked: false })
+            if (node is WMContainer { IsLocked: false } && !WMCollageTemplate.IsFrame(editor.Draft, node))
                 AddLayerMenuItems(menu, node.ID);
             if (!node.IsLocked && node.Style.Position == WMPosition.Absolute)
             {
@@ -271,16 +277,19 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
                     Edit("垂直居中", () => TemplateLayoutPanel.AlignToParent(node, vertical: global::Avalonia.Layout.VerticalAlignment.Center, bounds: bounds));
                     return Task.CompletedTask;
                 }));
-                menu.Items.Add(MenuCommand("arrow-up", "置于顶层 (Z+1)", () =>
+                if (!WMCollageTemplate.IsFrame(editor.Draft, node))
                 {
-                    Edit("上移层级", () => node.Style.ZIndex = Math.Min(20, node.Style.ZIndex + 1));
-                    return Task.CompletedTask;
-                }));
-                menu.Items.Add(MenuCommand("arrow-down", "置于底层 (Z-1)", () =>
-                {
-                    Edit("下移层级", () => node.Style.ZIndex = Math.Max(-20, node.Style.ZIndex - 1));
-                    return Task.CompletedTask;
-                }));
+                    menu.Items.Add(MenuCommand("arrow-up", "置于顶层 (Z+1)", () =>
+                    {
+                        Edit("上移层级", () => node.Style.ZIndex = Math.Min(20, node.Style.ZIndex + 1));
+                        return Task.CompletedTask;
+                    }));
+                    menu.Items.Add(MenuCommand("arrow-down", "置于底层 (Z-1)", () =>
+                    {
+                        Edit("下移层级", () => node.Style.ZIndex = Math.Max(-20, node.Style.ZIndex - 1));
+                        return Task.CompletedTask;
+                    }));
+                }
             }
             menu.Items.Add(new Separator());
             menu.Items.Add(MenuCommand("copy", "复制图层 (Ctrl+D)", () => { layers.Duplicate(node.ID); return Task.CompletedTask; }));
@@ -378,6 +387,7 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
             try { await designHost.WaitForIdleAsync(); } catch { }
             designHost.Dispose();
             if (instanceDisposal is not null) await instanceDisposal;
+            if (pickedPhotoDirectory is not null) WMTemplateStore.TryDeleteDirectory(pickedPhotoDirectory);
             canvas.Dispose(); toast.Dispose(); closeApproved = true; IsVisible = false;
             closedCompletion.TrySetResult(); Closed?.Invoke();
         }
@@ -460,18 +470,42 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
 
     private static WMCanvas NewCanvas() => new()
     {
-        Name = "未命名模板", LayoutSchemaVersion = WMLayoutMigration.CurrentSchemaVersion,
+        Name = "未命名模板", PosterManifest = new WMPosterTemplateManifest { Kind = WMTemplateKind.Watermark }, LayoutSchemaVersion = WMLayoutMigration.CurrentSchemaVersion,
         CanvasSizing = new WMCanvasSizing { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = 1600, ReferenceHeight = 1200 },
         ImageProperties = new WMImage { Show = false }, BackgroundColor = "#FFFFFFFF"
     };
 
-    private void LoadDocument(WMCanvas document) =>
-        SetEditor(WMTemplateEditorState.Create(document, trackDefaultPrimary: applyInstance is null));
+    private void LoadDocument(WMCanvas document)
+    {
+        var loaded = WMTemplateEditorState.Create(document, trackDefaultPrimary: applyInstance is null);
+        // A legacy package may still contain source photos. Saving replaces that folder with
+        // the portable template, so keep session-owned copies for preview, undo and generation.
+        if (document.PosterManifest.Kind == WMTemplateKind.Collage && templateDirectory is not null)
+        {
+            var copies = new Dictionary<string, string>(OperatingSystem.IsWindows()
+                ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+            foreach (var frame in WMCollageTemplate.Frames(loaded.Draft))
+            {
+                if (string.IsNullOrWhiteSpace(frame.Path) || copies.ContainsKey(frame.Path) || !File.Exists(frame.Path)) continue;
+                var relative = Path.GetRelativePath(templateDirectory, frame.Path);
+                if (Path.IsPathRooted(relative) || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal)) continue;
+                pickedPhotoDirectory ??= Directory.CreateTempSubdirectory("Litograph-Collage-").FullName;
+                var copy = Path.Combine(pickedPhotoDirectory, Guid.NewGuid().ToString("N"), Path.GetFileName(relative));
+                Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+                File.Copy(frame.Path, copy);
+                copies.Add(frame.Path, copy);
+            }
+            if (copies.Count > 0) loaded.MarkSavedWithResources(copies);
+        }
+        SetEditor(loaded);
+    }
 
     private void SetEditor(WMTemplateEditorState loaded)
     {
         if (editor is not null) editor.Changed -= OnEditorChanged;
         editor = loaded;
+        inspector.WatermarkToolsOnly = editor.Draft.PosterManifest.Kind != WMTemplateKind.Collage;
+        layoutOverlay.Margin = editor.Draft.PosterManifest.Kind == WMTemplateKind.Collage ? new Thickness(20, 20, 0, 0) : default;
         designHost.Detach(clearCanvas: false);
         instanceSourceCts?.Cancel();
         instanceSourceCts?.Dispose();
@@ -531,6 +565,7 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
     private void RebuildPanels()
     {
         RefreshToolbar();
+        RefreshCollagePanel();
         layers.Present(editor);
         inspector.Display(editor);
         layoutOverlay.Display(editor);
@@ -572,7 +607,7 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
     private async Task NewAsync()
     {
         if (!CanSwitchDocument) return;
-        await SwitchDocumentAsync(++documentSwitchVersion, NewCanvas(), null);
+        await SwitchDocumentAsync(++documentSwitchVersion, editor.Draft.PosterManifest.Kind == WMTemplateKind.Collage ? WMCollageTemplate.Create() : NewCanvas(), null);
     }
 
     private async Task OpenAsync()
@@ -602,8 +637,8 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
         if (!IsCurrentDocumentSwitch(request)) return;
         await designHost.WaitForIdleAsync();
         if (!IsCurrentDocumentSwitch(request) || !await ConfirmLeaveAsync() || !IsCurrentDocumentSwitch(request)) return;
-        LoadDocument(document);
         templateDirectory = directory;
+        LoadDocument(document);
     }
 
     private async Task SaveAsync()

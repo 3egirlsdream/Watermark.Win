@@ -28,6 +28,45 @@ public sealed class DesktopDesignerMouseCreationTests
 
 
     [AvaloniaFact]
+    public async Task EmptyCollageFrameCanBeSelectedResizedAndMovedByMouse()
+    {
+        var document = WMCollageTemplate.Create();
+        document.CanvasSizing.ReferenceWidth = document.CanvasSizing.ReferenceHeight = 480;
+        var frameId = WMCollageTemplate.AddFrame(document).ID;
+        var window = new MainWindow(document) { Width = 1280, Height = 800 };
+        window.Show();
+        var ui = new MouseDesignerDriver(window, (_, _) => { });
+        try
+        {
+            await ui.WaitForCanvasReadyAsync();
+            var bounds = ui.Canvas.CurrentFrame!.Layers.Single(layer => layer.NodeId == frameId).Bounds;
+            var center = OnCanvas(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
+            window.MouseDown(center, MouseButton.Left);
+            window.MouseUp(center, MouseButton.Left);
+            ui.Pump();
+            Assert.Equal(frameId, ui.SelectedId);
+
+            var corner = OnCanvas(bounds.X + bounds.Width, bounds.Y + bounds.Height);
+            var frame = WMCollageTemplate.Frames(ui.Editor.Draft).Single();
+            var originalSize = frame.Style.Width.Value;
+            var history = ui.Editor.HistoryCount;
+            ui.MouseDrag(corner, corner + new Vector(32, 24));
+            await ui.WaitForRenderIdleAsync();
+            Assert.True(frame.Style.Width.Value > originalSize);
+            Assert.Equal(history + 1, ui.Editor.HistoryCount);
+            ui.MouseDrag(center, center + new Vector(25, 35));
+            await ui.WaitForRenderIdleAsync();
+            Assert.Equal(history + 2, ui.Editor.HistoryCount);
+            Assert.True(frame.Style.Transform.OffsetXPercent > 0);
+            Assert.True(frame.Style.Transform.OffsetYPercent > 0);
+        }
+        finally { ui.Editor.MarkSaved(); window.Close(); }
+
+        Point OnCanvas(double x, double y) =>
+            ui.Canvas.TranslatePoint(new Point(x, y).Transform(ui.Canvas.ViewTransform), window)!.Value;
+    }
+
+    [AvaloniaFact]
     public async Task StandaloneDesigner_WithNoExifPrimaryPhoto_ShowsSampleExifOnCanvas_AndSwitchesToRealExifWhenPhotoChanges()
     {
         EnsureDefaultFontInstalled();

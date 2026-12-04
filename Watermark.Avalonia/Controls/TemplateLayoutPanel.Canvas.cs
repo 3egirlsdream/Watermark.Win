@@ -12,14 +12,15 @@ public sealed partial class TemplateLayoutPanel
     private void BuildCanvas(WMCanvas canvas)
     {
         Section("画布全局布局");
-        Options("尺寸策略", canvas.CanvasSizing.Mode,
-            [new(WMCanvasSizingMode.FollowPrimary, "跟随主图", "image"), new(WMCanvasSizingMode.Fixed, "固定画布", "frame-corners")],
-            value =>
-            {
-                canvas.CanvasSizing.Mode = value;
-                if (value == WMCanvasSizingMode.FollowPrimary) WMPosterAssetSlots.EnsurePrimary(canvas);
-                WMPosterTemplateMigration.SynchronizeCompatibilityProperties(canvas);
-            }, CanvasLayout | WMTemplateChangeKind.Resource);
+        if (canvas.PosterManifest.Kind != WMTemplateKind.Collage)
+            Options("尺寸策略", canvas.CanvasSizing.Mode,
+                [new(WMCanvasSizingMode.FollowPrimary, "跟随主图", "image"), new(WMCanvasSizingMode.Fixed, "固定画布", "frame-corners")],
+                value =>
+                {
+                    canvas.CanvasSizing.Mode = value;
+                    if (value == WMCanvasSizingMode.FollowPrimary) WMPosterAssetSlots.EnsurePrimary(canvas);
+                    WMPosterTemplateMigration.SynchronizeCompatibilityProperties(canvas);
+                }, CanvasLayout | WMTemplateChangeKind.Resource);
 
         if (canvas.CanvasSizing.Mode == WMCanvasSizingMode.Fixed)
         {

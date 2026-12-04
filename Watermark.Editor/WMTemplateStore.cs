@@ -1,6 +1,7 @@
 #nullable enable
 
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Watermark.Shared.Models;
 using Watermark.Editor;
@@ -9,6 +10,12 @@ namespace Watermark.Razor.Workspace;
 
 public sealed class WMTemplateStore
 {
+    public const string CollagePreviewFile = "collage-preview.jpg";
+
+    // The local flattened cover is a separate publication input. Archives contain only the reusable design.
+    public Task SavePackageAsync(WMCanvas canvas, string root) =>
+        SaveCoreAsync(canvas, root, retainEditorResources: false, createCover: false);
+
     private const string DefaultImageFileName = WMTemplateDocument.DefaultPhotoFileName;
     private const string ResourceDirectoryName = "resources";
 
@@ -38,7 +45,7 @@ public sealed class WMTemplateStore
 
     private async Task<IReadOnlyDictionary<string, string>> SaveCoreAsync(
         WMCanvas canvas, string templatesRoot, bool retainEditorResources, string? folderName = null,
-        Func<Task>? verifyBeforePublish = null, IReadOnlyDictionary<string, string>? photoExif = null)
+        Func<Task>? verifyBeforePublish = null, IReadOnlyDictionary<string, string>? photoExif = null, bool createCover = true)
     {
         ArgumentNullException.ThrowIfNull(canvas);
         ArgumentException.ThrowIfNullOrWhiteSpace(templatesRoot);
@@ -63,17 +70,30 @@ public sealed class WMTemplateStore
         try
         {
             Directory.CreateDirectory(staging);
-            if (Directory.Exists(directory))
+            var collage = canvas.PosterManifest.Kind == WMTemplateKind.Collage;
+            if (!collage && Directory.Exists(directory))
                 CopyDirectory(directory, staging);
+            WMCanvas? coverDocument = null;
+            if (collage)
+            {
+                WMTemplateDocument.ResolveResourcePaths(persistedCanvas, directory);
+                if (createCover) coverDocument = CloneForPersistence(persistedCanvas);
+                WMCollageTemplate.ClearTemplatePhotos(persistedCanvas);
+                persistedCanvas.Path = "";
+                photoExif = null;
+            }
 
-            var resources = new ResourceStaging(directory, staging);
-            if (retainEditorResources) await resources.PreservePreviousPrimaryAsync(persistedCanvas).ConfigureAwait(false);
+            var resources = new ResourceStaging(directory, staging, cleanPackage: collage);
+            if (retainEditorResources && !collage) await resources.PreservePreviousPrimaryAsync(persistedCanvas).ConfigureAwait(false);
             persistedCanvas.Path = await resources.StagePrimaryAsync(persistedCanvas.Path, photoExif).ConfigureAwait(false);
             await PrepareResourcesAsync(persistedCanvas, resources).ConfigureAwait(false);
 
             var target = Path.Combine(staging, "config.json");
             var temporary = target + ".tmp";
-            await File.WriteAllTextAsync(temporary, Global.CanvasSerializeTemplateFile(persistedCanvas));
+            var config = Global.CanvasSerializeTemplateFile(persistedCanvas);
+            if (coverDocument is not null)
+                await StageCollageCoverAsync(coverDocument, directory, staging, config).ConfigureAwait(false);
+            await File.WriteAllTextAsync(temporary, config).ConfigureAwait(false);
             try
             {
                 if (Directory.Exists(target))
@@ -104,6 +124,54 @@ public sealed class WMTemplateStore
         {
             TryDeleteDirectory(staging);
         }
+    }
+
+    private static async Task StageCollageCoverAsync(WMCanvas document, string previousDirectory, string staging, string config)
+    {
+        var target = Path.Combine(staging, CollagePreviewFile);
+        var previousCover = Path.Combine(previousDirectory, CollagePreviewFile);
+        var previousConfig = Path.Combine(previousDirectory, "config.json");
+        var previousKey = previousCover + ".sha256";
+        var frames = WMCollageTemplate.Frames(document);
+        var populated = frames.Any(frame => !string.IsNullOrEmpty(frame.Path));
+        var key = populated ? await CollageCoverKeyAsync(document, frames, config).ConfigureAwait(false) : null;
+        if (File.Exists(previousCover) && File.Exists(previousConfig)
+            && string.Equals(config, await File.ReadAllTextAsync(previousConfig).ConfigureAwait(false), StringComparison.Ordinal)
+            && (!populated || File.Exists(previousKey) && key == await File.ReadAllTextAsync(previousKey).ConfigureAwait(false)))
+        {
+            File.Copy(previousCover, target);
+            if (File.Exists(previousKey)) File.Copy(previousKey, target + ".sha256");
+            return;
+        }
+
+        var preview = await new WMTemplateRenderer(new WatermarkHelper()).RenderAsync(
+            new WMTemplateRenderRequest(document, Format: SkiaSharp.SKEncodedImageFormat.Jpeg, Quality: 75)
+            { MaximumShortSide = 1080, UseTemplateDefaultPrimary = false }).ConfigureAwait(false);
+        if (preview.Length == 0) throw new InvalidDataException("拼图预览生成失败。");
+        await File.WriteAllBytesAsync(target, preview).ConfigureAwait(false);
+        if (key is not null) await File.WriteAllTextAsync(target + ".sha256", key).ConfigureAwait(false);
+    }
+
+    private static async Task<string> CollageCoverKeyAsync(WMCanvas document, IReadOnlyList<WMContainer> frames, string config)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        hash.AppendData("collage-jpeg-1080-v1"u8);
+        hash.AppendData(SHA256.HashData(Encoding.UTF8.GetBytes(config)));
+        var sources = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        foreach (var frame in frames)
+        {
+            if (string.IsNullOrEmpty(frame.Path)) { hash.AppendData([0]); continue; }
+            hash.AppendData([1]);
+            if (!sources.TryGetValue(frame.Path, out var digest))
+            {
+                await using var file = File.OpenRead(frame.Path);
+                sources[frame.Path] = digest = await SHA256.HashDataAsync(file).ConfigureAwait(false);
+            }
+            hash.AppendData(digest);
+            if (document.Exif.TryGetValue(frame.ID, out var exif))
+                hash.AppendData(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(exif, WMTemplatePhotoJsonContext.Default.DictionaryStringString)));
+        }
+        return Convert.ToHexString(hash.GetHashAndReset());
     }
 
     /// <summary>Publish a complete staged directory on the same volume, retaining the old directory until the rename succeeds.</summary>
@@ -174,7 +242,7 @@ public sealed class WMTemplateStore
         }
     }
 
-    private sealed class ResourceStaging(string templateDirectory, string stagingDirectory)
+    private sealed class ResourceStaging(string templateDirectory, string stagingDirectory, bool cleanPackage)
     {
         private static readonly StringComparer PathComparer =
             OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
@@ -262,7 +330,7 @@ public sealed class WMTemplateStore
             {
                 // Another layer may use the primary file as ordinary artwork.
                 // Give that layer its own stable reference before the default can change.
-                if (!PathComparer.Equals(relative, DefaultImageFileName)) return rooted ? relative : path;
+                if (!cleanPackage && !PathComparer.Equals(relative, DefaultImageFileName)) return rooted ? relative : path;
             }
             else if (!rooted) return path;
 

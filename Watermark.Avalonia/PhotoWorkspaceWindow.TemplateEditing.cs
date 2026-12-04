@@ -64,6 +64,7 @@ public sealed partial class PhotoWorkspaceWindow
         var template = new WMCanvas
         {
             Name = "未命名模板",
+            PosterManifest = new WMPosterTemplateManifest { Kind = WMTemplateKind.Watermark },
             LayoutSchemaVersion = WMLayoutMigration.CurrentSchemaVersion,
             CanvasSizing = new WMCanvasSizing { Mode = WMCanvasSizingMode.FollowPrimary }
         };

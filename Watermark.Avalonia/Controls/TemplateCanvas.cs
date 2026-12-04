@@ -216,7 +216,14 @@ public sealed partial class TemplateCanvas : Control, IDisposable
     {
         frame = next;
         desktopHitOrder = [];
+        collageFrameNumbers.Clear();
         if (!DesktopDesignerViewport || MobileStyle || next is null) return;
+
+        if (Editor?.Draft.PosterManifest.Kind == WMTemplateKind.Collage)
+        {
+            var frames = WMCollageTemplate.Frames(Editor.Draft);
+            for (var i = 0; i < frames.Count; i++) collageFrameNumbers[frames[i].ID] = i;
+        }
 
         // The original overlays nest under their parents. A child's Z index
         // orders siblings within that branch; it cannot move the branch forward.
@@ -430,13 +437,14 @@ public sealed partial class TemplateCanvas : Control, IDisposable
                 ? new WMSceneLiveOverrides { BoundsByNodeId = held.LiveBounds }
                 : null;
             source.Artwork.Draw(context, surface, view, effectiveFrame, liveOverrides, splitOverlay ? DrawOverlay : null);
-            if (splitOverlay) return;
+            if (splitOverlay) { DrawCollageRulers(context); return; }
         }
         else if ((held?.Bitmap ?? bitmap) is { } flatBitmap)
         {
             using (context.PushTransform(view)) context.DrawImage(flatBitmap, surface);
         }
         DrawOverlay();
+        DrawCollageRulers(context);
 
         void DrawOverlay()
         {

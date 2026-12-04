@@ -2,6 +2,7 @@ using System.Globalization;
 using Avalonia;
 using Avalonia.Media;
 using Watermark.Editor;
+using Watermark.Razor.Workspace;
 using Watermark.Shared.Models;
 
 namespace Watermark.Avalonia.Controls;
@@ -253,7 +254,8 @@ public sealed partial class TemplateCanvas
         using var clip = context.PushClip(surface.TransformToAABB(view));
         foreach (var layer in scene.Layers)
         {
-            if (layer.NodeId == selectedId || !IsLayerVisible(layer)) continue;
+            var frameNumber = collageFrameNumbers.GetValueOrDefault(layer.NodeId, -1);
+            if ((frameNumber < 0 && layer.NodeId == selectedId) || !IsLayerVisible(layer)) continue;
             if (LiveControl(layer.NodeId) is not WMContainer container) continue;
             if (container.Controls.Count > 0) continue;
             if (!string.IsNullOrWhiteSpace(container.Path)) continue;
@@ -262,6 +264,13 @@ public sealed partial class TemplateCanvas
             var bounds = DesktopOverlayBounds(layer.Bounds);
             if (bounds.Width * zoom < 4 || bounds.Height * zoom < 4) continue;
             var corners = ProjectCorners(bounds, World(bounds, useOverlayBounds: true) * view);
+            if (frameNumber >= 0)
+            {
+                var label = new FormattedText($"照片 {frameNumber + 1}", CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
+                    new Typeface(StudioTheme.UiFont), 12, StudioTheme.InkSecondary);
+                var center = new Point(corners.Average(c => c.X), corners.Average(c => c.Y));
+                context.DrawText(label, center - new Vector(label.Width / 2, label.Height / 2));
+            }
             for (var i = 0; i < 4; i++)
                 context.DrawLine(emptyContainerPen, corners[i], corners[(i + 1) % 4]);
         }

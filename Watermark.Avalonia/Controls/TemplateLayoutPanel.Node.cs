@@ -20,7 +20,7 @@ public sealed partial class TemplateLayoutPanel
     {
         var style = node.Style;
         var enabled = !node.IsLocked;
-        if (node is WMContainer)
+        if (node is WMContainer && !WMCollageTemplate.IsFrame(canvas, node))
         {
             Section("连续布局", enabled);
             Options("排列方向", style.FlexDirection,
@@ -140,7 +140,8 @@ public sealed partial class TemplateLayoutPanel
             BuildInset("右", style.Right, value => style.Right = value);
             BuildInset("下", style.Bottom, value => style.Bottom = value);
             BuildInset("左", style.Left, value => style.Left = value);
-            Number("层叠顺序", style.ZIndex, -20, 20, 1, value => style.ZIndex = (int)value,
+            if (!WMCollageTemplate.IsFrame(canvas, node))
+                Number("层叠顺序", style.ZIndex, -20, 20, 1, value => style.ZIndex = (int)value,
                 LayoutPaint | WMTemplateChangeKind.Order, unit: "");
         }
 

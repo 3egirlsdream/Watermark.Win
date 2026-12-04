@@ -47,6 +47,17 @@ public static class WMPosterApplicationPlanner
         return Single(template, canvasJson, bindings);
     }
 
+    public static WMPosterApplicationPlan FromCollage(WMCanvas template, IReadOnlyList<string> slotIds,
+        IReadOnlyList<string> artifacts)
+    {
+        var frames = WMCollageTemplate.Frames(template).Select(frame => frame.PosterMetadata!.AssetSlotId)
+            .ToHashSet(StringComparer.Ordinal);
+        if (slotIds.Count != artifacts.Count || slotIds.Any(id => !frames.Remove(id)))
+            throw new InvalidOperationException("拼图照片与占位框不匹配。");
+        return Single(template, Global.CanvasSerialize(template),
+            slotIds.Select((id, i) => new WMPosterAssetBinding(id, artifacts[i])).ToArray());
+    }
+
     public static WMPosterApplicationPlan FromImagesFirst(
         WMCanvas template,
         IReadOnlyList<string> selectedArtifactIds)

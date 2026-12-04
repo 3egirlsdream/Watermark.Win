@@ -1,0 +1,89 @@
+using Watermark.Shared.Models;
+
+namespace Watermark.Razor.Workspace;
+
+public static class WMCollageTemplate
+{
+    public static WMCanvas Create() => new()
+    {
+        Name = "未命名拼图",
+        LayoutSchemaVersion = WMLayoutMigration.CurrentSchemaVersion,
+        CanvasSizing = new WMCanvasSizing { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = 1600, ReferenceHeight = 1600 },
+        PosterManifest = new WMPosterTemplateManifest { Kind = WMTemplateKind.Collage },
+        ImageProperties = new WMImage { Show = false },
+        BackgroundColor = "#FFFFFFFF"
+    };
+
+    public static bool IsFrame(WMCanvas canvas, IWMControl node) =>
+        canvas.PosterManifest.Kind == WMTemplateKind.Collage && WMPosterAssetSlots.Find(canvas, node)?.IsCollageFrame == true;
+
+    public static IReadOnlyList<WMContainer> Frames(WMCanvas canvas)
+    {
+        if (canvas.PosterManifest.Kind != WMTemplateKind.Collage) return [];
+        var owners = canvas.RootContainers.Where(n => !string.IsNullOrWhiteSpace(n.PosterMetadata?.AssetSlotId))
+            .ToLookup(n => n.PosterMetadata!.AssetSlotId, StringComparer.Ordinal);
+        return canvas.PosterManifest.AssetSlots.Where(slot => slot.IsCollageFrame)
+            .SelectMany(slot => owners[slot.Id]).ToArray();
+    }
+
+    public static WMContainer AddFrame(WMCanvas canvas)
+    {
+        var index = Frames(canvas).Count;
+        var frame = (WMContainer)WMControlTree.Add(canvas, typeof(WMContainer), null, index);
+        frame.Name = $"照片框 {index + 1}";
+        frame.Style.Left = WMStyleLength.Percent(5 + index % 2 * 46);
+        frame.Style.Top = WMStyleLength.Percent(5 + index / 2 % 2 * 46);
+        frame.Style.Width = WMStyleLength.Percent(44);
+        frame.Style.Height = WMStyleLength.Percent(44);
+        frame.Style.ZIndex = int.MinValue;
+        frame.BackgroundColor = null;
+        frame.ContainerProperties.Show = true;
+        WMPosterAssetSlots.Ensure(canvas, frame, frame.Name).IsCollageFrame = true;
+        return frame;
+    }
+
+    public static void Assign(WMCanvas canvas, WMContainer frame, string? path)
+    {
+        var slot = WMPosterAssetSlots.Find(canvas, frame)!;
+        frame.Path = path ?? "";
+        frame.ContainerProperties.Show = true;
+        slot.DefaultAssetId = string.IsNullOrEmpty(path) ? null : $"template:{frame.ID}";
+        canvas.Exif.Remove(frame.ID);
+        if (!string.IsNullOrEmpty(path)) canvas.Exif[frame.ID] = ExifHelper.ReadImage(path);
+    }
+
+    public static IReadOnlyList<string> MovePhoto(WMCanvas canvas, string sourceId, string targetId)
+    {
+        var frames = Frames(canvas).ToList();
+        var from = frames.FindIndex(f => f.ID == sourceId);
+        var to = frames.FindIndex(f => f.ID == targetId);
+        if (from < 0 || to < 0 || from == to || string.IsNullOrEmpty(frames[from].Path)) return [];
+        var first = Math.Min(from, to);
+        var affected = frames.GetRange(first, Math.Abs(from - to) + 1);
+        if (affected.Any(f => f.IsLocked)) return [];
+        var photos = affected.Select(f => (f.Path, Metadata: canvas.Exif.GetValueOrDefault(f.ID))).ToList();
+        var moving = photos[from - first];
+        photos.RemoveAt(from - first);
+        photos.Insert(to - first, moving);
+        for (var i = 0; i < affected.Count; i++)
+        {
+            var frame = affected[i];
+            var photo = photos[i];
+            frame.Path = photo.Path ?? "";
+            WMPosterAssetSlots.Find(canvas, frame)!.DefaultAssetId = string.IsNullOrEmpty(photo.Path) ? null : $"template:{frame.ID}";
+            if (photo.Metadata is null) canvas.Exif.Remove(frame.ID);
+            else canvas.Exif[frame.ID] = photo.Metadata;
+        }
+        return affected.Select(f => f.ID).ToArray();
+    }
+
+    public static void ClearTemplatePhotos(WMCanvas canvas)
+    {
+        foreach (var frame in Frames(canvas))
+        {
+            frame.Path = "";
+            WMPosterAssetSlots.Find(canvas, frame)!.DefaultAssetId = null;
+            canvas.Exif.Remove(frame.ID);
+        }
+    }
+}

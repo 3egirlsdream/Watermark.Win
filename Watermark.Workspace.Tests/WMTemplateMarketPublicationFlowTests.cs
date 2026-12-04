@@ -63,6 +63,72 @@ public sealed class WMTemplateMarketPublicationFlowTests
         Assert.Equal(1080, Assert.Single(fixture.Renderer.Requests).MaximumShortSide);
     }
 
+    [Fact]
+    public async Task CollagePublishesPopulatedCoverAndEmptyPortableFrames()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var document = WMCollageTemplate.Create();
+        document.ID = fixture.Request.TemplateId;
+        document.CanvasSizing.ReferenceWidth = document.CanvasSizing.ReferenceHeight = 160;
+        var frame = WMCollageTemplate.AddFrame(document);
+        var folder = Path.GetDirectoryName(fixture.ConfigPath)!;
+        var sessionPhoto = Path.Combine(Path.GetDirectoryName(folder)!, "session-photo.png");
+        File.Copy(fixture.LogoPath, sessionPhoto);
+        WMCollageTemplate.Assign(document, frame, sessionPhoto);
+        var slot = WMPosterAssetSlots.Find(document, frame)!;
+        slot.SetCropSettings(WMCropSettings.Identity with { CenterX = .33, VisibleWidth = .5 }, 48, 32);
+        var expectedCrop = slot.Crop.Settings;
+        var second = WMCollageTemplate.AddFrame(document);
+        var sparse = WMPosterApplicationPlanner.FromCollage(document, [second.PosterMetadata!.AssetSlotId], ["blue"]);
+        Assert.Equal(second.PosterMetadata.AssetSlotId, Assert.Single(Assert.Single(sparse.Outputs).Bindings).SlotId);
+        await new WMTemplateStore().SaveForEditorAsync(document, Path.GetDirectoryName(folder)!, Path.GetFileName(folder));
+        Assert.Equal(sessionPhoto, frame.Path);
+        Assert.False(File.Exists(fixture.LogoPath));
+        var reopened = await WMTemplateDocument.LoadAsync(fixture.ConfigPath);
+        Assert.All(WMCollageTemplate.Frames(reopened), f => Assert.True(string.IsNullOrEmpty(f.Path)));
+        var coverPath = Path.Combine(folder, WMTemplateStore.CollagePreviewFile);
+        var composedPreview = await File.ReadAllBytesAsync(coverPath);
+        var timestamp = new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        File.SetLastWriteTimeUtc(coverPath, timestamp);
+        await new WMTemplateStore().SaveForEditorAsync(document, Path.GetDirectoryName(folder)!, Path.GetFileName(folder));
+        Assert.Equal(timestamp, File.GetLastWriteTimeUtc(coverPath));
+        await new WMTemplateStore().SaveForEditorAsync(reopened, Path.GetDirectoryName(folder)!, Path.GetFileName(folder));
+        Assert.Equal(composedPreview, await File.ReadAllBytesAsync(coverPath));
+        fixture.Publisher.OnPublish = (publication, _) =>
+        {
+            using var image = SKBitmap.Decode(publication.PreviewPath);
+            var photo = image.GetPixel(40, 40);
+            Assert.True(photo.Red > 240 && photo.Green < 160 && photo.Blue < 115, $"预览照片像素 {photo}");
+            Assert.True(image.GetPixel(112, 40).Green > 245);
+            using var archive = ZipFile.OpenRead(publication.ArchivePath);
+            Assert.Equal("config.json", Assert.Single(archive.Entries).FullName);
+            using var reader = new StreamReader(archive.Entries[0].Open());
+            var template = Global.ReadConfig(reader.ReadToEnd());
+            var frames = WMCollageTemplate.Frames(template);
+            Assert.Equal(2, frames.Count);
+            Assert.All(frames, f =>
+            {
+                Assert.True(string.IsNullOrEmpty(f.Path));
+                Assert.Null(WMPosterAssetSlots.Find(template, f)!.DefaultAssetId);
+            });
+            Assert.Equal(expectedCrop, WMPosterAssetSlots.Find(template, frames[0])!.Crop.Settings);
+            return Task.FromResult(new API<bool?> { success = true, data = true });
+        };
+        var result = await fixture.CreateService().UploadLocalAsync(fixture.Request, default, fixture.ConfigPath);
+        Assert.True(result.IsSuccess, result.Message);
+
+        // Referenced artwork remains portable alongside the empty photo frames.
+        var decoration = (WMLogo)WMControlTree.Add(reopened, typeof(WMLogo), null);
+        decoration.Path = coverPath;
+        var exportRoot = Path.Combine(Path.GetDirectoryName(folder)!, "portable-test");
+        await new WMTemplateStore().SavePackageAsync(reopened, exportRoot);
+        var packageRoot = Path.Combine(exportRoot, reopened.ID);
+        var packaged = await WMTemplateDocument.LoadAsync(Path.Combine(packageRoot, "config.json"));
+        Assert.True(File.Exists(Assert.Single(packaged.Children.OfType<WMLogo>()).Path));
+        Assert.All(WMCollageTemplate.Frames(packaged), f => Assert.True(string.IsNullOrEmpty(f.Path)));
+        Assert.Equal(2, Directory.EnumerateFiles(packageRoot, "*", SearchOption.AllDirectories).Count());
+    }
+
     [Theory]
     [InlineData(false, WMTemplateMarketplaceStatus.Denied)]
     [InlineData(true, WMTemplateMarketplaceStatus.Cancelled)]

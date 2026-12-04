@@ -426,21 +426,34 @@ public sealed class WMTemplateMarketplaceService : IWMTemplateMarketplaceService
             ResolveInstalledFonts(document);
 
             staging = Directory.CreateTempSubdirectory("WatermarkMarketPublication-").FullName;
-            await templateStore.SaveAsync(document, staging).ConfigureAwait(false);
             var packageDirectory = Path.Combine(staging, document.ID);
-            var previewDocument = await WMTemplateDocument.LoadAsync(
-                Path.Combine(packageDirectory, "config.json"), cancellationToken).ConfigureAwait(false);
-            previewDocument.Exif.TryAdd(previewDocument.ID, ExifHelper.DefaultMeta);
             var previewPath = Path.Combine(staging, "preview.jpg");
             var archivePath = Path.Combine(staging, "template.zip");
-            await WritePublicationPreviewAsync(packageDirectory, previewDocument, previewPath, cancellationToken).ConfigureAwait(false);
+            if (document.PosterManifest.Kind == WMTemplateKind.Collage)
+            {
+                var sourceDirectory = Path.GetDirectoryName(source)!;
+                var cover = Path.Combine(sourceDirectory, WMTemplateStore.CollagePreviewFile);
+                if (File.Exists(cover))
+                    File.Copy(cover, previewPath);
+                else
+                    await WritePublicationPreviewAsync(sourceDirectory, document, previewPath, cancellationToken).ConfigureAwait(false);
+                await templateStore.SavePackageAsync(document, staging).ConfigureAwait(false);
+            }
+            else
+            {
+                await templateStore.SaveAsync(document, staging).ConfigureAwait(false);
+                var previewDocument = await WMTemplateDocument.LoadAsync(
+                    Path.Combine(packageDirectory, "config.json"), cancellationToken).ConfigureAwait(false);
+                previewDocument.Exif.TryAdd(previewDocument.ID, ExifHelper.DefaultMeta);
+                await WritePublicationPreviewAsync(packageDirectory, previewDocument, previewPath, cancellationToken).ConfigureAwait(false);
+            }
             await Task.Run(() => ZipFile.CreateFromDirectory(packageDirectory, archivePath), cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             if (!accounts.State.IsAuthenticated || !string.Equals(accounts.State.UserId, userId, StringComparison.Ordinal))
                 return new WMTemplateMarketplaceResult(WMTemplateMarketplaceStatus.LoginRequired, "登录账号已变更，请重新上传。");
 
             var publication = new WMMarketTemplatePublication(document.ID, userId, document.Name, document.Version,
-                (int)previewDocument.CanvasType, Math.Max(0, request.Coins), request.Description?.Trim() ?? string.Empty,
+                (int)(document.PosterManifest.Kind switch { WMTemplateKind.Collage => Watermark.Shared.Enums.CanvasType.Split, WMTemplateKind.Watermark => Watermark.Shared.Enums.CanvasType.Normal, _ => document.CanvasType }), Math.Max(0, request.Coins), request.Description?.Trim() ?? string.Empty,
                 request.Tags?.Trim() ?? string.Empty, previewPath, archivePath);
             var result = await publicationApi.PublishMarketTemplateAsync(publication, cancellationToken).ConfigureAwait(false);
             if (result?.success == true)

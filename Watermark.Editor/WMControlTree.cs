@@ -61,6 +61,11 @@ public static class WMControlTree
                 return false;
             }
         }
+        if (parent is not null && (WMCollageTemplate.IsFrame(canvas, control) || WMCollageTemplate.IsFrame(canvas, parent)))
+        {
+            error = "图片占位框独立放置在画布底层。";
+            return false;
+        }
         if (control is WMContainer container)
         {
             var targetDepth = 0;
@@ -322,6 +327,7 @@ public static class WMControlTree
             && controlType != typeof(WMLogo) && controlType != typeof(WMLine)) return false;
         var parent = parentId is null ? null : Find(canvas, parentId) as WMContainer;
         if (parentId is not null && parent is not { IsLocked: false }) return false;
+        if (parent is not null && WMCollageTemplate.IsFrame(canvas, parent)) return false;
         return (controlType != typeof(WMContainer) || CanAddContainer(canvas, parent, 1))
             && (insertionIndex is null || insertionIndex >= 0 && insertionIndex <= (parent?.Controls ?? canvas.Children).Count);
     }

@@ -41,6 +41,7 @@ public sealed class DesktopTemplateUploadForm : Border, IDisposable
     private readonly StackPanel progress;
     private readonly DispatcherTimer animation = new() { Interval = TimeSpan.FromMilliseconds(16) };
     private readonly Stopwatch animationClock = new();
+    private readonly global::Avalonia.Media.Imaging.Bitmap? coverPreview;
     private bool initialized, loading = true, busy, disposed;
 
     public event Action<string, bool>? Notice;
@@ -69,7 +70,9 @@ public sealed class DesktopTemplateUploadForm : Border, IDisposable
 
         var intro = new TextBlock
         {
-            Text = "上传后将自动生成预览图并打包发布到模板市场。",
+            Text = template.Canvas?.PosterManifest.Kind == WMTemplateKind.Collage
+                ? "市场展示合成预览图。下载的拼图模板保留空照片框、裁切设置和装饰。"
+                : "上传后将自动生成预览图并打包发布到模板市场。",
             Classes = { "settings-description" }
         };
 
@@ -92,6 +95,16 @@ public sealed class DesktopTemplateUploadForm : Border, IDisposable
             Margin = new Thickness(16, 14, 16, 14),
             Children = { intro, fieldsGroup, agreement, progress }
         };
+        if (template.Canvas?.PosterManifest.Kind == WMTemplateKind.Collage && !string.IsNullOrEmpty(template.Path))
+        {
+            var cover = Path.Combine(Path.GetDirectoryName(template.Path)!, WMTemplateStore.CollagePreviewFile);
+            if (File.Exists(cover))
+            {
+                using var stream = File.OpenRead(cover);
+                coverPreview = global::Avalonia.Media.Imaging.Bitmap.DecodeToHeight(stream, 180);
+                body.Children.Insert(1, new Image { Source = coverPreview, Height = 110, Stretch = Stretch.Uniform });
+            }
+        }
         form.Children.Add(body);
 
         cancel = FKDialogChrome.CreateActionButton("取消", "secondary", RequestClose, isCancel: true);
@@ -194,6 +207,7 @@ public sealed class DesktopTemplateUploadForm : Border, IDisposable
         if (disposed) return;
         disposed = true;
         animation.Stop();
+        coverPreview?.Dispose();
         lifetime.Cancel();
         EndOperation();
     }
