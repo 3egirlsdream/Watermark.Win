@@ -17,6 +17,38 @@ namespace Watermark.Avalonia.Tests;
 
 public sealed class DesktopPhotoScrollPerformanceTests
 {
+    [AvaloniaFact]
+    public void RestoringGalleryPositionLoadsOnlyTheDestinationViewport()
+    {
+        var requested = new List<string>();
+        var rows = Enumerable.Range(0, 1000).Select(i => new DesktopAssetRow($"photo-{i}", $"{i}.jpg", false)).ToArray();
+        var strip = new DesktopMediaStrip();
+        strip.PresentGallery(rows, null, (row, _) =>
+        {
+            requested.Add(row.Id);
+            return Task.FromResult<NativePreviewBitmapCache.Lease?>(null);
+        }, _ => false, new HashSet<string>());
+        var window = new Window { Width = 720, Height = 430, Content = strip };
+        window.Show();
+        try
+        {
+            var scroller = strip.Scroller;
+            window.UpdateLayout();
+            scroller.Offset = new Vector(0, (scroller.Extent.Height - scroller.Viewport.Height) * .75);
+            window.UpdateLayout();
+            var saved = strip.CaptureScrollPosition(null);
+
+            scroller.Offset = default;
+            requested.Clear();
+            strip.RestoreScrollPosition(saved);
+            window.UpdateLayout();
+
+            Assert.Equal(saved.Offset, scroller.Offset.Y, 2);
+            Assert.DoesNotContain(rows.Take(100), row => requested.Contains(row.Id));
+        }
+        finally { window.Close(); }
+    }
+
     [AvaloniaTheory]
     [InlineData(false)]
     [InlineData(true)]

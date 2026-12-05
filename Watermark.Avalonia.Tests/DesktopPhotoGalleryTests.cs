@@ -22,10 +22,11 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
     private readonly string root = Directory.CreateTempSubdirectory("litograph-gallery-").FullName;
 
     [AvaloniaTheory]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    public async Task ReturningFromPhotoEditorRestoresTheGalleryViewport(bool list, bool waterfall)
+    [InlineData(false, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, false, true)]
+    public async Task ReturningFromPhotoEditorRestoresTheGalleryViewport(bool list, bool waterfall, bool fileChanged)
     {
         const int photoCount = 420;
         var folder = Directory.CreateDirectory(Path.Combine(root, "photos"));
@@ -73,6 +74,7 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
             var savedY = photo.TranslatePoint(default, fileList)!.Value.Y;
             var savedOffset = scroller.Offset.Y;
             var savedWidth = fileList.Viewport.Width;
+            var savedRows = strip.VisibleRows;
             var point = photo.TranslatePoint(new Point(photo.Bounds.Width / 2, photo.Bounds.Height / 2), window)!.Value;
             for (var click = 0; click < 2; click++)
             {
@@ -88,12 +90,17 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
             await Until(() => !strip.IsEffectivelyVisible);
             var resize = !list && !waterfall;
             if (resize) window.Width = 920;
+            if (fileChanged) File.SetLastWriteTimeUtc(paths[0], File.GetLastWriteTimeUtc(paths[0]).AddMinutes(1));
             Click(back);
             window.UpdateLayout();
             AssertRestored();
             await Until(() => tabs.IsEffectivelyVisible && load.GetValue(window) is null);
             window.UpdateLayout();
             AssertRestored();
+            if (fileChanged)
+                Assert.NotEqual(savedRows[0].ThumbnailKey, strip.VisibleRows[0].ThumbnailKey);
+            else
+                Assert.True(ReferenceEquals(savedRows, strip.VisibleRows), "Returning to an unchanged gallery should reuse the visible list.");
             if (resize) Assert.True(fileList.Viewport.Width < savedWidth);
 
             void AssertRestored()

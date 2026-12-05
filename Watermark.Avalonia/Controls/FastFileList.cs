@@ -384,12 +384,12 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
     internal void RestoreScrollPosition(DesktopMediaStrip.ScrollPosition position)
     {
         pendingScrollPosition = position;
-        InvalidateArrange();
+        InvalidateMeasure();
     }
 
-    private bool ApplyPendingScrollPosition()
+    private void ApplyPendingScrollPosition()
     {
-        if (pendingScrollPosition is not { } position || viewport.Width <= 0 || viewport.Height <= 0) return false;
+        if (pendingScrollPosition is not { } position || viewport.Width <= 0 || viewport.Height <= 0) return;
         pendingScrollPosition = null;
         preferredLayoutAnchor = null;
         var target = position.Offset;
@@ -400,11 +400,10 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
             var y = Math.Clamp(position.ViewportY, Math.Min(0, 1 - bounds.Height), Math.Max(0, viewport.Height - 1));
             target = bounds.Y - y;
         }
-        if (!SetOffset(target, trackInput: false)) return false;
+        if (!SetOffset(target, trackInput: false)) return;
         StopMorph();
         InvalidateRows();
         RaiseScrollInvalidated(EventArgs.Empty);
-        return true;
     }
 
     private (int First, double Y) Anchor()
@@ -573,6 +572,8 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
         var width = double.IsFinite(availableSize.Width) ? availableSize.Width : 204;
         var height = double.IsFinite(availableSize.Height) ? availableSize.Height : Math.Min(groups.Height, 600);
         SetViewport(new(width, height));
+        // Restore the photo before realizing and loading the new viewport.
+        ApplyPendingScrollPosition();
         RealizeTiles();
         drawing.Measure(viewport);
         captionBlur.Measure(viewport);
@@ -584,12 +585,10 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
 
     protected override Size ArrangeOverride(Size finalSize)
     {
-        var viewportChanged = viewport != finalSize;
-        if (viewportChanged) SetViewport(finalSize);
-        // The photo must be located against the expanded gallery, using its final column count.
-        var restoredScrollPosition = ApplyPendingScrollPosition();
-        if (viewportChanged || restoredScrollPosition)
+        if (viewport != finalSize)
         {
+            SetViewport(finalSize);
+            ApplyPendingScrollPosition();
             RealizeTiles();
             interactionLayer.Measure(new Size(finalSize.Width, Math.Max(finalSize.Height, groups.Height)));
         }

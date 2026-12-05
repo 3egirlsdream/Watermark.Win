@@ -477,7 +477,7 @@ public sealed partial class PhotoWorkspaceWindow
             if (lostCurrent) currentPath = null;
             if (projection is not null || !ReferenceEquals(publishedIntermediate, files) ||
                 !ReferenceEquals(presentedFiles, files) || lostCurrent || checkedPaths.Count != previousCount)
-                PresentGalleryFiles(projection);
+                PresentGalleryFiles(projection, reuseEqualRows: keepCurrentRows);
             if (checkedPaths.Count != previousCount) await RememberChecksAsync();
             load.Token.ThrowIfCancellationRequested();
             if (gallery?.External is not null) await RememberExternalInventoryAsync(gallery, files, load.Token);
@@ -501,7 +501,7 @@ public sealed partial class PhotoWorkspaceWindow
         }
     }
 
-    private void PresentGalleryFiles(PhotoListSnapshot? snapshot = null)
+    private void PresentGalleryFiles(PhotoListSnapshot? snapshot = null, bool reuseEqualRows = false)
     {
         if (!ShowingGalleryFiles) return;
         // On a tab switch clear the old rows before applying the destination's preferences.
@@ -509,8 +509,11 @@ public sealed partial class PhotoWorkspaceWindow
         galleryOverview.IsVisible = ShowingGalleryOverview;
         if (snapshot is not null || !ReferenceEquals(presentedFiles, galleryFiles))
         {
-            galleryRows = snapshot?.Rows ?? BuildGalleryRows(galleryFiles);
-            if (!ReferenceEquals(presentedFiles, galleryFiles))
+            var rows = snapshot?.Rows ?? BuildGalleryRows(galleryFiles);
+            if (reuseEqualRows && galleryRows.SequenceEqual(rows)) snapshot = null;
+            else galleryRows = rows;
+            if (!ReferenceEquals(presentedFiles, galleryFiles) &&
+                (!reuseEqualRows || presentedFiles is null || !presentedFiles.AsSpan().SequenceEqual(galleryFiles)))
                 indexedGalleryFiles = galleryFiles.ToDictionary(f => f.Path, PhotoGalleryCatalog.Paths);
             presentedFiles = galleryFiles;
         }
