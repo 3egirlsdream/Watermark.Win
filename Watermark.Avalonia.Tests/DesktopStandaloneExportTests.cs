@@ -312,9 +312,8 @@ public sealed class DesktopStandaloneExportTests
             var menus = ById<Button>(window, "desktop-titlebar-menu-media").ContextMenu!;
             menus.Items.OfType<MenuItem>().Single(m => Equals(m.Header, "全选素材")).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             await UntilAsync(() => strip.SelectedVisibleRows.Count() == 3);
-            var dayTile = ByName<Button>(strip, "day.png").GetVisualAncestors().OfType<Control>()
-                .First(c => AutomationProperties.GetAutomationId(c) == "desktop-media-tile");
-            ById<CheckBox>(dayTile, "desktop-media-check").IsChecked = false;
+            var dayTile = Assert.IsType<FastFileList.Tile>(ByName<Button>(strip, "day.png"));
+            dayTile.Check.IsChecked = false;
             await UntilAsync(() => strip.SelectedVisibleRows.Count() == 2);
             MenuItem StackCommand(string path) => strip.CreateMediaCommands!(path).OfType<MenuItem>().Single(m => Equals(m.Header, "合成星轨…"));
             var uncheckedCommand = StackCommand(paths[2]);

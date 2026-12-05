@@ -335,7 +335,7 @@ public sealed class GalleryCameraPreviewTests
                 await Task.Delay(10, timeout.Token);
                 window.UpdateLayout();
                 tiles = strip.GetVisualDescendants().OfType<Control>()
-                    .Where(t => AutomationProperties.GetAutomationId(t) == "desktop-media-tile" && t.Opacity > 0).ToArray();
+                    .Where(t => AutomationProperties.GetAutomationId(t) == "desktop-media-open" && t.Opacity > 0).ToArray();
             } while (tiles.Length < 8);
             Assert.Equal(tiles[0].Bounds.Width, tiles[1].Bounds.Width, 0);
             Assert.Equal(1.8, tiles[2].Bounds.Width / tiles[1].Bounds.Width, 1);
@@ -482,8 +482,6 @@ public sealed class GalleryCameraPreviewTests
             Assert.NotEmpty(diskLookups);
             Assert.Equal(diskLookups.Count, diskLookups.Distinct().Count());
             var visibleNames = ((Panel)scroll).GetVisualDescendants().OfType<FastFileList.Tile>()
-                .Select(tile => tile.GetVisualDescendants().OfType<Button>()
-                    .Single(button => AutomationProperties.GetAutomationId(button) == "desktop-media-open"))
                 .Select(AutomationProperties.GetName).Order().ToArray();
             Assert.Equal(visibleNames, rows.Where(row => opened.Contains(row.Id)).Select(row => row.DisplayName).Order());
         }

@@ -122,9 +122,8 @@ public sealed class DesktopAssetWatermarkHoverTests : IDisposable
             {
                 window.UpdateLayout();
                 var button = strip.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetName(b) == "lake-3.png");
-                var tile = button.GetVisualAncestors().OfType<Control>().First(c => AutomationProperties.GetAutomationId(c) == "desktop-media-tile");
-                tile.RaiseEvent(new ContextRequestedEventArgs { RoutedEvent = Control.ContextRequestedEvent });
-                return tile.ContextMenu!.ItemsView.OfType<MenuItem>().Single(m => AutomationProperties.GetAutomationId(m) == "desktop-media-set-watermark");
+                button.RaiseEvent(new ContextRequestedEventArgs { RoutedEvent = Control.ContextRequestedEvent });
+                return button.ContextMenu!.ItemsView.OfType<MenuItem>().Single(m => AutomationProperties.GetAutomationId(m) == "desktop-media-set-watermark");
             }
         }
         finally { window.Close(); await WaitForAsync(() => !window.IsVisible); }
@@ -170,12 +169,12 @@ public sealed class DesktopAssetWatermarkHoverTests : IDisposable
             {
                 window.UpdateLayout();
                 return mediaStrip.GetVisualDescendants().OfType<Control>().Any(c =>
-                    AutomationProperties.GetAutomationId(c) == "desktop-media-tile");
+                    AutomationProperties.GetAutomationId(c) == "desktop-media-open");
             });
 
             // 1. Hovering an item in the asset list (Grid view) must NOT trigger hover preview.
             var gridTile = Assert.Single(mediaStrip.GetVisualDescendants().OfType<Control>(),
-                c => AutomationProperties.GetAutomationId(c) == "desktop-media-tile");
+                c => AutomationProperties.GetAutomationId(c) == "desktop-media-open");
             window.MouseMove(Center(gridTile, window));
             window.UpdateLayout();
             await Task.Delay(350);
@@ -186,7 +185,7 @@ public sealed class DesktopAssetWatermarkHoverTests : IDisposable
             mediaStrip.IsListView = true;
             window.UpdateLayout();
             var listTile = Assert.Single(mediaStrip.GetVisualDescendants().OfType<Control>(),
-                c => AutomationProperties.GetAutomationId(c) == "desktop-media-tile");
+                c => AutomationProperties.GetAutomationId(c) == "desktop-media-open");
             window.MouseMove(Center(listTile, window));
             window.UpdateLayout();
             await Task.Delay(350);
@@ -197,7 +196,7 @@ public sealed class DesktopAssetWatermarkHoverTests : IDisposable
             mediaStrip.IsListView = false;
             window.UpdateLayout();
             var tile = Assert.Single(mediaStrip.GetVisualDescendants().OfType<Control>(),
-                c => AutomationProperties.GetAutomationId(c) == "desktop-media-tile");
+                c => AutomationProperties.GetAutomationId(c) == "desktop-media-open");
             var menu = Assert.IsType<ContextMenu>(tile.ContextMenu);
 
             // 3. Right-click tile to open context menu and "设置水印" submenu — still no preview until hovering a watermark item.
@@ -307,7 +306,7 @@ public sealed class DesktopAssetWatermarkHoverTests : IDisposable
             select.SelectedIndex = 0;
             var strip = window.GetVisualDescendants().OfType<DesktopMediaStrip>().Single();
             await WaitForAsync(() => strip.GetVisualDescendants().OfType<Button>().Any(b => AutomationProperties.GetName(b) == "gallery.png"));
-            var tile = strip.GetVisualDescendants().OfType<Control>().Single(c => AutomationProperties.GetAutomationId(c) == "desktop-media-tile");
+            var tile = strip.GetVisualDescendants().OfType<Control>().Single(c => AutomationProperties.GetAutomationId(c) == "desktop-media-open");
             tile.RaiseEvent(new ContextRequestedEventArgs { RoutedEvent = Control.ContextRequestedEvent });
             var set = tile.ContextMenu!.ItemsView.OfType<MenuItem>().Single(m => Equals(m.Header, "设置水印"));
             set.IsSubMenuOpen = true;

@@ -77,11 +77,11 @@ internal sealed partial class FastFileList
         var hovered = ReferenceEquals(this.hovered, tile);
         var fill = selected ? (hovered ? SelectedHoverFill : SelectedFill)
             : hovered ? HoverFill : tile.Index % 2 == 1 ? AlternateRowFill : null;
-        var focused = tile.Open.IsFocused && tile.Open.Classes.Contains(":focus-visible");
+        var focused = tile.IsFocused && tile.Classes.Contains(":focus-visible");
         if (fill is not null || focused)
             context.DrawRectangle(fill, focused ? FocusOutline : null, new RoundedRect(bounds.Deflate(.5), 8));
 
-        DrawCheck(context, tile, new Point(bounds.X + PhotoListColumnLayout.SelectionWidth / 2, bounds.Center.Y), grid: false);
+        DrawCheck(context, tile, CheckCenter(bounds), grid: false);
         var left = bounds.X + PhotoListColumnLayout.SelectionWidth;
         var thumb = new Rect(left + 4, bounds.Center.Y - 12, 24, 24);
         context.DrawRectangle(StudioTheme.SubtleSurface, null, new RoundedRect(thumb, 4), StudioTheme.ThumbnailShadow);
@@ -211,10 +211,10 @@ internal sealed partial class FastFileList
         }
         else if (hover || Appearance.Density != PhotoGridDensity.UltraCompact)
             context.DrawRectangle(null, hover ? HoverBorder : HairlineBorder, new RoundedRect(photo.Deflate(.5), PhotoRadius));
-        if (tile.Open.IsFocused && tile.Open.Classes.Contains(":focus-visible"))
+        if (tile.IsFocused && tile.Classes.Contains(":focus-visible"))
             context.DrawRectangle(null, FocusOutline, new RoundedRect(bounds.Deflate(.5), PhotoRadius + 1));
-        if (hover || tile.IsPointerOver || tile.IsKeyboardFocusWithin || selected)
-            DrawCheck(context, tile, new Point(bounds.Right - 17, bounds.Y + 17), grid: true);
+        if (hover || tile.ItemHasPointer || tile.ItemHasFocus || selected)
+            DrawCheck(context, tile, CheckCenter(bounds), grid: true);
     }
 
     private void DrawCheck(DrawingContext context, Tile tile, Point center, bool grid)

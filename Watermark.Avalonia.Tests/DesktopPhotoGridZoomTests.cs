@@ -53,8 +53,8 @@ public sealed class DesktopPhotoGridZoomTests
             Assert.Equal(rows[^1].DisplayName, last.Row!.DisplayName);
             string? selected = null;
             strip.Selected += id => selected = id;
-            last.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetName(b) == rows[^1].DisplayName)
-                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(rows[^1].DisplayName, AutomationProperties.GetName(last));
+            last.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.Equal(rows[^1].Id, selected);
             FastFileList.Tile[] Tiles() => strip.GetVisualDescendants().OfType<FastFileList.Tile>().ToArray();
         }
@@ -239,7 +239,7 @@ public sealed class DesktopPhotoGridZoomTests
             Assert.Contains("active", ButtonNamed(bar, "舒适").Classes);
 
             Control Tile(int i) => strip.GetVisualDescendants().OfType<Control>()
-                .Where(c => AutomationProperties.GetAutomationId(c) == "desktop-media-tile").ElementAt(i);
+                .Where(c => AutomationProperties.GetAutomationId(c) == "desktop-media-open").ElementAt(i);
             double Gap() => Tile(1).Bounds.Left - Tile(0).Bounds.Right;
             void Click(Button b) { b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); window.UpdateLayout(); }
         }
@@ -272,7 +272,7 @@ public sealed class DesktopPhotoGridZoomTests
         try
         {
             window.UpdateLayout();
-            var tile = strip.GetVisualDescendants().OfType<Control>().Single(c => AutomationProperties.GetAutomationId(c) == "desktop-media-tile");
+            var tile = strip.GetVisualDescendants().OfType<Control>().Single(c => AutomationProperties.GetAutomationId(c) == "desktop-media-open");
             var glass = strip.GetVisualDescendants().OfType<ToggleButton>().Single(c => AutomationProperties.GetName(c) == "毛玻璃条");
             using var before = Capture();
             glass.IsChecked = true;

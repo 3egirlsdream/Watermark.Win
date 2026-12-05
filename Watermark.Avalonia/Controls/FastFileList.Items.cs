@@ -1,26 +1,21 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Primitives;
-using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Interactivity;
-using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Rendering;
 
 namespace Watermark.Avalonia.Controls;
 
 internal sealed partial class FastFileList
 {
     // The row surface is painted by the list. Native targets carry input, focus and automation.
-    internal sealed class Tile : Grid
+    internal sealed class Tile : Button, ICustomHitTest
     {
-        private static readonly FuncControlTemplate<Button> OpenTemplate =
-            new((_, _) => new Border { Background = Brushes.Transparent });
-        private static readonly FuncControlTemplate<CheckBox> CheckTemplate =
-            new((_, _) => new Border { Background = Brushes.Transparent });
-
         private readonly FastFileList owner;
+        private readonly bool listMode;
+        private Rect interactionBounds;
         private bool updating;
         public DesktopAssetRow? Row { get; private set; }
         public string SourceText { get; private set; } = "";
@@ -29,8 +24,9 @@ internal sealed partial class FastFileList
         public string TypeText { get; private set; } = "";
         public bool HasWatermark { get; private set; }
         public IImage? Pixels { get; private set; }
-        public Button Open { get; }
-        public CheckBox Check { get; }
+        internal TileCheck Check { get; }
+        internal bool ItemHasFocus => IsFocused || Check.IsFocused;
+        internal bool ItemHasPointer => IsPointerOver || Check.IsPointerOver;
         public string MediaId { get; set; }
         public int Index { get; set; }
         public bool ShowsSourceBadge(bool grid) => SourceText.Length > 0 &&
@@ -39,53 +35,33 @@ internal sealed partial class FastFileList
         public Tile(FastFileList list, string mediaId, int index, bool listMode)
         {
             owner = list;
+            this.listMode = listMode;
             MediaId = mediaId;
             Index = index;
-            Open = new Button
+            Template = null;
+            Padding = default;
+            MinWidth = MinHeight = 0;
+            FocusAdorner = null;
+            Cursor = new Cursor(StandardCursorType.Hand);
+            Check = new TileCheck(this)
             {
-                Template = OpenTemplate,
-                Padding = default,
-                MinWidth = 0,
-                MinHeight = 0,
-                FocusAdorner = null,
-                HorizontalAlignment = HorizontalAlignment.Stretch,
-                VerticalAlignment = VerticalAlignment.Stretch,
-                Cursor = new Cursor(StandardCursorType.Hand)
-            };
-            Check = new CheckBox
-            {
-                Template = CheckTemplate,
                 Width = 22,
                 Height = 22,
-                Padding = default,
-                MinWidth = 0,
-                MinHeight = 0,
-                FocusAdorner = null,
-                Classes = { "desktop-media-selection" },
-                HorizontalAlignment = listMode ? HorizontalAlignment.Center : HorizontalAlignment.Right,
-                VerticalAlignment = listMode ? VerticalAlignment.Center : VerticalAlignment.Top,
-                Margin = listMode ? default : new Thickness(6)
+                Classes = { "desktop-media-selection" }
             };
-            if (listMode)
-            {
-                ColumnDefinitions = new ColumnDefinitions { new(PhotoListColumnLayout.SelectionWidth, GridUnitType.Pixel), new(1, GridUnitType.Star) };
-                SetColumn(Open, 1);
-            }
-            Children.Add(Open);
-            Children.Add(Check);
             AutomationProperties.SetAutomationId(Check, "desktop-media-check");
             Check.IsCheckedChanged += (_, _) =>
             {
                 if (!updating && list.Owns(this)) list.Toggled?.Invoke(MediaId);
                 list.InvalidateRows();
             };
-            Check.GotFocus += (_, _) => list.InvalidateRows();
-            Check.LostFocus += (_, _) => list.InvalidateRows();
-            AutomationProperties.SetAutomationId(Open, "desktop-media-open");
-            Open.Click += (_, _) => { if (list.Owns(this)) list.Selected?.Invoke(MediaId); };
-            Open.DoubleTapped += (_, _) => { if (list.Owns(this)) list.Activated?.Invoke(MediaId); };
-            Open.GotFocus += (_, _) => list.InvalidateRows();
-            Open.LostFocus += (_, _) => list.InvalidateRows();
+            AutomationProperties.SetAutomationId(this, "desktop-media-open");
+            Click += (_, _) => { if (list.Owns(this)) list.Selected?.Invoke(MediaId); };
+            DoubleTapped += (_, args) =>
+            {
+                if ((!listMode || args.GetPosition(this).X >= PhotoListColumnLayout.SelectionWidth) && list.Owns(this))
+                    list.Activated?.Invoke(MediaId);
+            };
 
             var menu = new ContextMenu();
             menu.Opening += (_, args) =>
@@ -107,26 +83,58 @@ internal sealed partial class FastFileList
             };
             AutomationProperties.SetAutomationId(menu, "desktop-media-context-menu");
             ContextMenu = menu;
+            Check.ContextMenu = menu;
 
-            PointerEntered += (_, args) => list.BeginHover(this, args);
-            PointerMoved += (_, args) => list.BeginHover(this, args);
-            PointerExited += (_, _) => list.EndHover(this);
-            if (!listMode)
-                PropertyChanged += (_, args) =>
+            WireInput(this);
+            WireInput(Check);
+
+            void WireInput(Control target)
+            {
+                target.PointerEntered += (_, args) => list.BeginHover(this, args);
+                target.PointerMoved += (_, args) => list.BeginHover(this, args);
+                target.PointerExited += (_, args) =>
                 {
-                    if (args.Property == IsPointerOverProperty || args.Property == IsKeyboardFocusWithinProperty)
-                        list.InvalidateRows();
+                    if (!new Rect(Bounds.Size).Contains(args.GetPosition(this))) list.EndHover(this);
                 };
-            AddHandler(PointerPressedEvent, (_, _) => list.EndHover(this), RoutingStrategies.Tunnel);
-            AutomationProperties.SetAutomationId(this, "desktop-media-tile");
+                target.AddHandler(PointerPressedEvent, (_, _) => list.EndHover(this), RoutingStrategies.Tunnel);
+                target.GotFocus += (_, _) => list.InvalidateRows();
+                target.LostFocus += (_, _) => list.InvalidateRows();
+                if (!listMode)
+                    target.PropertyChanged += (_, args) =>
+                    {
+                        if (args.Property == IsPointerOverProperty) list.InvalidateRows();
+                    };
+            }
+        }
+
+        protected override Type StyleKeyOverride => typeof(Button);
+
+        // Avalonia 11's composition target transforms the hit point into local coordinates.
+        bool ICustomHitTest.HitTest(Point point) => new Rect(Bounds.Size).Contains(point);
+
+        protected override void OnPointerPressed(PointerPressedEventArgs e)
+        {
+            if (!listMode || e.GetPosition(this).X >= PhotoListColumnLayout.SelectionWidth)
+                base.OnPointerPressed(e);
+        }
+
+        internal void PositionTargets(Rect bounds, Point checkCenter)
+        {
+            if (interactionBounds == bounds) return;
+            interactionBounds = bounds;
+            Canvas.SetLeft(this, bounds.X);
+            Canvas.SetTop(this, bounds.Y);
+            Width = bounds.Width;
+            Height = bounds.Height;
+            Canvas.SetLeft(Check, checkCenter.X - Check.Width / 2);
+            Canvas.SetTop(Check, checkCenter.Y - Check.Height / 2);
         }
 
         public void SetLayoutReady(bool ready)
         {
             if (IsHitTestVisible == ready) return;
-            IsHitTestVisible = ready;
-            Opacity = ready ? 1 : 0;
-            Open.Focusable = Check.Focusable = ready;
+            Focusable = IsHitTestVisible = Check.Focusable = Check.IsHitTestVisible = ready;
+            Opacity = Check.Opacity = ready ? 1 : 0;
             if (!ready) CancelCachedRead();
         }
 
@@ -137,7 +145,7 @@ internal sealed partial class FastFileList
             updating = true;
             Check.IsChecked = selected;
             updating = false;
-            Open.Classes.Set("current", current);
+            Classes.Set("current", current);
             if (ReferenceEquals(Row, row) && HasWatermark == hasWatermark) return;
             Row = row;
             HasWatermark = hasWatermark;
@@ -153,11 +161,11 @@ internal sealed partial class FastFileList
                 ? new DateTime(ticks, DateTimeKind.Utc).ToLocalTime().ToString("yyyy/MM/dd HH:mm") : "—";
             SizeText = row.Facts?.SizeText ?? "—";
             TypeText = row.FileType;
-            AutomationProperties.SetName(Open, row.DisplayName);
+            AutomationProperties.SetName(this, row.DisplayName);
             AutomationProperties.SetName(Check, "选择 " + row.DisplayName);
             var details = row.SourceDetails;
-            ToolTip.SetTip(Open, details ?? row.DisplayName);
-            AutomationProperties.SetHelpText(Open, hasWatermark ? (details is null ? "已设置水印" : $"已设置水印\n{details}") : details ?? "");
+            ToolTip.SetTip(this, details ?? row.DisplayName);
+            AutomationProperties.SetHelpText(this, hasWatermark ? (details is null ? "已设置水印" : $"已设置水印\n{details}") : details ?? "");
         }
 
         private NativePreviewBitmapCache.Lease? thumbnailLease;
@@ -290,5 +298,23 @@ internal sealed partial class FastFileList
             previous?.Dispose();
         }
 
+    }
+
+    internal sealed class TileCheck : CheckBox, ICustomHitTest
+    {
+        internal Tile Tile { get; }
+
+        internal TileCheck(Tile tile)
+        {
+            Tile = tile;
+            Template = null;
+            Padding = default;
+            MinWidth = MinHeight = 0;
+            FocusAdorner = null;
+        }
+
+        protected override Type StyleKeyOverride => typeof(CheckBox);
+
+        bool ICustomHitTest.HitTest(Point point) => new Rect(Bounds.Size).Contains(point);
     }
 }

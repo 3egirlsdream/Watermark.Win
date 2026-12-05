@@ -158,9 +158,8 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
             Assert.Equal(paths, strip.SelectedVisibleRows.Select(row => row.Id));
 
             // The context tile is third, even when the menu was opened on it.
-            var tile = last.GetVisualAncestors().OfType<Control>().First(c => AutomationProperties.GetAutomationId(c) == "desktop-media-tile");
-            tile.RaiseEvent(new ContextRequestedEventArgs { RoutedEvent = Control.ContextRequestedEvent });
-            var menu = tile.ContextMenu!;
+            last.RaiseEvent(new ContextRequestedEventArgs { RoutedEvent = Control.ContextRequestedEvent });
+            var menu = last.ContextMenu!;
             var command = menu.ItemsView.OfType<MenuItem>().Single(m => Equals(m.Header, "对比照片"));
             Assert.True(command.IsEnabled);
             Click(command);
@@ -383,9 +382,8 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
             ContextMenu OpenContextMenu(string path)
             {
                 var open = Tiles().Single(b => AutomationProperties.GetName(b) == Path.GetFileName(path));
-                var tile = open.GetVisualAncestors().OfType<Control>().First(c => AutomationProperties.GetAutomationId(c) == "desktop-media-tile");
-                tile.RaiseEvent(new ContextRequestedEventArgs { RoutedEvent = Control.ContextRequestedEvent });
-                return tile.ContextMenu!;
+                open.RaiseEvent(new ContextRequestedEventArgs { RoutedEvent = Control.ContextRequestedEvent });
+                return open.ContextMenu!;
             }
             Button Quick(ContextMenu context, string name)
             {
@@ -445,7 +443,7 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
             Assert.Empty(Directory.EnumerateFiles(trash));
 
             foreach (var path in files.Take(3))
-                Tile(path).GetVisualDescendants().OfType<CheckBox>().Single().IsChecked = true;
+                Tile(path).Check.IsChecked = true;
             quick = OpenQuickActions(files[3]);
             var deleteAll = Named<Button>(quick, "全部删除");
             Assert.Contains("danger", deleteAll.Classes);
@@ -465,14 +463,13 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
                 Assert.Equal(remaining, saved.Files);
                 Assert.Equal(remaining, saved.AddedOrder);
             }
-            foreach (var path in remaining) Tile(path).GetVisualDescendants().OfType<CheckBox>().Single().IsChecked = true;
+            foreach (var path in remaining) Tile(path).Check.IsChecked = true;
             Click(Named<Button>(OpenQuickActions(files[1]), "全部移除"));
             await Until(() => strip.VisibleRows.Count == 0);
             Assert.All(remaining, path => Assert.True(File.Exists(path)));
             Assert.Equal(remaining, (await catalog.ReadAsync()).Single(g => g.Id == other.Id).Files);
 
-            Control Tile(string path) => Named<Button>(strip, Path.GetFileName(path)).GetVisualAncestors().OfType<Control>()
-                .First(c => AutomationProperties.GetAutomationId(c) == "desktop-media-tile");
+            FastFileList.Tile Tile(string path) => Assert.IsType<FastFileList.Tile>(Named<Button>(strip, Path.GetFileName(path)));
             MenuItem OpenQuickActions(string path)
             {
                 var tile = Tile(path);
@@ -532,7 +529,7 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
                 var tile = Assert.Single(Tiles());
                 Assert.Contains(folder, AutomationProperties.GetHelpText(tile));
                 Assert.Contains(path, AutomationProperties.GetHelpText(tile));
-                var row = tile.GetVisualAncestors().OfType<FastFileList.Tile>().Single();
+                var row = Assert.IsType<FastFileList.Tile>(tile);
                 Assert.Equal("文件夹 + 导入", row.SourceText);
                 Assert.True(row.ShowsSourceBadge(grid: !list));
             }

@@ -46,10 +46,9 @@ public sealed class GalleryLutWorkflowTests
             Click(Buttons(window, "打开图库 测试").Single());
             await Wait(() => Buttons(window, "one.png").Any());
             var gallery = window.GetVisualDescendants().OfType<DesktopMediaStrip>().Single(s => s.IsEffectivelyVisible);
-            Control Tile(string name) => Buttons(gallery, name).Single().GetVisualAncestors().OfType<Control>()
-                .First(c => AutomationProperties.GetAutomationId(c) == "desktop-media-tile");
+            FastFileList.Tile Tile(string name) => Assert.IsType<FastFileList.Tile>(Buttons(gallery, name).Single());
             foreach (var name in new[] { "one.png", "two.png" })
-                Tile(name).GetVisualDescendants().OfType<CheckBox>().Single().IsChecked = true;
+                Tile(name).Check.IsChecked = true;
             await Wait(() => gallery.SelectedVisibleRows.Count() == 2);
             var target = Tile("three.png");
             target.RaiseEvent(new ContextRequestedEventArgs { RoutedEvent = Control.ContextRequestedEvent });

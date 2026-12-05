@@ -157,19 +157,19 @@ public sealed class FKFinderMacMigrationTests
             await ResizeTo(220);
             Assert.True(strip.IsListView);
             var listTilesNarrow = strip.GetVisualDescendants().OfType<Control>()
-                .Where(c => AutomationProperties.GetAutomationId(c) == "desktop-media-tile").ToArray();
+                .Where(c => AutomationProperties.GetAutomationId(c) == "desktop-media-open").ToArray();
             Assert.NotEmpty(listTilesNarrow);
             Assert.All(listTilesNarrow, t => Assert.Equal(expectedListRowHeight, t.Bounds.Height, 1));
             await ResizeTo(360);
             var listTilesWide = strip.GetVisualDescendants().OfType<Control>()
-                .Where(c => AutomationProperties.GetAutomationId(c) == "desktop-media-tile").ToArray();
+                .Where(c => AutomationProperties.GetAutomationId(c) == "desktop-media-open").ToArray();
             Assert.All(listTilesWide, t => Assert.Equal(expectedListRowHeight, t.Bounds.Height, 1));
 
             // Switch back to Grid view and verify thumbnail tiles keep exact constant size across width drags
             strip.IsListView = false;
             await ResizeTo(220);
             var gridTilesNarrow = strip.GetVisualDescendants().OfType<Control>()
-                .Where(c => AutomationProperties.GetAutomationId(c) == "desktop-media-tile")
+                .Where(c => AutomationProperties.GetAutomationId(c) == "desktop-media-open")
                 .Select(c => new Rect(c.TranslatePoint(default, strip)!.Value, c.Bounds.Size))
                 .ToArray();
             Assert.True(gridTilesNarrow.Length >= 2);
@@ -182,7 +182,7 @@ public sealed class FKFinderMacMigrationTests
             // Drag panel wider (still 2 columns at 260px): tile X positions & sizes do not budge at all
             await ResizeTo(260);
             var gridTilesMid = strip.GetVisualDescendants().OfType<Control>()
-                .Where(c => AutomationProperties.GetAutomationId(c) == "desktop-media-tile")
+                .Where(c => AutomationProperties.GetAutomationId(c) == "desktop-media-open")
                 .Select(c => new Rect(c.TranslatePoint(default, strip)!.Value, c.Bounds.Size))
                 .ToArray();
             Assert.Equal(gridTilesNarrow[0].X, gridTilesMid[0].X, 0.5);
@@ -192,7 +192,7 @@ public sealed class FKFinderMacMigrationTests
             // Drag panel wider to 340px: 3 tiles fit side-by-side while retaining exact same tile size
             await ResizeTo(340);
             var tiles = strip.GetVisualDescendants().OfType<Control>()
-                .Where(c => AutomationProperties.GetAutomationId(c) == "desktop-media-tile")
+                .Where(c => AutomationProperties.GetAutomationId(c) == "desktop-media-open")
                 .Select(c => new Rect(c.TranslatePoint(default, strip)!.Value, c.Bounds.Size))
                 .ToArray();
             Assert.True(tiles.Length >= 3);

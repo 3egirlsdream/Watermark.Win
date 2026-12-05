@@ -4,7 +4,9 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using SkiaSharp;
@@ -53,7 +55,9 @@ public sealed class DesktopPhotoScrollPerformanceTests
             Assert.Same(firstTile, Tiles()[0]);
             Assert.Equal(bounds, firstTile.Bounds);
             Assert.Equal(point.Y - 1, firstTile.TranslatePoint(default, panel)!.Value.Y, 0.001);
-            Assert.DoesNotContain(firstTile.GetVisualDescendants(), child => child is Image or TextBlock);
+            Assert.Empty(firstTile.GetVisualDescendants());
+            Assert.Empty(firstTile.Check.GetVisualDescendants());
+            Assert.Same(firstTile.Parent, firstTile.Check.Parent);
             requests.Clear();
             // Multiple offsets before a layout pass should only request the final viewport.
             for (var jump = 1; jump <= 8; jump++) scroll.Offset = new Vector(0, jump * 1200);
@@ -84,13 +88,25 @@ public sealed class DesktopPhotoScrollPerformanceTests
             }
             Assert.InRange(seen.Count, largestViewport, largestViewport + 2);
             Assert.Equal(0, attachedOrRemoved);
-            var open = tiles[^1].GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetAutomationId(b) == "desktop-media-open");
+            var open = tiles[^1];
             var name = AutomationProperties.GetName(open);
             var expected = rows.Single(r => r.DisplayName == name).Id;
             string? clicked = null;
             strip.Selected += id => clicked = id;
             open.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.Equal(expected, clicked);
+
+            var visible = tiles.First(t => t.Check.TranslatePoint(new Point(11, 11), panel) is { } center
+                && new Rect(panel.Bounds.Size).Contains(center));
+            string? menuId = null;
+            strip.CreateMediaCommands = id => { menuId = id; return [new MenuItem { Header = "测试" }]; };
+            var checkPoint = visible.Check.TranslatePoint(new Point(11, 11), window)!.Value;
+            window.MouseDown(checkPoint, MouseButton.Right);
+            window.MouseUp(checkPoint, MouseButton.Right);
+            Assert.Equal(visible.MediaId, menuId);
+            Assert.True(visible.ContextMenu!.IsOpen);
+            Assert.Equal(expected, clicked);
+            visible.ContextMenu.Close();
         }
         finally { slowPhoto.TrySetResult(null); window.Close(); strip.ClearThumbnails(); }
     }

@@ -225,7 +225,7 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
             EndHover(tile);
             tile.ContextMenu?.Close();
             tile.SetThumbnail(null, null);
-            interactionLayer.Children.Remove(tile);
+            DetachTile(tile);
         }
         realized.Clear();
         spareTiles.Clear();
@@ -331,7 +331,7 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
 
     public bool BringIntoView(Control target, Rect targetRect)
     {
-        var tile = target as Tile ?? target.GetVisualAncestors().OfType<Tile>().FirstOrDefault();
+        var tile = InteractionTile(target);
         return tile is not null && Owns(tile) && ScrollToTile(tile.Index);
     }
 
@@ -555,17 +555,26 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
     {
         foreach (var tile in realized.Values)
         {
-            var bounds = MovingBounds(tile.MediaId, TileBounds(tile.Index)).Translate(new Vector(0, offset));
-            Canvas.SetLeft(tile, bounds.X);
-            Canvas.SetTop(tile, bounds.Y);
-            tile.Width = bounds.Width;
-            tile.Height = bounds.Height;
+            var bounds = groups.Bounds(tile.Index);
+            if (morphStarts is not null)
+                bounds = MovingBounds(tile.MediaId, TileBounds(tile.Index)).Translate(new Vector(0, offset));
+            tile.PositionTargets(bounds, CheckCenter(bounds));
         }
         foreach (var (index, header) in headers)
         {
             Canvas.SetTop(header, groups.Sections[index].Top);
             header.Width = viewport.Width;
         }
+    }
+
+    private Point CheckCenter(Rect bounds) => isListView
+        ? new Point(bounds.X + PhotoListColumnLayout.SelectionWidth / 2, bounds.Center.Y)
+        : new Point(bounds.Right - 17, bounds.Y + 17);
+
+    private void DetachTile(Tile tile)
+    {
+        var position = interactionLayer.Children.IndexOf(tile);
+        interactionLayer.Children.RemoveRange(position, 2);
     }
 
     private void RealizeTiles(bool refresh = false)
@@ -600,24 +609,29 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
             }
         }
 
-        // Keep live control trees attached while recycling. Retire interactive tiles so a
+        // Keep each button and checkbox together while recycling. Retire interactive tiles so a
         // pointer release, focus indication or open command cannot migrate to a different file.
         var reusable = new Queue<Tile>();
-        foreach (var tile in interactionLayer.Children.OfType<Tile>().ToArray())
+        for (var position = 0; position < interactionLayer.Children.Count && interactionLayer.Children[position] is Tile tile;)
         {
             if (indices.TryGetValue(tile.MediaId, out var index) && index >= first && index < end)
             {
                 tile.Index = index;
+                position += 2;
                 continue;
             }
-            var canRecycle = !tile.IsKeyboardFocusWithin && !tile.IsPointerOver && !tile.Open.IsPressed
+            var canRecycle = !tile.ItemHasFocus && !tile.ItemHasPointer && !tile.IsPressed
                 && !tile.Check.IsPressed && tile.ContextMenu?.IsOpen != true;
             EndHover(tile);
             tile.ContextMenu?.Close();
             tile.SetThumbnail(null, null);
             realized.Remove(tile.MediaId);
-            if (canRecycle) reusable.Enqueue(tile);
-            else interactionLayer.Children.Remove(tile);
+            if (canRecycle)
+            {
+                reusable.Enqueue(tile);
+                position += 2;
+            }
+            else interactionLayer.Children.RemoveRange(position, 2);
         }
 
         for (var index = first; index < end; index++)
@@ -632,7 +646,7 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
             if (!reusable.TryDequeue(out tile))
             {
                 if (!spareTiles.TryPop(out tile)) tile = new Tile(this, item.Id, index, isListView);
-                interactionLayer.Children.Insert(index - first, tile);
+                interactionLayer.Children.InsertRange((index - first) * 2, [tile, tile.Check]);
             }
             tile.MediaId = item.Id;
             tile.Index = index;
@@ -645,7 +659,7 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
         var spareLimit = end == first ? 0 : 96;
         foreach (var unused in reusable)
         {
-            interactionLayer.Children.Remove(unused);
+            DetachTile(unused);
             if (spareTiles.Count < spareLimit)
             {
                 unused.ForgetRow();
@@ -658,14 +672,18 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
         // Scrolling one row normally just rotates the retained block past the recycled edge.
         for (var i = first; i < end;)
         {
-            var position = i - first;
+            var position = (i - first) * 2;
             var expected = realized[items[i].Id];
             if (interactionLayer.Children[position] == expected) { i++; continue; }
             var from = interactionLayer.Children.IndexOf(expected);
             var count = 1;
-            while (i + count < end && from + count < interactionLayer.Children.Count &&
-                interactionLayer.Children[from + count] == realized[items[i + count].Id]) count++;
-            interactionLayer.Children.MoveRange(from, count, position);
+            while (i + count < end && from + count * 2 < interactionLayer.Children.Count &&
+                interactionLayer.Children[from + count * 2] == realized[items[i + count].Id]) count++;
+            // Rotate the smaller run so scrolling by one row moves just the edge pair(s).
+            var gap = from - position;
+            var length = count * 2;
+            if (gap < length) interactionLayer.Children.MoveRange(position, gap, from + length - 1);
+            else interactionLayer.Children.MoveRange(from, length, position);
             i += count;
         }
 
@@ -708,7 +726,7 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
     {
         base.OnKeyDown(e);
         if (e.Handled || e.KeyModifiers != KeyModifiers.None || items.Count == 0 || e.Source is not Control source
-            || source.GetVisualAncestors().OfType<Tile>().FirstOrDefault() is not { } tile || !Owns(tile)) return;
+            || InteractionTile(source) is not { } tile || !Owns(tile)) return;
         var page = Math.Max(1, (int)(viewport.Height / Math.Max(1, groups.Stride)) - 1);
         var next = e.Key switch
         {
@@ -728,10 +746,12 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
         RealizeTiles();
         if (realized.TryGetValue(items[index].Id, out var target))
         {
-            (ReferenceEquals(source, tile.Check) ? (Control)target.Check : target.Open).Focus(NavigationMethod.Directional);
+            (source is TileCheck ? (Control)target.Check : target).Focus(NavigationMethod.Directional);
             e.Handled = true;
         }
     }
+
+    private static Tile? InteractionTile(Control control) => control is TileCheck check ? check.Tile : control as Tile;
 
     private bool Owns(Tile tile) => realized.TryGetValue(tile.MediaId, out var active) && ReferenceEquals(active, tile);
 

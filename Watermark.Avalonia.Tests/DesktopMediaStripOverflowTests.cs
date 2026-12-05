@@ -142,8 +142,8 @@ public sealed class DesktopMediaStripOverflowTests
             Assert.InRange(position.Y, viewportTop, viewportTop + view.Scroller.Viewport.Height);
             Assert.InRange(position.Y + lastTile.Bounds.Height, viewportTop, viewportTop + view.Scroller.Viewport.Height + 1);
 
-            Click(Center(lastTile.GetVisualDescendants().OfType<Button>().Single(button => AutomationProperties.GetAutomationId(button) == "desktop-media-open")));
-            Click(Center(lastTile.GetVisualDescendants().OfType<CheckBox>().Single()));
+            Click(Center(lastTile));
+            Click(Center(lastTile.Check));
             Assert.Equal([media[^1].Id], selected);
             Assert.Equal([media[^1].Id], toggled);
             view.Present(media, media[^1].Id, _ => null);
@@ -155,8 +155,7 @@ public sealed class DesktopMediaStripOverflowTests
 
         Point Position(Control control) => control.TranslatePoint(default, view)!.Value;
         Point Center(Control control) => Position(control) + new Vector(control.Bounds.Width / 2, control.Bounds.Height / 2);
-        Control[] RealizedTiles() => view.GetVisualDescendants().OfType<Control>()
-            .Where(item => AutomationProperties.GetAutomationId(item) == "desktop-media-tile").ToArray();
+        FastFileList.Tile[] RealizedTiles() => view.GetVisualDescendants().OfType<FastFileList.Tile>().ToArray();
 
         void Click(Point point)
         {

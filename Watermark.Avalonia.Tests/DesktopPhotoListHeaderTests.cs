@@ -73,7 +73,7 @@ public sealed class DesktopPhotoListHeaderTests
             Click(window, box);
             Assert.False(box.IsChecked);
             Assert.Empty(checks);
-            Assert.Equal(36, Find<Control>(strip, "desktop-media-tile").Bounds.Height);
+            Assert.Equal(36, Find<Control>(strip, "desktop-media-open").Bounds.Height);
         }
         finally { window.Close(); }
     }
@@ -93,7 +93,7 @@ public sealed class DesktopPhotoListHeaderTests
             var modified = Find<Button>(strip, "desktop-media-column-sort-Modified");
             var type = Find<Button>(strip, "desktop-media-column-sort-Type");
             var fileList = (FastFileList)strip.Scroller.Content!;
-            var tile = Find<Control>(strip, "desktop-media-tile");
+            var tile = Find<Control>(strip, "desktop-media-open");
             double Left(Control control) => control.TranslatePoint(default, window)!.Value.X;
             double Right(Control control) => Left(control) + control.Bounds.Width;
             void AssertFitsViewport()
