@@ -161,7 +161,9 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         this.externalStorage = externalStorage ?? new ExternalStorageService();
         volumeTimer.Tick += async (_, _) => await RunAsync(() => RefreshVolumesAsync(), allowWhileEditing: true);
         galleryCatalog = new(galleriesRoot);
-        galleryThumbnailStore = new(Path.Combine(workingRoot ?? NativeApplicationPaths.DataRoot, "Cache", WMCacheMaintenanceService.GalleryThumbnailsFolder));
+        var galleryCache = Path.Combine(workingRoot ?? NativeApplicationPaths.DataRoot, "Cache", WMCacheMaintenanceService.GalleryThumbnailsFolder);
+        galleryThumbnailStore = new(galleryCache);
+        photoMetadata = new(Path.Combine(galleryCache, "metadata-v1.json"));
         browserStore = new(Path.Combine(galleriesRoot, "browser.json"), PhotoBrowserJson.Default.PhotoBrowserState, PhotoBrowserState.Empty);
         ephemeralSession = workingRoot is null;
         pickGalleryFolders = galleryFolderPicker ?? PickGalleryFoldersAsync;

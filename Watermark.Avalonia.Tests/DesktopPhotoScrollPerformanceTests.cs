@@ -18,6 +18,37 @@ namespace Watermark.Avalonia.Tests;
 public sealed class DesktopPhotoScrollPerformanceTests
 {
     [AvaloniaFact]
+    public void FractionalWaterfallSizeKeepsTheMatchingThumbnailBucket()
+    {
+        var strip = new DesktopMediaStrip();
+        strip.SetAppearance(new(177.8529411764706, Compact: true));
+        Assert.Equal(320, strip.ThumbnailPixels);
+    }
+
+    [AvaloniaFact]
+    public void LoadingAnUnpublishedGalleryDrawsPlaceholdersWithoutTiles()
+    {
+        var strip = new DesktopMediaStrip();
+        strip.SetGalleryLoading(true);
+        var window = new Window { Width = 720, Height = 480, Content = strip };
+        window.Show();
+        try
+        {
+            window.UpdateLayout();
+            var panel = (Panel)strip.Scroller.Content!;
+            Assert.Empty(panel.GetVisualDescendants().OfType<FastFileList.Tile>());
+            var position = panel.TranslatePoint(new Point(24, 24), window)!.Value;
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            using var frame = window.CaptureRenderedFrame()!;
+            using var stream = new MemoryStream();
+            frame.Save(stream);
+            using var pixels = SKBitmap.Decode(stream.ToArray());
+            Assert.Equal(new SKColor(243, 244, 246), pixels.GetPixel((int)position.X, (int)position.Y));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
     public void RestoringGalleryPositionLoadsOnlyTheDestinationViewport()
     {
         var requested = new List<string>();

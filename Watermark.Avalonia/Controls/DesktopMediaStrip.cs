@@ -342,6 +342,7 @@ public sealed partial class DesktopMediaStrip : UserControl
     public void SetGalleryLoading(bool loading)
     {
         loadingGallery = loading;
+        files.SetGalleryLoading(loading);
         emptyState.IsVisible = !loadingGallery && files.VisibleRows.Count == 0;
     }
 

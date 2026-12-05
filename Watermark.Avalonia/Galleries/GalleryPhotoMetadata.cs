@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Collections.Concurrent;
+using System.Text.Json;
 using SkiaSharp;
 using Watermark.Avalonia.Controls;
 using Watermark.Shared.Models;
@@ -35,7 +36,57 @@ internal sealed class GalleryMetadataIndex
     private static readonly Dictionary<string, string> NoTags = [];
     private readonly Queue<Entry> recent = new();
     private readonly ConcurrentDictionary<string, Entry> entries = new(StringComparer.Ordinal);
+    private readonly AtomicGalleryJson<Dictionary<string, GalleryPhotoMetadata>>? store;
+    private readonly Lazy<Task>? restore;
+    private readonly SemaphoreSlim cacheWriter = new(1);
     private long accessOrder;
+    private long revision, storedRevision;
+
+    public GalleryMetadataIndex(string? cachePath = null)
+    {
+        if (cachePath is null) return;
+        store = new(cachePath, PhotoBrowserJson.Default.GalleryMetadataEntries, () => new(StringComparer.Ordinal));
+        restore = new(RestoreFromDiskAsync);
+    }
+
+    public Task RestoreAsync() => restore?.Value ?? Task.CompletedTask;
+
+    private async Task RestoreFromDiskAsync()
+    {
+        try
+        {
+            var cached = await store!.ReadAsync().ConfigureAwait(false);
+            foreach (var (key, summary) in cached.Take(InactiveSummaryLimit))
+                if (summary?.Photo is not null) entries.TryAdd(key, new() { Summary = summary });
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException) { }
+    }
+
+    public Task PersistAsync(CancellationToken token) => store is null || Volatile.Read(ref revision) == Volatile.Read(ref storedRevision)
+        ? Task.CompletedTask : Task.Run(() => PersistToDiskAsync(token), token);
+
+    private async Task PersistToDiskAsync(CancellationToken token)
+    {
+        await RestoreAsync().ConfigureAwait(false);
+        await cacheWriter.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            var current = Volatile.Read(ref revision);
+            if (current == storedRevision) return;
+            var snapshot = new Dictionary<string, GalleryPhotoMetadata>(StringComparer.Ordinal);
+            foreach (var (key, entry) in entries.OrderByDescending(pair => Volatile.Read(ref pair.Value.LastUse)))
+            {
+                if (Volatile.Read(ref entry.Summary) is { } summary) snapshot.Add(key, summary);
+                if (snapshot.Count >= InactiveSummaryLimit) break;
+            }
+            token.ThrowIfCancellationRequested();
+            await store!.UpdateAsync(_ => snapshot).ConfigureAwait(false);
+            Volatile.Write(ref storedRevision, current);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException) { }
+        finally { cacheWriter.Release(); }
+    }
+
     public int Count => entries.Count;
     public void Clear()
     {
@@ -55,6 +106,7 @@ internal sealed class GalleryMetadataIndex
             }
         }
         if (removed is null) return;
+        Interlocked.Increment(ref revision);
         lock (recent)
         {
             var remaining = recent.Count;
@@ -95,6 +147,7 @@ internal sealed class GalleryMetadataIndex
             if (Volatile.Read(ref entry.Details) is { } full) return full;
             var data = ReadFile(file.Path, token);
             Volatile.Write(ref entry.Summary, data with { Exif = NoTags });
+            Interlocked.Increment(ref revision);
             // Sorting a large folder needs only compact fields; keep full EXIF for recent selections.
             lock (recent)
             {

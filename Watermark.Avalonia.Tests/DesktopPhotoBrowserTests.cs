@@ -16,6 +16,35 @@ namespace Watermark.Avalonia.Tests;
 
 public sealed class DesktopPhotoBrowserTests
 {
+    [Fact]
+    public async Task GalleryMetadataSurvivesReopeningAndRejectsAnUpdatedFileVersion()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var path = Path.Combine(root.FullName, "photo.jpg");
+            using var bitmap = new SKBitmap(48, 32);
+            using var jpeg = bitmap.Encode(SKEncodedImageFormat.Jpeg, 90);
+            File.WriteAllBytes(path, jpeg.ToArray());
+            DesktopDesignerMouseCreationTests.EmbedRealCameraExif(path);
+            var info = new FileInfo(path);
+            var file = new GalleryFile(path, info.Length, info.LastWriteTimeUtc.Ticks, null, false);
+            var cacheFile = Path.Combine(root.FullName, "metadata.json");
+            var first = new GalleryMetadataIndex(cacheFile);
+            var original = first.Read(file, CancellationToken.None);
+            await first.PersistAsync(CancellationToken.None);
+
+            var reopened = new GalleryMetadataIndex(cacheFile);
+            await reopened.RestoreAsync();
+            var summary = Assert.IsType<GalleryPhotoMetadata>(reopened.Cached(file));
+            Assert.Equal("LEICA M11", summary.Photo.Model);
+            Assert.Equal(original.Photo.DateTimeOriginal, summary.Photo.DateTimeOriginal);
+            Assert.Empty(summary.Exif);
+            Assert.Null(reopened.Cached(new GalleryFile(path, file.Length, file.Modified + 1, null, false)));
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
     [AvaloniaTheory]
     [InlineData(PhotoGroup.Type, "JPG")]
     [InlineData(PhotoGroup.Camera, "LEICA M11")]

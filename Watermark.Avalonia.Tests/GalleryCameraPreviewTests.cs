@@ -17,6 +17,25 @@ namespace Watermark.Avalonia.Tests;
 public sealed class GalleryCameraPreviewTests
 {
     [AvaloniaFact]
+    public void CachedLargerThumbnailSuppliesTheCorrectedGallerySize()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var store = new GalleryThumbnailStore(Path.Combine(root.FullName, "cache"));
+            var path = Path.Combine(root.FullName, "photo.jpg");
+            File.WriteAllBytes(path, Jpeg(SKColors.Coral, 1200, 900));
+            using (var larger = store.Load(path, "same-photo", 960, CancellationToken.None))
+                Assert.Equal(new PixelSize(960, 720), larger?.PixelSize);
+            File.Delete(path);
+
+            using var scaled = store.Load(path, "same-photo", 640, CancellationToken.None, cacheOnly: true);
+            Assert.Equal(new PixelSize(640, 480), scaled?.PixelSize);
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
+    [AvaloniaFact]
     public void MissingSmallBrokenAndGainMapPreviewsUsePrimaryAndDiskCacheTracksVersion()
     {
         var root = Directory.CreateTempSubdirectory();

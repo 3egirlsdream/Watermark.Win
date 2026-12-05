@@ -51,6 +51,21 @@ internal sealed class GalleryThumbnailStore(string directory)
                 using var hit = new FileStream(cached, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
                 return new Bitmap(hit);
             }
+            // Existing galleries may have a 960 px entry from the old bucket boundary.
+            if (edge == 640 && !token.IsCancellationRequested)
+            {
+                var previous = CachedPath(version, 960);
+                if (File.Exists(previous))
+                {
+                    using var larger = new FileStream(previous, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+                    if (NativePreviewBitmapCache.DecodeThumbnail(larger, edge) is { } scaled)
+                    {
+                        try { if (!cacheOnly && !token.IsCancellationRequested) Save(cached, scaled); }
+                        catch { scaled.Dispose(); throw; }
+                        return scaled;
+                    }
+                }
+            }
         }
         catch (Exception error) when (CacheError(error)) { }
 

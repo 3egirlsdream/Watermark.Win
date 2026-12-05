@@ -26,7 +26,7 @@ public sealed partial class PhotoWorkspaceWindow
         VerticalAlignment = VerticalAlignment.Center, TextTrimming = global::Avalonia.Media.TextTrimming.CharacterEllipsis };
     private readonly TextBlock galleryMetadataStatus = new() { Text = "正在读取图片信息…", FontSize = 12, Foreground = StudioTheme.InkMuted,
         VerticalAlignment = VerticalAlignment.Center, IsVisible = false };
-    private readonly NativePreviewBitmapCache galleryThumbnails = new(48L * 1024 * 1024, 300);
+    private readonly NativePreviewBitmapCache galleryThumbnails = new(144L * 1024 * 1024, 300);
     private readonly HashSet<string> checkedPaths = new(PhotoGalleryCatalog.Paths);
     private PhotoGallery[] galleries = [];
     private PhotoGallery? activeGallery;
@@ -434,6 +434,8 @@ public sealed partial class PhotoWorkspaceWindow
             var publishIntermediate = !keepCurrentRows && mediaPane.Options.Group == PhotoGroup.None;
             var snapshots = gallery is not null ? GalleryFileLoader.LoadAsync(gallery, load.Token, publishIntermediate)
                 : GalleryFileLoader.LoadMarkedFilesAsync(markedPaths, load.Token, publishIntermediate);
+            await photoMetadata.RestoreAsync();
+            load.Token.ThrowIfCancellationRequested();
             await foreach (var snapshot in snapshots)
             {
                 if (load.IsCancellationRequested || closed || closing) return;
@@ -486,6 +488,8 @@ public sealed partial class PhotoWorkspaceWindow
             if (projection is null) await EnrichGalleryAsync();
             load.Token.ThrowIfCancellationRequested();
             photoMetadata.TrimInactive(files.Select(f => f.Row.ThumbnailKey!).ToHashSet(StringComparer.Ordinal));
+            await photoMetadata.PersistAsync(load.Token);
+            load.Token.ThrowIfCancellationRequested();
             galleryStatus.Text = last?.Unavailable.Length > 0 ? $"{last.Unavailable.Length} 个来源无法读取" : "";
             ToolTip.SetTip(galleryStatus, last?.Unavailable.Length > 0 ? string.Join(Environment.NewLine, last.Unavailable.Take(20)) : null);
         }
@@ -755,11 +759,13 @@ public sealed partial class PhotoWorkspaceWindow
             var workspaceKeepKeys = remainingState.Media
                 .Select(m => WorkspaceFile(m).Row.ThumbnailKey!)
                 .ToHashSet(StringComparer.Ordinal);
+            await photoMetadata.RestoreAsync();
             if (isActive && gallery.External is null)
                 photoMetadata.Retain(workspaceKeepKeys);
             else
                 photoMetadata.RemoveWhere(key => !workspaceKeepKeys.Contains(key)
                     && ThumbnailKeyPath(key) is { } p && ExclusivelyInDetached(p));
+            await photoMetadata.PersistAsync(CancellationToken.None);
 
             var keepUrls = remainingState.Media
                 .Select(m => host.Controller.GetMediaPreviewUrl(m.Id))

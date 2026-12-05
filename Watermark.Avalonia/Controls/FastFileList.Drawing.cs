@@ -11,6 +11,7 @@ internal sealed partial class FastFileList
     private const int TextCacheLimit = 1024;
     private readonly Dictionary<TextKey, TextLayout> textLayouts = [];
     private readonly Queue<TextKey> textOrder = new();
+    private bool galleryLoading;
     private readonly record struct TextKey(string Text, int Width, double Size, IBrush Brush, FontWeight Weight);
     internal readonly record struct ListCaption(TextLayout Name, Rect NameBounds, Rect Source, Rect Watermark);
     private static readonly Geometry PhotoIcon = Geometry.Parse(WmPhosphorIconPaths.Get("file-image", "light"));
@@ -40,6 +41,11 @@ internal sealed partial class FastFileList
 
     private void DrawRows(DrawingContext context)
     {
+        if (galleryLoading && items.Count == 0)
+        {
+            DrawLoadingCards(context);
+            return;
+        }
         foreach (var (index, title) in headers)
         {
             var section = groups.Sections[index];
@@ -54,6 +60,28 @@ internal sealed partial class FastFileList
             var bounds = MovingBounds(row.Id, groups.Bounds(index).Translate(new Vector(0, -drawingOffset)));
             if (isListView) DrawListEntry(context, tile, row, bounds);
             else DrawGridEntry(context, tile, row, bounds, drawCaption: !captionBlur.IsVisible);
+        }
+    }
+
+    internal void SetGalleryLoading(bool loading)
+    {
+        if (galleryLoading == loading) return;
+        galleryLoading = loading;
+        if (items.Count == 0) drawing.InvalidateVisual();
+    }
+
+    private void DrawLoadingCards(DrawingContext context)
+    {
+        if (viewport.Width <= 0 || viewport.Height <= 0) return;
+        const double gap = 6;
+        var height = isListView ? ListRowHeight : Math.Min(Appearance.Size, viewport.Width);
+        var columns = isListView ? 1 : Math.Max(1, (int)((viewport.Width + gap) / (height + gap)));
+        var width = (viewport.Width - gap * (columns - 1)) / columns;
+        for (var y = 0d; y < viewport.Height; y += height + gap)
+        for (var column = 0; column < columns; column++)
+        {
+            var bounds = new Rect(column * (width + gap), y, width, height);
+            context.DrawRectangle(StudioTheme.SubtleSurface, null, new RoundedRect(bounds, PhotoRadius));
         }
     }
 

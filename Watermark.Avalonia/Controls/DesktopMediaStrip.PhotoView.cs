@@ -293,7 +293,7 @@ public sealed partial class DesktopMediaStrip
     private void UpdateThumbnailResolution()
     {
         var scale = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
-        var pixels = IsListView ? 48 * scale : savedAppearance.Size * (savedAppearance.Compact ? 1.8 : 1) * scale;
+        var pixels = Math.Round(IsListView ? 48 * scale : savedAppearance.Size * (savedAppearance.Compact ? 1.8 : 1) * scale);
         files.SetThumbnailPixels(pixels <= 160 ? 160 : pixels <= 320 ? 320 : pixels <= 640 ? 640 : 960);
     }
 

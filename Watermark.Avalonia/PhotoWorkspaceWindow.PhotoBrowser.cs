@@ -14,7 +14,7 @@ public sealed partial class PhotoWorkspaceWindow
     private string? photoListScope;
     private bool photoListScopeInitialized;
     private Task browserSave = Task.CompletedTask;
-    private readonly GalleryMetadataIndex photoMetadata = new();
+    private readonly GalleryMetadataIndex photoMetadata;
     private readonly System.Runtime.CompilerServices.ConditionalWeakTable<WMImageArtifact, GalleryPhotoMetadata> workspaceMetadata = new();
     private readonly Dictionary<string, (string Path, GalleryFile File)> workspaceFiles = [];
     private readonly PhotoDetailsPanel details = new() { IsVisible = false, ZIndex = 5 };

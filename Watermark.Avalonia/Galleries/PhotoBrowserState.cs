@@ -127,4 +127,5 @@ internal sealed record PhotoBrowserState(PhotoListOptions Ordering, bool InfoOpe
 }
 
 [JsonSerializable(typeof(PhotoBrowserState))]
+[JsonSerializable(typeof(Dictionary<string, GalleryPhotoMetadata>), TypeInfoPropertyName = "GalleryMetadataEntries")]
 internal partial class PhotoBrowserJson : JsonSerializerContext;
