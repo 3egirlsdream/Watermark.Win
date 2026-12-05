@@ -38,6 +38,7 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
     private readonly Stack<Tile> spareTiles = new();
     private readonly RowBackdropLayer backdropLayer;
     private (int First, int End, int HeaderStart, int HeaderEnd) realizedRange;
+    private (int First, int End) thumbnailViewport;
     private bool refreshThumbnails;
     private IReadOnlyList<DesktopAssetRow> original = [];
     private IReadOnlyList<DesktopAssetRow> items = [];
@@ -47,11 +48,12 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
     private Func<string, bool>? hasWatermark;
     private Func<string, bool>? isSelected;
     private Func<DesktopAssetRow, CancellationToken, Task<NativePreviewBitmapCache.Lease?>>? loadThumbnail;
+    private Func<DesktopAssetRow, int, CancellationToken, Task<NativePreviewBitmapCache.Lease?>>? loadCachedThumbnail;
     public event Action<string>? Activated;
     private string? currentId;
     private double? pendingSize;
     internal Func<DesktopAssetRow, NativePreviewBitmapCache.Lease?>? AcquireMovingThumbnail { get; set; }
-    private readonly DispatcherTimer viewportIdle = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(90) };
+    private readonly DispatcherTimer viewportIdle = new(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(90) };
     private bool sizing;
     private long lastViewportInput;
     internal bool IsViewportMoving => Stopwatch.GetElapsedTime(lastViewportInput) < viewportIdle.Interval;
@@ -178,11 +180,13 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
     public void Present(IReadOnlyList<DesktopAssetRow> media, string? currentMediaId,
         Func<DesktopAssetRow, IImage?> getThumbnail, Func<string, bool>? getHasWatermark,
         Func<DesktopAssetRow, NativePreviewBitmapCache.Lease?>? getThumbnailLease = null,
-        Func<DesktopAssetRow, CancellationToken, Task<NativePreviewBitmapCache.Lease?>>? load = null, Func<string, bool>? selection = null)
+        Func<DesktopAssetRow, CancellationToken, Task<NativePreviewBitmapCache.Lease?>>? load = null, Func<string, bool>? selection = null,
+        Func<DesktopAssetRow, int, CancellationToken, Task<NativePreviewBitmapCache.Lease?>>? loadCached = null)
     {
         var sameRows = ReferenceEquals(original, media);
         isSelected = selection;
         loadThumbnail = load;
+        loadCachedThumbnail = loadCached;
         original = media;
         currentId = currentMediaId;
         thumbnail = getThumbnail;
@@ -274,7 +278,7 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
         {
             if (!SetOffset(value.Y)) return;
             StopMorph();
-            if (RealizationRange() == realizedRange) InvalidateArrange();
+            if (RealizationRange() == realizedRange && !ScrollingThumbnailViewportChanged()) InvalidateArrange();
             else InvalidateMeasure();
             backdropLayer.InvalidateVisual();
             RaiseScrollInvalidated(EventArgs.Empty);
@@ -336,6 +340,8 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
     private void ArrangeRows() => groups.Arrange(viewport.Width, Appearance, isListView);
     private Rect TileBounds(int index) => groups.Bounds(index).Translate(new Vector(0, -offset));
     private (int First, int End) VisibleRange() => groups.Range(offset, offset + viewport.Height);
+    private bool ScrollingThumbnailViewportChanged() =>
+        viewportIdle.IsEnabled && loadCachedThumbnail is not null && VisibleRange() != thumbnailViewport;
 
     private (int First, double Y) Anchor()
     {
@@ -562,8 +568,9 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
         var range = RealizationRange();
         refresh |= refreshThumbnails;
         refreshThumbnails = false;
-        if (!refresh && realizedRange == range) return;
+        if (!refresh && realizedRange == range && !ScrollingThumbnailViewportChanged()) return;
         realizedRange = range;
+        thumbnailViewport = VisibleRange();
         var (first, end, start, last) = range;
         var readyEnd = ReadyWaterfallEnd(first, end);
         if (Grouped)
@@ -705,17 +712,17 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
 
         if (loadThumbnail is { } load)
         {
-            var (visibleFirst, visibleEnd) = VisibleRange();
+            var (visibleFirst, visibleEnd) = thumbnailViewport;
             visibleFirst = Math.Clamp(visibleFirst, first, readyEnd);
             visibleEnd = Math.Clamp(visibleEnd, visibleFirst, readyEnd);
-            LoadRange(visibleFirst, visibleEnd);
-            LoadRange(first, visibleFirst);
-            LoadRange(visibleEnd, readyEnd);
+            LoadRange(visibleFirst, visibleEnd, visible: true);
+            LoadRange(first, visibleFirst, visible: false);
+            LoadRange(visibleEnd, readyEnd, visible: false);
 
-            void LoadRange(int from, int to)
+            void LoadRange(int from, int to, bool visible)
             {
                 for (var i = from; i < to; i++)
-                    realized[items[i].Id].LoadThumbnail(items[i], load);
+                    realized[items[i].Id].LoadThumbnail(items[i], load, visible);
             }
         }
     }
@@ -1214,6 +1221,7 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
             if (IsHitTestVisible == ready) return;
             IsHitTestVisible = ready;
             Opacity = ready ? 1 : 0;
+            if (!ready) CancelCachedRead();
         }
         public void ForgetRow() => presentedRow = null;
         public string MediaId { get; set; }
@@ -1227,8 +1235,11 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
         private string? requestedKey;
         private int requestedPixels;
         private CancellationTokenSource? pending;
+        private int cachedRequestPixels;
+        private CancellationTokenSource? pendingCached;
 
-        public void LoadThumbnail(DesktopAssetRow row, Func<DesktopAssetRow, CancellationToken, Task<NativePreviewBitmapCache.Lease?>> load)
+        public void LoadThumbnail(DesktopAssetRow row, Func<DesktopAssetRow, CancellationToken, Task<NativePreviewBitmapCache.Lease?>> load,
+            bool visible)
         {
             if (row.Offline)
             {
@@ -1236,35 +1247,69 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
                 return;
             }
             var key = row.ThumbnailKey ?? row.Id;
-            if (requestedKey == key && requestedPixels >= owner.ThumbnailPixels) return;
+            var pixels = owner.ThumbnailPixels;
+            if (!visible && owner.viewportIdle.IsEnabled) CancelCachedRead();
+            if (requestedKey == key && requestedPixels >= pixels) return;
             if (requestedKey != key) SetThumbnail(null, null);
             else pending?.Cancel();
             // While dragging the zoom slider the final decode bucket is still unknown.
             // Fill newly revealed tiles from the cache and fetch any misses on release.
             if (owner.sizing && owner.acquireThumbnail is { } cached)
             {
+                CancelCachedRead();
                 if (cached(row) is not { } warm) return;
-                requestedPixels = owner.ThumbnailPixels;
+                requestedPixels = pixels;
                 requestedKey = key;
                 ShowThumbnail(warm.Bitmap, warm);
                 return;
             }
             if (owner.viewportIdle.IsEnabled && owner.AcquireMovingThumbnail is { } quick)
             {
-                if (requestedKey == key) return;
-                requestedKey = key;
-                if (owner.acquireThumbnail?.Invoke(row) is { } warm)
+                if (requestedKey != key)
                 {
-                    requestedPixels = owner.ThumbnailPixels;
-                    ShowThumbnail(warm.Bitmap, warm);
+                    requestedKey = key;
+                    if (owner.acquireThumbnail?.Invoke(row) is { } warm)
+                    {
+                        requestedPixels = pixels;
+                        ShowThumbnail(warm.Bitmap, warm);
+                        return;
+                    }
+                    if (quick(row) is { } small)
+                        ShowThumbnail(small.Bitmap, small, rememberRatio: false);
                 }
-                else if (quick(row) is { } small)
-                    ShowThumbnail(small.Bitmap, small, rememberRatio: false);
+                if (visible && cachedRequestPixels != pixels && owner.loadCachedThumbnail is { } loadCached)
+                {
+                    CancelCachedRead();
+                    cachedRequestPixels = pixels;
+                    LoadCachedThumbnail(row, pixels, loadCached);
+                }
                 return;
             }
-            requestedPixels = owner.ThumbnailPixels;
+            // The settled request can reuse an in-flight disk decode for the same size.
+            if (cachedRequestPixels != pixels) CancelCachedRead();
+            requestedPixels = pixels;
             requestedKey = key;
             LoadColdThumbnail(row, load);
+        }
+
+        private async void LoadCachedThumbnail(DesktopAssetRow row, int pixels,
+            Func<DesktopAssetRow, int, CancellationToken, Task<NativePreviewBitmapCache.Lease?>> load)
+        {
+            using var request = new CancellationTokenSource();
+            pendingCached = request;
+            try
+            {
+                var lease = await load(row, pixels, request.Token);
+                if (lease is null) return;
+                if (request.IsCancellationRequested || requestedPixels > pixels) lease.Dispose();
+                else
+                {
+                    requestedPixels = pixels;
+                    ShowThumbnail(lease.Bitmap, lease);
+                }
+            }
+            catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+            finally { if (ReferenceEquals(pendingCached, request)) pendingCached = null; }
         }
 
         private async void LoadColdThumbnail(DesktopAssetRow row, Func<DesktopAssetRow, CancellationToken, Task<NativePreviewBitmapCache.Lease?>> load)
@@ -1284,9 +1329,19 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
         public void SetThumbnail(IImage? image, NativePreviewBitmapCache.Lease? lease)
         {
             pending?.Cancel();
+            CancelCachedRead();
             requestedKey = null;
             requestedPixels = 0;
+            cachedRequestPixels = 0;
             ShowThumbnail(image, lease);
+        }
+
+        private void CancelCachedRead()
+        {
+            if (pendingCached is not { } request) return;
+            pendingCached = null;
+            cachedRequestPixels = 0;
+            request.Cancel();
         }
 
         private void ShowThumbnail(IImage? image, NativePreviewBitmapCache.Lease? lease, bool rememberRatio = true)

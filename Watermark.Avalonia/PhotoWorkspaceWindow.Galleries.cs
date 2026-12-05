@@ -502,7 +502,8 @@ public sealed partial class PhotoWorkspaceWindow
         };
         mediaPane.SetEmptyMessage(title, hint);
         mediaPane.PresentGallery(galleryRows, currentPath, LoadGalleryThumbnailAsync, marked.Contains, checkedPaths,
-            row => closing || closed || row.Offline ? null : galleryThumbnails.TryAcquireCachedPhoto(row.ThumbnailKey!, mediaPane.ThumbnailPixels));
+            row => closing || closed || row.Offline ? null : galleryThumbnails.TryAcquireCachedPhoto(row.ThumbnailKey!, mediaPane.ThumbnailPixels),
+            (row, edge, token) => LoadGalleryPhotoAsync(row, edge, token, cacheOnly: true));
         var canExportGrades = galleryMode && !ExternalOffline && browser.ColorEdits.Count > 0 &&
             SelectedGalleryPaths().Any(p => GalleryRecipe(p) is not null);
         if (galleryLutExportAvailable != canExportGrades)
@@ -539,12 +540,12 @@ public sealed partial class PhotoWorkspaceWindow
     }
 
     private Task<NativePreviewBitmapCache.Lease?> LoadGalleryPhotoAsync(DesktopAssetRow row, int edge,
-        CancellationToken token, bool embeddedOnly = false)
+        CancellationToken token, bool embeddedOnly = false, bool cacheOnly = false)
     {
         if (closing || closed || row.Offline || ExternalOffline) return Task.FromResult<NativePreviewBitmapCache.Lease?>(null);
         var version = GalleryPhotoVersion(row);
         return galleryThumbnails.AcquireDecodedPhotoAsync(row.ThumbnailKey!,
-            () => galleryThumbnailStore.Load(row.Id, version, edge, token, embeddedOnly), edge, token);
+            () => galleryThumbnailStore.Load(row.Id, version, edge, token, embeddedOnly, cacheOnly), edge, token);
     }
 
     private Task<NativePreviewBitmapCache.Lease?> LoadWorkspaceThumbnailAsync(string url, CancellationToken token) =>

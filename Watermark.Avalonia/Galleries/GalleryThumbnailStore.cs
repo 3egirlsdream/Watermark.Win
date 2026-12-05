@@ -39,7 +39,8 @@ internal sealed class GalleryThumbnailStore(string directory)
         }
     }
 
-    public Bitmap? Load(string path, string version, int edge, CancellationToken token, bool embeddedOnly = false)
+    public Bitmap? Load(string path, string version, int edge, CancellationToken token, bool embeddedOnly = false,
+        bool cacheOnly = false)
     {
         if (token.IsCancellationRequested) return null;
         var cached = CachedPath(version, edge);
@@ -53,6 +54,7 @@ internal sealed class GalleryThumbnailStore(string directory)
         }
         catch (Exception error) when (CacheError(error)) { }
 
+        if (cacheOnly || token.IsCancellationRequested) return null;
         using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 65536);
         var raw = WMImageImportService.IsRaw(path);
         var index = CameraPreviewIndex.Read(file, raw);

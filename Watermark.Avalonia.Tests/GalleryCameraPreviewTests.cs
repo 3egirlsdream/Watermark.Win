@@ -37,17 +37,19 @@ public sealed class GalleryCameraPreviewTests
             {
                 var (source, blue) = sources[i];
                 File.WriteAllBytes(path, source);
+                Assert.Null(store.Load(path, $"version-{i}", 160, default, cacheOnly: true));
                 using var loaded = store.Load(path, $"version-{i}", 160, default);
                 CheckColor(loaded, blue);
                 File.Delete(path);
                 using var warm = new GalleryThumbnailStore(Path.Combine(root.FullName, "cache"))
-                    .Load(path, $"version-{i}", 160, default);
+                    .Load(path, $"version-{i}", 160, default, cacheOnly: true);
                 CheckColor(warm, blue);
             }
 
             File.WriteAllBytes(path, primary);
             var cached = Directory.GetFiles(Path.Combine(root.FullName, "cache"));
             foreach (var png in cached) File.WriteAllBytes(png, [0x01, 0x02]);
+            Assert.Null(store.Load(path, "version-0", 160, default, cacheOnly: true));
             using var repaired = store.Load(path, "version-0", 160, default);
             CheckColor(repaired, blue: false);
 
@@ -256,6 +258,97 @@ public sealed class GalleryCameraPreviewTests
         finally { finishOld.TrySetResult(); window.Close(); }
     }
 
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ScrollingBackUsesDiskThumbnailsBeforeTheViewportSettles(bool list)
+    {
+        var root = Directory.CreateTempSubdirectory();
+        using var cache = new NativePreviewBitmapCache(0);
+        using var photo = new SKBitmap(640, 480);
+        photo.Erase(SKColors.Blue);
+        using var png = photo.Encode(SKEncodedImageFormat.Png, 100);
+        var bytes = png.ToArray();
+        var rows = Enumerable.Range(0, 122).Select(i =>
+        {
+            var path = Path.Combine(root.FullName, $"photo-{i:000}.png");
+            File.WriteAllBytes(path, bytes);
+            return new DesktopAssetRow(path, Path.GetFileName(path), false, path);
+        }).ToArray();
+        var store = new GalleryThumbnailStore(Path.Combine(root.FullName, "cache"));
+        var strip = new DesktopMediaStrip { IsListView = list };
+        strip.SetAppearance(new(212.3, false));
+        var normalReads = new List<string>();
+        var skipped = new List<CancellationToken>();
+        var holdSkipped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var awayFromCache = false;
+        strip.AcquireMovingThumbnail = row => cache.TryAcquireCachedPhoto(row.Id, 160);
+        strip.PresentGallery(rows, null, (row, token) =>
+        {
+            normalReads.Add(row.Id);
+            return Read(row, strip.ThumbnailPixels, token, cacheOnly: false);
+        }, _ => false, new HashSet<string>(), cached: row => cache.TryAcquireCachedPhoto(row.Id, strip.ThumbnailPixels),
+            loadCached: async (row, edge, token) =>
+            {
+                if (awayFromCache)
+                {
+                    skipped.Add(token);
+                    await holdSkipped.Task.WaitAsync(token);
+                }
+                return await Read(row, edge, token, cacheOnly: true);
+            });
+
+        Task<NativePreviewBitmapCache.Lease?> Read(DesktopAssetRow row, int edge, CancellationToken token, bool cacheOnly) =>
+            cache.AcquireDecodedPhotoAsync(row.Id, () => store.Load(row.Id, row.Id, edge, token, cacheOnly: cacheOnly), edge, token);
+
+        var window = new Window { Width = 1200, Height = 680, Content = strip };
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+            var panel = (Panel)strip.Scroller.Content!;
+            var scroll = (ILogicalScrollable)panel;
+            Control[] Visible() => panel.Children.Where(tile => AutomationProperties.GetAutomationId(tile) == "desktop-media-tile"
+                && tile.Bounds.Bottom > 0 && tile.Bounds.Top < scroll.Viewport.Height).ToArray();
+            bool AllVisibleHavePixels() => Visible() is { Length: > 0 } tiles
+                && tiles.All(tile => tile.GetVisualDescendants().OfType<Image>().Single().Source is not null);
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            while (!AllVisibleHavePixels()) await Task.Delay(10, timeout.Token);
+
+            var firstViewport = Visible().Length;
+            normalReads.Clear();
+            awayFromCache = true;
+            scroll.Offset = new Vector(0, scroll.Extent.Height);
+            window.UpdateLayout();
+            Assert.Equal(Visible().Length, skipped.Count);
+            Assert.All(skipped, token => Assert.False(token.IsCancellationRequested));
+            using (var previous = cache.TryAcquireCachedPhoto(rows[0].Id, strip.ThumbnailPixels))
+                Assert.Null(previous);
+            awayFromCache = false;
+            scroll.Offset = new Vector(0, 0);
+            window.UpdateLayout();
+            Assert.All(skipped, token => Assert.True(token.IsCancellationRequested));
+
+            for (var step = 0; !AllVisibleHavePixels(); step++)
+            {
+                scroll.Offset = new Vector(0, step % 2 == 0 ? 1 : 0);
+                window.UpdateLayout();
+                await Task.Delay(10, timeout.Token);
+            }
+
+            Assert.Equal(firstViewport, Visible().Length);
+            Assert.True(strip.IsThumbnailViewportMoving);
+            Assert.Empty(normalReads);
+        }
+        finally
+        {
+            window.Close();
+            strip.ClearThumbnails();
+            holdSkipped.TrySetResult();
+            root.Delete(true);
+        }
+    }
+
     [AvaloniaFact]
     public async Task ScrollingStartsColdReadsOnlyForTheSettledViewport()
     {
@@ -263,6 +356,7 @@ public sealed class GalleryCameraPreviewTests
         var rows = Enumerable.Range(0, 2000).Select(i => new DesktopAssetRow($"id-{i}", $"{i}.jpg", false)).ToArray();
         var opened = new List<string>();
         var movingLookups = new List<string>();
+        var diskLookups = new List<string>();
         strip.AcquireMovingThumbnail = row =>
         {
             movingLookups.Add(row.Id);
@@ -275,7 +369,11 @@ public sealed class GalleryCameraPreviewTests
             opened.Add(row.Id);
             if (watching) settled.TrySetResult();
             return Task.FromResult<NativePreviewBitmapCache.Lease?>(null);
-        }, _ => false, new HashSet<string>(), cached: _ => null);
+        }, _ => false, new HashSet<string>(), cached: _ => null, loadCached: (row, _, _) =>
+        {
+            diskLookups.Add(row.Id);
+            return Task.FromResult<NativePreviewBitmapCache.Lease?>(null);
+        });
         var window = new Window { Width = 620, Height = 430, Content = strip };
         window.Show();
         try
@@ -295,6 +393,8 @@ public sealed class GalleryCameraPreviewTests
             Assert.NotEmpty(opened);
             Assert.Equal(opened.Count, opened.Distinct().Count());
             Assert.Equal(movingLookups.Count, movingLookups.Distinct().Count());
+            Assert.NotEmpty(diskLookups);
+            Assert.Equal(diskLookups.Count, diskLookups.Distinct().Count());
             var visibleNames = ((Panel)scroll).Children
                 .Where(tile => AutomationProperties.GetAutomationId(tile) == "desktop-media-tile")
                 .Select(tile => tile.GetVisualDescendants().OfType<Button>()

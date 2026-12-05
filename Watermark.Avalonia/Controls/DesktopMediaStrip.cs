@@ -319,8 +319,14 @@ public sealed partial class DesktopMediaStrip : UserControl
     public void PresentGallery(IReadOnlyList<DesktopAssetRow> rows, string? currentId,
         Func<DesktopAssetRow, CancellationToken, Task<NativePreviewBitmapCache.Lease?>> load, Func<string, bool> hasWatermark,
         IReadOnlySet<string> selection, Func<DesktopAssetRow, NativePreviewBitmapCache.Lease?>? cached)
+        => PresentGallery(rows, currentId, load, hasWatermark, selection, cached, loadCached: null);
+
+    public void PresentGallery(IReadOnlyList<DesktopAssetRow> rows, string? currentId,
+        Func<DesktopAssetRow, CancellationToken, Task<NativePreviewBitmapCache.Lease?>> load, Func<string, bool> hasWatermark,
+        IReadOnlySet<string> selection, Func<DesktopAssetRow, NativePreviewBitmapCache.Lease?>? cached,
+        Func<DesktopAssetRow, int, CancellationToken, Task<NativePreviewBitmapCache.Lease?>>? loadCached)
     {
-        files.Present(rows, currentId, _ => null, hasWatermark, cached, load, selection.Contains);
+        files.Present(rows, currentId, _ => null, hasWatermark, cached, load, selection.Contains, loadCached);
         UpdateCounts(selection.Count, rows.Count);
         RefreshOpenFilterPanel();
     }
