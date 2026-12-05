@@ -218,6 +218,7 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
         EndBoxSelection();
         StopMorph();
         CancelWaterfallRead();
+        waterfallHeaderMisses.Clear();
         var oldIndex = VisibleRange().First;
         var anchor = keepAnchor && oldIndex < items.Count ? items[oldIndex].Id : null;
         var remainder = anchor is null ? 0 : -TileBounds(oldIndex).Y;
@@ -285,13 +286,13 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
         }
     }
 
-    private bool SetOffset(double value)
+    private bool SetOffset(double value, bool trackInput = true)
     {
         var next = double.IsFinite(value) ? Math.Clamp(value, 0, Math.Max(0, Extent.Height - viewport.Height)) : 0;
         if (Math.Abs(offset - next) < 0.001) return false;
         offset = next;
-        lastViewportInput = Stopwatch.GetTimestamp();
-        if (AcquireMovingThumbnail is not null && !viewportIdle.IsEnabled)
+        if (trackInput) lastViewportInput = Stopwatch.GetTimestamp();
+        if (trackInput && AcquireMovingThumbnail is not null && !viewportIdle.IsEnabled)
         {
             foreach (var tile in realized.Values) tile.SetResizing(true);
             viewportIdle.Start();
@@ -350,10 +351,10 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
         return (index, TileBounds(index).Y);
     }
 
-    private void Reflow((int First, double Y) anchor)
+    private void Reflow((int First, double Y) anchor, bool trackInput = true)
     {
         ArrangeRows();
-        SetOffset(anchor.First >= 0 ? groups.Bounds(anchor.First).Y - anchor.Y : offset);
+        SetOffset(anchor.First >= 0 ? groups.Bounds(anchor.First).Y - anchor.Y : offset, trackInput);
     }
 
     internal void PreviewSize(double size)
@@ -753,7 +754,8 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
             var bounds = MovingBounds(id, TileBounds(index));
             var isCurrent = id == currentId;
             var isHovered = hovered?.MediaId == id;
-            var isFocused = realized.TryGetValue(id, out var tile) && tile.Opacity > 0 && tile.Open.IsFocused
+            realized.TryGetValue(id, out var tile);
+            var isFocused = tile is { Opacity: > 0 } && tile.Open.IsFocused
                 && tile.Open.Classes.Contains(":focus-visible");
 
             if (isListView)
@@ -766,6 +768,13 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
                 var pen = isFocused ? FocusOutline : null;
                 if (fill is not null || pen is not null)
                     context.DrawRectangle(fill, pen, new RoundedRect(bounds.Deflate(0.5), 8));
+            }
+            else if (tile is { Opacity: 0 })
+            {
+                var radius = Appearance.Density == PhotoGridDensity.UltraCompact ? 5 : 8;
+                var photoHeight = bounds.Height - (Appearance.NameOutside ? 22 : 0);
+                var photoBounds = new Rect(bounds.X, bounds.Y, bounds.Width, photoHeight).Deflate(1);
+                context.DrawRectangle(StudioTheme.SubtleSurface, null, new RoundedRect(photoBounds, radius));
             }
             else if (isFocused)
             {

@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using Avalonia;
 using Avalonia.Automation;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -155,7 +156,7 @@ public sealed class GalleryCameraPreviewTests
                 strip.SetAppearance(new(120));
                 var headers = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 var pixels = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                strip.ReadGalleryRatio = async (row, token) =>
+                strip.ReadGalleryRatio = async (row, _, token) =>
                 {
                     await headers.Task.WaitAsync(token);
                     return store.ReadDisplayRatio(row.Id, row.ThumbnailKey!, 320);
@@ -205,6 +206,92 @@ public sealed class GalleryCameraPreviewTests
     }
 
     [AvaloniaFact]
+    public async Task FirstWaterfallScrollShowsPlaceholdersAndMeasuresHeadersWhileMoving()
+    {
+        var strip = new DesktopMediaStrip();
+        strip.SetAppearance(new(140, Density: PhotoGridDensity.Comfortable));
+        strip.AcquireMovingThumbnail = _ => null;
+        var rows = Enumerable.Range(0, 122).Select(i => new DesktopAssetRow($"{i:000}", $"{i:000}.png", false)).ToArray();
+        var allowHeaders = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var measurements = new List<(string Id, bool Decode)>();
+        var loadPhotos = new List<string>();
+        strip.ReadGalleryRatio = async (row, allowDecode, token) =>
+        {
+            measurements.Add((row.Id, allowDecode));
+            if (!allowDecode)
+            {
+                await allowHeaders.Task.WaitAsync(token);
+                if (string.CompareOrdinal(row.Id, "100") >= 0) return null;
+            }
+            return 1.5;
+        };
+        strip.PresentGallery(rows, null, (row, _) =>
+        {
+            loadPhotos.Add(row.Id);
+            return Task.FromResult<NativePreviewBitmapCache.Lease?>(null);
+        }, _ => false, new HashSet<string>());
+        var window = new Window { Width = 920, Height = 530, Content = strip };
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+            var panel = (Panel)strip.Scroller.Content!;
+            var scroll = (ILogicalScrollable)panel;
+            Control[] Visible() => panel.Children.Where(tile =>
+                AutomationProperties.GetAutomationId(tile) == "desktop-media-tile"
+                && tile.Bounds.Bottom > 0 && tile.Bounds.Top < scroll.Viewport.Height).ToArray();
+            bool CardsAreReady() => Visible() is { Length: > 0 } tiles && tiles.All(t => t.Opacity > 0);
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            await UntilAsync(CardsAreReady);
+            measurements.Clear();
+            loadPhotos.Clear();
+
+            scroll.Offset = new Vector(0, 1800);
+            window.UpdateLayout();
+            Assert.NotEmpty(Visible());
+            Assert.All(Visible(), tile => Assert.Equal(0, tile.Opacity));
+            var placeholder = Visible().First(tile => tile.Bounds.Top >= 0);
+            var point = placeholder.TranslatePoint(new Point(20, 20), window)!.Value;
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            using (var frame = window.CaptureRenderedFrame()!)
+            using (var stream = new MemoryStream())
+            {
+                frame.Save(stream);
+                using var pixels = SKBitmap.Decode(stream.ToArray());
+                Assert.Equal(new SKColor(243, 244, 246),
+                    pixels.GetPixel((int)(point.X * window.RenderScaling), (int)(point.Y * window.RenderScaling)));
+            }
+
+            await UntilAsync(() => measurements.Count > 0, keepScrolling: true);
+            Assert.All(measurements, measurement => Assert.False(measurement.Decode));
+            allowHeaders.SetResult();
+            await UntilAsync(CardsAreReady, keepScrolling: true);
+            Assert.True(strip.IsThumbnailViewportMoving);
+            Assert.All(measurements, measurement => Assert.False(measurement.Decode));
+            Assert.Empty(loadPhotos);
+
+            measurements.Clear();
+            scroll.Offset = new Vector(0, scroll.Extent.Height);
+            window.UpdateLayout();
+            await UntilAsync(() => measurements.Any(m => !m.Decode), keepScrolling: true);
+            Assert.All(measurements, measurement => Assert.False(measurement.Decode));
+            await UntilAsync(CardsAreReady);
+            Assert.Contains(measurements, measurement => measurement.Decode);
+
+            async Task UntilAsync(Func<bool> ready, bool keepScrolling = false)
+            {
+                for (var step = 0; !ready(); step++)
+                {
+                    if (keepScrolling) scroll.Offset += new Vector(0, step % 2 == 0 ? -1 : 1);
+                    await Task.Delay(10, timeout.Token);
+                    window.UpdateLayout();
+                }
+            }
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
     public async Task WaterfallCancelsStaleMeasurementsAndOnlyReadsNearTheViewport()
     {
         var strip = new DesktopMediaStrip();
@@ -213,7 +300,7 @@ public sealed class GalleryCameraPreviewTests
         var finishOld = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var measured = new HashSet<string>();
         CancellationToken oldToken = default;
-        strip.ReadGalleryRatio = async (row, token) =>
+        strip.ReadGalleryRatio = async (row, _, token) =>
         {
             if (row.ThumbnailKey == "old")
             {

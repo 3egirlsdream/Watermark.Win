@@ -2,8 +2,9 @@ namespace Watermark.Avalonia.Controls;
 
 internal sealed partial class DesktopAssetFileList
 {
-    internal Func<DesktopAssetRow, CancellationToken, Task<double?>>? ReadGalleryRatio { get; set; }
+    internal Func<DesktopAssetRow, bool, CancellationToken, Task<double?>>? ReadGalleryRatio { get; set; }
     private const int RatioBatchSize = 8;
+    private readonly HashSet<string> waterfallHeaderMisses = new(StringComparer.Ordinal);
     private CancellationTokenSource? waterfallRead;
     private int waterfallReadStart;
 
@@ -25,14 +26,26 @@ internal sealed partial class DesktopAssetFileList
             CancelWaterfallRead();
         if (missing == lookahead) return end;
 
-        if (waterfallRead is null && !viewportIdle.IsEnabled && !sizing)
+        if (waterfallRead is null && !sizing)
         {
+            // Image headers can keep up with scrolling. Defer thumbnail decoding until it settles.
+            var allowDecode = !viewportIdle.IsEnabled;
             var batch = new List<DesktopAssetRow>(RatioBatchSize);
+            var start = missing;
             for (var i = missing; i < lookahead && batch.Count < RatioBatchSize; i++)
-                if (NeedsRatio(items[i])) batch.Add(items[i]);
-            waterfallReadStart = missing;
-            waterfallRead = new();
-            _ = ReadBatchAsync(batch, read, waterfallRead);
+            {
+                var row = items[i];
+                if (!NeedsRatio(row) || (!allowDecode && waterfallHeaderMisses.Contains(row.ThumbnailKey ?? row.Id)))
+                    continue;
+                if (batch.Count == 0) start = i;
+                batch.Add(row);
+            }
+            if (batch.Count > 0)
+            {
+                waterfallReadStart = start;
+                waterfallRead = new();
+                _ = ReadBatchAsync(batch, read, allowDecode, waterfallRead);
+            }
         }
         return Math.Clamp(groups.RowStart(Math.Max(first, missing - 1)), first, end);
     }
@@ -40,8 +53,8 @@ internal sealed partial class DesktopAssetFileList
     private bool NeedsRatio(DesktopAssetRow row) => row.WorkspaceMedia is null && !row.Offline
         && row.Facts?.Photo is not { Width: > 0, Height: > 0 } && !thumbnailRatios.ContainsKey(row.ThumbnailKey ?? row.Id);
 
-    private async Task ReadBatchAsync(List<DesktopAssetRow> batch, Func<DesktopAssetRow, CancellationToken, Task<double?>> read,
-        CancellationTokenSource request)
+    private async Task ReadBatchAsync(List<DesktopAssetRow> batch, Func<DesktopAssetRow, bool, CancellationToken, Task<double?>> read,
+        bool allowDecode, CancellationTokenSource request)
     {
         using (request)
         {
@@ -53,26 +66,41 @@ internal sealed partial class DesktopAssetFileList
                 var ratios = await Task.WhenAll(batch.Select(ReadOneAsync));
                 if (request.IsCancellationRequested) return;
                 waterfallRead = null;
+                var changed = false;
                 for (var i = 0; i < batch.Count; i++)
-                    thumbnailRatios[batch[i].ThumbnailKey ?? batch[i].Id] = ratios[i];
-                ApplyWaterfallRatios();
+                {
+                    var key = batch[i].ThumbnailKey ?? batch[i].Id;
+                    if (ratios[i] is null && !allowDecode) waterfallHeaderMisses.Add(key);
+                    else
+                    {
+                        waterfallHeaderMisses.Remove(key);
+                        thumbnailRatios[key] = ratios[i] ?? PhotoGroupLayout.DefaultRatio;
+                        changed = true;
+                    }
+                }
+                if (changed) ApplyWaterfallRatios();
+                else
+                {
+                    refreshThumbnails = true;
+                    InvalidateMeasure();
+                }
             }
             catch (OperationCanceledException) when (request.IsCancellationRequested) { }
             finally { if (ReferenceEquals(request, waterfallRead)) waterfallRead = null; }
         }
 
-        async Task<double> ReadOneAsync(DesktopAssetRow row)
+        async Task<double?> ReadOneAsync(DesktopAssetRow row)
         {
             try
             {
-                if (await read(row, request.Token) is > 0 and var ratio && double.IsFinite(ratio))
+                if (await read(row, allowDecode, request.Token) is > 0 and var ratio && double.IsFinite(ratio))
                     return Math.Clamp(ratio, .6, 2.4);
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
             {
-                // An unreadable photo still gets a stable placeholder and cannot block its neighbours.
+                // The settled layout can use the default ratio for an unreadable photo.
             }
-            return PhotoGroupLayout.DefaultRatio;
+            return null;
         }
     }
 
@@ -80,7 +108,7 @@ internal sealed partial class DesktopAssetFileList
     {
         var anchor = Anchor();
         groups.SetRatios(items, thumbnailRatios);
-        Reflow(anchor);
+        Reflow(anchor, trackInput: false);
         refreshThumbnails = true;
         InvalidateMeasure();
         backdropLayer.InvalidateVisual();

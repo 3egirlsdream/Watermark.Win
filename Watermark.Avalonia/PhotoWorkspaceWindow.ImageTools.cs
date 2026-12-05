@@ -42,7 +42,7 @@ public sealed partial class PhotoWorkspaceWindow
         mediaPane.CloseMenus();
         imageTool = tool;
         tool.Inputs.SetAppearance(mediaPane.Appearance);
-        tool.Inputs.ReadGalleryRatio = (row, token) => ReadGalleryRatioAsync(row, tool.Inputs.ThumbnailPixels, token);
+        tool.Inputs.ReadGalleryRatio = (row, allowDecode, token) => ReadGalleryRatioAsync(row, tool.Inputs.ThumbnailPixels, allowDecode, token);
         tool.BindInputs(paths.Select(path => indexedGalleryFiles[path].Row).ToArray(),
             (row, token) => LoadGalleryPhotoAsync(row, tool.Inputs.ThumbnailPixels, token),
             row => row.ThumbnailKey is { } key ? galleryThumbnails.TryAcquireCachedPhoto(key, tool.Inputs.ThumbnailPixels) : null);

@@ -521,10 +521,10 @@ public sealed partial class PhotoWorkspaceWindow
 
     private string GalleryPhotoVersion(DesktopAssetRow row) => $"{NoteKey(row.Id)}|{row.Facts?.Bytes}|{row.Facts?.Modified}";
 
-    private Task<double?> ReadGalleryRatioAsync(DesktopAssetRow row, CancellationToken token) =>
-        ReadGalleryRatioAsync(row, mediaPane.ThumbnailPixels, token);
+    private Task<double?> ReadGalleryRatioAsync(DesktopAssetRow row, bool allowDecode, CancellationToken token) =>
+        ReadGalleryRatioAsync(row, mediaPane.ThumbnailPixels, allowDecode, token);
 
-    private async Task<double?> ReadGalleryRatioAsync(DesktopAssetRow row, int edge, CancellationToken token)
+    private async Task<double?> ReadGalleryRatioAsync(DesktopAssetRow row, int edge, bool allowDecode, CancellationToken token)
     {
         if (closing || closed || row.Offline || ExternalOffline) return null;
         using (var cached = galleryThumbnails.TryAcquireCachedPhoto(row.ThumbnailKey!, edge))
@@ -532,7 +532,7 @@ public sealed partial class PhotoWorkspaceWindow
 
         var version = GalleryPhotoVersion(row);
         var ratio = await Task.Run(() => galleryThumbnailStore.ReadDisplayRatio(row.Id, version, edge), token);
-        if (ratio.HasValue || token.IsCancellationRequested) return ratio;
+        if (ratio.HasValue || !allowDecode || token.IsCancellationRequested) return ratio;
 
         // Use the normal thumbnail pipeline for formats without a readable image header.
         using var preview = await LoadGalleryPhotoAsync(row, edge, token);
