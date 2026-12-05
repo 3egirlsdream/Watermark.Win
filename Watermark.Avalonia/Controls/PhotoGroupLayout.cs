@@ -41,20 +41,28 @@ internal sealed class PhotoGroupLayout
     internal double Height { get; private set; }
     internal double Stride => cellHeight + gap;
 
-    internal void Reset(IReadOnlyList<DesktopAssetRow> items, PhotoGroup group)
+    internal void Reset(IReadOnlyList<(int Start, int Count, string Label)> sections, PhotoGroup group)
     {
         Sections.Clear();
         grouped = group != PhotoGroup.None;
         appearance = null;
+        foreach (var (start, count, label) in sections)
+            Sections.Add(new(start, count, label));
+    }
+
+    internal static IReadOnlyList<(int Start, int Count, string Label)> BuildSections(IReadOnlyList<DesktopAssetRow> items, PhotoGroup group)
+    {
+        var sections = new List<(int, int, string)>();
         var comparer = PhotoListOrdering.GroupComparer(group);
         for (var start = 0; start < items.Count;)
         {
             var key = PhotoListOrdering.GroupKey(items[start], group);
-            var end = grouped ? start + 1 : items.Count;
+            var end = group == PhotoGroup.None ? items.Count : start + 1;
             while (end < items.Count && comparer.Equals(PhotoListOrdering.GroupKey(items[end], group), key)) end++;
-            Sections.Add(new(start, end - start, string.IsNullOrWhiteSpace(key) ? "未知" : key));
+            sections.Add((start, end - start, string.IsNullOrWhiteSpace(key) ? "未知" : key));
             start = end;
         }
+        return sections;
     }
 
     internal void SetRatios(IReadOnlyList<DesktopAssetRow> items, IReadOnlyDictionary<string, double> thumbnails)

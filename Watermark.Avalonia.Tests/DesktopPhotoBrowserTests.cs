@@ -16,6 +16,81 @@ namespace Watermark.Avalonia.Tests;
 
 public sealed class DesktopPhotoBrowserTests
 {
+    [AvaloniaTheory]
+    [InlineData(PhotoGroup.Type, "JPG")]
+    [InlineData(PhotoGroup.Camera, "LEICA M11")]
+    public async Task OpeningSavedGroupedGalleryPublishesTheCompleteGroupsOnTheFirstFrame(PhotoGroup group, string firstHeader)
+    {
+        var root = Directory.CreateTempSubdirectory();
+        PhotoWorkspaceWindow? window = null;
+        try
+        {
+            var folder = root.CreateSubdirectory("photos").FullName;
+            using var bitmap = new SKBitmap(48, 32);
+            bitmap.Erase(SKColors.Teal);
+            using var jpeg = bitmap.Encode(SKEncodedImageFormat.Jpeg, 90);
+            using var png = bitmap.Encode(SKEncodedImageFormat.Png, 90);
+            var seed = Path.Combine(root.FullName, "camera.jpg");
+            File.WriteAllBytes(seed, jpeg.ToArray());
+            DesktopDesignerMouseCreationTests.EmbedRealCameraExif(seed);
+            var cameraPhoto = File.ReadAllBytes(seed);
+            var otherPhoto = png.ToArray();
+            for (var i = 0; i < 270; i++)
+                File.WriteAllBytes(Path.Combine(folder, i % 2 == 0 ? $"{i:000}.png" : $"{i:000}.jpg"),
+                    i % 2 == 0 ? otherPhoto : cameraPhoto);
+            var settings = Path.Combine(root.FullName, "Galleries");
+            var gallery = PhotoGallery.Create("分组图库") with { Folders = [folder] };
+            var other = PhotoGallery.Create("其他图库") with { Files = [seed] };
+            await new PhotoGalleryCatalog(settings).UpdateAsync(_ => [gallery, other]);
+            await new AtomicGalleryJson<PhotoBrowserState>(Path.Combine(settings, "browser.json"), PhotoBrowserJson.Default.PhotoBrowserState,
+                PhotoBrowserState.Empty).UpdateAsync(state => state.WithListPreferences($"Gallery:{gallery.Id}",
+                    _ => new(Ordering: new(PhotoSort.Name, Group: group))));
+
+            window = new PhotoWorkspaceWindow(workingRoot: root.FullName);
+            window.Show();
+            var tabs = Named<TabStrip>(window, "图库");
+            var strip = window.GetVisualDescendants().OfType<DesktopMediaStrip>().Single();
+            var panel = (Panel)strip.Scroller.Content!;
+            var scroll = (ILogicalScrollable)panel;
+            var published = new List<(IReadOnlyList<DesktopAssetRow> Rows, string? Header)>();
+            scroll.ScrollInvalidated += (_, _) =>
+            {
+                var rows = strip.VisibleRows;
+                if (tabs.SelectedItem is not GalleryTab selected || selected.Id != gallery.Id ||
+                    rows.Count == 0 || ReferenceEquals(rows, published.LastOrDefault().Rows)) return;
+                var header = panel.GetVisualDescendants().FirstOrDefault(c => AutomationProperties.GetAutomationId(c) == "desktop-media-group");
+                published.Add((rows, header is null ? null : AutomationProperties.GetName(header)));
+            };
+            var load = typeof(PhotoWorkspaceWindow).GetField("galleryLoad", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            await Until(() => tabs.Items.OfType<GalleryTab>().Any(t => t.Id == gallery.Id));
+            tabs.SelectedItem = tabs.Items.OfType<GalleryTab>().Single(t => t.Id == gallery.Id);
+            await Until(() => strip.VisibleRows.Count == 270 && load.GetValue(window) is null);
+
+            var first = Assert.Single(published);
+            Assert.Equal(270, first.Rows.Count);
+            Assert.Equal(firstHeader, first.Header);
+            Assert.Equal(Enumerable.Range(0, 270).Where(i => i % 2 != 0).Select(i => $"{i:000}.jpg"),
+                first.Rows.Take(135).Select(row => row.DisplayName));
+            if (group == PhotoGroup.Camera)
+                Assert.All(first.Rows.Take(135), row => Assert.Equal("LEICA M11", row.Facts?.Photo?.Model));
+
+            tabs.SelectedItem = tabs.Items.OfType<GalleryTab>().Single(t => t.Id == other.Id);
+            await Until(() => strip.VisibleRows.Count == 1 && load.GetValue(window) is null);
+            published.Clear();
+            tabs.SelectedItem = tabs.Items.OfType<GalleryTab>().Single(t => t.Id == gallery.Id);
+            await Until(() => strip.VisibleRows.Count == 270 && load.GetValue(window) is null);
+            var reopened = Assert.Single(published);
+            Assert.Equal(firstHeader, reopened.Header);
+            if (group == PhotoGroup.Camera)
+                Assert.Same(first.Rows[0].Facts!.Photo, reopened.Rows[0].Facts!.Photo);
+        }
+        finally
+        {
+            if (window is not null) { window.Close(); await Until(() => !window.IsVisible); }
+            root.Delete(true);
+        }
+    }
+
     [AvaloniaFact]
     public void GridAndListApplyEverySortAndGroupToTheOriginalFileIds()
     {

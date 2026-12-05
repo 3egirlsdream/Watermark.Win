@@ -181,7 +181,8 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
         Func<DesktopAssetRow, IImage?> getThumbnail, Func<string, bool>? getHasWatermark,
         Func<DesktopAssetRow, NativePreviewBitmapCache.Lease?>? getThumbnailLease = null,
         Func<DesktopAssetRow, CancellationToken, Task<NativePreviewBitmapCache.Lease?>>? load = null, Func<string, bool>? selection = null,
-        Func<DesktopAssetRow, int, CancellationToken, Task<NativePreviewBitmapCache.Lease?>>? loadCached = null)
+        Func<DesktopAssetRow, int, CancellationToken, Task<NativePreviewBitmapCache.Lease?>>? loadCached = null,
+        PhotoListSnapshot? snapshot = null)
     {
         var sameRows = ReferenceEquals(original, media);
         isSelected = selection;
@@ -197,7 +198,7 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
             RealizeTiles(refresh: true);
             backdropLayer.InvalidateVisual();
         }
-        else UpdateItems();
+        else UpdateItems(snapshot: snapshot);
     }
 
     private void ClearRealizedTiles()
@@ -213,7 +214,7 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
         spareTiles.Clear();
     }
 
-    private void UpdateItems(bool keepAnchor = true)
+    private void UpdateItems(bool keepAnchor = true, PhotoListSnapshot? snapshot = null)
     {
         EndBoxSelection();
         StopMorph();
@@ -222,13 +223,14 @@ internal sealed partial class DesktopAssetFileList : Panel, ILogicalScrollable
         var oldIndex = VisibleRange().First;
         var anchor = keepAnchor && oldIndex < items.Count ? items[oldIndex].Id : null;
         var remainder = anchor is null ? 0 : -TileBounds(oldIndex).Y;
-        var matches = Filter == PhotoFilter.All ? original : original.Where(Filter.Matches).ToArray();
-        items = PhotoListOrdering.Order(matches, Options);
+        if (snapshot is null || snapshot.Options != Options || snapshot.Filter != Filter || !ReferenceEquals(snapshot.Rows, original))
+            snapshot = new PhotoListSnapshot(original, Options, Filter);
+        items = snapshot.VisibleRows;
         indices = new Dictionary<string, int>(items.Count, StringComparer.Ordinal);
         for (var index = 0; index < items.Count; index++) indices.Add(items[index].Id, index);
         foreach (var header in headers.Values) Children.Remove(header);
         headers.Clear();
-        groups.Reset(items, Options.Group);
+        groups.Reset(snapshot.Sections, Options.Group);
         if (thumbnailRatios.Count > 0)
         {
             var keys = items.Select(item => item.ThumbnailKey ?? item.Id).ToHashSet(StringComparer.Ordinal);

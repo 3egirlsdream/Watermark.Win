@@ -29,10 +29,13 @@ internal sealed class GalleryMetadataIndex
     {
         public GalleryPhotoMetadata? Summary;
         public GalleryPhotoMetadata? Details;
+        public long LastUse;
     }
+    private const int InactiveSummaryLimit = 4096;
     private static readonly Dictionary<string, string> NoTags = [];
     private readonly Queue<Entry> recent = new();
     private readonly ConcurrentDictionary<string, Entry> entries = new(StringComparer.Ordinal);
+    private long accessOrder;
     public int Count => entries.Count;
     public void Clear()
     {
@@ -63,14 +66,31 @@ internal sealed class GalleryMetadataIndex
         }
     }
     public void Retain(IReadOnlySet<string> keys) => RemoveWhere(key => !keys.Contains(key));
+    public void TrimInactive(IReadOnlySet<string> active)
+    {
+        if (entries.Count <= InactiveSummaryLimit) return;
+        var inactive = entries.Where(pair => !active.Contains(pair.Key)).ToArray();
+        if (inactive.Length <= InactiveSummaryLimit) return;
+        var remove = inactive.OrderByDescending(pair => Volatile.Read(ref pair.Value.LastUse)).Skip(InactiveSummaryLimit)
+            .Select(pair => pair.Key).ToHashSet(StringComparer.Ordinal);
+        RemoveWhere(remove.Contains);
+    }
+
     public void Invalidate(string key) => RemoveWhere(k => StringComparer.Ordinal.Equals(k, key));
-    public GalleryPhotoMetadata? Cached(GalleryFile file) => entries.TryGetValue(file.Row.ThumbnailKey!, out var e) ? Volatile.Read(ref e.Summary) : null;
+    public GalleryPhotoMetadata? Cached(GalleryFile file)
+    {
+        if (!entries.TryGetValue(file.Row.ThumbnailKey!, out var entry)) return null;
+        Volatile.Write(ref entry.LastUse, Interlocked.Increment(ref accessOrder));
+        return Volatile.Read(ref entry.Summary);
+    }
+
     public GalleryPhotoMetadata Read(GalleryFile file, CancellationToken token, bool includeTags = false)
     {
         var entry = entries.GetOrAdd(file.Row.ThumbnailKey!, _ => new());
         lock (entry)
         {
             token.ThrowIfCancellationRequested();
+            Volatile.Write(ref entry.LastUse, Interlocked.Increment(ref accessOrder));
             if (!includeTags && entry.Summary is { } summary) return summary;
             if (Volatile.Read(ref entry.Details) is { } full) return full;
             var data = ReadFile(file.Path, token);

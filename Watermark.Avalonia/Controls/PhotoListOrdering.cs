@@ -21,6 +21,26 @@ public sealed record PhotoNotes(bool Favorite = false, int Rating = 0, PhotoPick
     }
 }
 public sealed record PhotoListOptions(PhotoSort Sort = PhotoSort.Added, bool Descending = false, PhotoGroup Group = PhotoGroup.None, int Seed = 1);
+
+public sealed class PhotoListSnapshot
+{
+    public IReadOnlyList<DesktopAssetRow> Rows { get; }
+    internal PhotoListOptions Options { get; }
+    internal PhotoFilter Filter { get; }
+    internal IReadOnlyList<DesktopAssetRow> VisibleRows { get; }
+    internal IReadOnlyList<(int Start, int Count, string Label)> Sections { get; }
+
+    public PhotoListSnapshot(IReadOnlyList<DesktopAssetRow> rows, PhotoListOptions options, PhotoFilter filter)
+    {
+        Rows = rows;
+        Options = options;
+        Filter = filter;
+        var matches = filter == PhotoFilter.All ? rows : rows.Where(filter.Matches).ToArray();
+        VisibleRows = PhotoListOrdering.Order(matches, options);
+        Sections = PhotoGroupLayout.BuildSections(VisibleRows, options.Group);
+    }
+}
+
 public sealed record PhotoFileFacts(long? Bytes = null, long? Created = null, long? Modified = null, long? Added = null,
     WMPhotoMetadata? Photo = null, long? DurationMs = null, string? Place = null, PhotoNotes? Notes = null, string? Folder = null)
 {

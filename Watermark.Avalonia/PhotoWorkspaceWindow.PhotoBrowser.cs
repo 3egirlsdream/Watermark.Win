@@ -135,6 +135,47 @@ public sealed partial class PhotoWorkspaceWindow
         options.Sort is PhotoSort.Taken or PhotoSort.Dimensions or PhotoSort.Duration ||
         options.Group is PhotoGroup.Day or PhotoGroup.Month or PhotoGroup.Year or PhotoGroup.Place or PhotoGroup.Camera or PhotoGroup.Lens or PhotoGroup.Rating;
 
+    private DesktopAssetRow[] BuildGalleryRows(GalleryFile[] files)
+    {
+        var external = IsExternal;
+        var offline = ExternalOffline;
+        return files.Select(file => file.Row with { Facts = FactsFor(file, photoMetadata.Cached(file)), External = external, Offline = offline }).ToArray();
+    }
+
+    private async Task<PhotoListSnapshot?> PrepareGroupedGalleryAsync(GalleryFile[] files, CancellationToken token)
+    {
+        if (files.Length == 0) return null;
+        // A result is usable only for the view preferences and notes it was built with.
+        while (mediaPane.Options is { Group: not PhotoGroup.None } options)
+        {
+            var filter = mediaPane.Filter;
+            if (!ExternalOffline && NeedsMetadata(options))
+            {
+                var missing = files.Where(file => photoMetadata.Cached(file) is null).ToArray();
+                if (missing.Length > 0)
+                    await Task.Run(() => Parallel.ForEach(missing, new ParallelOptions
+                    {
+                        MaxDegreeOfParallelism = 4,
+                        CancellationToken = token
+                    }, file => photoMetadata.Read(file, token)), token);
+            }
+            token.ThrowIfCancellationRequested();
+            if (closed || closing) return null;
+            if (options != mediaPane.Options || filter != mediaPane.Filter) continue;
+
+            var notes = browser.Notes;
+            var fileOrder = addedIndices;
+            var offline = ExternalOffline;
+            var rows = BuildGalleryRows(files);
+            var snapshot = await Task.Run(() => new PhotoListSnapshot(rows, options, filter), token);
+            token.ThrowIfCancellationRequested();
+            if (options == mediaPane.Options && filter == mediaPane.Filter && offline == ExternalOffline &&
+                ReferenceEquals(notes, browser.Notes) && ReferenceEquals(fileOrder, addedIndices))
+                return snapshot;
+        }
+        return null;
+    }
+
     private Task EnrichGalleryAsync() => EnrichGalleryAsync(false);
 
     private async Task EnrichGalleryAsync(bool force)
@@ -144,7 +185,7 @@ public sealed partial class PhotoWorkspaceWindow
         var files = gallery ? galleryFiles : host.Controller.State.Media.Where(NeedsOriginalMetadata).Select(WorkspaceFile).ToArray();
         if (files.Length == 0) return;
         if (gallery && files.All(file => photoMetadata.Cached(file) is not null)
-            && galleryRows.Length == files.Length && galleryRows.All(r => r.Facts?.Photo is not null))
+            && galleryRows.Count == files.Length && galleryRows.All(r => r.Facts?.Photo is not null))
             return;
         enrichment?.Cancel();
         galleryMetadataStatus.IsVisible = gallery && files.Length > 64 && files.Any(file => photoMetadata.Cached(file) is null);
@@ -202,8 +243,6 @@ public sealed partial class PhotoWorkspaceWindow
         token.ThrowIfCancellationRequested();
         if (activeGallery?.Id != gallery.Id || closed || closing) return;
         SetGalleryOptions(options, activeTab);
-        presentedFiles = null;
-        PresentGalleryFiles();
     }
 
     private GalleryFile WorkspaceFile(WMWorkspaceMedia media)

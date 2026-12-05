@@ -34,7 +34,7 @@ public sealed partial class PhotoWorkspaceWindow
     private string[] markedPaths = [];
     private GalleryFile[] galleryFiles = [];
     private GalleryFile[]? presentedFiles;
-    private DesktopAssetRow[] galleryRows = [];
+    private IReadOnlyList<DesktopAssetRow> galleryRows = [];
     private Dictionary<string, GalleryFile> indexedGalleryFiles = new(PhotoGalleryCatalog.Paths);
     private readonly Dictionary<string, (long Length, long Modified)> editedFileVersions = [];
     private string? currentPath;
@@ -268,10 +268,10 @@ public sealed partial class PhotoWorkspaceWindow
             galleryFiles = [];
             currentPath = null;
             RestoreChecks();
-            mediaPane.Scroller.Offset = default;
             galleryStatus.Text = "";
             ToolTip.SetTip(galleryStatus, null);
             PresentGalleryFiles();
+            mediaPane.Scroller.Offset = default;
         }
         addedIndices = (activeGallery?.AddedOrder ?? activeGallery?.Files ?? []).Distinct(PhotoGalleryCatalog.Paths)
             .Select((path,index) => (path,index)).ToDictionary(p => p.path, p => (long)p.index, PhotoGalleryCatalog.Paths);
@@ -415,6 +415,7 @@ public sealed partial class PhotoWorkspaceWindow
         var gallery = activeGallery;
         using var load = new CancellationTokenSource();
         galleryLoad = load;
+        mediaPane.SetGalleryLoading(true);
         galleryStatus.Text = "正在读取图片…";
         try
         {
@@ -427,27 +428,30 @@ public sealed partial class PhotoWorkspaceWindow
                 return;
             }
             GallerySnapshot? last = null;
+            GalleryFile[]? publishedIntermediate = null;
             if (gallery is null) markedPaths = updatedMarks ?? MarkedPaths(tab);
-            var snapshots = gallery is not null ? GalleryFileLoader.LoadAsync(gallery, load.Token)
-                : GalleryFileLoader.LoadMarkedFilesAsync(markedPaths, load.Token);
+            var publishIntermediate = mediaPane.Options.Group == PhotoGroup.None;
+            var snapshots = gallery is not null ? GalleryFileLoader.LoadAsync(gallery, load.Token, publishIntermediate)
+                : GalleryFileLoader.LoadMarkedFilesAsync(markedPaths, load.Token, publishIntermediate);
             await foreach (var snapshot in snapshots)
             {
                 if (load.IsCancellationRequested || closed || closing) return;
-                if (!ReferenceEquals(snapshot.Files, last?.Files))
+                if (gallery?.External is { } external && snapshot.Unavailable.Length > 0)
                 {
-                    if (gallery?.External is { } external && snapshot.Unavailable.Length > 0)
-                    {
-                        missingExternalRoots.Add(gallery.Id);
-                        galleryFiles = external.OfflineFiles();
-                        PresentGalleryFiles();
-                        galleryStatus.Text = "";
-                        return;
-                    }
-                    galleryFiles = snapshot.Files;
+                    missingExternalRoots.Add(gallery.Id);
+                    galleryFiles = external.OfflineFiles();
+                    PresentGalleryFiles();
+                    galleryStatus.Text = "";
+                    return;
+                }
+                if (!snapshot.IsFinal && mediaPane.Options.Group == PhotoGroup.None && !ReferenceEquals(snapshot.Files, publishedIntermediate))
+                {
+                    galleryFiles = publishedIntermediate = snapshot.Files;
                     PresentGalleryFiles();
                 }
                 last = snapshot;
             }
+            var files = last?.Files ?? [];
             if (gallery?.External is { } source)
             {
                 if (!source.Roots.All(Directory.Exists))
@@ -459,36 +463,54 @@ public sealed partial class PhotoWorkspaceWindow
                     galleryStatus.Text = "";
                     return;
                 }
-                await RememberExternalInventoryAsync(gallery, galleryFiles, load.Token);
+                PromoteExternalGalleryNotes(source, files);
             }
-            else if (gallery is not null) await RememberGalleryOrderAsync(gallery, load.Token);
+            var projection = await PrepareGroupedGalleryAsync(files, load.Token);
             load.Token.ThrowIfCancellationRequested();
-            photoMetadata.Retain(galleryFiles.Select(f => f.Row.ThumbnailKey!).ToHashSet(StringComparer.Ordinal));
-            await EnrichGalleryAsync();
-            load.Token.ThrowIfCancellationRequested();
-            var found = galleryFiles.Select(f => f.Path).ToHashSet(PhotoGalleryCatalog.Paths);
+            if (closed || closing) return;
+            galleryFiles = files;
+            var found = files.Select(f => f.Path).ToHashSet(PhotoGalleryCatalog.Paths);
             var previousCount = checkedPaths.Count;
             checkedPaths.IntersectWith(found);
             var lostCurrent = currentPath is not null && !found.Contains(currentPath);
             if (lostCurrent) currentPath = null;
+            if (projection is not null || !ReferenceEquals(publishedIntermediate, files) ||
+                !ReferenceEquals(presentedFiles, files) || lostCurrent || checkedPaths.Count != previousCount)
+                PresentGalleryFiles(projection);
             if (checkedPaths.Count != previousCount) await RememberChecksAsync();
-            if (lostCurrent || checkedPaths.Count != previousCount) PresentGalleryFiles();
+            load.Token.ThrowIfCancellationRequested();
+            if (gallery?.External is not null) await RememberExternalInventoryAsync(gallery, files, load.Token);
+            else if (gallery is not null) await RememberGalleryOrderAsync(gallery, load.Token);
+            load.Token.ThrowIfCancellationRequested();
+            if (projection is null) await EnrichGalleryAsync();
+            load.Token.ThrowIfCancellationRequested();
+            photoMetadata.TrimInactive(files.Select(f => f.Row.ThumbnailKey!).ToHashSet(StringComparer.Ordinal));
             galleryStatus.Text = last?.Unavailable.Length > 0 ? $"{last.Unavailable.Length} 个来源无法读取" : "";
             ToolTip.SetTip(galleryStatus, last?.Unavailable.Length > 0 ? string.Join(Environment.NewLine, last.Unavailable.Take(20)) : null);
         }
         catch (OperationCanceledException) when (load.IsCancellationRequested) { }
-        finally { if (ReferenceEquals(galleryLoad, load)) { galleryLoad = null; UpdateExternalActions(); } }
+        finally
+        {
+            if (ReferenceEquals(galleryLoad, load))
+            {
+                galleryLoad = null;
+                mediaPane.SetGalleryLoading(false);
+                UpdateExternalActions();
+            }
+        }
     }
 
-    private void PresentGalleryFiles()
+    private void PresentGalleryFiles(PhotoListSnapshot? snapshot = null)
     {
         if (!ShowingGalleryFiles) return;
-        SyncPhotoListPreferences();
+        // On a tab switch clear the old rows before applying the destination's preferences.
+        if (galleryFiles.Length > 0) SyncPhotoListPreferences();
         galleryOverview.IsVisible = ShowingGalleryOverview;
-        if (!ReferenceEquals(presentedFiles, galleryFiles))
+        if (snapshot is not null || !ReferenceEquals(presentedFiles, galleryFiles))
         {
-            galleryRows = galleryFiles.Select(file => file.Row with { Facts = FactsFor(file, photoMetadata.Cached(file)), External = IsExternal, Offline = ExternalOffline }).ToArray();
-            indexedGalleryFiles = galleryFiles.ToDictionary(f => f.Path, PhotoGalleryCatalog.Paths);
+            galleryRows = snapshot?.Rows ?? BuildGalleryRows(galleryFiles);
+            if (!ReferenceEquals(presentedFiles, galleryFiles))
+                indexedGalleryFiles = galleryFiles.ToDictionary(f => f.Path, PhotoGalleryCatalog.Paths);
             presentedFiles = galleryFiles;
         }
         var marked = host.Controller.State.Media.Where(m => MatchesGalleryVersion(m) && host.Controller.GetMediaTemplateId(m.Id) is not null)
@@ -503,7 +525,8 @@ public sealed partial class PhotoWorkspaceWindow
         mediaPane.SetEmptyMessage(title, hint);
         mediaPane.PresentGallery(galleryRows, currentPath, LoadGalleryThumbnailAsync, marked.Contains, checkedPaths,
             row => closing || closed || row.Offline ? null : galleryThumbnails.TryAcquireCachedPhoto(row.ThumbnailKey!, mediaPane.ThumbnailPixels),
-            (row, edge, token) => LoadGalleryPhotoAsync(row, edge, token, cacheOnly: true));
+            (row, edge, token) => LoadGalleryPhotoAsync(row, edge, token, cacheOnly: true), snapshot);
+        if (galleryFiles.Length == 0) SyncPhotoListPreferences();
         var canExportGrades = galleryMode && !ExternalOffline && browser.ColorEdits.Count > 0 &&
             SelectedGalleryPaths().Any(p => GalleryRecipe(p) is not null);
         if (galleryLutExportAvailable != canExportGrades)

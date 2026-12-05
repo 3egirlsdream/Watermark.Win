@@ -324,15 +324,23 @@ public sealed partial class DesktopMediaStrip : UserControl
     public void PresentGallery(IReadOnlyList<DesktopAssetRow> rows, string? currentId,
         Func<DesktopAssetRow, CancellationToken, Task<NativePreviewBitmapCache.Lease?>> load, Func<string, bool> hasWatermark,
         IReadOnlySet<string> selection, Func<DesktopAssetRow, NativePreviewBitmapCache.Lease?>? cached,
-        Func<DesktopAssetRow, int, CancellationToken, Task<NativePreviewBitmapCache.Lease?>>? loadCached)
+        Func<DesktopAssetRow, int, CancellationToken, Task<NativePreviewBitmapCache.Lease?>>? loadCached,
+        PhotoListSnapshot? snapshot = null)
     {
-        files.Present(rows, currentId, _ => null, hasWatermark, cached, load, selection.Contains, loadCached);
+        files.Present(rows, currentId, _ => null, hasWatermark, cached, load, selection.Contains, loadCached, snapshot);
         UpdateCounts(selection.Count, rows.Count);
         RefreshOpenFilterPanel();
     }
 
     private string sourceEmptyTitle = "暂无素材";
     private string sourceEmptyHint = "将图片拖到这里，或点击底部导入按钮。";
+    private bool loadingGallery;
+
+    public void SetGalleryLoading(bool loading)
+    {
+        loadingGallery = loading;
+        emptyState.IsVisible = !loadingGallery && files.VisibleRows.Count == 0;
+    }
 
     public void SetEmptyMessage(string title, string hint)
     {
@@ -355,7 +363,7 @@ public sealed partial class DesktopMediaStrip : UserControl
         var noMatches = filtered && total > 0 && visible == 0;
         emptyTitle.Text = noMatches ? "没有符合条件的图片" : sourceEmptyTitle;
         emptyHint.Text = noMatches ? "打开底部筛选面板，调整或清除条件。" : sourceEmptyHint;
-        emptyState.IsVisible = visible == 0;
+        emptyState.IsVisible = !loadingGallery && visible == 0;
     }
 
     public void CloseMenus()

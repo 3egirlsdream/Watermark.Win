@@ -512,17 +512,20 @@ public sealed partial class PhotoWorkspaceWindow
         externalDialog?.SetOnline(!ExternalOffline);
     }
 
-    private async Task RememberExternalInventoryAsync(PhotoGallery gallery, GalleryFile[] files, CancellationToken token)
+    private void PromoteExternalGalleryNotes(ExternalGallery external, GalleryFile[] files)
     {
-        var external = gallery.External!;
         // Promote existing absolute-path notes when a previously local source is first opened as an external gallery.
         var legacy = files.Where(f => browser.Notes.ContainsKey(f.Path) || browser.ColorEdits.ContainsKey(f.Path)).Select(f => (f.Path, Key: external.NoteKey(f.Path))).ToArray();
         if (legacy.Length > 0)
         {
             UpdateBrowser(state => state.RemapPhotos(legacy, legacy.Select(p => p.Path), keepExisting: true));
             presentedFiles = null;
-            PresentGalleryFiles();
         }
+    }
+
+    private async Task RememberExternalInventoryAsync(PhotoGallery gallery, GalleryFile[] files, CancellationToken token)
+    {
+        var external = gallery.External!;
         var inventory = files.Select(f => new ExternalFile(ExternalGallery.Relative(external.RelativeBase, f.Path), f.Length, f.Modified, f.Created)).ToArray();
         if (external.Inventory.SequenceEqual(inventory)) return;
         var options = await galleryCatalog.UpdateAsync(all => all.Select(g => g.Id == gallery.Id && g.External?.Volume == external.Volume

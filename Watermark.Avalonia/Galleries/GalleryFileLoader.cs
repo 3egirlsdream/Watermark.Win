@@ -11,7 +11,7 @@ internal sealed record GalleryFile(string Path, long Length, long Modified, stri
     public DesktopAssetRow Row { get; } = new(Path, System.IO.Path.GetFileName(Path), false, $"{Path}|{Length}|{Modified}",
         SourceFolder: SourceFolder, Imported: Imported, Facts: new(Bytes: Length, Created: Created, Modified: Modified));
 }
-internal sealed record GallerySnapshot(GalleryFile[] Files, string[] Unavailable);
+internal sealed record GallerySnapshot(GalleryFile[] Files, string[] Unavailable, bool IsFinal);
 
 internal static class GalleryFileLoader
 {
@@ -27,14 +27,16 @@ internal static class GalleryFileLoader
 
     // FKFinder's producer/consumer contract: one queued snapshot, cancellable worker,
     // 256-entry batches and no more than one intermediate publication per 100 ms.
-    public static IAsyncEnumerable<GallerySnapshot> LoadAsync(PhotoGallery gallery, CancellationToken cancellation = default) =>
-        gallery.External is { } external ? LoadAsync([], external.Roots, [], false, cancellation, volumeRoot: external.Volume.Root)
-            : LoadAsync(gallery.Files, gallery.Folders, gallery.Excluded, true, cancellation);
+    public static IAsyncEnumerable<GallerySnapshot> LoadAsync(PhotoGallery gallery, CancellationToken cancellation = default,
+        bool publishIntermediate = true) =>
+        gallery.External is { } external ? LoadAsync([], external.Roots, [], false, publishIntermediate, cancellation, external.Volume.Root)
+            : LoadAsync(gallery.Files, gallery.Folders, gallery.Excluded, true, publishIntermediate, cancellation);
 
-    public static IAsyncEnumerable<GallerySnapshot> LoadMarkedFilesAsync(string[] paths, CancellationToken cancellation) =>
-        LoadAsync(paths, [], [], false, cancellation);
+    public static IAsyncEnumerable<GallerySnapshot> LoadMarkedFilesAsync(string[] paths, CancellationToken cancellation,
+        bool publishIntermediate = true) => LoadAsync(paths, [], [], false, publishIntermediate, cancellation);
 
     private static async IAsyncEnumerable<GallerySnapshot> LoadAsync(string[] paths, string[] folders, string[] exclusions, bool imported,
+        bool publishIntermediate,
         [EnumeratorCancellation] CancellationToken cancellation = default, string? volumeRoot = null)
     {
         var recursive = volumeRoot is not null;
@@ -67,9 +69,9 @@ internal static class GalleryFileLoader
                         files.Add(file);
                     }
                     publishedFiles = null;
-                    if (files.Count % 256 != 0 || Stopwatch.GetElapsedTime(published).TotalMilliseconds < 100) return;
+                    if (!publishIntermediate || files.Count % 256 != 0 || Stopwatch.GetElapsedTime(published).TotalMilliseconds < 100) return;
                     publishedFiles = files.ToArray();
-                    await channel.Writer.WriteAsync(new(publishedFiles, unavailable.ToArray()), token);
+                    await channel.Writer.WriteAsync(new(publishedFiles, unavailable.ToArray(), IsFinal: false), token);
                     published = Stopwatch.GetTimestamp();
                 }
 
@@ -116,7 +118,7 @@ internal static class GalleryFileLoader
                     catch (Exception e) when (e is IOException or UnauthorizedAccessException) { unavailable.Add(folder); }
                 }
 
-                await channel.Writer.WriteAsync(new(publishedFiles ?? files.ToArray(), unavailable.ToArray()), token);
+                await channel.Writer.WriteAsync(new(publishedFiles ?? files.ToArray(), unavailable.ToArray(), IsFinal: true), token);
                 channel.Writer.TryComplete();
             }
             catch (Exception error) { channel.Writer.TryComplete(error); }
