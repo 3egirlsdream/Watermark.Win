@@ -313,11 +313,25 @@ public sealed class DesktopImportProgressTests
             Click(Rows().SelectMany(r => r.GetVisualDescendants().OfType<Button>()).Single(b => AutomationProperties.GetName(b) == lastFrame.DisplayName + " 暗场"));
             await UntilAsync(() => tool.Host.Controller.State.MultiFrameTool.Draft.Roles.GetValueOrDefault(lastFrame.Id) == WMFrameRole.Dark);
 
-            Click(ById("multi-preview"));
             var panel = inspector.GetVisualDescendants().OfType<Border>().Single(b => AutomationProperties.GetAutomationId(b) == "multi-progress");
-            await UntilAsync(() => panel.IsEffectivelyVisible);
+            Assert.False(panel.IsVisible);
+            var sawPreviewProgress = false;
+            void ObservePreviewProgress(object? sender, AvaloniaPropertyChangedEventArgs change)
+            {
+                if (change.Property == Visual.IsVisibleProperty && panel.IsVisible) sawPreviewProgress = true;
+            }
+            panel.PropertyChanged += ObservePreviewProgress;
+            try
+            {
+                Click(ById("multi-preview"));
+                await UntilAsync(() => tool.Host.Controller.State.Message == "多帧预览已更新", timeoutSeconds: 60);
+                Assert.True(sawPreviewProgress);
+            }
+            finally
+            {
+                panel.PropertyChanged -= ObservePreviewProgress;
+            }
             Assert.DoesNotContain(panel.GetVisualAncestors(), ancestor => ancestor is ScrollViewer);
-            await UntilAsync(() => tool.Host.Controller.State.Message == "多帧预览已更新", timeoutSeconds: 60);
 
             var controller = tool.Host.Controller;
             var exportDirectory = Path.Combine(directory.FullName, "export");

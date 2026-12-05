@@ -107,6 +107,9 @@ internal sealed partial class FastFileList
     private void ApplyWaterfallRatios()
     {
         var anchor = Anchor();
+        // Each batch can shift row breaks. Keep the same photo until the next scroll
+        // instead of choosing an earlier first item after every partial reflow.
+        if (anchor.First >= 0) preferredLayoutAnchor ??= items[anchor.First].Id;
         groups.SetRatios(items, thumbnailRatios);
         Reflow(anchor, trackInput: false);
         refreshThumbnails = true;

@@ -153,12 +153,16 @@ public sealed partial class DesktopPreviewWorkspaceTests
             Field<TemplateComponentPalette>(window, "appliedComponents").TryClose();
             await Until(() => canvas.IsHitTestVisible && canvas.CurrentFrame?.Layers.Count >= 2);
             var photoBox = canvas.CurrentFrame!.Layers.Single(l => l.NodeId == frames[1].ID).Bounds;
-            var wheelPoint = canvas.TranslatePoint(new Point(photoBox.X + photoBox.Width / 2, photoBox.Y + photoBox.Height / 2)
-                .Transform(canvas.ViewTransform), window)!.Value;
+            var wheelPoint = new Point(photoBox.X + photoBox.Width / 2, photoBox.Y + photoBox.Height / 2)
+                .Transform(canvas.ViewTransform);
             var initialHistory = canvas.Editor.HistoryCount;
             var initialView = canvas.ViewTransform;
-            window.MouseWheel(wheelPoint, new Vector(0, 1));
-            window.MouseWheel(wheelPoint, new Vector(0, 1));
+            // Dispatch one burst without pumping the headless input loop between its events.
+            var pointer = new Pointer(1, PointerType.Mouse, true);
+            var properties = new PointerPointProperties();
+            for (ulong timestamp = 1; timestamp <= 2; timestamp++)
+                canvas.RaiseEvent(new PointerWheelEventArgs(canvas, pointer, canvas, wheelPoint, timestamp,
+                    properties, KeyModifiers.None, new Vector(0, 1)));
             await Until(() => !canvas.Editor.IsTransactionActive);
             var secondSlot = WMPosterAssetSlots.Find(draft, frames[1])!;
             Assert.InRange(secondSlot.GetCropSettings(240, 80).VisibleHeight, .7, .9);

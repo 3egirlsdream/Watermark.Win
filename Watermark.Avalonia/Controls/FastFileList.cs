@@ -408,7 +408,7 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
 
     private (int First, double Y) Anchor()
     {
-        // Keep using the returned-to photo through subsequent reflows until the list is scrolled.
+        // Preserve the same photo through successive reflows until the list is scrolled.
         if (preferredLayoutAnchor is { } photo && indices.TryGetValue(photo, out var preferred))
             return (preferred, TileBounds(preferred).Y);
         if (offset <= 0 || items.Count == 0) return (-1, 0);

@@ -74,6 +74,7 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
             Assert.Equal(strip.VisibleRows[photo.Index].Id, photoId);
             var savedY = photo.TranslatePoint(default, fileList)!.Value.Y;
             var savedOffset = scroller.Offset.Y;
+            Assert.True(savedOffset > scroller.Viewport.Height);
             var savedWidth = fileList.Viewport.Width;
             var savedRows = strip.VisibleRows;
             var point = photo.TranslatePoint(new Point(photo.Bounds.Width / 2, photo.Bounds.Height / 2), window)!.Value;
