@@ -407,7 +407,7 @@ public sealed partial class PhotoWorkspaceWindow
 
     private Task ReloadGalleryAsync() => ReloadGalleryAsync(null);
 
-    private async Task ReloadGalleryAsync(string[]? updatedMarks)
+    private async Task ReloadGalleryAsync(string[]? updatedMarks, bool keepCurrentRows = false)
     {
         galleryLoad?.Cancel();
         enrichment?.Cancel();
@@ -430,7 +430,8 @@ public sealed partial class PhotoWorkspaceWindow
             GallerySnapshot? last = null;
             GalleryFile[]? publishedIntermediate = null;
             if (gallery is null) markedPaths = updatedMarks ?? MarkedPaths(tab);
-            var publishIntermediate = mediaPane.Options.Group == PhotoGroup.None;
+            // A refresh after returning from the editor keeps the full gallery on screen.
+            var publishIntermediate = !keepCurrentRows && mediaPane.Options.Group == PhotoGroup.None;
             var snapshots = gallery is not null ? GalleryFileLoader.LoadAsync(gallery, load.Token, publishIntermediate)
                 : GalleryFileLoader.LoadMarkedFilesAsync(markedPaths, load.Token, publishIntermediate);
             await foreach (var snapshot in snapshots)

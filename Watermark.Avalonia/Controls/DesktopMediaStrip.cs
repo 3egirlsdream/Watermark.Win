@@ -77,6 +77,9 @@ public sealed partial class DesktopMediaStrip : UserControl
     public IReadOnlyList<DesktopAssetRow> VisibleRows => files.VisibleRows;
     public IEnumerable<DesktopAssetRow> SelectedVisibleRows => files.VisibleRows.Where(files.RowSelected);
     public bool InFilter(string id) => Filter == PhotoFilter.All || files.ContainsVisibleId(id);
+    public readonly record struct ScrollPosition(string? PhotoId, double ViewportY, double Offset);
+    public ScrollPosition CaptureScrollPosition(string? preferredPhoto) => files.CaptureScrollPosition(preferredPhoto);
+    public void RestoreScrollPosition(ScrollPosition position) => files.RestoreScrollPosition(position);
     public Func<IEnumerable<string>>? AvailableTags { get; set; }
     public event Action? FilterChanged;
     public event Action? FilterPanelOpened;

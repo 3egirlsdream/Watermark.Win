@@ -22,6 +22,92 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
     private readonly string root = Directory.CreateTempSubdirectory("litograph-gallery-").FullName;
 
     [AvaloniaTheory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task ReturningFromPhotoEditorRestoresTheGalleryViewport(bool list, bool waterfall)
+    {
+        const int photoCount = 420;
+        var folder = Directory.CreateDirectory(Path.Combine(root, "photos"));
+        var paths = Enumerable.Range(0, photoCount).Select(i => Path.Combine(folder.FullName, $"photo-{i:000}.png")).ToArray();
+        using (var bitmap = new SKBitmap(96, 72))
+        using (var encoded = bitmap.Encode(SKEncodedImageFormat.Png, 90))
+        {
+            var pixels = encoded.ToArray();
+            foreach (var path in paths) File.WriteAllBytes(path, pixels);
+        }
+
+        var catalog = new PhotoGalleryCatalog(Path.Combine(root, "Galleries"));
+        await catalog.UpdateAsync(_ => [PhotoGallery.Create("照片") with { Files = paths, AddedOrder = paths }]);
+        var window = new PhotoWorkspaceWindow(workingRoot: root) { Width = 1080, Height = 680 };
+        window.Show();
+        try
+        {
+            var tabs = Named<TabStrip>(window, "图库");
+            var strip = window.GetVisualDescendants().OfType<DesktopMediaStrip>().Single();
+            var scroller = strip.Scroller;
+            var fileList = (FastFileList)scroller.Content!;
+            var load = typeof(PhotoWorkspaceWindow).GetField("galleryLoad", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            await Until(() => tabs.Items.Count == 2);
+            tabs.SelectedIndex = 0;
+            await Until(() => strip.VisibleRows.Count == photoCount && load.GetValue(window) is null);
+
+            strip.IsListView = list;
+            strip.SetAppearance(new(120, Compact: waterfall));
+            window.UpdateLayout();
+            var bottom = scroller.Extent.Height - scroller.Viewport.Height;
+            Assert.True(bottom > scroller.Viewport.Height);
+            scroller.Offset = new Vector(0, Math.Round(bottom * .72));
+            FastFileList.Tile? target = null;
+            await Until(() =>
+            {
+                window.UpdateLayout();
+                target = fileList.GetVisualDescendants().OfType<FastFileList.Tile>().FirstOrDefault(tile =>
+                    tile.Opacity > 0 && tile.TranslatePoint(default, fileList) is { } origin &&
+                    origin.Y >= 40 && origin.Y + tile.Bounds.Height <= fileList.Bounds.Height);
+                return target is not null;
+            });
+            var photo = Assert.IsType<FastFileList.Tile>(target);
+            var photoId = photo.MediaId;
+            Assert.True(Array.IndexOf(paths, photoId) >= 256);
+            var savedY = photo.TranslatePoint(default, fileList)!.Value.Y;
+            var savedOffset = scroller.Offset.Y;
+            var savedWidth = fileList.Viewport.Width;
+            var point = photo.TranslatePoint(new Point(photo.Bounds.Width / 2, photo.Bounds.Height / 2), window)!.Value;
+            for (var click = 0; click < 2; click++)
+            {
+                window.MouseDown(point, MouseButton.Left);
+                window.MouseUp(point, MouseButton.Left);
+            }
+            var back = Named<Button>(window, "返回图库");
+            await Until(() => back.IsEffectivelyVisible && back.IsEffectivelyEnabled && !tabs.IsEffectivelyVisible);
+            window.UpdateLayout();
+
+            scroller.Offset = default;
+            Click(Named<Button>(window, "收起素材库"));
+            await Until(() => !strip.IsEffectivelyVisible);
+            var resize = !list && !waterfall;
+            if (resize) window.Width = 920;
+            Click(back);
+            window.UpdateLayout();
+            AssertRestored();
+            await Until(() => tabs.IsEffectivelyVisible && load.GetValue(window) is null);
+            window.UpdateLayout();
+            AssertRestored();
+            if (resize) Assert.True(fileList.Viewport.Width < savedWidth);
+
+            void AssertRestored()
+            {
+                if (!resize) Assert.Equal(savedOffset, scroller.Offset.Y, 1);
+                var restored = Assert.Single(fileList.GetVisualDescendants().OfType<FastFileList.Tile>(), tile => tile.MediaId == photoId);
+                Assert.Equal(savedY, restored.TranslatePoint(default, fileList)!.Value.Y, 1);
+                Assert.Contains("current", restored.Classes);
+            }
+        }
+        finally { await CloseGalleryWindowAsync(window); }
+    }
+
+    [AvaloniaTheory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task StartupTourOpensGalleryPhotosForWatermarkDesign(bool folderContainsPhoto)

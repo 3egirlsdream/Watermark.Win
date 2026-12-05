@@ -73,6 +73,8 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
     internal PhotoGridAppearance Appearance { get; private set; } = PhotoGridAppearance.SidebarDefault;
 
     private double offset;
+    private DesktopMediaStrip.ScrollPosition? pendingScrollPosition;
+    private string? preferredLayoutAnchor;
     private Tile? hovered;
     private ContextMenu? openMenu;
     private bool isListView;
@@ -182,6 +184,8 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
             if (!value && Appearance.Compact) groups.SetRatios(items, thumbnailRatios);
             CloseMenus();
             ClearRealizedTiles();
+            pendingScrollPosition = null;
+            preferredLayoutAnchor = null;
             offset = 0;
             scrollTranslation.Y = 0;
             StopMorph();
@@ -237,14 +241,19 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
         StopMorph();
         CancelWaterfallRead();
         waterfallHeaderMisses.Clear();
-        var oldIndex = VisibleRange().First;
-        var anchor = keepAnchor && oldIndex < items.Count ? items[oldIndex].Id : null;
-        var remainder = anchor is null ? 0 : -TileBounds(oldIndex).Y;
+        var (anchorIndex, anchorY) = Anchor();
+        var anchor = keepAnchor && anchorIndex >= 0 ? items[anchorIndex].Id : null;
         if (snapshot is null || snapshot.Options != Options || snapshot.Filter != Filter || !ReferenceEquals(snapshot.Rows, original))
             snapshot = new PhotoListSnapshot(original, Options, Filter);
         items = snapshot.VisibleRows;
+        if (!keepAnchor || items.Count == 0)
+        {
+            pendingScrollPosition = null;
+            preferredLayoutAnchor = null;
+        }
         indices = new Dictionary<string, int>(items.Count, StringComparer.Ordinal);
         for (var index = 0; index < items.Count; index++) indices.Add(items[index].Id, index);
+        if (preferredLayoutAnchor is { } preferred && !indices.ContainsKey(preferred)) preferredLayoutAnchor = null;
         foreach (var header in headers.Values) interactionLayer.Children.Remove(header);
         headers.Clear();
         groups.Reset(snapshot.Sections, Options.Group);
@@ -255,8 +264,8 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
         }
         if (!isListView && Appearance.Compact) groups.SetRatios(items, thumbnailRatios);
         ArrangeRows();
-        var anchored = offset > 0 && anchor is not null && indices.TryGetValue(anchor, out var newIndex)
-            ? TileBounds(newIndex).Y + offset + remainder : keepAnchor ? offset : 0;
+        var anchored = anchor is not null && indices.TryGetValue(anchor, out var newIndex)
+            ? groups.Bounds(newIndex).Y - anchorY : keepAnchor ? offset : 0;
         SetOffset(anchored);
         RealizeTiles(refresh: true);
         InvalidateMeasure();
@@ -298,6 +307,7 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
             var previousVisible = VisibleRange();
             var wasMorphing = morphStarts is not null;
             if (!SetOffset(value.Y)) return;
+            preferredLayoutAnchor = null;
             StopMorph();
             if (RealizationRange() != realizedRange || ScrollingThumbnailViewportChanged()) InvalidateMeasure();
             if (wasMorphing || captionBlur.IsVisible || previousVisible != VisibleRange()) InvalidateRows();
@@ -362,8 +372,46 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
     private bool ScrollingThumbnailViewportChanged() =>
         viewportIdle.IsEnabled && loadCachedThumbnail is not null && VisibleRange() != thumbnailViewport;
 
+    internal DesktopMediaStrip.ScrollPosition CaptureScrollPosition(string? preferredPhoto)
+    {
+        var (first, end) = VisibleRange();
+        if (first == end) return new(null, 0, offset);
+        var index = preferredPhoto is not null && indices.TryGetValue(preferredPhoto, out var preferred)
+            && TileBounds(preferred).Intersects(new Rect(viewport)) ? preferred : first;
+        return new(items[index].Id, TileBounds(index).Y, offset);
+    }
+
+    internal void RestoreScrollPosition(DesktopMediaStrip.ScrollPosition position)
+    {
+        pendingScrollPosition = position;
+        InvalidateArrange();
+    }
+
+    private bool ApplyPendingScrollPosition()
+    {
+        if (pendingScrollPosition is not { } position || viewport.Width <= 0 || viewport.Height <= 0) return false;
+        pendingScrollPosition = null;
+        preferredLayoutAnchor = null;
+        var target = position.Offset;
+        if (position.PhotoId is { } photo && indices.TryGetValue(photo, out var index))
+        {
+            preferredLayoutAnchor = photo;
+            var bounds = groups.Bounds(index);
+            var y = Math.Clamp(position.ViewportY, Math.Min(0, 1 - bounds.Height), Math.Max(0, viewport.Height - 1));
+            target = bounds.Y - y;
+        }
+        if (!SetOffset(target, trackInput: false)) return false;
+        StopMorph();
+        InvalidateRows();
+        RaiseScrollInvalidated(EventArgs.Empty);
+        return true;
+    }
+
     private (int First, double Y) Anchor()
     {
+        // Keep using the returned-to photo through subsequent reflows until the list is scrolled.
+        if (preferredLayoutAnchor is { } photo && indices.TryGetValue(photo, out var preferred))
+            return (preferred, TileBounds(preferred).Y);
         if (offset <= 0 || items.Count == 0) return (-1, 0);
         var index = VisibleRange().First;
         return (index, TileBounds(index).Y);
@@ -536,9 +584,12 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
 
     protected override Size ArrangeOverride(Size finalSize)
     {
-        if (viewport != finalSize)
+        var viewportChanged = viewport != finalSize;
+        if (viewportChanged) SetViewport(finalSize);
+        // The photo must be located against the expanded gallery, using its final column count.
+        var restoredScrollPosition = ApplyPendingScrollPosition();
+        if (viewportChanged || restoredScrollPosition)
         {
-            SetViewport(finalSize);
             RealizeTiles();
             interactionLayer.Measure(new Size(finalSize.Width, Math.Max(finalSize.Height, groups.Height)));
         }

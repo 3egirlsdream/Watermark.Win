@@ -1,11 +1,14 @@
 using System.Diagnostics;
 using Avalonia.Controls;
+using Watermark.Avalonia.Controls;
 using Watermark.Avalonia.Galleries;
 
 namespace Watermark.Avalonia;
 
 public sealed partial class PhotoWorkspaceWindow
 {
+    private (GalleryTab Tab, DesktopMediaStrip.ScrollPosition Position)? galleryPositionBeforeEditing;
+
     private Task SelectAssetAsync(string id)
     {
         inspectedFile = null;
@@ -43,14 +46,23 @@ public sealed partial class PhotoWorkspaceWindow
         galleryMode = true;
         mediaPaneVisible = true;
         mediaSignature = null;
+        var saved = galleryPositionBeforeEditing;
+        galleryPositionBeforeEditing = null;
         ApplyGalleryLayout();
         PresentGalleryFiles();
-        await ReloadGalleryAsync();
+        if (saved is { } bookmark && activeTab is { } tab && bookmark.Tab.Kind == tab.Kind && bookmark.Tab.Id == tab.Id)
+        {
+            mediaPane.RestoreScrollPosition(bookmark.Position);
+            await ReloadGalleryAsync(updatedMarks: null, keepCurrentRows: true);
+        }
+        else await ReloadGalleryAsync();
     }
 
     private void EnterWatermarkWorkspace(bool refresh = true)
     {
         if (!galleryMode) return;
+        galleryPositionBeforeEditing = activeTab is { } tab && mediaPane.VisibleRows.Count > 0
+            ? (tab, mediaPane.CaptureScrollPosition(currentPath)) : null;
         var width = mediaPaneHost.Bounds.Width;
         StopMediaPaneAnimation();
         galleryMode = false;
