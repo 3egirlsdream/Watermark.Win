@@ -58,19 +58,20 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
             window.UpdateLayout();
             var bottom = scroller.Extent.Height - scroller.Viewport.Height;
             Assert.True(bottom > scroller.Viewport.Height);
-            scroller.Offset = new Vector(0, Math.Round(bottom * .72));
+            scroller.Offset = new Vector(0, Math.Round(bottom * .8));
             FastFileList.Tile? target = null;
             await Until(() =>
             {
                 window.UpdateLayout();
                 target = fileList.GetVisualDescendants().OfType<FastFileList.Tile>().FirstOrDefault(tile =>
-                    tile.Opacity > 0 && tile.TranslatePoint(default, fileList) is { } origin &&
+                    tile.Index >= 256 && tile.Opacity > 0 && tile.Bounds.Height > 0 &&
+                    tile.TranslatePoint(default, fileList) is { } origin &&
                     origin.Y >= 40 && origin.Y + tile.Bounds.Height <= fileList.Bounds.Height);
                 return target is not null;
             });
             var photo = Assert.IsType<FastFileList.Tile>(target);
             var photoId = photo.MediaId;
-            Assert.True(Array.IndexOf(paths, photoId) >= 256);
+            Assert.Equal(strip.VisibleRows[photo.Index].Id, photoId);
             var savedY = photo.TranslatePoint(default, fileList)!.Value.Y;
             var savedOffset = scroller.Offset.Y;
             var savedWidth = fileList.Viewport.Width;
