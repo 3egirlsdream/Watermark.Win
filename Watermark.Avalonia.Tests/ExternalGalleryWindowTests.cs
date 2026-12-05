@@ -154,7 +154,8 @@ public sealed class ExternalGalleryWindowTests(Xunit.Abstractions.ITestOutputHel
                 if (i < 3) await Until(() => window.GetVisualDescendants().OfType<Button>().Any(c => AutomationProperties.GetName(c) == "打开目标目录" && c.IsEffectivelyVisible));
             }
             await Until(() => tabs.SelectedItem?.ToString() == "本次选片" && strip.VisibleRows.Count == 2);
-            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), t => t.IsEffectivelyVisible && t.Text == "保存完成 · 成功 0 · 跳过 2 · 失败 0");
+            await Until(() => window.GetVisualDescendants().OfType<TextBlock>()
+                .Any(t => t.IsEffectivelyVisible && t.Text == "保存完成 · 成功 0 · 跳过 2 · 失败 0"));
             var all = await catalog.ReadAsync();
             Assert.Contains(all, g => g.Id == originalGallery.Id);
             var imported = all.Single(g => g.Name == "本次选片");
