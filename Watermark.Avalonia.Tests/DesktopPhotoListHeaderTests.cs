@@ -92,13 +92,16 @@ public sealed class DesktopPhotoListHeaderTests
             var grip = Find<Border>(strip, "desktop-media-column-resize-Name");
             var modified = Find<Button>(strip, "desktop-media-column-sort-Modified");
             var type = Find<Button>(strip, "desktop-media-column-sort-Type");
-            var rowColumns = Find<Control>(strip, "desktop-media-file-metadata");
+            var fileList = (FastFileList)strip.Scroller.Content!;
+            var tile = Find<Control>(strip, "desktop-media-tile");
             double Left(Control control) => control.TranslatePoint(default, window)!.Value.X;
             double Right(Control control) => Left(control) + control.Bounds.Width;
             void AssertFitsViewport()
             {
-                Assert.Equal(Left(modified), Left(rowColumns), 0.5);
-                Assert.Equal(Right(type), Right(rowColumns), 0.5);
+                var origin = tile.TranslatePoint(default, window)!.Value;
+                var rowColumns = fileList.FileMetadataBounds(new Rect(origin, tile.Bounds.Size));
+                Assert.Equal(Left(modified), rowColumns.Left, 0.5);
+                Assert.Equal(Right(type), rowColumns.Right, 0.5);
                 Assert.Equal(strip.Scroller.Viewport.Width, strip.Scroller.Extent.Width, 0.5);
                 Assert.DoesNotContain(strip.Scroller.GetVisualDescendants().OfType<ScrollBar>(),
                     bar => bar.Orientation == global::Avalonia.Layout.Orientation.Horizontal && bar.IsEffectivelyVisible);

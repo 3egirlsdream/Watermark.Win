@@ -42,9 +42,18 @@ public sealed class DesktopPhotoScrollPerformanceTests
             window.UpdateLayout();
             var panel = (Panel)strip.Scroller.Content!;
             var scroll = (ILogicalScrollable)panel;
-            Control[] Tiles() => panel.Children.Where(t => AutomationProperties.GetAutomationId(t) == "desktop-media-tile").ToArray();
+            FastFileList.Tile[] Tiles() => panel.GetVisualDescendants().OfType<FastFileList.Tile>().ToArray();
             var seen = Tiles().ToHashSet();
             var largestViewport = seen.Count;
+            var firstTile = Tiles()[0];
+            var bounds = firstTile.Bounds;
+            var point = firstTile.TranslatePoint(default, panel)!.Value;
+            scroll.Offset = new Vector(0, 1);
+            window.UpdateLayout();
+            Assert.Same(firstTile, Tiles()[0]);
+            Assert.Equal(bounds, firstTile.Bounds);
+            Assert.Equal(point.Y - 1, firstTile.TranslatePoint(default, panel)!.Value.Y, 0.001);
+            Assert.DoesNotContain(firstTile.GetVisualDescendants(), child => child is Image or TextBlock);
             requests.Clear();
             // Multiple offsets before a layout pass should only request the final viewport.
             for (var jump = 1; jump <= 8; jump++) scroll.Offset = new Vector(0, jump * 1200);
@@ -57,10 +66,11 @@ public sealed class DesktopPhotoScrollPerformanceTests
             slowPhoto.SetResult(cache.AcquirePhotoThumbnail("late", bytes.AsStream, 160));
             await Task.Yield();
             Assert.Equal(0, cache.Count);
-            Assert.All(tiles, t => Assert.Null(t.GetVisualDescendants().OfType<Image>().Single().Source));
+            Assert.All(tiles, t => Assert.Null(t.Pixels));
 
             var attachedOrRemoved = 0;
-            panel.Children.CollectionChanged += (_, args) =>
+            var interactions = (Panel)tiles[0].Parent!;
+            interactions.Children.CollectionChanged += (_, args) =>
             {
                 if (args.Action is NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Remove) attachedOrRemoved++;
             };
@@ -105,8 +115,8 @@ public sealed class DesktopPhotoScrollPerformanceTests
         {
             window.UpdateLayout();
             var initial = Assert.Single(loads);
-            var displayed = ((Panel)strip.Scroller.Content!).GetVisualDescendants().OfType<Image>().Single();
-            var original = displayed.Source;
+            var displayed = strip.GetVisualDescendants().OfType<FastFileList.Tile>().Single();
+            var original = displayed.Pixels;
             var frost = ((Panel)strip.Scroller.Content!).GetVisualDescendants().OfType<Control>()
                 .Single(c => c.Effect is global::Avalonia.Media.BlurEffect);
             Assert.True(frost.IsEffectivelyVisible);
@@ -114,14 +124,14 @@ public sealed class DesktopPhotoScrollPerformanceTests
             for (var i = 101; i <= 290; i++) slider.Value = i;
             window.UpdateLayout();
             Assert.Equal(290, strip.Appearance.Size);
-            Assert.Same(original, displayed.Source);
+            Assert.Same(original, displayed.Pixels);
             Assert.False(frost.IsEffectivelyVisible);
             Assert.Single(loads);
             strip.CloseMenus();
             window.UpdateLayout();
             Assert.Equal(new[] { initial, strip.ThumbnailPixels }, loads);
             Assert.True(strip.ThumbnailPixels > initial);
-            Assert.NotSame(original, displayed.Source);
+            Assert.NotSame(original, displayed.Pixels);
             Assert.True(frost.IsEffectivelyVisible);
             Assert.Equal(2, cache.DecodeCount);
         }

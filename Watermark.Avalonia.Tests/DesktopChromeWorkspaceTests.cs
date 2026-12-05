@@ -34,11 +34,14 @@ public sealed class DesktopChromeWorkspaceTests
             Assert.Equal(["one"],toggled);Assert.Empty(selected);
             var image=view.GetVisualDescendants().OfType<Button>().First(button => AutomationProperties.GetAutomationId(button) == "desktop-media-open");var imagePoint=Center(image,window);window.MouseDown(imagePoint,MouseButton.Left);window.MouseUp(imagePoint,MouseButton.Left);
             Assert.Equal(["one"],selected);Assert.Equal(["one"],toggled);
-            var originalImage=view.GetVisualDescendants().OfType<Image>().First();
+            var originalTile = view.GetVisualDescendants().OfType<FastFileList.Tile>().First();
+            Assert.Same(pixels, originalTile.Pixels);
             var offset = Math.Min(35, view.Scroller.Extent.Height - view.Scroller.Viewport.Height);
             Assert.True(offset > 0);
             view.Scroller.Offset=new Vector(0,offset);window.UpdateLayout();view.Present(media,"two",_=>pixels);window.UpdateLayout();
-            Assert.Same(originalImage,view.GetVisualDescendants().OfType<Image>().First());Assert.Equal(offset,view.Scroller.Offset.Y);
+            Assert.Same(originalTile, view.GetVisualDescendants().OfType<FastFileList.Tile>().First());
+            Assert.Same(pixels, originalTile.Pixels);
+            Assert.Equal(offset,view.Scroller.Offset.Y);
             Assert.Equal(media[1].DisplayName, AutomationProperties.GetName(Assert.Single(view.GetVisualDescendants().OfType<Button>(), button => button.Classes.Contains("current"))));
             Assert.Single(toggled);view.Present([],null,_=>null);image.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));check.IsChecked=!check.IsChecked;
             Assert.Single(toggled);Assert.Single(selected);using var encoded=new MemoryStream();pixels.Save(encoded);Assert.NotEmpty(encoded.ToArray());
@@ -63,19 +66,15 @@ public sealed class DesktopChromeWorkspaceTests
             window.UpdateLayout();
             var checks = strip.GetVisualDescendants().OfType<CheckBox>().ToArray();
             var check = checks[1];
-            var square = Assert.Single(check.GetVisualDescendants(), element =>
-                AutomationProperties.GetAutomationId(element) == "desktop-media-checkbox-square");
-            var squarePosition = square.TranslatePoint(default, window);
+            var position = check.TranslatePoint(default, window)!.Value;
             Assert.Null(check.FocusAdorner);
-            var outline = Assert.Single(check.GetVisualDescendants().OfType<DesktopAccountFocusOutline>());
-            Assert.False(outline.IsVisible);
+            Assert.Equal(new Size(22, 22), check.Bounds.Size);
+            Assert.False(HasKeyboardOutline());
 
             Assert.True(check.Focus(NavigationMethod.Tab));
             window.UpdateLayout();
-            Assert.True(outline.IsVisible);
-            Assert.Equal(new Size(22, 22), outline.Bounds.Size);
-            Assert.Equal(default(Point), outline.TranslatePoint(default, check));
-            Assert.Equal(squarePosition, square.TranslatePoint(default, window));
+            Assert.True(HasKeyboardOutline());
+            Assert.Equal(position, check.TranslatePoint(default, window));
             window.KeyPressQwerty(PhysicalKey.ArrowLeft, RawInputModifiers.None);
             window.KeyReleaseQwerty(PhysicalKey.ArrowLeft, RawInputModifiers.None);
             Assert.True(checks[0].IsFocused);
@@ -87,16 +86,27 @@ public sealed class DesktopChromeWorkspaceTests
             window.KeyReleaseQwerty(PhysicalKey.Space, RawInputModifiers.None);
             Assert.Equal(["two"], toggled);
             Assert.Empty(activated);
-            Assert.True(outline.IsVisible);
+            Assert.True(HasKeyboardOutline());
 
             var thumbnail = strip.GetVisualDescendants().OfType<Button>().First(button => AutomationProperties.GetAutomationId(button) == "desktop-media-open");
             Assert.True(thumbnail.Focus(NavigationMethod.Tab));
             var center = Center(check, window);
             window.MouseDown(center, MouseButton.Left);
             window.MouseUp(center, MouseButton.Left);
-            Assert.False(outline.IsVisible);
+            Assert.False(HasKeyboardOutline());
             Assert.Equal(["two", "two"], toggled);
             Assert.Empty(activated);
+
+            bool HasKeyboardOutline()
+            {
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                using var frame = window.CaptureRenderedFrame()!;
+                using var stream = new MemoryStream();
+                frame.Save(stream);
+                using var screenshot = SKBitmap.Decode(stream.ToArray());
+                var pixel = screenshot.GetPixel((int)(position.X + 11), (int)(position.Y + 2));
+                return pixel == new SKColor(16, 16, 16);
+            }
         }
         finally { window.Close(); }
     }

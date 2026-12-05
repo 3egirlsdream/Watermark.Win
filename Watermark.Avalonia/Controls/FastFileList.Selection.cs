@@ -7,7 +7,7 @@ using Avalonia.VisualTree;
 
 namespace Watermark.Avalonia.Controls;
 
-internal sealed partial class DesktopAssetFileList
+internal sealed partial class FastFileList
 {
     private readonly Canvas selectionLayer = new() { IsHitTestVisible = false, IsVisible = false, ZIndex = 10 };
     private readonly Border selectionBox = new()

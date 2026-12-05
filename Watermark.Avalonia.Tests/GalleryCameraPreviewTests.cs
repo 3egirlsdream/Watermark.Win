@@ -179,12 +179,12 @@ public sealed class GalleryCameraPreviewTests
                     Assert.Equal(new double[] { 240, 80 }, Widths());
 
                     pixels.SetResult();
-                    await Until(() => Tiles().All(t => t.GetVisualDescendants().OfType<Image>().Single().Source is not null));
+                    await Until(() => Tiles().All(t => t.Pixels is not null));
                     Assert.Equal(new double[] { 240, 80 }, Widths());
                     Assert.Equal(2, cache.DecodeCount);
 
-                    Control[] Tiles() => strip.GetVisualDescendants().OfType<Control>()
-                        .Where(t => AutomationProperties.GetAutomationId(t) == "desktop-media-tile" && t.Opacity > 0).ToArray();
+                    FastFileList.Tile[] Tiles() => strip.GetVisualDescendants().OfType<FastFileList.Tile>()
+                        .Where(t => t.Opacity > 0).ToArray();
                     double[] Widths() => Tiles().Select(t => t.Bounds.Width).ToArray();
                     async Task Until(Func<bool> condition)
                     {
@@ -237,9 +237,8 @@ public sealed class GalleryCameraPreviewTests
             window.UpdateLayout();
             var panel = (Panel)strip.Scroller.Content!;
             var scroll = (ILogicalScrollable)panel;
-            Control[] Visible() => panel.Children.Where(tile =>
-                AutomationProperties.GetAutomationId(tile) == "desktop-media-tile"
-                && tile.Bounds.Bottom > 0 && tile.Bounds.Top < scroll.Viewport.Height).ToArray();
+            FastFileList.Tile[] Visible() => panel.GetVisualDescendants().OfType<FastFileList.Tile>().Where(tile =>
+                tile.TranslatePoint(default, panel) is { } top && top.Y + tile.Bounds.Height > 0 && top.Y < scroll.Viewport.Height).ToArray();
             bool CardsAreReady() => Visible() is { Length: > 0 } tiles && tiles.All(t => t.Opacity > 0);
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
             await UntilAsync(CardsAreReady);
@@ -250,7 +249,7 @@ public sealed class GalleryCameraPreviewTests
             window.UpdateLayout();
             Assert.NotEmpty(Visible());
             Assert.All(Visible(), tile => Assert.Equal(0, tile.Opacity));
-            var placeholder = Visible().First(tile => tile.Bounds.Top >= 0);
+            var placeholder = Visible().First(tile => tile.TranslatePoint(default, panel)!.Value.Y >= 0);
             var point = placeholder.TranslatePoint(new Point(20, 20), window)!.Value;
             AvaloniaHeadlessPlatform.ForceRenderTimerTick();
             using (var frame = window.CaptureRenderedFrame()!)
@@ -395,10 +394,10 @@ public sealed class GalleryCameraPreviewTests
             window.UpdateLayout();
             var panel = (Panel)strip.Scroller.Content!;
             var scroll = (ILogicalScrollable)panel;
-            Control[] Visible() => panel.Children.Where(tile => AutomationProperties.GetAutomationId(tile) == "desktop-media-tile"
-                && tile.Bounds.Bottom > 0 && tile.Bounds.Top < scroll.Viewport.Height).ToArray();
+            FastFileList.Tile[] Visible() => panel.GetVisualDescendants().OfType<FastFileList.Tile>().Where(tile =>
+                tile.TranslatePoint(default, panel) is { } top && top.Y + tile.Bounds.Height > 0 && top.Y < scroll.Viewport.Height).ToArray();
             bool AllVisibleHavePixels() => Visible() is { Length: > 0 } tiles
-                && tiles.All(tile => tile.GetVisualDescendants().OfType<Image>().Single().Source is not null);
+                && tiles.All(tile => tile.Pixels is not null);
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
             while (!AllVisibleHavePixels()) await Task.Delay(10, timeout.Token);
 
@@ -482,8 +481,7 @@ public sealed class GalleryCameraPreviewTests
             Assert.Equal(movingLookups.Count, movingLookups.Distinct().Count());
             Assert.NotEmpty(diskLookups);
             Assert.Equal(diskLookups.Count, diskLookups.Distinct().Count());
-            var visibleNames = ((Panel)scroll).Children
-                .Where(tile => AutomationProperties.GetAutomationId(tile) == "desktop-media-tile")
+            var visibleNames = ((Panel)scroll).GetVisualDescendants().OfType<FastFileList.Tile>()
                 .Select(tile => tile.GetVisualDescendants().OfType<Button>()
                     .Single(button => AutomationProperties.GetAutomationId(button) == "desktop-media-open"))
                 .Select(AutomationProperties.GetName).Order().ToArray();

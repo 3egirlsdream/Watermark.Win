@@ -1,6 +1,6 @@
 namespace Watermark.Avalonia.Controls;
 
-internal sealed partial class DesktopAssetFileList
+internal sealed partial class FastFileList
 {
     internal Func<DesktopAssetRow, bool, CancellationToken, Task<double?>>? ReadGalleryRatio { get; set; }
     private const int RatioBatchSize = 8;
@@ -111,7 +111,7 @@ internal sealed partial class DesktopAssetFileList
         Reflow(anchor, trackInput: false);
         refreshThumbnails = true;
         InvalidateMeasure();
-        backdropLayer.InvalidateVisual();
+        InvalidateRows();
         RaiseScrollInvalidated(EventArgs.Empty);
     }
 }

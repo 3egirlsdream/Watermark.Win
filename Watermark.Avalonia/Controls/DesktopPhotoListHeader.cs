@@ -12,12 +12,12 @@ namespace Watermark.Avalonia.Controls;
 internal sealed class DesktopPhotoListHeader : Border
 {
     private const double HeaderHeight = 34;
-    private readonly DesktopAssetFileList files;
+    private readonly FastFileList files;
     private readonly Grid cells = new() { Height = HeaderHeight - 1 };
     private readonly CheckBox selectAll = new()
     {
         Width = 22, Height = 22, MinWidth = 0, MinHeight = 0, Padding = default, FocusAdorner = null, IsThreeState = true,
-        Template = DesktopAssetFileList.SelectionTemplate(), Classes = { "desktop-media-selection" },
+        Template = FastFileList.SelectionTemplate(), Classes = { "desktop-media-selection" },
         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
     };
     private readonly Grid[] columnCells = new Grid[4];
@@ -36,7 +36,7 @@ internal sealed class DesktopPhotoListHeader : Border
     internal event Action<bool>? SelectionRequested;
     internal event Action<PhotoListColumnLayout>? LayoutCommitted;
 
-    public DesktopPhotoListHeader(DesktopAssetFileList files)
+    public DesktopPhotoListHeader(FastFileList files)
     {
         this.files = files;
         Height = HeaderHeight;

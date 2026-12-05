@@ -49,7 +49,11 @@ public sealed class DesktopAccountFocusOutline : Control
             ring = new Rect(new Point(Snap(ring.Left, origin.X), Snap(ring.Top, origin.Y)),
                 new Point(Snap(ring.Right, origin.X), Snap(ring.Bottom, origin.Y)));
         }
-        var radius = Math.Max(2, TargetCornerRadius.TopLeft - Inset);
+        DrawRing(context, ring, Math.Max(2, TargetCornerRadius.TopLeft - Inset));
+    }
+
+    internal static void DrawRing(DrawingContext context, Rect ring, double radius)
+    {
         context.DrawRectangle(null, Halo, ring.Inflate(.5), radius + .5, radius + .5);
         context.DrawRectangle(null, Outline, ring, radius, radius);
     }

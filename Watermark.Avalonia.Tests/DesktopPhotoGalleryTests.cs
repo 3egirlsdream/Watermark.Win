@@ -532,7 +532,9 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
                 var tile = Assert.Single(Tiles());
                 Assert.Contains(folder, AutomationProperties.GetHelpText(tile));
                 Assert.Contains(path, AutomationProperties.GetHelpText(tile));
-                Assert.Contains(tile.GetVisualDescendants().OfType<TextBlock>(), b => b.IsVisible && b.Text == "文件夹 + 导入");
+                var row = tile.GetVisualAncestors().OfType<FastFileList.Tile>().Single();
+                Assert.Equal("文件夹 + 导入", row.SourceText);
+                Assert.True(row.ShowsSourceBadge(grid: !list));
             }
 
             var command = strip.CreateMediaCommands!(path).OfType<MenuItem>().Single(m => Equals(m.Header, "查看图库来源…"));

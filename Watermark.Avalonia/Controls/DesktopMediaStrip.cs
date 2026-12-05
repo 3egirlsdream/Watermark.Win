@@ -35,7 +35,7 @@ public sealed record DesktopAssetRow(string Id, string DisplayName, bool IsSelec
 /// <summary>FKFinder-styled persistent file browser with Grid/List view toggle, adaptive status bar.</summary>
 public sealed partial class DesktopMediaStrip : UserControl
 {
-    private readonly DesktopAssetFileList files = new();
+    private readonly FastFileList files = new();
     private readonly TextBlock count = Label("0 张", 11, StudioTheme.InkMuted);
     private readonly TextBlock emptyTitle = Label("暂无素材", 13, StudioTheme.InkSecondary, FontWeight.SemiBold);
     private readonly TextBlock emptyHint = Label("将图片拖到这里，或点击底部导入按钮。", 11, StudioTheme.InkMuted);

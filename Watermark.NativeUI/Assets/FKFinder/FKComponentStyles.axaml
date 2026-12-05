@@ -197,14 +197,6 @@
     <Style Selector="CheckBox:disabled, RadioButton:disabled, ToggleSwitch:disabled">
         <Setter Property="Opacity" Value="{DynamicResource InteractionDisabledOpacity}"/>
     </Style>
-    <Style Selector="CheckBox.desktop-photo-check">
-        <Setter Property="Transitions">
-            <Transitions>
-                <DoubleTransition Property="Opacity" Duration="0:0:0.12" Easing="CubicEaseOut"/>
-            </Transitions>
-        </Setter>
-    </Style>
-
     <!-- TabItem -->
     <Style Selector="TabItem">
         <Setter Property="Padding" Value="12,8"/>

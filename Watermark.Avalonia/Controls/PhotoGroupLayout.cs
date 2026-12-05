@@ -101,7 +101,7 @@ internal sealed class PhotoGroupLayout
             _ => 0 // Each tile also has a one-pixel inset for its selection outline.
         };
         edge = Math.Min(width, style.Size);
-        cellHeight = list ? DesktopAssetFileList.ListRowHeight : edge + (style.NameOutside ? 22 : 0);
+        cellHeight = list ? FastFileList.ListRowHeight : edge + (style.NameOutside ? 22 : 0);
         variableRows = compact && uniformRatio == 0;
         columns = compact && !variableRows
             ? Math.Max(1, (int)Math.Floor((width + gap) / (edge * uniformRatio + gap) + .5))

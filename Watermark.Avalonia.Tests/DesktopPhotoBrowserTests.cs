@@ -211,33 +211,44 @@ public sealed class DesktopPhotoBrowserTests
         try
         {
             window.UpdateLayout();
-            var row = Named<Button>(strip, rows[0].DisplayName);
-            var filename = Label(row, rows[0].DisplayName);
-            var source = Label(row, "文件夹");
-            var mark = Label(row, "水印");
-            Assert.InRange(X(source) - (X(filename) + filename.Bounds.Width), 0, 16);
-            Assert.InRange(X(mark) - (X(source) + source.Bounds.Width), 0, 18);
-            foreach (var (header, value) in new[] { ("修改时间", modified.ToLocalTime().ToString("yyyy/MM/dd HH:mm")),
-                         ("文件类型", "JPG"), ("大小", "2.5 KB") })
+            var fileList = (FastFileList)strip.Scroller.Content!;
+            var row = RealizedRow(rows[0]);
+            var caption = fileList.LayoutListCaption(row, rows[0], Bounds(row));
+            Assert.Equal("文件夹", row.SourceText);
+            Assert.True(row.HasWatermark);
+            Assert.InRange(caption.Source.Left - caption.NameBounds.Right, 0, 16);
+            Assert.InRange(caption.Watermark.Left - caption.Source.Right, 0, 18);
+            var columns = fileList.FileMetadataBounds(Bounds(row));
+            var widths = fileList.EffectiveColumns;
+            foreach (var (header, left) in new[]
+                     {
+                         ("修改时间", columns.X), ("大小", columns.X + widths.Modified),
+                         ("文件类型", columns.X + widths.Modified + widths.Size)
+                     })
             {
                 var heading = Label(strip, header);
-                var cell = Label(row, value);
-                Assert.InRange(Math.Abs(X(cell) - X(heading)), 0, 1);
-                Assert.True(X(mark) + mark.Bounds.Width < X(cell));
+                Assert.InRange(Math.Abs(left + 8 - X(heading)), 0, 1);
+                Assert.True(caption.Watermark.Right < left + 8);
             }
+            Assert.Equal(modified.ToLocalTime().ToString("yyyy/MM/dd HH:mm"), row.ModifiedText);
+            Assert.Equal("2.5 KB", row.SizeText);
+            Assert.Equal("JPG", row.TypeText);
             strip.ShowGalleryColumns = false;
             window.Width = 180;
             window.UpdateLayout();
-            Assert.False(Label(row, "2.5 KB").IsEffectivelyVisible);
-            Assert.True(source.IsEffectivelyVisible && mark.IsEffectivelyVisible);
-            Assert.True(X(mark) + mark.Bounds.Width <= strip.Bounds.Width);
-            Assert.True(filename.Bounds.Width >= 45);
-            var combined = Named<Button>(strip, rows[1].DisplayName);
-            var narrowMark = Label(combined, "水印");
-            var nameCell = narrowMark.GetVisualAncestors().OfType<DockPanel>().First();
-            Assert.True(X(narrowMark) + narrowMark.Bounds.Width <= X(nameCell) + nameCell.Bounds.Width);
+            Assert.Equal(0, fileList.FileMetadataBounds(Bounds(row)).Width);
+            caption = fileList.LayoutListCaption(row, rows[0], Bounds(row));
+            Assert.True(caption.Source.Width > 0 && caption.Watermark.Width > 0);
+            Assert.True(caption.Watermark.Right <= strip.Bounds.Width);
+            Assert.True(caption.NameBounds.Width >= 45);
+            var combined = RealizedRow(rows[1]);
+            var narrow = fileList.LayoutListCaption(combined, rows[1], Bounds(combined));
+            Assert.True(narrow.Source.Width > 0 && narrow.Watermark.Width > 0 && narrow.Watermark.Right <= Bounds(combined).Right);
 
             double X(Control c) => c.TranslatePoint(default, strip)!.Value.X;
+            Rect Bounds(Control c) => new(c.TranslatePoint(default, strip)!.Value, c.Bounds.Size);
+            FastFileList.Tile RealizedRow(DesktopAssetRow asset) =>
+                strip.GetVisualDescendants().OfType<FastFileList.Tile>().Single(t => t.MediaId == asset.Id);
             static TextBlock Label(Control root, string text) => root.GetVisualDescendants().OfType<TextBlock>().First(t => t.Text == text);
         }
         finally { window.Close(); }

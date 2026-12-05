@@ -38,26 +38,25 @@ public sealed class DesktopPhotoGridZoomTests
             Assert.Equal(2, tiles[0].Bounds.Width / tiles[1].Bounds.Width, 1);
             var row = tiles.TakeWhile(t => t.Bounds.Y == tiles[0].Bounds.Y).ToArray();
             Assert.InRange(Math.Abs(row[^1].Bounds.Right - ((Control)strip.Scroller.Content!).Bounds.Width), 0, 1);
-            var caption = Text(tiles[0], "desktop-photo-name");
-            var type = Text(tiles[0], "desktop-photo-type");
-            var thumb = tiles[0].GetVisualDescendants().OfType<Border>().Single(t => AutomationProperties.GetAutomationId(t) == "desktop-media-thumb");
-            Assert.Equal("JPG", type.Text);
-            Assert.Equal(rows[0].DisplayName, caption.Text);
-            Assert.InRange(type.TranslatePoint(default, thumb)!.Value.Y, 0, 12);
-            Assert.InRange(caption.TranslatePoint(default, thumb)!.Value.Y, thumb.Bounds.Height / 2, thumb.Bounds.Height);
+            var fileList = (FastFileList)strip.Scroller.Content!;
+            var thumb = fileList.PhotoBounds(tiles[0].Bounds);
+            Assert.Equal("JPG", tiles[0].TypeText);
+            Assert.Equal(rows[0].DisplayName, tiles[0].Row!.DisplayName);
+            Assert.InRange(fileList.PhotoBadgeOrigin(tiles[0].Bounds).Y - thumb.Top, 0, 12);
+            Assert.InRange(fileList.PhotoCaptionArea(tiles[0].Bounds).Top - thumb.Top, thumb.Height / 2, thumb.Height);
             strip.SetAppearance(strip.Appearance with { NameOutside = true });
             window.UpdateLayout();
-            Assert.True(caption.TranslatePoint(default, thumb)!.Value.Y >= thumb.Bounds.Height - 1);
+            Assert.Equal(fileList.PhotoBounds(tiles[0].Bounds).Bottom, fileList.PhotoCaptionArea(tiles[0].Bounds).Top);
             strip.Scroller.Offset = new Vector(0, strip.Scroller.Extent.Height);
             window.UpdateLayout();
             var last = Tiles()[^1];
-            Assert.Equal(rows[^1].DisplayName, Text(last, "desktop-photo-name").Text);
+            Assert.Equal(rows[^1].DisplayName, last.Row!.DisplayName);
             string? selected = null;
             strip.Selected += id => selected = id;
             last.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetName(b) == rows[^1].DisplayName)
                 .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.Equal(rows[^1].Id, selected);
-            Control[] Tiles() => strip.GetVisualDescendants().OfType<Control>().Where(t => AutomationProperties.GetAutomationId(t) == "desktop-media-tile").ToArray();
+            FastFileList.Tile[] Tiles() => strip.GetVisualDescendants().OfType<FastFileList.Tile>().ToArray();
         }
         finally { window.Close(); }
     }
