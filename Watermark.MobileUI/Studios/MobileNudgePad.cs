@@ -39,20 +39,20 @@ public sealed class MobileNudgePad : UserControl, IDisposable
         }
         SetStep(1);
 
-        var directions = new Grid { RowDefinitions = new("Auto,Auto"), ColumnDefinitions = new("48,48,48"),
-            HorizontalAlignment = HorizontalAlignment.Center };
+        var directions = new Grid { RowDefinitions = new("Auto,Auto"), ColumnDefinitions = new("52,52,52"),
+            ColumnSpacing = 6, RowSpacing = 6, HorizontalAlignment = HorizontalAlignment.Center };
         Direction("↑", 0, -1, 0, 1);
         Direction("←", -1, 0, 1, 0);
         Direction("↓", 0, 1, 1, 1);
         Direction("→", 1, 0, 1, 2);
 
-        var align = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5 };
+        var align = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
         foreach (var (label, x, y) in new (string, double?, double?)[]
         {
             ("水平居中", .5, null), ("垂直居中", null, .5), ("左对齐", 0, null), ("右对齐", 1, null),
             ("顶对齐", null, 0), ("底对齐", null, 1)
         }) align.Children.Add(Chip(label, () => Align(x, y)));
-        Content = new StackPanel { Margin = new(8, 4), Spacing = 4, Children =
+        Content = new StackPanel { Margin = new(12, 8), Spacing = 8, Children =
         {
             row, directions, new ScrollViewer { Content = align, HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
                 VerticalScrollBarVisibility = ScrollBarVisibility.Disabled }
@@ -97,7 +97,12 @@ public sealed class MobileNudgePad : UserControl, IDisposable
     public void SetStep(int pixels)
     {
         Step = pixels is 1 or 5 or 20 ? pixels : throw new ArgumentOutOfRangeException(nameof(pixels));
-        for (var i = 0; i < steps.Count; i++) steps[i].Background = new[] { 1, 5, 20 }[i] == pixels ? StudioTheme.AccentSoft : Brushes.Transparent;
+        for (var i = 0; i < steps.Count; i++)
+        {
+            var active = new[] { 1, 5, 20 }[i] == pixels;
+            if (active) steps[i].Background = MobileVisuals.PrimarySoft;
+            else MobileVisuals.BindToken(steps[i], TemplatedControl.BackgroundProperty, "SurfaceMutedBrush");
+        }
     }
 
     public bool Begin(int horizontal, int vertical)
@@ -170,10 +175,11 @@ public sealed class MobileNudgePad : UserControl, IDisposable
 
     private static Button Chip(string label, Action action)
     {
-        var button = MobileVisuals.Button(label, MobileVisuals.Text(label, 13, StudioTheme.Accent, FontWeight.SemiBold));
-        button.Padding = new(8, 0);
+        var button = MobileMotion.SurfaceButton(MobileVisuals.Button(label, MobileVisuals.Text(label, 13.5, MobileVisuals.Primary, FontWeight.SemiBold)));
+        button.Padding = new(13, 0);
         button.HorizontalContentAlignment = HorizontalAlignment.Center;
-        button.CornerRadius = new(10);
+        button.CornerRadius = new(12);
+        MobileVisuals.BindToken(button, TemplatedControl.BackgroundProperty, "SurfaceMutedBrush");
         button.Click += (_, _) => action();
         return button;
     }

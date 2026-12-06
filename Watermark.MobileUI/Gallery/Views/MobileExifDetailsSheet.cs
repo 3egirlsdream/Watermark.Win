@@ -29,10 +29,22 @@ public sealed class MobileExifDetailsSheet : UserControl, IDisposable
         AutomationProperties.SetName(search, "搜索 EXIF 参数");
         AutomationProperties.SetName(histogram, "RGB 三通道直方图");
         search.TextChanged += (_, _) => RenderCards();
-        Content = Sheet("EXIF 与直方图", search, histogram, status, cards);
+        var histCard = new Border
+        {
+            CornerRadius = new(16), Padding = new(10), Background = Immersive,
+            Child = Column(6, histogram, Row(12,
+                Legend("R", "#E5484D"), Legend("G", "#30A46C"), Legend("B", "#3B82F6")))
+        };
+        var body = Column(12, SearchBar(search), histCard, status, cards);
+        body.Margin = new Thickness(18, 6, 18, 18);
+        Content = body;
         RenderCards();
         PendingLoad = LoadAsync(imaging, lifetime.Token);
     }
+
+    private static StackPanel Legend(string name, string hex) =>
+        Row(4, new Border { Width = 8, Height = 8, CornerRadius = new(4), Background = StudioTheme.Brush(hex), VerticalAlignment = VerticalAlignment.Center },
+            Text(name, 10, true, Brushes.White));
 
     private Task LoadAsync(MobileThumbnailAndMetadataService imaging, CancellationToken ct) =>
         Task.WhenAll(LoadDetailsAsync(imaging, ct), LoadHistogramAsync(imaging, ct));
@@ -102,15 +114,14 @@ public sealed class MobileExifDetailsSheet : UserControl, IDisposable
             var matching = fields.Where(field => query.Length == 0 ||
                 $"{title} {field.Item1} {field.Item2} {field.Item3}".Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
             if (matching.Length == 0) continue;
-            var content = Column(6, Text(title, 13, true));
+            var content = Column(8, Text(title, 12.5, true, AppleBlue));
             foreach (var (label, _, value) in matching)
             {
-                var text = Text(value ?? "—", 12);
+                var text = Text(value ?? "—", 13.5, bold: true);
                 text.TextWrapping = TextWrapping.Wrap;
-                content.Children.Add(Column(1, Text(label, 10, true), text));
+                content.Children.Add(Column(2, MutedText(label, 11), text));
             }
-            var card = new Border { Child = content, Padding = new(8), CornerRadius = StudioTheme.RadiusLg };
-            Surface(card, "SurfaceMutedBrush");
+            var card = Card(content, radius: 14, padding: new Thickness(12, 11), surfaceKey: "SurfaceBrush");
             var row = index / 2;
             if (row == cards.RowDefinitions.Count) cards.RowDefinitions.Add(new(GridLength.Auto));
             Grid.SetRow(card, row); Grid.SetColumn(card, index % 2); cards.Children.Add(card);

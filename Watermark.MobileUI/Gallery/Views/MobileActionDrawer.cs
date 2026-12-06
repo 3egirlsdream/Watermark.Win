@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -20,6 +21,9 @@ public sealed class MobileActionDrawer : UserControl, IDisposable
     private readonly List<NativePreviewBitmapCache.Lease> leases = [];
     private CancellationTokenSource? preview;
     private MobileStudioLaunchContext? shown;
+    private ScrollViewer? scroll;
+
+    internal double ScrollOffsetY => scroll?.Offset.Y ?? 0;
 
     public MobileActionDrawer(MobileThumbnailAndMetadataService imaging, IMobileStudioRouter router,
         Action close, Action<Func<Task>> run, CancellationToken ct = default)
@@ -46,18 +50,18 @@ public sealed class MobileActionDrawer : UserControl, IDisposable
         var count = entries.Count;
         var online = !context.IsExternalOffline;
         var first = entries[0];
-        var summary = Text(Summary(entries), 11);
-        Token(summary, TextBlock.ForegroundProperty, "TextMutedBrush");
-        var previews = new Grid { Width = 42 + (Math.Min(count, 3) - 1) * 11, Height = 48 };
+        var summary = MutedText(Summary(entries), 12);
+        var previews = new Grid { Width = 44 + (Math.Min(count, 3) - 1) * 11, Height = 48, Margin = new(0, 0, 8, 0) };
         for (var i = Math.Min(count, 3) - 1; i >= 0; i--)
         {
             var image = new Image { Stretch = Stretch.UniformToFill };
             var tile = new Border
             {
-                Width = 36, Height = 36, CornerRadius = new(6), ClipToBounds = true,
-                BorderBrush = Brushes.White, BorderThickness = new(1), Child = image,
+                Width = 40, Height = 40, CornerRadius = new(9), ClipToBounds = true,
+                BorderBrush = Brushes.White, BorderThickness = new(1.5), Child = image,
                 HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
-                Margin = new(1 + i * 11, 3 + i * 4, 0, 0)
+                Margin = new(i * 11, 2 + i * 3, 0, 0),
+                BoxShadow = StudioTheme.ThumbnailShadow
             };
             Surface(tile, "SurfaceMutedBrush");
             previews.Children.Add(tile);
@@ -65,83 +69,109 @@ public sealed class MobileActionDrawer : UserControl, IDisposable
             run(() => LoadThumbnailAsync(entry, image, token));
         }
         if (count == 1 && online) run(() => LoadMetadataAsync(first, summary, token));
-        var closeButton = Button("关闭功能菜单", close, "x");
-        closeButton.Width = closeButton.Height = 44;
-        var header = Bar(previews, Column(3, Text($"已选 {count} 张照片", 15, true), summary), closeButton, 64);
+        var closeButton = CloseCircleButton("关闭功能菜单", close);
+        var headerCopy = Column(2, Text($"已选 {count} 张照片", 17, true), summary);
+        headerCopy.Margin = new Thickness(0, 0, 8, 0);
+        headerCopy.VerticalAlignment = VerticalAlignment.Center;
+        var header = Bar(previews, headerCopy, closeButton, 56);
 
-        var content = Column(5, header, Heading("影像处理"));
-        AddFeature(MobileStudioFeature.Watermark, "加水印", "frame-corners", "套用 V2 模板与触摸微调");
-        AddFeature(MobileStudioFeature.Collage, "拼图", "squares-four", "海报拼图 / 线性长图拼接");
-        AddFeature(MobileStudioFeature.ColorGrade, "调色", "sliders-horizontal", "胶片 LUT · 曲线 · HSL · 参考图");
-        AddFeature(MobileStudioFeature.StarTrail, "星轨合成", "sparkle", count < 2 ? "至少选择 2 张照片" : "多帧星轨 / 静态星空堆栈", count >= 2);
+        var studioGrid = new UniformGrid { Columns = 2, ColumnSpacing = 10, RowSpacing = 10 };
+        AddStudioCard(studioGrid, MobileStudioFeature.Watermark, "加水印", "frame-corners", "V2 模板与微调", AppleBlue);
+        AddStudioCard(studioGrid, MobileStudioFeature.Collage, "拼图", "squares-four", "海报 / 长图拼接", AppleIndigo);
+        AddStudioCard(studioGrid, MobileStudioFeature.ColorGrade, "调色", "sliders-horizontal", "LUT · 曲线 · HSL", AppleOrange);
+        AddStudioCard(studioGrid, MobileStudioFeature.StarTrail, "星轨合成", "sparkle",
+            count < 2 ? "至少选择 2 张照片" : "星轨 / 静态星空", ApplePurple, count >= 2);
 
-        content.Children.Add(Heading("快捷与导出"));
-        var export = ActionButton("直接导出", "export", () => router.LaunchDirectExportAsync(context, actionToken), 50,
-            label: $"直接导出 ({count}张)", enabled: online, ink: StudioTheme.Accent);
-        export.Background = StudioTheme.AccentSoft;
-        export.BorderBrush = StudioTheme.AccentBorder;
-        export.BorderThickness = new(1);
-        content.Children.Add(export);
+        var export = MobileMotion.SurfaceButton(Button("直接导出", () => { close(); run(() => router.LaunchDirectExportAsync(context, actionToken)); },
+            "export", $"直接导出 ({count}张)", primary: true));
+        export.HorizontalAlignment = HorizontalAlignment.Stretch;
+        export.MinHeight = 50;
+        export.CornerRadius = new(14);
+        export.IsEnabled = online;
+        if (!online) export.Opacity = 0.45;
+
+        var exportWrap = new Border
+        {
+            CornerRadius = new(14),
+            BoxShadow = online ? ApplePrimaryShadow : default,
+            Child = export
+        };
+
+        var content = Column(10, header, SectionLabel("影像创作", new Thickness(6, 4, 0, 2)), studioGrid, exportWrap);
+
+        var quickRows = new List<Control>();
         if (count == 2 && online)
-            content.Children.Add(ActionButton("双图拉幕对比", "columns", () => router.LaunchCompareAsync(first, entries[1], actionToken), 44));
+            quickRows.Add(GroupActionRow("双图拉幕对比", "columns", AppleBlue, () => router.LaunchCompareAsync(first, entries[1], actionToken)));
         if (context.IsExternalGallery)
-            content.Children.Add(ActionButton("拷回本地图库", "download-simple", () => router.LaunchExternalCopyAsync(context, actionToken), 44, enabled: online));
+            quickRows.Add(GroupActionRow("拷回本地图库", "download-simple", AppleGreen, () => router.LaunchExternalCopyAsync(context, actionToken), enabled: online));
+        quickRows.Add(GroupActionRow("EXIF 与直方图", "info", AppleIndigo, () => router.LaunchExifDetailsAsync(first, actionToken)));
+        quickRows.Add(GroupActionRow("评分与标签", "star", AppleOrange, () => router.LaunchRatingAndTagsAsync(entries, actionToken)));
 
-        content.Children.Add(Heading("照片管理"));
-        var info = ActionButton("EXIF 与直方图", "info", () => router.LaunchExifDetailsAsync(first, actionToken), 44);
-        var notes = ActionButton("评分与标签", "star", () => router.LaunchRatingAndTagsAsync(entries, actionToken), 44);
-        var pair = new Grid { ColumnDefinitions = new("*,*"), ColumnSpacing = 5, Children = { info, notes } };
-        Grid.SetColumn(notes, 1);
-        content.Children.Add(pair);
+        content.Children.Add(SectionLabel("信息与整理", new Thickness(6, 6, 0, 2)));
+        content.Children.Add(InsetGroup(56, "SurfaceBrush", quickRows.ToArray()));
+
         if (!context.IsExternalGallery && !entries.Any(entry => entry.IsExternal))
         {
-            content.Children.Add(ActionButton("移出图库（不删原片）", "x-circle", () => router.RemoveFromGalleryAsync(entries, actionToken), 44));
-            content.Children.Add(ActionButton("删除原片…", "trash", () => router.DeleteOriginalsAsync(entries, actionToken), 44, ink: StudioTheme.Danger));
+            var manageGroup = InsetGroup(56, "SurfaceBrush",
+                GroupActionRow("移出图库（不删原片）", "x-circle", MobileVisuals.Secondary, () => router.RemoveFromGalleryAsync(entries, actionToken)),
+                GroupActionRow("删除原片…", "trash", AppleRed, () => router.DeleteOriginalsAsync(entries, actionToken), ink: AppleRed));
+            content.Children.Add(manageGroup);
         }
-        content.Margin = new(10, 0, 10, 10);
-        Content = Scroll(content);
 
-        void AddFeature(MobileStudioFeature feature, string name, string icon, string detail, bool hasRequiredCount = true)
+        content.Margin = new(16, 2, 16, 24);
+        scroll = Scroll(content);
+        Content = scroll;
+
+        void AddStudioCard(UniformGrid target, MobileStudioFeature feature, string name, string icon, string detail,
+            IBrush iconFill, bool hasRequiredCount = true)
         {
             var subtitle = !hasRequiredCount ? detail : online ? detail : "外置存储已离线";
-            var button = ActionButton(name, icon, () => router.LaunchFeatureAsync(feature, context, actionToken), 58,
-                subtitle, enabled: online && hasRequiredCount);
-            Token(button, TemplatedControl.BackgroundProperty, "SurfaceMutedBrush");
-            content.Children.Add(button);
+            var enabled = online && hasRequiredCount;
+            var badge = AppleIconTile(icon, iconFill, size: 34, iconSize: 18, radius: 9);
+            badge.HorizontalAlignment = HorizontalAlignment.Left;
+            var title = Text(name, 15, true);
+            var sub = MutedText(subtitle, 11.5);
+            var cardContent = Column(10, badge, Column(2, title, sub));
+            var button = MobileMotion.SurfaceButton(Button(name, () => { close(); run(() => router.LaunchFeatureAsync(feature, context, actionToken)); }));
+            button.Content = cardContent;
+            button.HorizontalAlignment = HorizontalAlignment.Stretch;
+            button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+            button.VerticalContentAlignment = VerticalAlignment.Top;
+            button.Padding = new Thickness(14, 12);
+            button.MinHeight = 96;
+            button.CornerRadius = new(16);
+            button.BorderThickness = new(0);
+            Token(button, TemplatedControl.BackgroundProperty, "SurfaceBrush");
+            button.IsEnabled = enabled;
+            if (!enabled) button.Opacity = 0.45;
+            target.Children.Add(button);
         }
     }
 
-    private Button ActionButton(string name, string icon, Func<Task> action, int height,
-        string? detail = null, string? label = null, bool enabled = true, IBrush? ink = null)
+    private Button GroupActionRow(string name, string icon, IBrush iconFill, Func<Task> action, bool enabled = true, IBrush? ink = null)
     {
-        var title = Text(label ?? name, 13, detail is not null || height == 50, ink);
-        Control copy = title;
-        if (detail is not null)
+        var title = Text(name, 15, ink is not null, ink);
+        var leading = AppleIconTile(icon, iconFill, size: 30, iconSize: 16, radius: 7.5);
+        var chevron = Icon("caret-right", 14);
+        Token(chevron, TextElement.ForegroundProperty, "TextMutedBrush");
+        var row = new Grid
         {
-            var subtitle = Text(detail, 11);
-            Token(subtitle, TextBlock.ForegroundProperty, "TextMutedBrush");
-            copy = Column(3, title, subtitle);
-        }
-        var row = new Grid { ColumnDefinitions = new("18,*"), ColumnSpacing = 6, Children = { Icon(icon, 17, ink), copy } };
-        Grid.SetColumn(copy, 1);
-        var button = Button(name, () => { close(); run(action); });
+            ColumnDefinitions = new("30,*,16"),
+            ColumnSpacing = 12,
+            Children = { leading }
+        };
+        Grid.SetColumn(title, 1); row.Children.Add(title);
+        Grid.SetColumn(chevron, 2); row.Children.Add(chevron);
+        var button = MobileMotion.RowButton(Button(name, () => { close(); run(action); }));
         button.Content = row;
         button.HorizontalAlignment = HorizontalAlignment.Stretch;
         button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-        button.CornerRadius = new(10);
-        button.Padding = new(6, 0);
-        button.MinHeight = height;
+        button.CornerRadius = new(0);
+        button.Padding = new(14, 0);
+        button.MinHeight = 52;
         button.IsEnabled = enabled;
-        if (!enabled) button.Opacity = 0.45;
+        if (!enabled) button.Opacity = 0.42;
         return button;
-    }
-
-    private static TextBlock Heading(string value)
-    {
-        var label = Text(value, 11, true);
-        label.Margin = new(6, 7, 0, 2);
-        Token(label, TextBlock.ForegroundProperty, "TextMutedBrush");
-        return label;
     }
 
     private static string Summary(IReadOnlyList<MobilePhotoEntry> entries, WMPhotoMetadata? photo = null)
@@ -188,6 +218,7 @@ public sealed class MobileActionDrawer : UserControl, IDisposable
         preview?.Dispose();
         preview = null;
         shown = null;
+        scroll = null;
         Content = null;
         foreach (var lease in leases) lease.Dispose();
         leases.Clear();

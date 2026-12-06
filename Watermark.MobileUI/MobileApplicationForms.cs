@@ -1,6 +1,8 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -9,37 +11,107 @@ namespace Watermark.MobileUI;
 
 internal static class MobileApplicationForms
 {
-    public static Button Action(string name,string label,IBrush? background=null,IBrush? foreground=null)
+    public static Button Action(string name, string label, IBrush? background = null, IBrush? foreground = null)
     {
-        var button=MobileVisuals.Button(name,MobileVisuals.Text(label,13.12,foreground??MobileVisuals.Ink,FontWeight.SemiBold));
-        button.Classes.Remove("tool");button.Classes.Add("color-action");button.Background=background??Brushes.Transparent;
-        button.HorizontalContentAlignment=HorizontalAlignment.Center;return button;
+        var text = MobileVisuals.Text(label, 14.5, foreground, FontWeight.SemiBold);
+        var button = MobileVisuals.Button(name, text);
+        button.Classes.Remove("tool");
+        button.Background = background ?? Brushes.Transparent;
+        button.HorizontalContentAlignment = HorizontalAlignment.Center;
+        return MobileMotion.SurfaceButton(button);
     }
-    public static Grid Header(MobilePageNavigator shell,string title,string kicker)
+
+    public static Grid Header(MobilePageNavigator shell, string title, string kicker)
     {
-        var row=new Grid{ColumnDefinitions=new("48,*"),ColumnSpacing=12};
-        var back=Action("返回上一页","");back.Content=MobileVisuals.Icon("arrow-left",24);back.Width=back.Height=back.MinHeight=48;back.CornerRadius=new(14);back.Background=Brushes.White;back.BorderBrush=MobileVisuals.Divider;back.BorderThickness=new(1);back.Click+=async(_,_)=>await shell.BackAsync();row.Children.Add(back);
-        var titles=new StackPanel{Spacing=2,VerticalAlignment=VerticalAlignment.Center};titles.Children.Add(MobileVisuals.Text(kicker,10.24,MobileVisuals.Primary,FontWeight.ExtraBold));titles.Children.Add(MobileVisuals.Text(title,26.4,weight:FontWeight.Bold));Grid.SetColumn(titles,1);row.Children.Add(titles);return row;
+        var row = new Grid { ColumnDefinitions = new("44,*"), ColumnSpacing = 12 };
+        var backCircle = new Border
+        {
+            Width = 36, Height = 36, CornerRadius = new(18),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = MobileVisuals.Icon("caret-left", 19)
+        };
+        MobileVisuals.BindToken(backCircle, Border.BackgroundProperty, "SurfaceBrush");
+        var back = MobileMotion.CapsuleButton(MobileVisuals.Button("返回上一页", backCircle));
+        back.Width = back.Height = back.MinWidth = back.MinHeight = 44;
+        back.Padding = new(0);
+        back.Click += async (_, _) => await shell.BackAsync();
+        row.Children.Add(back);
+
+        var titles = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
+        if (!string.IsNullOrWhiteSpace(kicker))
+            titles.Children.Add(MobileVisuals.Text(kicker, 11, MobileVisuals.Primary, FontWeight.SemiBold));
+        titles.Children.Add(MobileVisuals.Text(title, 26, weight: FontWeight.Bold));
+        Grid.SetColumn(titles, 1);
+        row.Children.Add(titles);
+        return row;
     }
-    public static Border Card(Control content,double radius=17)=>new(){Child=content,Background=Brushes.White,BorderBrush=MobileVisuals.Divider,BorderThickness=new(1),CornerRadius=new(radius)};
-    public static MobileConfirmation Confirm(MobilePageNavigator shell,string title,string message,string yes="确定")=>new(shell,title,message,yes);
-    public static void RestoreFocus(Control page,MobilePageNavigator shell,CancellationToken lifetime)=>Dispatcher.UIThread.Post(()=>
+
+    public static Border Card(Control content, double radius = 16)
     {
-        if(lifetime.IsCancellationRequested||TopLevel.GetTopLevel(page) is not{} top||!ReferenceEquals(shell.CurrentPage,page)||shell.Dialogs.Count>0||!page.IsEffectivelyEnabled)return;
-        var focused=top.FocusManager?.GetFocusedElement() as Control;
-        if(focused is null||!ReferenceEquals(focused,page)&&!focused.GetVisualAncestors().Contains(page))page.Focus();
-    },DispatcherPriority.Loaded);
+        var border = new Border
+        {
+            Child = content,
+            BorderThickness = new(0),
+            CornerRadius = new(radius),
+            ClipToBounds = true
+        };
+        MobileVisuals.BindToken(border, Border.BackgroundProperty, "SurfaceBrush");
+        return border;
+    }
+
+    public static MobileConfirmation Confirm(MobilePageNavigator shell, string title, string message, string yes = "确定") =>
+        new(shell, title, message, yes);
+
+    public static void RestoreFocus(Control page, MobilePageNavigator shell, CancellationToken lifetime) => Dispatcher.UIThread.Post(() =>
+    {
+        if (lifetime.IsCancellationRequested || TopLevel.GetTopLevel(page) is not { } top || !ReferenceEquals(shell.CurrentPage, page) || shell.Dialogs.Count > 0 || !page.IsEffectivelyEnabled) return;
+        var focused = top.FocusManager?.GetFocusedElement() as Control;
+        if (focused is null || !ReferenceEquals(focused, page) && !focused.GetVisualAncestors().Contains(page)) page.Focus();
+    }, DispatcherPriority.Loaded);
 }
 
-internal sealed class MobileConfirmation:IDisposable
+internal sealed class MobileConfirmation : IDisposable
 {
     private readonly MobileDialog<bool> dialog;
-    public Task<bool> Result=>dialog.Result;
-    public MobileConfirmation(MobilePageNavigator shell,string title,string message,string yes)
+    public Task<bool> Result => dialog.Result;
+
+    public MobileConfirmation(MobilePageNavigator shell, string title, string message, string yes)
     {
-        var body=new StackPanel{Margin=new(22),Spacing=18};body.Children.Add(MobileVisuals.Text(title,18,weight:FontWeight.SemiBold));var copy=MobileVisuals.Text(message,14,MobileVisuals.Muted);copy.TextWrapping=TextWrapping.Wrap;body.Children.Add(copy);
-        var actions=new Grid{ColumnDefinitions=new("*,*"),ColumnSpacing=10};var no=MobileApplicationForms.Action("取消","取消",MobileVisuals.Brush("#EEF1F5"));var confirm=MobileApplicationForms.Action(yes,yes,MobileVisuals.Primary,Brushes.White);no.CornerRadius=confirm.CornerRadius=new(10);actions.Children.Add(no);Grid.SetColumn(confirm,1);actions.Children.Add(confirm);body.Children.Add(actions);
-        dialog=shell.Dialogs.Show<bool>(body);no.Click+=(_,_)=>dialog.Close(false);confirm.Click+=(_,_)=>dialog.Close(true);
+        var destructive = yes.Contains("删除", StringComparison.Ordinal) || yes.Contains("撤回", StringComparison.Ordinal);
+        var heading = MobileVisuals.Text(title, 17, weight: FontWeight.SemiBold);
+        heading.TextWrapping = TextWrapping.Wrap;
+        heading.TextAlignment = TextAlignment.Center;
+        heading.HorizontalAlignment = HorizontalAlignment.Center;
+        var copy = MobileVisuals.Text(message, 13.5, MobileVisuals.Secondary);
+        copy.TextWrapping = TextWrapping.Wrap;
+        copy.LineHeight = 19.5;
+        copy.TextAlignment = TextAlignment.Center;
+        copy.HorizontalAlignment = HorizontalAlignment.Center;
+        var content = new StackPanel { Margin = new Thickness(20, 22, 20, 18), Spacing = 7, Children = { heading, copy } };
+
+        var hDivider = new Border { Height = 0.8, IsHitTestVisible = false };
+        hDivider.Bind(Border.BackgroundProperty, new DynamicResourceExtension("WorkspaceDividerBrush"));
+        var vDivider = new Border { Width = 0.8, IsHitTestVisible = false };
+        vDivider.Bind(Border.BackgroundProperty, new DynamicResourceExtension("WorkspaceDividerBrush"));
+
+        var no = MobileMotion.RowButton(MobileVisuals.Button("取消", MobileVisuals.Text("取消", 16, MobileVisuals.Primary, FontWeight.Normal)));
+        var confirm = MobileMotion.RowButton(MobileVisuals.Button(yes, MobileVisuals.Text(yes, 16, destructive ? MobileVisuals.Red : MobileVisuals.Primary, FontWeight.SemiBold)));
+        no.HorizontalContentAlignment = confirm.HorizontalContentAlignment = HorizontalAlignment.Center;
+        no.MinHeight = confirm.MinHeight = 48;
+        no.CornerRadius = confirm.CornerRadius = new(0);
+
+        var actions = new Grid { ColumnDefinitions = new("*,Auto,*") };
+        actions.Children.Add(no);
+        Grid.SetColumn(vDivider, 1); actions.Children.Add(vDivider);
+        Grid.SetColumn(confirm, 2); actions.Children.Add(confirm);
+        var body = new StackPanel { Children = { content, hDivider, actions } };
+
+        var surface = shell.Dialogs.TryFindResource("SurfaceElevatedBrush", out var found) && found is IBrush bg ? bg : MobileVisuals.Surface;
+        dialog = shell.Dialogs.Show<bool>(body, bottomSheet: false, appearance: new(new(20), surface, MaximumWidth: 304) { ShowGrabber = false });
+        no.Click += (_, _) => dialog.Close(false);
+        confirm.Click += (_, _) => dialog.Close(true);
     }
-    public void Dispose()=>dialog.Close(false);
+
+    public void Dispose() => dialog.Close(false);
 }

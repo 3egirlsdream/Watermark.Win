@@ -360,7 +360,7 @@ public sealed class MobileMilestone5ColorAndStarTrailTests : IDisposable
     {
         if (fixture.Shell.SelectedCount == 0)
             foreach (var photo in photos) await fixture.Shell.ToggleSelectionAsync(photo);
-        else fixture.Shell.OpenActionDrawer();
+        fixture.Shell.OpenActionDrawer();
         await UntilAsync(fixture.Window, () => fixture.Shell.IsRightDrawerOpen);
     }
 

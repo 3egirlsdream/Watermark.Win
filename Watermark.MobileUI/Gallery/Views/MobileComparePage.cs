@@ -42,12 +42,12 @@ public sealed class MobileComparePage : UserControl, IMobileSafeAreaAware, IMobi
         TopLevel.SetAutoSafeAreaPadding(this, false);
         canvas.AddLayer(imageA); canvas.AddLayer(imageB, clip);
         canvas.SizeChanged += (_, _) => ArrangeSplit();
-        slider = Button("拖动对比分割线", () => { }, "arrows-left-right", ink: Brushes.White);
-        slider.Width = slider.Height = 44;
-        slider.CornerRadius = new(22);
-        slider.Background = PhotoScrim;
+        slider = MobileMotion.SurfaceButton(Button("拖动对比分割线", () => { }, "arrows-left-right", ink: Brushes.White));
+        slider.Width = slider.Height = 46;
+        slider.CornerRadius = new(23);
+        slider.Background = PhotoGlass;
         slider.BorderBrush = Brushes.White;
-        slider.BorderThickness = new(1.5);
+        slider.BorderThickness = new(2);
         slider.AddHandler(PointerPressedEvent, StartDrag, global::Avalonia.Interactivity.RoutingStrategies.Tunnel);
         slider.PointerMoved += (_, e) => { if (dragging == e.Pointer) DragTo(e.GetPosition(canvas)); };
         slider.PointerReleased += (_, e) =>
@@ -66,26 +66,32 @@ public sealed class MobileComparePage : UserControl, IMobileSafeAreaAware, IMobi
         };
         splitOverlay.Children.Add(divider); splitOverlay.Children.Add(slider);
         var stage = new Grid { Children = { canvas, splitOverlay } };
-        mode = Button("切换拉幕方向", ToggleOrientation, ink: Brushes.White);
+        mode = MobileMotion.CapsuleButton(Button("切换拉幕方向", ToggleOrientation, ink: Brushes.White));
         var names = Column(3, Text($"A  {LeftEntry.DisplayName}", 12, true, Brushes.White),
             Text($"B  {RightEntry.DisplayName}", 12, true, Brushes.White));
         names.VerticalAlignment = VerticalAlignment.Center;
-        var back = Button("返回", () => _ = shell.RunAsync(async () => await shell.PopPageAsync()), "arrow-left", ink: Brushes.White);
+        var back = MobileMotion.CapsuleButton(Button("返回", () => _ = shell.RunAsync(async () => await shell.PopPageAsync()), "caret-left", ink: Brushes.White));
         header = new Border { Child = Bar(back, names, mode, 52), Background = PhotoScrim };
-        var actions = new Grid { ColumnDefinitions = new("*,*,*,*"), Height = 60 };
+        var actions = new Grid { ColumnDefinitions = new("*,*,*,*"), Height = 54, Margin = new(8, 2) };
         var commands = new[]
         {
-            Button("保留 A", () => _ = shell.RunAsync(() => KeepAsync(LeftEntry, RightEntry)), ink: Brushes.White),
-            Button("保留 B", () => _ = shell.RunAsync(() => KeepAsync(RightEntry, LeftEntry)), ink: Brushes.White),
-            Button("将 A 设为 5 星", () => _ = shell.RunAsync(() => RateAsync(LeftEntry)), "star", "A", ink: Brushes.White),
-            Button("将 B 设为 5 星", () => _ = shell.RunAsync(() => RateAsync(RightEntry)), "star", "B", ink: Brushes.White)
+            MobileMotion.CapsuleButton(Button("保留 A", () => _ = shell.RunAsync(() => KeepAsync(LeftEntry, RightEntry)), ink: Brushes.White)),
+            MobileMotion.CapsuleButton(Button("保留 B", () => _ = shell.RunAsync(() => KeepAsync(RightEntry, LeftEntry)), ink: Brushes.White)),
+            MobileMotion.CapsuleButton(Button("将 A 设为 5 星", () => _ = shell.RunAsync(() => RateAsync(LeftEntry)), "star", "A", ink: AppleOrange)),
+            MobileMotion.CapsuleButton(Button("将 B 设为 5 星", () => _ = shell.RunAsync(() => RateAsync(RightEntry)), "star", "B", ink: AppleOrange))
         };
         for (var i = 0; i < commands.Length; i++)
         {
             commands[i].HorizontalAlignment = HorizontalAlignment.Stretch;
             Grid.SetColumn(commands[i], i); actions.Children.Add(commands[i]);
         }
-        footer = new Border { Child = actions, Background = PhotoScrim };
+        var footerDock = new Border
+        {
+            Child = actions, Background = PhotoGlass, BorderBrush = PhotoGlassRim, BorderThickness = new(0.75),
+            CornerRadius = new(27), Margin = new(14, 6, 14, 10), MaxWidth = 420,
+            HorizontalAlignment = HorizontalAlignment.Stretch
+        };
+        footer = new Border { Child = footerDock, Background = Brushes.Transparent };
         var root = new Grid { RowDefinitions = new("Auto,*,Auto"), Children = { header } };
         Grid.SetRow(stage, 1); root.Children.Add(stage);
         Grid.SetRow(footer, 2); root.Children.Add(footer);

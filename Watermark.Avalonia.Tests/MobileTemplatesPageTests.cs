@@ -241,7 +241,7 @@ public sealed partial class MobileTemplatesPageTests
         var addCenter = new Point(add.Bounds.Width / 2, add.Bounds.Height / 2);
         fixture.Window.MouseMove(add.TranslatePoint(addCenter, fixture.Window)!.Value);
         fixture.Window.UpdateLayout();
-        Assert.Equal(global::Avalonia.Media.Color.Parse("#155FCF"), Background(Presenter(add)));
+        Assert.Equal(global::Avalonia.Media.Color.Parse("#007AFF"), Background(Presenter(add)));
 
         var creating = fixture.Page.CreateTemplateAsync();
         try

@@ -26,6 +26,7 @@ public sealed partial class MobileGalleryShell
         if (disposed || Dialogs.Count != 0 || entry is null && SelectedCount == 0) return;
         leftDrawer.Close();
         viewerDrawerEntry = entry;
+        ArrangeActionDrawerChrome();
         RefreshDrawerActions();
         if (drawerOpen) return;
         var wasHidden = !rightLayer.IsVisible;
@@ -34,7 +35,10 @@ public sealed partial class MobileGalleryShell
         if (wasHidden)
         {
             drawerTranslation.Transitions = null;
-            drawerTranslation.X = DrawerTravel;
+            rightScrim.Transitions = null;
+            rightScrim.Opacity = 0;
+            if (IsCompactViewport) { drawerTranslation.X = 0; drawerTranslation.Y = DrawerTravel; }
+            else { drawerTranslation.Y = 0; drawerTranslation.X = DrawerTravel; }
         }
         rightLayer.IsVisible = true;
         RefreshInteraction();
@@ -42,11 +46,14 @@ public sealed partial class MobileGalleryShell
         {
             if (!drawerOpen || disposed || draggingDrawer) return;
             SetDrawerOffset(0, animate: true);
+            MobileMotion.FadeTo(rightScrim, 1, MobileMotion.Standard);
             actionDrawer.Focus();
         }, DispatcherPriority.Loaded);
     }
 
-    private double DrawerTravel => (rightDrawer.Width > 0 ? rightDrawer.Width : 304) + safe.Right + 12;
+    private double DrawerTravel => IsCompactViewport
+        ? Math.Max(420, (rightDrawer.Bounds.Height > 0 ? rightDrawer.Bounds.Height : Bounds.Height * 0.72) + safe.Bottom + 24)
+        : (rightDrawer.Width > 0 ? rightDrawer.Width : 340) + safe.Right + 12;
 
     public void CloseRightDrawer()
     {
@@ -55,6 +62,7 @@ public sealed partial class MobileGalleryShell
         viewerDrawerEntry = null;
         EndDrawerGesture();
         SetDrawerOffset(DrawerTravel, animate: true);
+        MobileMotion.FadeTo(rightScrim, 0, MobileMotion.SheetExit);
         RefreshInteraction();
         var animation = ++drawerAnimation;
         DispatcherTimer.RunOnce(() =>
@@ -62,7 +70,7 @@ public sealed partial class MobileGalleryShell
             if (disposed || drawerAnimation != animation) return;
             rightLayer.IsVisible = false;
             actionDrawer.Dispose();
-        }, TimeSpan.FromMilliseconds(210));
+        }, TimeSpan.FromMilliseconds(220));
     }
 
     private void RefreshDrawerActions()
@@ -76,7 +84,16 @@ public sealed partial class MobileGalleryShell
     private void SetDrawerOffset(double offset, bool animate)
     {
         drawerTranslation.Transitions = animate ? drawerSlide : null;
-        drawerTranslation.X = offset;
+        if (IsCompactViewport)
+        {
+            drawerTranslation.X = 0;
+            drawerTranslation.Y = offset;
+        }
+        else
+        {
+            drawerTranslation.Y = 0;
+            drawerTranslation.X = offset;
+        }
     }
 
     private void EndDrawerGesture()
@@ -101,34 +118,52 @@ public sealed partial class MobileGalleryShell
         {
             if (drawerPointer != e.Pointer) return;
             var delta = e.GetPosition(rightLayer) - drawerStart;
+            var compact = IsCompactViewport;
+            var primaryDelta = compact ? delta.Y : delta.X;
+            var secondaryDelta = compact ? Math.Abs(delta.X) : Math.Abs(delta.Y);
             if (!draggingDrawer)
             {
-                if (Math.Abs(delta.Y) > 8 && Math.Abs(delta.Y) > Math.Abs(delta.X)) { drawerPointer = null; return; }
-                if (delta.X < 8 || delta.X < Math.Abs(delta.Y)) return;
+                if (secondaryDelta > 10 && secondaryDelta > Math.Abs(primaryDelta)) { drawerPointer = null; return; }
+                if (primaryDelta < 10 || primaryDelta < secondaryDelta) return;
+                if (compact && actionDrawer.ScrollOffsetY > 1) { drawerPointer = null; return; }
                 e.Pointer.Capture(rightDrawer);
                 draggingDrawer = true;
             }
             e.PreventGestureRecognition();
             e.Handled = true;
-            SetDrawerOffset(Math.Clamp(delta.X, 0, DrawerTravel), animate: false);
+            var travel = DrawerTravel;
+            var offset = Math.Clamp(primaryDelta, 0, travel);
+            SetDrawerOffset(offset, animate: false);
+            rightScrim.Transitions = null;
+            rightScrim.Opacity = Math.Clamp(1 - offset / travel, 0, 1);
         }, RoutingStrategies.Tunnel, handledEventsToo: true);
         rightDrawer.AddHandler(PointerReleasedEvent, (_, e) =>
         {
             if (drawerPointer != e.Pointer) return;
             var dragged = draggingDrawer;
-            var close = dragged && e.GetPosition(rightLayer).X - drawerStart.X > 72;
+            var end = e.GetPosition(rightLayer);
+            var distance = IsCompactViewport ? end.Y - drawerStart.Y : end.X - drawerStart.X;
+            var close = dragged && distance > 72;
             EndDrawerGesture();
             if (!dragged) return;
             e.PreventGestureRecognition();
             e.Handled = true;
             if (close) CloseRightDrawer();
-            else SetDrawerOffset(0, animate: true);
+            else
+            {
+                SetDrawerOffset(0, animate: true);
+                MobileMotion.FadeTo(rightScrim, 1, MobileMotion.Fast);
+            }
         }, RoutingStrategies.Tunnel, handledEventsToo: true);
         rightDrawer.PointerCaptureLost += (_, e) =>
         {
             if (!draggingDrawer || drawerPointer != e.Pointer) return;
             EndDrawerGesture();
-            if (drawerOpen) SetDrawerOffset(0, animate: true);
+            if (drawerOpen)
+            {
+                SetDrawerOffset(0, animate: true);
+                MobileMotion.FadeTo(rightScrim, 1, MobileMotion.Fast);
+            }
         };
     }
 
@@ -141,9 +176,17 @@ public sealed partial class MobileGalleryShell
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, lifetime.Token);
         var sheet = new MobileExifDetailsSheet(entry, imaging, linked.Token);
-        var body = Column(4, sheet);
-        var session = ShowSheet<bool>(Scroll(body));
-        body.Children.Insert(0, Button("关闭照片信息", () => session.Close(), "x"));
+        var close = CloseCircleButton("关闭照片信息", () => { });
+        var header = Bar(new Border { Width = 44 }, Text("EXIF 与直方图", 17, true), close, 44);
+        header.Margin = new Thickness(12, 0);
+        ((TextBlock)header.Children[1]).HorizontalAlignment = HorizontalAlignment.Center;
+        var wrapper = new Grid { RowDefinitions = new("Auto,*") };
+        wrapper.Children.Add(header);
+        var scroller = Scroll(sheet);
+        Grid.SetRow(scroller, 1);
+        wrapper.Children.Add(scroller);
+        var session = ShowSheet<bool>(wrapper);
+        close.Click += (_, _) => session.Close();
         try { await session.Result; }
         finally { sheet.Dispose(); await sheet.PendingLoad; }
     }
@@ -155,29 +198,54 @@ public sealed partial class MobileGalleryShell
         var input = new TextBox { Watermark = "使用逗号分隔标签", MinHeight = 44, MaxLength = 400 };
         AutomationProperties.SetName(input, "标签");
         var tags = MobilePhotoBrowserStateStore.GetAllTags(state);
-        var tagEntry = Row(4);
         var rating = Select("批量星级", ["保持原评分", "清除评分", "1 星", "2 星", "3 星", "4 星", "5 星"]);
         if (notes.Select(note => note.Rating).Distinct().Count() == 1) rating.SelectedIndex = notes[0].Rating + 1;
         var favorite = Select("批量收藏", ["保持原收藏", "收藏", "取消收藏"]);
         if (notes.All(note => note.Favorite)) favorite.SelectedIndex = 1;
         var tagMode = Select("标签操作", ["添加标签", "移除标签"]);
-        var body = Sheet("评分与标签", Text($"共 {entries.Count} 张照片", 13), Text("评分", 12), rating,
-            Text("收藏", 12), favorite, Text("标签", 12), tagMode, input);
+        var form = Card(Column(12,
+            Column(5, MutedText("评分", 12, true), rating),
+            Column(5, MutedText("收藏", 12, true), favorite),
+            Column(5, MutedText("标签", 12, true), tagMode, input)),
+            radius: 16, padding: new Thickness(14, 14), surfaceKey: "SurfaceBrush");
         if (tags.Length > 0)
         {
-            var chips = new WrapPanel { ItemHeight = 44 };
+            var chips = new WrapPanel { ItemHeight = 40 };
             foreach (var tag in tags)
-                chips.Children.Add(Button(tag, () =>
+            {
+                var chip = PillButton(tag, () =>
                 {
                     var existing = ParseTags();
                     if (!existing.Contains(tag, StringComparer.OrdinalIgnoreCase))
                         input.Text = string.Join("，", existing.Append(tag));
-                }));
-            body.Children.Add(chips);
+                }, text: tag, surfaceKey: "SurfaceMutedBrush", capsuleHeight: 32);
+                chip.Margin = new Thickness(0, 0, 6, 4);
+                chips.Children.Add(chip);
+            }
+            ((StackPanel)form.Child!).Children.Add(chips);
         }
-        body.Children.Add(tagEntry);
+        var footer = new Grid { ColumnDefinitions = new("*,1.35*"), ColumnSpacing = 10, Margin = new Thickness(0, 6, 0, 0) };
+        var heading = Text("评分与标签", 17, true);
+        heading.HorizontalAlignment = HorizontalAlignment.Center;
+        var closeBtn = CloseCircleButton("关闭评分与标签", () => { });
+        var header = Bar(new Border { Width = 44 }, heading, closeBtn, 44);
+        var countSub = MutedText($"共 {entries.Count} 张照片", 12.5);
+        countSub.HorizontalAlignment = HorizontalAlignment.Center;
+        var body = Column(10, header, countSub, form, footer);
+        body.Margin = new Thickness(16, 2, 16, 18);
         var dialog = ShowSheet<bool>(Scroll(body));
-        tagEntry.Children.AddRange([Button("取消", () => dialog.Close()), Button("保存", () => dialog.Close(true), primary: true)]);
+        closeBtn.Click += (_, _) => dialog.Close();
+        var cancel = MobileMotion.SurfaceButton(Button("取消", () => dialog.Close()));
+        cancel.HorizontalAlignment = HorizontalAlignment.Stretch;
+        cancel.MinHeight = 48;
+        cancel.CornerRadius = new(14);
+        Token(cancel, global::Avalonia.Controls.Primitives.TemplatedControl.BackgroundProperty, "SurfaceMutedBrush");
+        var save = MobileMotion.SurfaceButton(Button("保存", () => dialog.Close(true), primary: true));
+        save.HorizontalAlignment = HorizontalAlignment.Stretch;
+        save.MinHeight = 48;
+        save.CornerRadius = new(14);
+        footer.Children.Add(cancel);
+        Grid.SetColumn(save, 1); footer.Children.Add(save);
         if (!await dialog.Result) return;
         var labels = ParseTags();
         await ChangeNoteAsync(() => preferences.UpdateNotesAsync(entries, note => note with

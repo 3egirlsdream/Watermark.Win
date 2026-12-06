@@ -45,14 +45,23 @@ public sealed class MobileCollageStudioPage : MobileStudioPage
     {
         initialTemplate = context.Template?.Canvas;
         launchCount = context.PhotoCount;
-        posterMode = ActionButton("海报拼图", () => SetLinearModeAsync(false));
-        lineMode = ActionButton("长图拼接", () => SetLinearModeAsync(true));
+        posterMode = ActionButton("海报拼图", () => SetLinearModeAsync(false), height: 32);
+        lineMode = ActionButton("长图拼接", () => SetLinearModeAsync(true), height: 32);
         foreach (var button in new[] { posterMode, lineMode })
         {
-            button.Padding = new(4, 0);
-            button.CornerRadius = new(22);
+            button.Padding = new(12, 0);
+            button.MinHeight = 32;
+            button.CornerRadius = new(8);
+            if (button.Content is TextBlock label) label.FontSize = 13;
         }
-        Heading.Child = Horizontal(Row(2, posterMode, lineMode));
+        var segGrid = new Grid { ColumnDefinitions = new("*,*"), ColumnSpacing = 2 };
+        segGrid.Children.Add(posterMode);
+        Grid.SetColumn(lineMode, 1);
+        segGrid.Children.Add(lineMode);
+        var segTrack = MobileGalleryUi.SegmentedTrack(segGrid, radius: 10);
+        segTrack.MinHeight = 36;
+        segTrack.HorizontalAlignment = HorizontalAlignment.Left;
+        Heading.Child = segTrack;
         lineStage = Vertical(lineImage);
         lineStage.IsVisible = false;
         lineStage.SizeChanged += (_, _) => ArrangeLinearImage();
@@ -60,8 +69,8 @@ public sealed class MobileCollageStudioPage : MobileStudioPage
         swapPrompt = new Border
         {
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top,
-            Background = StudioTheme.Accent, CornerRadius = new(18), Margin = new(48, 8, 4, 0), Padding = new(9, 0),
-            Child = Row(5, MobileVisuals.Text("轻点另一个照片框完成互换", 12, Brushes.White),
+            Background = StudioTheme.Accent, CornerRadius = new(18), Margin = new(12, 10, 12, 0), Padding = new(12, 4, 6, 4),
+            Child = Row(8, MobileVisuals.Text("轻点另一个照片框完成互换", 12, Brushes.White),
                 ActionButton("取消", () => { SetSwapSource(null); return Task.CompletedTask; }, primary: true, height: 34)),
             IsVisible = false
         };
@@ -205,8 +214,18 @@ public sealed class MobileCollageStudioPage : MobileStudioPage
         var cards = new WrapPanel { ItemWidth = 80, ItemHeight = 86 };
         foreach (var item in materials.Values)
         {
-            var thumbnail = new Image { Source = MediaThumbnail(item), Width = 58, Height = 58, Stretch = Stretch.UniformToFill };
-            var card = MobileVisuals.Button(item.DisplayName, thumbnail);
+            var thumbnail = new Border
+            {
+                Width = 62,
+                Height = 62,
+                CornerRadius = new(8),
+                ClipToBounds = true,
+                Child = new Image { Source = MediaThumbnail(item), Stretch = Stretch.UniformToFill }
+            };
+            var card = MobileMotion.SurfaceButton(MobileVisuals.Button(item.DisplayName, thumbnail));
+            card.Padding = new(4);
+            card.CornerRadius = new(12);
+            card.HorizontalContentAlignment = HorizontalAlignment.Center;
             cards.Children.Add(card);
         }
         var add = ActionButton("从手机另选照片", () => Task.CompletedTask, icon: "plus-circle");
@@ -566,13 +585,14 @@ public sealed class MobileCollageStudioPage : MobileStudioPage
 
     private Control ColorPicker(bool line)
     {
-        var row = Row(6);
+        var row = Row(4);
         foreach (var (name, hex) in Colors)
         {
-            var swatch = new Border { Background = MobileVisuals.Brush(hex), Width = 28, Height = 28,
-                CornerRadius = new(14), BorderThickness = new(1), BorderBrush = StudioTheme.Border };
-            var button = MobileVisuals.Button(name, swatch);
-            button.MinWidth = 40;
+            var swatch = new Border { Background = MobileVisuals.Brush(hex), Width = 26, Height = 26,
+                CornerRadius = new(13), BorderThickness = new(1), BorderBrush = StudioTheme.Border };
+            var button = MobileMotion.CapsuleButton(MobileVisuals.Button(name, swatch));
+            button.Width = button.Height = button.MinHeight = 36;
+            button.CornerRadius = new(18);
             button.HorizontalContentAlignment = HorizontalAlignment.Center;
             button.Click += (_, _) =>
             {
@@ -604,8 +624,8 @@ public sealed class MobileCollageStudioPage : MobileStudioPage
 
     private void PresentModes()
     {
-        posterMode.Background = linear ? Brushes.Transparent : StudioTheme.AccentSoft;
-        lineMode.Background = linear ? StudioTheme.AccentSoft : Brushes.Transparent;
+        MobileGalleryUi.StyleSegment(posterMode, !linear);
+        MobileGalleryUi.StyleSegment(lineMode, linear);
         lineStage.IsVisible = linear;
         ArrangeLinearImage();
     }
@@ -660,7 +680,7 @@ public sealed class MobileCollageStudioPage : MobileStudioPage
             RebuildLinePanel();
             QueueLinePreview();
         }, exclusive: true), icon: "plus-circle", height: 80));
-        linePanel.Content = PanelContent(Horizontal(directions), lineGapField, ColorPicker(true), Horizontal(order));
+        linePanel.Content = Vertical(PanelContent(Horizontal(directions), lineGapField, ColorPicker(true), Horizontal(order)));
     }
 
     public Task ChangeDirection(WMCollageDirection direction)

@@ -5,6 +5,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Watermark.Avalonia.Controls;
 using Watermark.MobileUI.Platform;
@@ -14,17 +15,34 @@ namespace Watermark.MobileUI.Gallery;
 
 internal sealed class MobileGalleryTile : Border
 {
+    private static readonly IBrush UnselectedBrowseRing = StudioTheme.Brush("#24000000");
+    private static readonly IBrush UnselectedSelectRing = StudioTheme.Brush("#58000000");
+    private static readonly IBrush UnselectedBrowseStroke = StudioTheme.Brush("#8CFFFFFF");
+    private static readonly IBrush UnselectedSelectStroke = StudioTheme.Brush("#E6FFFFFF");
+
     private readonly MobileGalleryShell owner;
     private readonly Grid surface = new();
     private readonly Image photo = new() { Stretch = Stretch.UniformToFill };
     private readonly Border thumbnail;
+    private readonly ScaleTransform thumbnailScale = new(1, 1);
     private readonly Button open;
     private readonly Button check;
+    private readonly Border checkCircle;
+    private readonly TextBlock checkNumber;
+    private readonly Border selectionOutline = new()
+    {
+        CornerRadius = new(8), BorderThickness = new(2), BorderBrush = AppleBlue,
+        Background = SelectionOverlay, IsHitTestVisible = false, Opacity = 0, IsVisible = false
+    };
     private readonly TextBlock name = Text("", 14, true);
-    private readonly TextBlock details = Text("", 12);
-    private readonly TextBlock format = Text("", 9, true, Brushes.White);
+    private readonly TextBlock details = MutedText("", 12);
+    private readonly TextBlock format = Text("", 10, true, Brushes.White);
     private readonly Border formatBadge;
-    private readonly StackPanel notes = Row(3);
+    private readonly StackPanel notes = Row(4);
+    private readonly Border favoriteBadge;
+    private readonly Border ratingBadge;
+    private readonly TextBlock ratingText;
+    private readonly Border colorBadge;
     private readonly Border heading;
     private readonly TextBlock group = Text("", 11, true, Brushes.White);
     private readonly DispatcherTimer hold = new() { Interval = TimeSpan.FromMilliseconds(300) };
@@ -36,36 +54,70 @@ internal sealed class MobileGalleryTile : Border
     private IPointer? sweepPointer;
     private Point sweepStart, lastSweepPoint;
     private List<(MobileGalleryTile Tile, MobilePhotoEntry Photo)>? swept;
-    private bool consumed, list;
+    private bool? builtListMode;
+    private bool builtHeadingVisible;
+    private bool consumed, list, wasSelected;
 
     public MobileGalleryTile(MobileGalleryShell owner)
     {
         this.owner = owner;
-        CornerRadius = new(6);
+        CornerRadius = new(4);
         ClipToBounds = true;
         Surface(this, "SurfaceMutedBrush");
-        thumbnail = new Border { CornerRadius = new(6), ClipToBounds = true, IsHitTestVisible = false };
+        RenderOptions.SetBitmapInterpolationMode(photo, BitmapInterpolationMode.MediumQuality);
+        thumbnail = new Border
+        {
+            CornerRadius = new(4), ClipToBounds = true, IsHitTestVisible = false,
+            RenderTransformOrigin = RelativePoint.Center,
+            RenderTransform = thumbnailScale
+        };
         var eye = Icon("image", 22);
-        eye.Opacity = 0.32;
+        eye.Opacity = 0.22;
         thumbnail.Child = new Grid { Children = { eye, photo } };
         formatBadge = Badge(format);
-        formatBadge.Margin = new(4);
+        formatBadge.Margin = new(5);
         formatBadge.HorizontalAlignment = HorizontalAlignment.Left;
         formatBadge.VerticalAlignment = VerticalAlignment.Bottom;
         heading = Badge(group);
-        heading.Margin = new(4, 6, 0, 3);
+        heading.Margin = new(5, 5, 0, 4);
         heading.HorizontalAlignment = HorizontalAlignment.Left;
         heading.VerticalAlignment = VerticalAlignment.Top;
-        notes.Margin = new(0, 0, 4, 4);
+
+        favoriteBadge = Badge(Icon("heart", 11, AppleRed));
+        favoriteBadge.IsVisible = false;
+        ratingText = Text("", 9.5, true, Brushes.White);
+        ratingBadge = Badge(Row(2.5, Icon("star", 9.5, AppleOrange), ratingText));
+        ratingBadge.IsVisible = false;
+        var colorDot = new Border { Width = 6, Height = 6, CornerRadius = new(3), Background = AppleBlue };
+        AutomationProperties.SetName(colorDot, "已调色");
+        colorBadge = Badge(colorDot);
+        colorBadge.IsVisible = false;
+        notes.Children.AddRange([favoriteBadge, ratingBadge, colorBadge]);
+        notes.Margin = new(0, 0, 5, 5);
         notes.HorizontalAlignment = HorizontalAlignment.Right;
         notes.VerticalAlignment = VerticalAlignment.Bottom;
         notes.IsHitTestVisible = false;
+
+        checkNumber = Text("", 11, true, Brushes.White);
+        checkNumber.HorizontalAlignment = HorizontalAlignment.Center;
+        checkNumber.IsVisible = false;
+        checkCircle = new Border
+        {
+            Width = 20, Height = 20, CornerRadius = new(10),
+            BorderThickness = new(1.35), BorderBrush = UnselectedBrowseStroke,
+            Background = UnselectedBrowseRing, Child = checkNumber,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Top,
+            Margin = new(0, 6, 6, 0)
+        };
+
         open = Button("查看照片", () =>
         {
             if (!consumed && cell is { } value) owner.ActivatePhoto(value.Entry);
             consumed = false;
-        });
+        }, tactile: false);
         open.Padding = new(0);
+        open.CornerRadius = new(0);
         open.HorizontalAlignment = HorizontalAlignment.Stretch;
         open.VerticalAlignment = VerticalAlignment.Stretch;
         open.HorizontalContentAlignment = HorizontalAlignment.Stretch;
@@ -73,7 +125,8 @@ internal sealed class MobileGalleryTile : Border
         check = Button("勾选照片", () =>
         {
             if (cell is { } value) _ = owner.RunAsync(() => owner.ToggleSelectionAsync(value.Entry));
-        });
+        }, tactile: false);
+        check.Content = checkCircle;
         check.Width = check.Height = 44;
         check.Padding = new(0);
         check.HorizontalAlignment = HorizontalAlignment.Right;
@@ -82,6 +135,8 @@ internal sealed class MobileGalleryTile : Border
         check.AddHandler(PointerMovedEvent, MoveSweep, RoutingStrategies.Tunnel);
         check.AddHandler(PointerReleasedEvent, FinishSweep, RoutingStrategies.Tunnel);
         check.PointerCaptureLost += (_, e) => { if (sweepPointer == e.Pointer) ResetSweep(); };
+        name.TextTrimming = TextTrimming.CharacterEllipsis;
+        details.TextTrimming = TextTrimming.CharacterEllipsis;
         Child = surface;
         hold.Tick += (_, _) =>
         {
@@ -110,8 +165,48 @@ internal sealed class MobileGalleryTile : Border
 
     private static Border Badge(Control body) => new()
     {
-        Child = body, Background = PhotoScrim, CornerRadius = new(8), Padding = new(4, 1), IsHitTestVisible = false
+        Child = body, Background = PhotoGlass, CornerRadius = new(999), Padding = new(6, 2), IsHitTestVisible = false
     };
+
+    private void UpdateCheckCircle(int index, bool selecting)
+    {
+        var selected = index > 0;
+        var size = selected ? 23 : selecting ? 22 : 19;
+        checkCircle.Width = checkCircle.Height = size;
+        checkCircle.CornerRadius = new(size / 2.0);
+        checkCircle.BorderThickness = new(selected ? 1.75 : selecting ? 1.5 : 1.25);
+        checkCircle.BorderBrush = selected ? Brushes.White : (selecting ? UnselectedSelectStroke : UnselectedBrowseStroke);
+        checkCircle.Background = selected ? AppleBlue : (selecting ? UnselectedSelectRing : UnselectedBrowseRing);
+        checkCircle.BoxShadow = selected ? BoxShadows.Parse("0 2 6 0 #3D000000") : default;
+        check.HorizontalContentAlignment = list ? HorizontalAlignment.Center : HorizontalAlignment.Right;
+        check.VerticalContentAlignment = list ? VerticalAlignment.Center : VerticalAlignment.Top;
+        checkCircle.HorizontalAlignment = list ? HorizontalAlignment.Center : HorizontalAlignment.Right;
+        checkCircle.VerticalAlignment = list ? VerticalAlignment.Center : VerticalAlignment.Top;
+        checkCircle.Margin = list ? default : new Thickness(0, 6, 6, 0);
+        checkNumber.IsVisible = selected;
+        if (selected) checkNumber.Text = index.ToString();
+    }
+
+    private void ApplySelectionVisual(bool selected, bool animate)
+    {
+        var scale = !list && selected ? 0.925 : 1.0;
+        if (animate && !MobileMotion.ReducedMotion)
+        {
+            thumbnailScale.Transitions = MobileMotion.ScaleTransitions(MobileMotion.Fast);
+            selectionOutline.Transitions = MobileMotion.OpacityTransitions(MobileMotion.Fast);
+        }
+        else
+        {
+            thumbnailScale.Transitions = null;
+            selectionOutline.Transitions = null;
+        }
+        thumbnailScale.ScaleX = scale;
+        thumbnailScale.ScaleY = scale;
+        if (!list) thumbnail.CornerRadius = new(selected ? 8 : 4);
+        selectionOutline.IsVisible = selected;
+        selectionOutline.Opacity = selected ? 1 : 0;
+        wasSelected = selected;
+    }
 
     private void StopHold() { hold.Stop(); pointer = null; }
 
@@ -149,7 +244,8 @@ internal sealed class MobileGalleryTile : Border
         if (swept is not { } entries || tile.cell is not { Entry: var photo } || owner.SelectionIndex(photo) > 0 ||
             entries.Any(item => item.Photo.EntryId == photo.EntryId)) return;
         entries.Add((tile, photo));
-        tile.check.Content = CheckMark(owner.SelectedCount + entries.Count);
+        tile.UpdateCheckCircle(owner.SelectedCount + entries.Count, selecting: true);
+        tile.ApplySelectionVisual(selected: true, animate: true);
     }
 
     private void FinishSweep(object? sender, PointerReleasedEventArgs e)
@@ -171,27 +267,31 @@ internal sealed class MobileGalleryTile : Border
         sweepPointer = null;
         if (contact?.Captured == check) contact.Capture(null);
         if (swept is null) return;
-        foreach (var item in swept) item.Tile.RefreshNotes();
+        foreach (var item in swept) item.Tile.RefreshNotes(animate: false);
         swept = null;
     }
 
     public void Prepare(MobileGalleryShell.GalleryCell value, bool asList)
     {
-        if (cell == value && list == asList) { RefreshNotes(); return; }
-        Clear();
+        if (cell == value && list == asList) { RefreshNotes(animate: true); return; }
+        ReleaseThumbnail();
         cell = value;
         list = asList;
         AutomationProperties.SetName(open, "查看 " + value.Entry.DisplayName);
-        name.Text = value.Entry.DisplayName;
         var file = value.Entry;
-        details.Text = $"{MobilePhotoExtensions.GetFormatBadge(file.DisplayName)} · {new PhotoFileFacts(Bytes: file.FileSize).SizeText ?? "—"}";
+        if (list)
+        {
+            name.Text = file.DisplayName;
+            details.Text = $"{MobilePhotoExtensions.GetFormatBadge(file.DisplayName)} · {new PhotoFileFacts(Bytes: file.FileSize).SizeText ?? "—"}";
+        }
         var label = MobilePhotoExtensions.GetFormatBadge(file.DisplayName);
         format.Text = label;
         formatBadge.IsVisible = MobilePhotoExtensions.IsRawExtension(file.Extension) || label is "TIFF" or "HEIC";
         group.Text = value.GroupHeading;
         heading.IsVisible = !string.IsNullOrEmpty(value.GroupHeading);
-        BuildLayout();
-        RefreshNotes();
+        if (builtListMode != list || (list && builtHeadingVisible != heading.IsVisible))
+            BuildLayout();
+        RefreshNotes(animate: false);
         QueueThumbnail();
     }
 
@@ -202,16 +302,29 @@ internal sealed class MobileGalleryTile : Border
 
     private void BuildLayout()
     {
+        builtListMode = list;
+        builtHeadingVisible = heading.IsVisible;
+        if (formatBadge.Parent is Grid fbParent) fbParent.Children.Remove(formatBadge);
+        if (thumbnail.Parent is Grid thumbParent) thumbParent.Children.Remove(thumbnail);
+        if (name.Parent is StackPanel nameParent) nameParent.Children.Clear();
         surface.Children.Clear();
         open.Content = null;
-        Grid.SetRow(open, 0); Grid.SetRow(check, 0);
+        Grid.SetRow(open, 0); Grid.SetRow(check, 0); Grid.SetRow(selectionOutline, 0);
         if (!list)
         {
+            CornerRadius = new(4);
+            BorderThickness = new(0);
+            Surface(this, "SurfaceMutedBrush");
             Height = double.NaN;
             thumbnail.Width = thumbnail.Height = double.NaN;
+            thumbnail.CornerRadius = new(wasSelected ? 8 : 4);
+            selectionOutline.CornerRadius = new(8);
+            check.VerticalAlignment = VerticalAlignment.Top;
+            check.Margin = default;
             surface.RowDefinitions = new();
             open.Content = thumbnail;
             surface.Children.Add(open);
+            surface.Children.Add(selectionOutline);
             surface.Children.Add(heading);
             surface.Children.Add(formatBadge);
             surface.Children.Add(notes);
@@ -219,40 +332,47 @@ internal sealed class MobileGalleryTile : Border
             return;
         }
 
-        Height = heading.IsVisible ? 98 : 76;
-        thumbnail.Width = thumbnail.Height = 64;
-        surface.RowDefinitions = new(heading.IsVisible ? "22,*" : "0,*");
+        CornerRadius = new(14);
+        BorderThickness = new(0);
+        Surface(this, "SurfaceBrush");
+        Height = heading.IsVisible ? 102 : 78;
+        thumbnail.Width = thumbnail.Height = 60;
+        thumbnail.CornerRadius = new(9);
+        selectionOutline.CornerRadius = new(14);
+        check.VerticalAlignment = VerticalAlignment.Center;
+        check.Margin = new(0, 0, 6, 0);
+        surface.RowDefinitions = new(heading.IsVisible ? "24,*" : "0,*");
         var picture = new Grid { Children = { thumbnail, formatBadge } };
-        var info = Column(4, name, details, notes);
+        var info = Column(3, name, details, notes);
         notes.HorizontalAlignment = HorizontalAlignment.Left;
         info.VerticalAlignment = VerticalAlignment.Center;
-        var row = new Grid { ColumnDefinitions = new("64,*,44"), ColumnSpacing = 9, Margin = new(6, 0, 0, 0), Children = { picture } };
+        var row = new Grid { ColumnDefinitions = new("60,*,44"), ColumnSpacing = 12, Margin = new(10, 0, 4, 0), Children = { picture } };
         Grid.SetColumn(info, 1); row.Children.Add(info);
         open.Content = row;
-        Grid.SetRow(open, 1); Grid.SetRow(check, 1);
+        Grid.SetRow(open, 1); Grid.SetRow(check, 1); Grid.SetRow(selectionOutline, 1);
         surface.Children.Add(open);
+        surface.Children.Add(selectionOutline);
         surface.Children.Add(heading);
         surface.Children.Add(check);
     }
 
-    public void RefreshNotes()
+    public void RefreshNotes(bool animate = true)
     {
         if (cell is not { } value) return;
         var entry = value.Entry;
         var index = owner.SelectionIndex(entry);
-        check.Content = CheckMark(index);
-        AutomationProperties.SetName(check, (index > 0 ? "取消勾选 " : "勾选 ") + entry.DisplayName);
-        notes.Children.Clear();
+        var selected = index > 0;
+        var selecting = owner.IsSelectionMode;
+        UpdateCheckCircle(index, selecting);
+        if (selected != wasSelected || !animate)
+            ApplySelectionVisual(selected, animate && selected != wasSelected);
+        AutomationProperties.SetName(check, (selected ? "取消勾选 " : "勾选 ") + entry.DisplayName);
         notes.HorizontalAlignment = list ? HorizontalAlignment.Left : HorizontalAlignment.Right;
         var note = owner.GetNote(entry);
-        if (note.Favorite) notes.Children.Add(Badge(Icon("heart", 12, StudioTheme.Danger)));
-        if (note.Rating > 0) notes.Children.Add(Badge(Row(2, Icon("star", 10, Brushes.White), Text(note.Rating.ToString(), 10, true, Brushes.White))));
-        if (!string.IsNullOrEmpty(note.ColorRecipeJson))
-        {
-            var dot = new Border { Width = 6, Height = 6, CornerRadius = new(3), Background = StudioTheme.Accent };
-            AutomationProperties.SetName(dot, "已调色");
-            notes.Children.Add(Badge(dot));
-        }
+        favoriteBadge.IsVisible = note.Favorite;
+        ratingBadge.IsVisible = note.Rating > 0;
+        if (note.Rating > 0) ratingText.Text = note.Rating.ToString();
+        colorBadge.IsVisible = !string.IsNullOrEmpty(note.ColorRecipeJson);
     }
 
     private void QueueThumbnail()
@@ -268,10 +388,24 @@ internal sealed class MobileGalleryTile : Border
                 // Preparation happens during measure. Defer until the repeater has sized the new tile.
                 await Task.Yield();
                 if (token.IsCancellationRequested) return;
-                var decoded = await owner.LoadThumbnailAsync(current.Entry, list, token);
+                var task = owner.LoadThumbnailAsync(current.Entry, list, token);
+                var instant = task.IsCompletedSuccessfully;
+                var decoded = await task;
                 if (token.IsCancellationRequested || cell != current) { decoded?.Dispose(); return; }
                 lease = decoded;
-                photo.Source = decoded?.Bitmap;
+                if (instant || MobileMotion.ReducedMotion)
+                {
+                    photo.Transitions = null;
+                    photo.Opacity = 1;
+                    photo.Source = decoded?.Bitmap;
+                }
+                else
+                {
+                    photo.Transitions = null;
+                    photo.Opacity = 0;
+                    photo.Source = decoded?.Bitmap;
+                    MobileMotion.FadeTo(photo, 1, MobileMotion.Fast);
+                }
             }
             finally
             {
@@ -296,6 +430,8 @@ internal sealed class MobileGalleryTile : Border
     private void ReleaseThumbnail()
     {
         loading?.Cancel(); loading = null;
+        photo.Transitions = null;
+        photo.Opacity = 1;
         photo.Source = null;
         lease?.Dispose(); lease = null;
         StopHold();
@@ -307,8 +443,6 @@ internal sealed class MobileGalleryTile : Border
     {
         cell = null;
         ReleaseThumbnail();
-        if (formatBadge.Parent is Grid parent && !ReferenceEquals(parent, surface)) parent.Children.Remove(formatBadge);
-        if (thumbnail.Parent is Grid container) container.Children.Remove(thumbnail);
-        if (name.Parent is StackPanel panel) panel.Children.Clear();
+        ApplySelectionVisual(selected: false, animate: false);
     }
 }

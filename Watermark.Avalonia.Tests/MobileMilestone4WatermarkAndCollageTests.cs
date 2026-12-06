@@ -404,6 +404,7 @@ public sealed partial class MobileMilestone4WatermarkAndCollageTests : IDisposab
     private static async Task SelectAsync(GalleryFixture fixture, IReadOnlyList<MobilePhotoEntry> photos)
     {
         foreach (var photo in photos) await fixture.Shell.ToggleSelectionAsync(photo);
+        fixture.Shell.OpenActionDrawer();
         Pump(fixture.Window);
         await UntilAsync(fixture.Window, () => fixture.Shell.IsRightDrawerOpen);
     }

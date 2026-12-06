@@ -52,9 +52,9 @@ public sealed class MobilePageNavigator : UserControl, IMobileAsyncPage, IAsyncD
     {
         this.menu = menu;
         var back = systemBack ?? new WMSystemBackDispatcher();
-        Background = MobileVisuals.Page;
-        Foreground = MobileVisuals.Ink;
-        FontSize = 14;
+        MobileVisuals.BindToken(this, BackgroundProperty, "WindowBackgroundBrush");
+        MobileVisuals.BindToken(this, ForegroundProperty, "TextPrimaryBrush");
+        FontSize = 15;
         TopLevel.SetAutoSafeAreaPadding(this, false);
         Content = new Grid { Children = { pageHost, Dialogs, toast } };
         Dialogs.Changed += RefreshInteraction;
@@ -67,7 +67,7 @@ public sealed class MobilePageNavigator : UserControl, IMobileAsyncPage, IAsyncD
     {
         if (disposed || navigating || Dialogs.Count > 0) return false;
         if (ReferenceEquals(menu, page) || pages.Any(entry => ReferenceEquals(entry.Content, page))) throw new ArgumentException("页面已经在导航栈中。", nameof(page));
-        pages.Add(new(page, canLeave, handlesBottomSafeArea, TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control)); Refresh(); return true;
+        pages.Add(new(page, canLeave, handlesBottomSafeArea, TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control)); Refresh(direction: 1); return true;
     }
 
     public async Task<bool> BackAsync()
@@ -80,7 +80,7 @@ public sealed class MobilePageNavigator : UserControl, IMobileAsyncPage, IAsyncD
         {
             var page = pages[^1];
             if (!await CanLeaveAsync(page) || disposed) return false;
-            pageHost.Child = null; pages.RemoveAt(pages.Count - 1); DisposePage(page.Content); Refresh(); QueuePageFocus(page.PreviousFocus); return true;
+            pageHost.Child = null; pages.RemoveAt(pages.Count - 1); DisposePage(page.Content); Refresh(direction: -1); QueuePageFocus(page.PreviousFocus); return true;
         }
         catch (Exception ex) { if (!disposed) ShowToast(ex.Message, true); return false; }
         finally { navigating = false; if (!disposed) RefreshInteraction(); }
@@ -113,10 +113,15 @@ public sealed class MobilePageNavigator : UserControl, IMobileAsyncPage, IAsyncD
         toast.Margin = new Thickness(16 + safeArea.Left, 0, 16 + safeArea.Right, 18 + safeArea.Bottom);
     }
 
-    private void Refresh()
+    private void Refresh(int direction = 0)
     {
         var changed = !ReferenceEquals(pageHost.Child,CurrentPage);
         pageHost.Child = CurrentPage;
+        if (changed && direction != 0)
+            MobileMotion.AnimateEnter(CurrentPage,
+                offsetX: direction > 0 ? 72 : -32,
+                startOpacity: direction > 0 ? 0.25 : 0.72,
+                duration: direction > 0 ? MobileMotion.PageEnter : MobileMotion.PagePop);
         if(changed) QueuePageFocus();
         ApplySafeArea(safeArea);
         RefreshInteraction();

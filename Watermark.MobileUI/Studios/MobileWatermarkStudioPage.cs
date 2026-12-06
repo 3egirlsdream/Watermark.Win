@@ -90,8 +90,9 @@ public sealed class MobileWatermarkStudioPage : MobileStudioPage
 
     private static Button CompareButton()
     {
-        var button = MobileVisuals.Button("按住对比原图", MobileVisuals.Icon("eye", 20));
+        var button = MobileMotion.ChromeButton(MobileVisuals.Button("按住对比原图", MobileVisuals.Icon("eye", 20)));
         button.Width = button.Height = 44;
+        button.CornerRadius = new(22);
         button.HorizontalContentAlignment = HorizontalAlignment.Center;
         return button;
     }
@@ -197,7 +198,7 @@ public sealed class MobileWatermarkStudioPage : MobileStudioPage
     private void UpdateFilmstrip()
     {
         foreach (var (id, border) in filmBorders)
-            border.BorderBrush = id == currentId ? StudioTheme.Accent : Brushes.Transparent;
+            border.BorderBrush = id == currentId ? MobileVisuals.Primary : Brushes.Transparent;
     }
 
     public bool SetCompareOriginal(bool show)
@@ -257,19 +258,26 @@ public sealed class MobileWatermarkStudioPage : MobileStudioPage
 
     private Control TemplatePanel()
     {
-        var row = Row(4,
-            ActionButton("本地模板", () => { marketSelected = false; RefreshPanel(); return Task.CompletedTask; }),
-            ActionButton("模板市场", () => Run(async () =>
-            {
-                marketSelected = true;
-                RefreshPanel();
-                if (market.Count == 0 && marketMore) await LoadMarketAsync();
-            })),
-            ActionButton("导入 config.json", ImportTemplateAsync),
-            ActionButton("另存为新模板", SaveNewTemplateAsync));
+        var localBtn = ActionButton("本地模板", () => { marketSelected = false; RefreshPanel(); return Task.CompletedTask; }, primary: !marketSelected, height: 38);
+        var marketBtn = ActionButton("模板市场", () => Run(async () =>
+        {
+            marketSelected = true;
+            RefreshPanel();
+            if (market.Count == 0 && marketMore) await LoadMarketAsync();
+        }), primary: marketSelected, height: 38);
+        var importBtn = ActionButton("导入 config.json", ImportTemplateAsync, icon: "file-arrow-down", height: 38);
+        var saveBtn = ActionButton("另存为新模板", SaveNewTemplateAsync, icon: "floppy-disk", height: 38);
+        foreach (var b in new[] { localBtn, marketBtn, importBtn, saveBtn })
+        {
+            b.CornerRadius = new(19);
+            if (!Equals(b.Background, MobileVisuals.Primary))
+                b.Bind(global::Avalonia.Controls.Primitives.TemplatedControl.BackgroundProperty,
+                    new global::Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("SurfaceMutedBrush"));
+        }
+        var row = Row(6, localBtn, marketBtn, importBtn, saveBtn);
         if (!marketSelected) return PanelContent(Horizontal(row), LocalTemplates(WMTemplateKind.Watermark,
             item => UseTemplateAsync(item.Canvas, Path.GetDirectoryName(item.Path))));
-        var cards = new global::Avalonia.Controls.Primitives.UniformGrid { Columns = 2, ColumnSpacing = 5, RowSpacing = 5 };
+        var cards = new global::Avalonia.Controls.Primitives.UniformGrid { Columns = 2, ColumnSpacing = 8, RowSpacing = 8 };
         foreach (var item in market)
             cards.Children.Add(TemplateCard(item.Name ?? "未命名模板", item.Src, () => DownloadAsync(item), remotePreviews));
         var more = ActionButton(market.Count == 0 ? "加载模板" : "加载更多", () => Run(LoadMarketAsync));

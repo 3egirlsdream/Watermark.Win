@@ -37,18 +37,32 @@ public sealed class MobileTextEditSheet : UserControl
         preview = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = MobileVisuals.Muted, MaxHeight = 68 };
         Input.TextChanged += (_, _) => RefreshPreview();
 
-        var quick = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        var quick = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         foreach (var (key, label) in QuickFields)
             quick.Children.Add(Button(label, () => InsertField(key)));
         var bar = new ScrollViewer { Content = quick, HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled };
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 8 };
-        buttons.Children.Add(Button("取消", () => Cancelled?.Invoke()));
-        buttons.Children.Add(Button("确认", () => Completed?.Invoke(ReadEntries()), primary: true));
+        var buttons = new Grid { ColumnDefinitions = new("*,1.35*"), ColumnSpacing = 10, Margin = new Thickness(0, 6, 0, 0) };
+        var cancel = Button("取消", () => Cancelled?.Invoke());
+        var confirm = Button("确认", () => Completed?.Invoke(ReadEntries()), primary: true);
+        cancel.HorizontalAlignment = confirm.HorizontalAlignment = HorizontalAlignment.Stretch;
+        cancel.MinHeight = confirm.MinHeight = 48;
+        cancel.CornerRadius = confirm.CornerRadius = new(14);
+        buttons.Children.Add(cancel);
+        Grid.SetColumn(confirm, 1);
+        buttons.Children.Add(confirm);
+        var heading = new TextBlock { Text = "编辑文字", FontSize = 18, FontWeight = FontWeight.SemiBold };
+        heading.Bind(TextBlock.ForegroundProperty, new global::Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("TextPrimaryBrush"));
+        preview.Bind(TextBlock.ForegroundProperty, new global::Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("TextMutedBrush"));
+        var previewCard = new Border { Child = preview, CornerRadius = new(12), Padding = new(12, 10) };
+        previewCard.Bind(Border.BackgroundProperty, new global::Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("SurfaceBrush"));
+        var closeBtn = Gallery.MobileGalleryUi.CloseCircleButton("关闭文字编辑", () => Cancelled?.Invoke());
+        heading.HorizontalAlignment = HorizontalAlignment.Center;
+        var header = Gallery.MobileGalleryUi.Bar(new Border { Width = 44 }, heading, closeBtn, 44);
         Content = new StackPanel
         {
-            Margin = new Thickness(16), Spacing = 9,
-            Children = { new TextBlock { Text = "编辑文字", FontSize = 18, FontWeight = FontWeight.SemiBold }, Input, bar, preview, buttons }
+            Margin = new Thickness(16, 2, 16, 18), Spacing = 12,
+            Children = { header, Input, bar, previewCard, buttons }
         };
         RefreshPreview();
     }
@@ -119,11 +133,11 @@ public sealed class MobileTextEditSheet : UserControl
 
     private static Button Button(string label, Action action, bool primary = false)
     {
-        var button = MobileVisuals.Button(label, new TextBlock { Text = label, FontSize = 13,
-            Foreground = primary ? Brushes.White : Watermark.Avalonia.Controls.StudioTheme.Accent });
-        button.Padding = new(11, 0);
-        button.CornerRadius = new(10);
-        button.Background = primary ? Watermark.Avalonia.Controls.StudioTheme.Accent : Watermark.Avalonia.Controls.StudioTheme.AccentSoft;
+        var button = MobileMotion.SurfaceButton(MobileVisuals.Button(label, new TextBlock { Text = label, FontSize = 13.5, FontWeight = FontWeight.SemiBold,
+            Foreground = primary ? Brushes.White : MobileVisuals.Primary }));
+        button.Padding = new(14, 0);
+        button.CornerRadius = new(12);
+        button.Background = primary ? MobileVisuals.Primary : MobileVisuals.PrimarySoft;
         button.Click += (_, _) => action();
         return button;
     }

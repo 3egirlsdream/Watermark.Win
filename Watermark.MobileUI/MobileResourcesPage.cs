@@ -57,16 +57,18 @@ public sealed class MobileResourcesPage : UserControl, IMobileNavigationGuard, I
         Func<WMResourceKind, CancellationToken, Task<NativeResourceImportFile?>>? picker = null,
         Func<string, CancellationToken, Task<Bitmap?>>? previewLoader = null)
     {
-        this.shell = shell; session = new(resources); this.picker = picker ?? PickAsync; Focusable = true; Background = MobileVisuals.Page;
+        this.shell = shell; session = new(resources); this.picker = picker ?? PickAsync; Focusable = true; MobileVisuals.BindToken(this, BackgroundProperty, "WindowBackgroundBrush");
         TopLevel.SetAutoSafeAreaPadding(this, false);
         logoImages = new(previewLoader, NativeResourceImport.MaximumBytes, 240, 96); fontImages = new(previewLoader, NativeResourceImport.MaximumBytes, 520, 96);
-        back = MobileApplicationForms.Action("返回上一页", "", Brushes.White); back.Content = MobileVisuals.Icon("arrow-left", 24); back.Width = back.Height = back.MinHeight = 46; back.Padding = new(0); back.VerticalAlignment = VerticalAlignment.Center; back.CornerRadius = new(13); back.BorderBrush = MobileVisuals.Divider; back.BorderThickness = new(1); back.Click += async (_, _) => await shell.BackAsync(); header.Children.Add(back);
-        var title = new StackPanel { Spacing = 5, VerticalAlignment = VerticalAlignment.Center }; title.Children.Add(MobileVisuals.Text("素材资源", 11.04, MobileVisuals.Primary, FontWeight.ExtraBold)); title.Children.Add(heading); Grid.SetColumn(title, 1); header.Children.Add(title); page.Children.Add(header);
+        var backCircle = new Border { Width = 36, Height = 36, CornerRadius = new(18), Child = MobileVisuals.Icon("caret-left", 19) };
+        MobileVisuals.BindToken(backCircle, Border.BackgroundProperty, "SurfaceBrush");
+        back = MobileMotion.CapsuleButton(MobileVisuals.Button("返回上一页", backCircle)); back.Width = back.Height = back.MinHeight = 46; back.Padding = new(0); back.VerticalAlignment = VerticalAlignment.Center; back.Click += async (_, _) => await shell.BackAsync(); header.Children.Add(back);
+        var title = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center }; title.Children.Add(MobileVisuals.Text("素材资源", 11.5, MobileVisuals.Primary, FontWeight.SemiBold)); title.Children.Add(heading); Grid.SetColumn(title, 1); header.Children.Add(title); page.Children.Add(header);
         logos = Tab("个人图标", "image", WMResourceKind.Logo); fonts = Tab("字体库", "text-aa", WMResourceKind.Font); tabs.Children.Add(TabSurface(logos)); var fontSurface = TabSurface(fonts); Grid.SetColumn(fontSurface, 1); tabs.Children.Add(fontSurface);
-        var tabFrame = new Border { Child = tabs, Padding = new(4), Background = MobileVisuals.Brush("#F6F7F9"), BorderBrush = MobileVisuals.Brush("#0A1E293B"), BorderThickness = new(1), CornerRadius = new(15), Margin = new(0, 0, 0, 14) }; Grid.SetRow(tabFrame, 1); page.Children.Add(tabFrame);
-        overview.Children.Add(overviewIcon); var copy = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center }; summary.TextWrapping = TextWrapping.Wrap; summary.LineHeight = 15.552; copy.Children.Add(overviewTitle); copy.Children.Add(summary); Grid.SetColumn(copy, 1); overview.Children.Add(copy);
-        import = Action("导入资源", "file-arrow-down", "导入", MobileVisuals.Primary, Brushes.White, 12.64); import.VerticalAlignment = VerticalAlignment.Center; import.MinHeight = 44; import.MinWidth = 88; import.Padding = new(13, 0); import.CornerRadius = new(12); import.Click += (_, _) => PendingAction = ImportAsync(); Grid.SetColumn(import, 2); overview.Children.Add(import);
-        overviewFrame = MobileApplicationForms.Card(overview, 17); overviewFrame.Padding = new(13); overviewFrame.Margin = new(0, 0, 0, 16); overviewFrame.BoxShadow = new(new BoxShadow { Blur = 24, OffsetY = 8, Color = Color.Parse("#0B172033") }); Grid.SetRow(overviewFrame, 2); page.Children.Add(overviewFrame);
+        var tabFrame = new Border { Child = tabs, Padding = new(3), CornerRadius = new(11), Margin = new(0, 0, 0, 14) }; MobileVisuals.BindToken(tabFrame, Border.BackgroundProperty, "SurfaceMutedBrush"); Grid.SetRow(tabFrame, 1); page.Children.Add(tabFrame);
+        overview.Children.Add(overviewIcon); var copy = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center }; summary.TextWrapping = TextWrapping.Wrap; summary.LineHeight = 17; copy.Children.Add(overviewTitle); copy.Children.Add(summary); Grid.SetColumn(copy, 1); overview.Children.Add(copy);
+        import = Action("导入资源", "file-arrow-down", "导入", MobileVisuals.Primary, Brushes.White, 13.5); import.VerticalAlignment = VerticalAlignment.Center; import.MinHeight = 44; import.Height = 44; import.MinWidth = 84; import.Padding = new(14, 0); import.CornerRadius = new(22); import.Click += (_, _) => PendingAction = ImportAsync(); Grid.SetColumn(import, 2); overview.Children.Add(import);
+        overviewFrame = MobileApplicationForms.Card(overview, 16); overviewFrame.Padding = new(14); overviewFrame.Margin = new(0, 0, 0, 16); Grid.SetRow(overviewFrame, 2); page.Children.Add(overviewFrame);
         Grid.SetRow(body, 3); page.Children.Add(body); frame.Child = page;
         scroll = new() { Content = frame, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden }; Content = scroll;
         scroll.ScrollChanged += (_, _) => QueueImages(); SizeChanged += (_, _) => Resize(); session.Changed += SessionChanged; session.Notice += Report; session.AssetsChanged += NotifyAssetsChanged;
@@ -99,7 +101,12 @@ public sealed class MobileResourcesPage : UserControl, IMobileNavigationGuard, I
         if (disposed) return; back.IsEnabled = logos.IsEnabled = fonts.IsEnabled = import.IsEnabled = !IsBusy; foreach (var action in actions) action.IsEnabled = !IsBusy;
         foreach (var (kind, button) in new[] { (WMResourceKind.Logo, logos), (WMResourceKind.Font, fonts) })
         {
-            var active = kind == Kind; var color = active ? MobileVisuals.Primary : MobileVisuals.Muted; button.Background = active ? Brushes.White : Brushes.Transparent; if (button.Parent is Border surface) surface.BoxShadow = active ? new(new BoxShadow { Blur = 12, OffsetY = 3, Color = Color.Parse("#14172033") }) : default; if (button.Content is StackPanel row) foreach (var child in row.Children) { if (child is TextBlock label) label.Foreground = color; else global::Avalonia.Controls.Documents.TextElement.SetForeground(child, color); } AutomationProperties.SetHelpText(button, active ? "当前资源类型" : "切换资源类型");
+            var active = kind == Kind; var color = active ? MobileVisuals.Primary : MobileVisuals.Muted;
+            if (active) MobileVisuals.BindToken(button, TemplatedControl.BackgroundProperty, "SurfaceBrush");
+            else button.Background = Brushes.Transparent;
+            if (button.Parent is Border surface) surface.BoxShadow = active ? Gallery.MobileGalleryUi.AppleSegmentShadow : default;
+            if (button.Content is StackPanel row) foreach (var child in row.Children) { if (child is TextBlock label) label.Foreground = color; else global::Avalonia.Controls.Documents.TextElement.SetForeground(child, color); }
+            AutomationProperties.SetHelpText(button, active ? "当前资源类型" : "切换资源类型");
         }
         overviewTitle.Text = Kind == WMResourceKind.Logo ? "我的图标" : "我的字体"; summary.Text = session.Summary; overviewIcon.Child = MobileVisuals.Icon(Kind == WMResourceKind.Logo ? "shapes" : "text-t", 24, MobileVisuals.Primary);
         if (!ReferenceEquals(renderedItems, session.Items) || renderedKind != Kind || renderedLoading != session.IsLoading || renderedError != session.LoadError)

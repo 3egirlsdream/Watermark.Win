@@ -22,7 +22,7 @@ public sealed partial class MobileGalleryShell
 
     internal void ActivatePhoto(MobilePhotoEntry entry)
     {
-        if (SelectedCount > 0) { _ = RunAsync(() => ToggleSelectionAsync(entry)); return; }
+        if (IsSelectionMode) { _ = RunAsync(() => ToggleSelectionAsync(entry)); return; }
         var entries = VisibleEntries;
         var index = entries.ToList().FindIndex(item => item.EntryId == entry.EntryId);
         if (index >= 0) PushPage(new MobilePhotoViewerPage(this, imaging, entries, index));
@@ -59,7 +59,7 @@ public sealed partial class MobileGalleryShell
         selection.AddRange(entries.Where(entry => SelectionIndex(entry) == 0));
     }, openDrawerOnFirstSelection: false);
 
-    private Task ClearSelectionAsync() => ChangeSelectionAsync(() => { selection.Clear(); CloseRightDrawer(); });
+    private Task ClearSelectionAsync() => ChangeSelectionAsync(() => { manualSelectionMode = false; selection.Clear(); CloseRightDrawer(); });
 
     private Task ToggleAllAsync() => ChangeSelectionAsync(() =>
     {
@@ -104,10 +104,7 @@ public sealed partial class MobileGalleryShell
             if (disposed) return;
             RefreshSelection();
             if (openDrawerOnFirstSelection && previous.Length == 0 && SelectedCount == 1)
-            {
-                OpenActionDrawer();
                 ActionDrawerOpenRequested?.Invoke();
-            }
         }
         finally { selectionWrites.Release(); }
     }
@@ -157,22 +154,48 @@ public sealed partial class MobileGalleryShell
 
     private void ShowImport()
     {
-        var body = Sheet("导入照片与文件夹");
-        var dialog = ShowSheet<bool>(Scroll(body));
         var local = CurrentGallery is { ExternalVolume: null };
-        Add("添加文件夹", "绑定目录，今后可随时重新扫描", "folder-plus", () => AddFolderAsync(active), local);
-        Add("从相册导入照片", "从系统相册多选照片", "images", () => ImportAsync(raw: false), local);
-        Add("导入照片 / RAW 文件", "从文件选择器导入相机原片", "file-image", () => ImportAsync(raw: true), local);
-        Add("连接外置存储 / SD 卡", "以只读方式浏览读卡器或 U 盘", "hard-drives", ConnectExternalAsync, true);
+        var close = CloseCircleButton("关闭导入菜单", () => { });
+        var titleText = Text("导入照片与文件夹", 17, true);
+        titleText.HorizontalAlignment = HorizontalAlignment.Center;
+        var header = Bar(new Border { Width = 44 }, titleText, close, 44);
+        var rows = new List<Control>();
+        MobileDialog<bool>? dialog = null;
 
-        void Add(string label, string detail, string icon, Func<Task> action, bool enabled)
+        Add("添加文件夹", "绑定目录，今后可随时重新扫描", "folder-plus", AppleBlue, () => AddFolderAsync(active), local);
+        Add("从相册导入照片", "从系统相册多选照片", "images", AppleGreen, () => ImportAsync(raw: false), local);
+        Add("导入照片 / RAW 文件", "从文件选择器导入相机原片", "file-image", AppleOrange, () => ImportAsync(raw: true), local);
+        Add("连接外置存储 / SD 卡", "以只读方式浏览读卡器或 U 盘", "hard-drives", AppleIndigo, ConnectExternalAsync, true);
+
+        var hint = MutedText("原画质直读本地文件夹与外置存储设备，创作过程不上传原片。", 12);
+        hint.TextWrapping = TextWrapping.Wrap;
+        hint.Margin = new Thickness(12, 2, 12, 0);
+        var body = Column(10, header, InsetGroup(60, "SurfaceBrush", rows.ToArray()), hint);
+        body.Margin = new Thickness(16, 2, 16, 18);
+        dialog = ShowSheet<bool>(Scroll(body));
+        close.Click += (_, _) => dialog.Close();
+
+        void Add(string label, string detail, string icon, IBrush fill, Func<Task> action, bool enabled)
         {
-            var item = Button(label, () => { dialog.Close(); _ = RunAsync(action); });
-            item.MinHeight = 54;
-            item.HorizontalContentAlignment = HorizontalAlignment.Left;
-            item.Content = Row(10, Icon(icon, 20), Column(2, Text(label, 13, true), Text(detail, 11)));
-            item.IsEnabled = enabled; item.HorizontalAlignment = HorizontalAlignment.Stretch;
-            body.Children.Add(item);
+            var copy = Column(2, Text(label, 15, true), MutedText(detail, 12.5));
+            copy.VerticalAlignment = VerticalAlignment.Center;
+            var row = new Grid { ColumnDefinitions = new("34,*,16"), ColumnSpacing = 12 };
+            row.Children.Add(AppleIconTile(icon, fill, size: 34, iconSize: 18, radius: 9));
+            Grid.SetColumn(copy, 1); row.Children.Add(copy);
+            var chevron = Icon("caret-right", 14);
+            Token(chevron, global::Avalonia.Controls.Documents.TextElement.ForegroundProperty, "TextMutedBrush");
+            Grid.SetColumn(chevron, 2); row.Children.Add(chevron);
+
+            var item = MobileMotion.RowButton(Button(label, () => { dialog?.Close(); _ = RunAsync(action); }));
+            item.MinHeight = 62;
+            item.Padding = new Thickness(14, 10);
+            item.CornerRadius = new(0);
+            item.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+            item.HorizontalAlignment = HorizontalAlignment.Stretch;
+            item.Content = row;
+            item.IsEnabled = enabled;
+            if (!enabled) item.Opacity = 0.42;
+            rows.Add(item);
         }
     }
 
@@ -257,29 +280,47 @@ public sealed partial class MobileGalleryShell
 
     internal void ShowGalleryActions(MobileGalleryRecord gallery)
     {
-        var body = Sheet(gallery.Name);
-        var sheet = ShowSheet<bool>(body);
-        Add("重命名", "pencil-simple", async () =>
+        var close = CloseCircleButton("关闭图库操作", () => { });
+        var title = Text(gallery.Name, 17, true);
+        title.HorizontalAlignment = HorizontalAlignment.Center;
+        var header = Bar(new Border { Width = 44 }, title, close, 44);
+        MobileDialog<bool>? sheet = null;
+
+        var rename = MakeRow("重命名", "pencil-simple", async () =>
         {
             if (await AskNameAsync("重命名", gallery.Name, "保存") is not { } name) return;
             await catalog.RenameGalleryAsync(gallery.Id, name, lifetime.Token);
             await ReloadAsync();
         });
-        Add("管理文件夹", "folder-open", () => ManageFoldersAsync(gallery.Id));
-        Add("删除图库", "trash", async () =>
+        var folders = MakeRow("管理文件夹", "folder-open", () => ManageFoldersAsync(gallery.Id));
+        var delete = MakeRow("删除图库", "trash", async () =>
         {
             if (!await ConfirmAsync("删除图库", $"删除“{gallery.Name}”及其图库记录？文件夹内的原片会保留，图库托管的私有副本会被清理。", "删除图库")) return;
             await catalog.DeleteGalleryAsync(gallery.Id, storage, lifetime.Token);
-            if (active == gallery.Id) { filter = new(); selection.Clear(); RebuildSelectionRanks(); }
+            if (active == gallery.Id) { filter = new(); manualSelectionMode = false; selection.Clear(); RebuildSelectionRanks(); }
             await ReloadAsync();
             await preferences.SetActiveGalleryAsync(active, lifetime.Token);
-        });
+        }, danger: true);
 
-        void Add(string label, string icon, Func<Task> action)
+        var body = Column(12, header, InsetGroup(52, "SurfaceBrush", rename, folders), InsetGroup(0, "SurfaceBrush", delete));
+        body.Margin = new Thickness(16, 2, 16, 18);
+        sheet = ShowSheet<bool>(body);
+        close.Click += (_, _) => sheet.Close();
+
+        Button MakeRow(string label, string icon, Func<Task> action, bool danger = false)
         {
-            var button = Button(label, () => { sheet.Close(); _ = RunAsync(action); }, icon, label);
+            var ink = danger ? AppleRed : null;
+            var row = new Grid { ColumnDefinitions = new("24,*"), ColumnSpacing = 12, Children = { Icon(icon, 19, ink) } };
+            var caption = Text(label, 15.5, danger, ink);
+            Grid.SetColumn(caption, 1); row.Children.Add(caption);
+            var button = MobileMotion.RowButton(Button(label, () => { sheet?.Close(); _ = RunAsync(action); }));
+            button.Content = row;
             button.HorizontalAlignment = HorizontalAlignment.Stretch;
-            body.Children.Add(button);
+            button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+            button.Padding = new Thickness(16, 0);
+            button.MinHeight = 52;
+            button.CornerRadius = new(0);
+            return button;
         }
     }
 
@@ -288,66 +329,79 @@ public sealed partial class MobileGalleryShell
         if (galleries.FirstOrDefault(item => item.Id == galleryId) is not { } gallery) return;
         var body = Sheet("管理文件夹");
         var dialog = ShowSheet<bool>(Scroll(body));
-        if (gallery.Folders.Length == 0) body.Children.Add(Text("尚未绑定文件夹"));
+        if (gallery.Folders.Length == 0) body.Children.Add(MutedText("尚未绑定文件夹"));
         foreach (var folder in gallery.Folders)
         {
-            var path = Text(folder.RootUriOrPath, 11);
+            var path = MutedText(folder.RootUriOrPath, 11);
             path.TextWrapping = TextWrapping.Wrap;
             var labels = Column(3, Text(folder.DisplayName, 14, true), path);
-            var row = new Grid { ColumnDefinitions = new("*,44"), Children = { labels } };
-            var remove = Button("移除文件夹 " + folder.DisplayName, () => _ = RunAsync(async () =>
+            labels.VerticalAlignment = VerticalAlignment.Center;
+            var row = new Grid { ColumnDefinitions = new("*,44"), ColumnSpacing = 10, Children = { labels } };
+            var remove = MobileMotion.ChromeButton(Button("移除文件夹 " + folder.DisplayName, () => _ = RunAsync(async () =>
             {
                 if (!await ConfirmAsync("移除文件夹", $"停止在图库中显示“{folder.DisplayName}”内的照片？", "移除")) return;
                 await catalog.RemoveFolderAsync(gallery.Id, folder.RootUriOrPath, storage, lifetime.Token);
                 dialog.Close();
                 await ReloadAsync();
                 await ManageFoldersAsync(gallery.Id);
-            }), "minus-circle");
+            }), "minus-circle"));
+            remove.Width = remove.Height = remove.MinHeight = 44;
+            remove.CornerRadius = new(22);
+            remove.Background = Brushes.Transparent;
+            remove.VerticalAlignment = VerticalAlignment.Center;
             Grid.SetColumn(remove, 1); row.Children.Add(remove);
-            body.Children.Add(row);
+            body.Children.Add(Card(row, radius: 14, padding: new Thickness(14, 10)));
         }
-        body.Children.Add(Button("添加文件夹", () => _ = RunAsync(async () =>
+        var addFolder = Button("添加文件夹", () => _ = RunAsync(async () =>
         {
             dialog.Close();
             await AddFolderAsync(galleryId);
             if (CurrentGallery?.ExternalVolume is null) await ManageFoldersAsync(galleryId);
-        }), "folder-plus", "添加文件夹", true));
+        }), "folder-plus", "添加文件夹", true);
+        addFolder.HorizontalAlignment = HorizontalAlignment.Stretch;
+        body.Children.Add(addFolder);
         await dialog.Result;
     }
 
     private async Task<string?> AskNameAsync(string title, string value, string label)
     {
-        var input = new TextBox { Text = value, MinHeight = 44, MaxLength = 80 };
+        var input = new TextBox { Text = value, MinHeight = 44, MaxLength = 80, CornerRadius = new(11) };
         AutomationProperties.SetName(input, title);
-        var error = Text("", 12, ink: StudioTheme.Danger);
-        var body = Sheet(title, input, error);
+        var heading = Text(title, 17, true);
+        heading.HorizontalAlignment = HorizontalAlignment.Center;
+        var error = Text("", 12, ink: AppleRed);
+        error.HorizontalAlignment = HorizontalAlignment.Center;
+        error.IsVisible = false;
+        var body = Column(12, heading, input, error);
+        body.Margin = new Thickness(20, 18, 20, 16);
         var dialog = ShowSheet<string>(body, bottom: false);
-        var save = Button(label, Submit, primary: true);
-        body.Children.Add(Row(8, Button("取消", () => dialog.Close()), save));
+        var cancel = MobileMotion.SurfaceButton(Button("取消", () => dialog.Close()));
+        var save = MobileMotion.SurfaceButton(Button(label, Submit, primary: true));
+        cancel.HorizontalAlignment = save.HorizontalAlignment = HorizontalAlignment.Stretch;
+        cancel.MinHeight = save.MinHeight = 44;
+        cancel.CornerRadius = save.CornerRadius = new(12);
+        Token(cancel, global::Avalonia.Controls.Primitives.TemplatedControl.BackgroundProperty, "SurfaceMutedBrush");
+        var actions = new Grid { ColumnDefinitions = new("*,*"), ColumnSpacing = 10, Margin = new Thickness(0, 4, 0, 0) };
+        actions.Children.Add(cancel);
+        Grid.SetColumn(save, 1); actions.Children.Add(save);
+        body.Children.Add(actions);
         input.KeyDown += (_, e) => { if (e.Key == global::Avalonia.Input.Key.Enter) { e.Handled = true; Submit(); } };
         return await dialog.Result;
 
         void Submit()
         {
             if (input.Text?.Trim() is { Length: > 0 } name) dialog.Close(name);
-            else error.Text = "请输入名称。";
+            else { error.Text = "请输入名称。"; error.IsVisible = true; }
         }
     }
 
-    private async Task<bool> ConfirmAsync(string title, string explanation, string label)
-    {
-        var message = Text(explanation);
-        message.TextWrapping = TextWrapping.Wrap;
-        var body = Sheet(title, message);
-        var dialog = ShowSheet<bool>(body, bottom: false);
-        body.Children.Add(Row(8, Button("取消", () => dialog.Close(false)), Button(label, () => dialog.Close(true), primary: true)));
-        return await dialog.Result;
-    }
+    private Task<bool> ConfirmAsync(string title, string explanation, string label) =>
+        Dialogs.ConfirmAsync(title, explanation, label, lifetime.Token);
 
     private async Task OpenFiltersAsync()
     {
         var sheet = new MobileGalleryFilterSheet(filter, ordering, CameraBrands());
-        var dialog = ShowSheet<MobileGalleryFilterSheet.Result>(Scroll(sheet));
+        var dialog = ShowSheet<MobileGalleryFilterSheet.Result>(sheet);
         sheet.Applied += options => dialog.Close(options);
         sheet.Cancelled += () => dialog.Close();
         void UpdateBrands(bool finished) => sheet.SetCameraBrands(CameraBrands(), finished);

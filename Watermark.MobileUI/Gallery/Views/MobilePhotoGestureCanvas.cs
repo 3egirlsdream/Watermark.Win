@@ -9,11 +9,13 @@ namespace Watermark.MobileUI.Gallery;
 internal sealed class MobilePhotoGestureCanvas : Grid
 {
     private readonly List<Control> layers = [];
+    private readonly MatrixTransform sharedTransform = new();
+    private readonly TranslateTransform swipeTransform = new();
     private readonly Dictionary<IPointer, Point> contacts = [];
     private readonly DispatcherTimer tapTimer = new() { Interval = TimeSpan.FromMilliseconds(280) };
     private Point pressed, lastTap;
     private Vector pan;
-    private bool dragged, pinched;
+    private bool dragged, pinched, swiping;
     private readonly bool studio;
 
     public double Zoom { get; private set; } = 1;
@@ -38,12 +40,18 @@ internal sealed class MobilePhotoGestureCanvas : Grid
     {
         layers.Add(layer);
         layer.RenderTransformOrigin = RelativePoint.TopLeft;
+        layer.RenderTransform = sharedTransform;
         if (clip is Border border)
         {
             border.Child = layer;
+            border.RenderTransform = swipeTransform;
             Children.Add(border);
         }
-        else Children.Add(layer);
+        else
+        {
+            var host = new Border { Child = layer, RenderTransform = swipeTransform };
+            Children.Add(host);
+        }
         UpdateTransform();
     }
 
@@ -51,8 +59,28 @@ internal sealed class MobilePhotoGestureCanvas : Grid
     {
         Zoom = 1;
         pan = default;
+        swiping = false;
+        swipeTransform.Transitions = null;
+        swipeTransform.X = 0;
         tapTimer.Stop();
         UpdateTransform();
+    }
+
+    public void AnimateSwipeIn(int direction)
+    {
+        if (MobileMotion.ReducedMotion || direction == 0)
+        {
+            swipeTransform.Transitions = null;
+            swipeTransform.X = 0;
+            return;
+        }
+        swipeTransform.Transitions = null;
+        swipeTransform.X = direction > 0 ? 52 : -52;
+        Dispatcher.UIThread.Post(() =>
+        {
+            swipeTransform.Transitions = MobileMotion.TranslateTransitions(MobileMotion.Standard);
+            swipeTransform.X = 0;
+        }, DispatcherPriority.Render);
     }
 
     public void Stop() => tapTimer.Stop();
@@ -107,6 +135,18 @@ internal sealed class MobilePhotoGestureCanvas : Grid
             ClampPan();
             UpdateTransform();
         }
+        else if (!studio && Zoom < 1.01 && dragged && contacts.Count == 1)
+        {
+            var dx = current.X - pressed.X;
+            var dy = current.Y - pressed.Y;
+            if (!swiping && Math.Abs(dx) > 12 && Math.Abs(dx) > Math.Abs(dy))
+            {
+                swiping = true;
+                swipeTransform.Transitions = null;
+            }
+            if (swiping)
+                swipeTransform.X = dx * 0.65;
+        }
         contacts[e.Pointer] = current;
         e.Handled = true;
     }
@@ -122,24 +162,36 @@ internal sealed class MobilePhotoGestureCanvas : Grid
         if (remaining > 0 || pinched) return;
         var point = e.GetPosition(this);
         var delta = point - pressed;
+        var wasSwiping = swiping;
+        swiping = false;
         if (Zoom < 1.01 && Math.Abs(delta.X) > 60 && Math.Abs(delta.Y) < Math.Abs(delta.X))
         {
             tapTimer.Stop();
+            swipeTransform.Transitions = null;
+            swipeTransform.X = 0;
             Swipe?.Invoke(delta.X < 0 ? 1 : -1);
         }
-        else if (!dragged && ((Vector)delta).Length <= 8)
+        else
         {
-            if (tapTimer.IsEnabled && ((Vector)(point - lastTap)).Length < 40)
+            if (wasSwiping)
             {
-                tapTimer.Stop();
-                if (studio) Reset(); else ZoomAt(Zoom < 1.01 ? 2.5 : 1, point, point);
+                swipeTransform.Transitions = MobileMotion.TranslateTransitions(MobileMotion.Fast);
+                swipeTransform.X = 0;
             }
-            else
+            if (!dragged && ((Vector)delta).Length <= 8)
             {
-                if (tapTimer.IsEnabled) TappedPhoto?.Invoke();
-                lastTap = point;
-                tapTimer.Stop();
-                tapTimer.Start();
+                if (tapTimer.IsEnabled && ((Vector)(point - lastTap)).Length < 40)
+                {
+                    tapTimer.Stop();
+                    if (studio) Reset(); else ZoomAt(Zoom < 1.01 ? 2.5 : 1, point, point);
+                }
+                else
+                {
+                    if (tapTimer.IsEnabled) TappedPhoto?.Invoke();
+                    lastTap = point;
+                    tapTimer.Stop();
+                    tapTimer.Start();
+                }
             }
         }
     }
@@ -148,6 +200,12 @@ internal sealed class MobilePhotoGestureCanvas : Grid
     {
         base.OnPointerCaptureLost(e);
         if (contacts.Remove(e.Pointer)) HoldEnded?.Invoke();
+        if (swiping)
+        {
+            swiping = false;
+            swipeTransform.Transitions = MobileMotion.TranslateTransitions(MobileMotion.Fast);
+            swipeTransform.X = 0;
+        }
     }
 
     private void ZoomAt(double value, Point oldFocus, Point newFocus)
@@ -170,7 +228,6 @@ internal sealed class MobilePhotoGestureCanvas : Grid
     private void UpdateTransform()
     {
         var translation = Matrix.CreateTranslation(Bounds.Width * (1 - Zoom) / 2 + pan.X, Bounds.Height * (1 - Zoom) / 2 + pan.Y);
-        var transform = new MatrixTransform(Matrix.CreateScale(Zoom, Zoom) * translation);
-        foreach (var layer in layers) layer.RenderTransform = transform;
+        sharedTransform.Matrix = Matrix.CreateScale(Zoom, Zoom) * translation;
     }
 }

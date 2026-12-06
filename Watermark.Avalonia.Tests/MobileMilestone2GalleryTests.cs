@@ -222,11 +222,11 @@ public sealed class MobileMilestone2GalleryTests : IDisposable
             Assert.Equal(1, shell.SelectedCount);
             Assert.Equal(1, opened);
             Pump(window);
-            Assert.Contains("已选 1 张照片", Labels(shell));
-            Assert.True(shell.IsRightDrawerOpen);
-            Assert.True(shell.TryHandleBack());
+            Assert.False(shell.IsRightDrawerOpen);
             Assert.True(FindButton(shell, "功能抽屉拉手，已选 1 张").IsVisible);
-            Click(shell, "功能 (1)");
+            Click(shell, "功能抽屉拉手，已选 1 张");
+            Pump(window);
+            Assert.Contains("已选 1 张照片", Labels(shell));
             Assert.True(shell.IsRightDrawerOpen);
             Assert.True(shell.TryHandleBack());
             Assert.False(shell.IsRightDrawerOpen);
@@ -372,8 +372,9 @@ public sealed class MobileMilestone2GalleryTests : IDisposable
             await shell.ApplyFilterAsync(new(), new(PhotoSort.Name, false));
             Pump(window);
             Click(shell, "勾选 0.jpg");
-            Assert.True(shell.TryHandleBack());
             Pump(window);
+            Assert.Equal(1, shell.SelectedCount);
+            Assert.False(shell.IsRightDrawerOpen);
 
             var start = FindButton(shell, "勾选 3.jpg");
             var end = FindButton(shell, "勾选 5.jpg");

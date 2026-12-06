@@ -34,17 +34,17 @@ public sealed class MobileDiagnosticsPage : UserControl, IMobileSafeAreaAware, I
 
     public MobileDiagnosticsPage(NativeDiagnosticsServices services, MobilePageNavigator shell)
     {
-        this.shell = shell; session = new(services); Background = MobileVisuals.Page; Focusable = true;
+        this.shell = shell; session = new(services); MobileVisuals.BindToken(this, BackgroundProperty, "WindowBackgroundBrush"); Focusable = true;
         TopLevel.SetAutoSafeAreaPadding(this, false);
         var header = new Grid { ColumnDefinitions = new("48,*,48"), ColumnSpacing = 10, Margin = new(0, 0, 0, 16) };
-        back = HeaderAction("返回上一页", "arrow-left"); back.Click += async (_, _) => await shell.BackAsync(); header.Children.Add(HeaderSurface(back));
+        back = HeaderAction("返回上一页", "caret-left"); back.Click += async (_, _) => await shell.BackAsync(); header.Children.Add(HeaderSurface(back));
         var titles = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
-        titles.Children.Add(MobileVisuals.Text("本机诊断", 12, MobileVisuals.Muted));
+        titles.Children.Add(MobileVisuals.Text("本机诊断", 12, MobileVisuals.Primary, FontWeight.SemiBold));
         var title = MobileVisuals.Text("诊断与日志", 26.4, weight: FontWeight.Bold); title.LineHeight = 29.04; titles.Children.Add(title); Grid.SetColumn(titles, 1); header.Children.Add(titles);
         refresh = HeaderAction("重新检测", "arrows-clockwise"); refresh.Click += (_, _) => PendingLoad = RefreshAsync(); var refreshSurface = HeaderSurface(refresh); Grid.SetColumn(refreshSurface, 2); header.Children.Add(refreshSurface); page.Children.Add(header);
-        export = Command("导出诊断日志", "file-arrow-up", new StackPanel { Spacing = 2, Children = { exportTitle, MobileVisuals.Text("保存脱敏后的日志与性能报告", 10.24, MobileVisuals.Brush("#BDFFFFFF")) } }, Brushes.White, MobileVisuals.Primary);
+        export = Command("导出诊断日志", "file-arrow-up", new StackPanel { Spacing = 2, Children = { exportTitle, MobileVisuals.Text("保存脱敏后的日志与性能报告", 12, MobileVisuals.Brush("#CCFFFFFF")) } }, Brushes.White, MobileVisuals.Primary);
         export.Click += (_, _) => PendingAction = ExportAsync(); export.MinHeight = 58; toolbar.Children.Add(export);
-        clear = Command("清除", "trash", clearTitle, MobileVisuals.Primary, MobileVisuals.Brush("#EEF4FD")); clear.MinWidth = 78; clear.BorderBrush = MobileVisuals.Brush("#2E155FCF"); clear.BorderThickness = new(1); clear.Click += (_, _) => PendingAction = ClearAsync(); toolbar.Children.Add(clear);
+        clear = Command("清除", "trash", clearTitle, MobileVisuals.Primary, MobileVisuals.PrimarySoft); clear.MinWidth = 78; clear.BorderThickness = new(0); clear.Click += (_, _) => PendingAction = ClearAsync(); toolbar.Children.Add(clear);
         page.Children.Add(toolbar); page.Children.Add(content); frame.Child = page;
         Content = new ScrollViewer { Content = frame, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden };
         session.Changed += SessionChanged; session.Notice += Report;

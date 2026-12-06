@@ -12,5 +12,6 @@
     <ProjectReference Include="../Watermark.NativeUI/Watermark.NativeUI.csproj" />
     <AvaloniaResource Include="Assets/Legal/privacy-policy.html" />
     <AvaloniaResource Include="Assets/app-icon.png" />
+    <AvaloniaResource Include="Assets/MobileMotion.axaml" />
   </ItemGroup>
 </Project>

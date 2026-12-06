@@ -101,6 +101,10 @@ public sealed class MobileMilestone3DrawerAndExportTests : IDisposable
         {
             await shell.PendingLoad;
             await shell.ToggleSelectionAsync(entries[0]);
+            Pump(window);
+            Assert.False(shell.IsRightDrawerOpen);
+            Assert.Equal(1, shell.SelectedCount);
+            Click(shell, "功能抽屉拉手，已选 1 张");
             Assert.True(shell.IsRightDrawerOpen);
             Assert.True(back.TryDispatch());
             Assert.False(shell.IsRightDrawerOpen);
@@ -109,15 +113,15 @@ public sealed class MobileMilestone3DrawerAndExportTests : IDisposable
             Click(shell, "功能抽屉拉手，已选 1 张");
             Assert.True(shell.IsRightDrawerOpen);
             Pump(window);
-            await Task.Delay(230);
+            await Task.Delay(260);
             Pump(window);
             var drawer = Assert.IsType<MobileActionDrawer>(shell.RightDrawerHost.Content);
-            Assert.Equal(304, drawer.Bounds.Width + 1, 0);
+            Assert.True(drawer.Bounds.Width > 300);
             var start = drawer.TranslatePoint(new Point(24, 26), window)!.Value;
-            Swipe(start, 48);
+            SwipeDown(start, 48);
             Assert.True(shell.IsRightDrawerOpen);
-            await Task.Delay(230);
-            Swipe(start, 110);
+            await Task.Delay(260);
+            SwipeDown(start, 110);
             Assert.False(shell.IsRightDrawerOpen);
             Assert.Equal(1, shell.SelectedCount);
 
@@ -141,11 +145,11 @@ public sealed class MobileMilestone3DrawerAndExportTests : IDisposable
             await shell.PendingDisposal;
         }
 
-        void Swipe(Point start, double delta)
+        void SwipeDown(Point start, double delta)
         {
             window.MouseDown(start, MouseButton.Left);
-            window.MouseMove(new(start.X + delta, start.Y));
-            window.MouseUp(new(start.X + delta, start.Y), MouseButton.Left);
+            window.MouseMove(new(start.X, start.Y + delta));
+            window.MouseUp(new(start.X, start.Y + delta), MouseButton.Left);
         }
     }
 
@@ -167,6 +171,7 @@ public sealed class MobileMilestone3DrawerAndExportTests : IDisposable
             await shell.PendingLoad;
             await shell.ToggleSelectionAsync(imported[0]);
             await shell.ToggleSelectionAsync(imported[1]);
+            shell.OpenActionDrawer();
             Pump(window);
             Click(shell, "评分与标签");
             Pump(window);
@@ -203,6 +208,7 @@ public sealed class MobileMilestone3DrawerAndExportTests : IDisposable
             Assert.Equal(0, deleteAttempts);
 
             await shell.ToggleSelectionAsync(imported[1]);
+            shell.OpenActionDrawer();
             Pump(window);
             Click(shell, "删除原片…");
             Pump(window);

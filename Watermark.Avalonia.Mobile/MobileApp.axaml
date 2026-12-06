@@ -4,5 +4,6 @@
              RequestedThemeVariant="Default">
   <Application.Styles>
     <StyleInclude Source="avares://Watermark.NativeUI/NativeTheme.axaml" />
+    <StyleInclude Source="avares://Watermark.MobileUI/Assets/MobileMotion.axaml" />
   </Application.Styles>
 </Application>

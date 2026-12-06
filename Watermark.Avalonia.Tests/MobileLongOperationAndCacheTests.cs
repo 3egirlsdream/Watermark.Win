@@ -216,6 +216,7 @@ public sealed class MobileLongOperationAndCacheTests : IDisposable
         var platform = new TestPlatform();
         await using var fixture = await OpenAsync(entries, new WMLocalExportSink(), platform.Operation);
         foreach (var entry in entries) await fixture.Shell.ToggleSelectionAsync(entry);
+        fixture.Shell.OpenActionDrawer();
         await ClickWhenReadyAsync(fixture, fixture.Shell, "星轨合成");
         await UntilAsync(fixture, () => fixture.Shell.CurrentPage is MobileStarTrailStudioPage);
         var page = Assert.IsType<MobileStarTrailStudioPage>(fixture.Shell.CurrentPage);

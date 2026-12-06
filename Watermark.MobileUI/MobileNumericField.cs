@@ -22,12 +22,12 @@ public sealed class MobileNumericField : Grid, Watermark.Avalonia.Controls.INati
     public static readonly StyledProperty<double> StepProperty = AvaloniaProperty.Register<MobileNumericField, double>(nameof(Step), 1);
     public static readonly StyledProperty<double> ValueProperty = AvaloniaProperty.Register<MobileNumericField, double>(nameof(Value), coerce: (owner, value) => ((MobileNumericField)owner).Normalize(value));
 
-    private static readonly IBrush Blue = MobileVisuals.Brush("#176FE8"), Outline = MobileVisuals.Brush("#CFD6DF");
+    private static readonly IBrush Blue = MobileVisuals.Primary, Outline = MobileVisuals.Divider;
     private readonly IWMHapticFeedback? haptic;
     private readonly IWMSystemBackDispatcher? systemBack;
-    private readonly TextBlock caption = MobileVisuals.Text("", 12, weight: FontWeight.SemiBold);
-    private readonly TextBlock number = MobileVisuals.Text("", 15, Blue, FontWeight.Bold);
-    private readonly TextBlock suffix = MobileVisuals.Text("", 11, MobileVisuals.Brush("#53647A"), FontWeight.SemiBold);
+    private readonly TextBlock caption = MobileVisuals.Text("", 13, weight: FontWeight.Medium);
+    private readonly TextBlock number = MobileVisuals.Text("", 15, Blue, FontWeight.SemiBold);
+    private readonly TextBlock suffix = MobileVisuals.Text("", 11, MobileVisuals.Muted, FontWeight.Medium);
     private readonly Popup picker;
     private readonly Border wheel;
     private readonly Button[] choices = new Button[5];
@@ -73,28 +73,29 @@ public sealed class MobileNumericField : Grid, Watermark.Avalonia.Controls.INati
         var readout = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 3,
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         readout.Children.Add(number); readout.Children.Add(suffix);
-        Trigger = MobileVisuals.Button("", readout); Trigger.Width = 80; Trigger.Height = Trigger.MinHeight = 40;
+        Trigger = MobileMotion.SurfaceButton(MobileVisuals.Button("", readout)); Trigger.Width = 80; Trigger.Height = Trigger.MinHeight = 40;
         Trigger.HorizontalContentAlignment = HorizontalAlignment.Center; Trigger.HorizontalAlignment = HorizontalAlignment.Right;
-        Trigger.Padding = new Thickness(9, 0); Trigger.Background = Brushes.White; Trigger.BorderBrush = Outline;
-        Trigger.BorderThickness = new Thickness(1); Trigger.CornerRadius = new CornerRadius(9);
-        Trigger.Classes.Add("color-action");
+        Trigger.Padding = new Thickness(9, 0); Trigger.BorderThickness = new Thickness(1); Trigger.CornerRadius = new CornerRadius(9);
+        MobileVisuals.BindToken(Trigger, TemplatedControl.BackgroundProperty, "SurfaceMutedBrush");
+        Trigger.BorderBrush = Brushes.Transparent;
         Grid.SetColumn(Trigger, 1); Children.Add(Trigger);
         Trigger.Click += (_, _) => TogglePicker();
 
         var rows = new StackPanel();
         for (var index = 0; index < choices.Length; index++)
         {
-            var button = MobileVisuals.Button("", MobileVisuals.Text("", 14));
-            button.Height = button.MinHeight = 31; button.Padding = new Thickness(8, 0); button.CornerRadius = new CornerRadius(7);
+            var button = MobileMotion.RowButton(MobileVisuals.Button("", MobileVisuals.Text("", 14)));
+            button.Height = button.MinHeight = 31; button.Padding = new Thickness(8, 0); button.CornerRadius = new CornerRadius(8);
             button.HorizontalContentAlignment = HorizontalAlignment.Center;
-            button.Classes.Add("color-action");
             ToolTip.SetTip(button, null);
             button.Click += (_, _) => { if (button.Tag is double value) Choose(value); };
             rows.Children.Add(button); choices[index] = button;
         }
-        wheel = new Border { Child = rows, Padding = new Thickness(5), CornerRadius = new CornerRadius(12),
-            Background = MobileVisuals.Brush("#F5FFFFFF"), BorderBrush = MobileVisuals.Brush("#DBBFCADA"), BorderThickness = new Thickness(1),
-            BoxShadow = new BoxShadows(new BoxShadow { OffsetY = 12, Blur = 28, Color = Color.Parse("#2E26364B") }), Focusable = true };
+        wheel = new Border { Child = rows, Padding = new Thickness(5), CornerRadius = new CornerRadius(14),
+            BorderThickness = new Thickness(1),
+            BoxShadow = new BoxShadows(new BoxShadow { OffsetY = 12, Blur = 28, Color = Color.Parse("#36000000") }), Focusable = true };
+        MobileVisuals.BindToken(wheel, Border.BackgroundProperty, "SurfaceElevatedBrush");
+        MobileVisuals.BindToken(wheel, Border.BorderBrushProperty, "WorkspaceDividerBrush");
         // Use the top-level overlay: scrolling panels, drawers and toolbars cannot clip the wheel.
         picker = new Popup { Child = wheel, PlacementTarget = Trigger, Placement = PlacementMode.Center,
             ShouldUseOverlayLayer = true, IsLightDismissEnabled = true, OverlayDismissEventPassThrough = false };
@@ -191,17 +192,16 @@ public sealed class MobileNumericField : Grid, Watermark.Avalonia.Controls.INati
         AutomationProperties.SetName(Trigger, $"{Label}，当前 {Format(Value)}{Unit}");
         AutomationProperties.SetHelpText(Trigger, "点击选择数值，上下滑动微调");
         ToolTip.SetTip(Trigger, Label);
-        Trigger.BorderBrush = picker.IsOpen ? Blue : Outline;
+        Trigger.BorderBrush = picker.IsOpen ? Blue : Brushes.Transparent;
         for (var index = 0; index < choices.Length; index++)
         {
             var raw = Value + (index - 2) * EffectiveStep; var valid = double.IsFinite(raw) && raw >= Min - EffectiveStep / 100 && raw <= Max + EffectiveStep / 100;
             var value = Normalize(raw); var selected = index == 2;
             var button = choices[index]; var text = (TextBlock)button.Content!;
             button.Tag = valid ? value : null; button.IsEnabled = valid; text.Text = valid ? Format(value) : "";
-            text.Foreground = selected ? Blue : MobileVisuals.Brush("#7A8799"); text.FontSize = selected ? 18 : 14;
-            text.FontWeight = selected ? FontWeight.Bold : FontWeight.SemiBold;
-            button.Background = selected ? new LinearGradientBrush { StartPoint = RelativePoint.TopLeft, EndPoint = new RelativePoint(1, 0, RelativeUnit.Relative),
-                GradientStops = [new(Color.Parse("#141C77EB"), 0), new(Color.Parse("#291C77EB"), .5), new(Color.Parse("#141C77EB"), 1)] } : Brushes.Transparent;
+            text.Foreground = selected ? Blue : MobileVisuals.Muted; text.FontSize = selected ? 18 : 14;
+            text.FontWeight = selected ? FontWeight.SemiBold : FontWeight.Medium;
+            button.Background = selected ? MobileVisuals.PrimarySoft : Brushes.Transparent;
             AutomationProperties.SetName(button, valid ? $"{Label} {Format(value)}{Unit}" : "已到达范围边界");
             AutomationProperties.SetHelpText(button, selected ? "当前数值" : "选择数值");
         }

@@ -76,7 +76,7 @@ public sealed class MobileStarTrailStudioPage : MobileMediaStudioPage
         status.Children.Add(cancel);
         progressOverlay = new Border
         {
-            Child = Column(status, stageProgress), Padding = new(10, 0, 8, 8), Margin = new(8),
+            Child = Column(status, stageProgress), Padding = new(14, 10, 10, 10), Margin = new(12),
             VerticalAlignment = VerticalAlignment.Top, Background = StudioTheme.Brush("#E021252E"),
             CornerRadius = StudioTheme.RadiusLg, IsVisible = false
         };
@@ -108,16 +108,22 @@ public sealed class MobileStarTrailStudioPage : MobileMediaStudioPage
 
     private Control FramePanel()
     {
-        var frames = Row(6);
+        var frames = Row(8);
         foreach (var media in State.Media)
         {
             var role = Draft.Roles.GetValueOrDefault(media.Id);
             var roleName = role switch { WMFrameRole.Light => "亮场", WMFrameRole.Dark => "暗场", _ => "排除" };
-            var picture = new Image { Source = MediaThumbnail(media), Stretch = Stretch.UniformToFill };
-            var preview = MobileVisuals.Button($"预览 {media.DisplayName}", picture);
+            var picture = new Border
+            {
+                CornerRadius = new(6),
+                ClipToBounds = true,
+                Child = new Image { Source = MediaThumbnail(media), Stretch = Stretch.UniformToFill }
+            };
+            var preview = MobileMotion.SurfaceButton(MobileVisuals.Button($"预览 {media.DisplayName}", picture));
             preview.Height = preview.MinHeight = 58;
             preview.Width = 76;
             preview.Padding = new(2);
+            preview.CornerRadius = new(8);
             preview.Background = frameShown && State.CurrentMediaId == media.Id ? StudioTheme.Accent : Brushes.Transparent;
             preview.Click += async (_, _) => await SelectFrameAsync(media.Id);
             var roleButton = ActionButton(roleName, () => SetFrameRoleAsync(media.Id, role switch
@@ -126,11 +132,14 @@ public sealed class MobileStarTrailStudioPage : MobileMediaStudioPage
                 WMFrameRole.Dark => null,
                 _ => WMFrameRole.Light
             }), $"{media.DisplayName} {roleName}");
-            roleButton.Background = role switch { WMFrameRole.Light => StudioTheme.Accent, WMFrameRole.Dark => DarkFrame, _ => StudioTheme.InkMuted };
+            roleButton.Background = role switch { WMFrameRole.Light => MobileVisuals.Primary, WMFrameRole.Dark => MobileVisuals.Indigo, _ => MobileVisuals.Muted };
             ((TextBlock)roleButton.Content!).Foreground = Brushes.White;
             frames.Children.Add(Column(preview, roleButton));
         }
         var add = ActionButton("增补帧", AddFramesAsync, icon: "plus", height: 58);
+        add.Background = StudioTheme.InputSurface;
+        add.CornerRadius = new(10);
+        add.Padding = new(12, 0);
         frames.Children.Add(add);
         return PanelContent(Horizontal(frames));
     }
@@ -158,14 +167,17 @@ public sealed class MobileStarTrailStudioPage : MobileMediaStudioPage
         crop.IsEnabled = Draft.Mode == WMStackMode.StaticSky;
         var repair = Toggle("暗场降噪与坏点修复", Draft.RepairHotPixels && !Draft.SkipDarkFrames, value =>
             ChangeDraftAsync(d => d with { RepairHotPixels = value, SkipDarkFrames = !value }));
-        return PanelContent(Row(4, star, sky), select, alignment, crop, repair, UpdateButton());
+        var segGrid = new Grid { ColumnDefinitions = new("*,*"), ColumnSpacing = 2 };
+        segGrid.Children.Add(star);
+        Grid.SetColumn(sky, 1);
+        segGrid.Children.Add(sky);
+        return PanelContent(MobileGalleryUi.SegmentedTrack(segGrid, radius: 10), select, alignment, crop, repair, UpdateButton());
     }
 
     private Button ModeButton(string label, WMStackMode mode)
     {
-        var button = ActionButton(label, () => SetStackModeAsync(mode));
-        button.Background = mode == Draft.Mode ? StudioTheme.AccentSoft : StudioTheme.InputSurface;
-        if (mode == Draft.Mode) ((TextBlock)button.Content!).Foreground = StudioTheme.Accent;
+        var button = ActionButton(label, () => SetStackModeAsync(mode), height: 34);
+        MobileGalleryUi.StyleSegment(button, mode == Draft.Mode);
         return button;
     }
 
@@ -199,7 +211,7 @@ public sealed class MobileStarTrailStudioPage : MobileMediaStudioPage
             ((TextBlock)update.Content!).Text = label;
             AutomationProperties.SetName(update, "更新预览");
             AutomationProperties.SetHelpText(update, label);
-            update.Background = dirty ? StudioTheme.Accent : StudioTheme.InkSecondary;
+            update.Background = dirty ? MobileVisuals.Primary : MobileVisuals.Secondary;
             update.IsEnabled = !running && CanExport;
         }
         if (panelCancel is not null) panelCancel.IsEnabled = running;

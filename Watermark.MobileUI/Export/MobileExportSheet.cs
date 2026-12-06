@@ -70,36 +70,39 @@ public sealed class MobileExportSheet : UserControl, IDisposable
         this.toast = toast;
         this.longOperation = longOperation;
 
-        close = Button("关闭导出", Close, "x");
-        close.Width = close.Height = 44;
+        close = CloseCircleButton("关闭导出", Close);
         close.HorizontalAlignment = HorizontalAlignment.Right;
         close.VerticalAlignment = VerticalAlignment.Top;
-        var heading = new Grid { ColumnDefinitions = new("*,44"), ColumnSpacing = 8 };
+        var heading = new Grid { ColumnDefinitions = new("*,44"), ColumnSpacing = 10 };
         var tag = new Border
         {
-            Background = StudioTheme.AccentSoft, CornerRadius = new(6), Padding = new(7, 3),
+            Background = AppleBlueSoft, CornerRadius = new(999), Padding = new(10, 3),
             HorizontalAlignment = HorizontalAlignment.Left, Child = badge
         };
+        badge.Foreground = AppleBlue;
+        Token(count, TextBlock.ForegroundProperty, "TextMutedBrush");
         heading.Children.Add(Column(4, tag, title, count));
         Grid.SetColumn(close, 1);
         heading.Children.Add(close);
         pending.TextWrapping = TextWrapping.Wrap;
-        apply = Button("立即应用", () => Run(async () =>
+        apply = MobileMotion.SurfaceButton(Button("立即应用", () => Run(async () =>
         {
             if (!await adapter.ApplyUnappliedEditsAsync()) throw new InvalidOperationException("调整尚未应用，请检查当前工坊。");
-        }));
-        pendingSection = TwoColumns(pending, apply, "*,Auto");
-        ((Grid)pendingSection).Margin = new Thickness(8, 0);
+        }), text: "立即应用", ink: AppleBlue));
+        apply.CornerRadius = new(10);
+        apply.Background = AppleBlueSoft;
+        pendingSection = Card(TwoColumns(pending, apply, "*,Auto"), radius: 14, padding: new Thickness(12, 10), surfaceKey: "SurfaceBrush");
 
         introduction.TextWrapping = TextWrapping.Wrap;
+        Token(introduction, TextBlock.ForegroundProperty, "TextMutedBrush");
         options.Children.AddRange([introduction, pendingSection]);
 
         options.Children.Add(Heading("输出格式"));
-        options.Children.Add(Choices(formats, [
+        options.Children.Add(SegmentedChoices(formats, [
             (WMExportFormat.Jpeg8, "JPEG"), (WMExportFormat.Png16, "PNG 16"), (WMExportFormat.Tiff16, "TIFF 16")
         ], format => UpdateDraft(draft => draft with { Format = format })));
         qualityReadout.FontFamily = StudioTheme.MonoFont;
-        qualityReadout.MinWidth = 40;
+        qualityReadout.MinWidth = 42;
         qualityReadout.TextAlignment = TextAlignment.Right;
         AutomationProperties.SetName(quality, "JPEG 品质");
         quality.ValueChanged += (_, _) =>
@@ -110,11 +113,12 @@ public sealed class MobileExportSheet : UserControl, IDisposable
         quality.AddHandler(PointerPressedEvent, (_, _) => draggingQuality = true, RoutingStrategies.Tunnel);
         quality.AddHandler(PointerReleasedEvent, (_, _) => FinishQualityDrag(), RoutingStrategies.Tunnel, handledEventsToo: true);
         quality.AddHandler(PointerCaptureLostEvent, (_, _) => FinishQualityDrag(), RoutingStrategies.Bubble, handledEventsToo: true);
-        qualitySection = TwoColumns(Text("品质", 12), TwoColumns(quality, qualityReadout, "*,Auto"), "Auto,*");
+        qualitySection = Card(TwoColumns(Text("品质", 13.5, true), TwoColumns(quality, qualityReadout, "*,Auto"), "Auto,*"),
+            radius: 14, padding: new Thickness(14, 6), surfaceKey: "SurfaceBrush");
         options.Children.Add(qualitySection);
 
         options.Children.Add(Heading("输出尺寸"));
-        options.Children.Add(Choices(sizes, [(0, "原尺寸"), (3840, "4K"), (1920, "1080p"), (-1, "自定义")], size =>
+        options.Children.Add(SegmentedChoices(sizes, [(0, "原尺寸"), (3840, "4K"), (1920, "1080p"), (-1, "自定义")], size =>
             UpdateDraft(draft => draft with
             {
                 MaximumLongEdge = size == 0 ? null : size,
@@ -125,41 +129,45 @@ public sealed class MobileExportSheet : UserControl, IDisposable
         options.Children.Add(customSize);
 
         options.Children.Add(Heading("保存位置"));
-        album = Destination("系统相册", "images", Text("保存到手机相册 (Litograph)", 11), WMExportDestinationKind.PlatformDefault);
-        directory = Destination("指定文件夹", "folder-open", folder, WMExportDestinationKind.SystemPicker);
+        album = Destination("系统相册", "images", AppleBlue, Text("保存到手机相册", 11.5), WMExportDestinationKind.PlatformDefault);
+        directory = Destination("指定文件夹", "folder-open", AppleOrange, folder, WMExportDestinationKind.SystemPicker);
         options.Children.Add(TwoColumns(album, directory, "*,*"));
 
-        listHeader = Button("待导出清单", () => { expanded = !expanded; Present(); });
-        listHeader.Padding = new(0);
+        listHeader = MobileMotion.ChromeButton(Button("待导出清单", () => { expanded = !expanded; Present(); }));
+        listHeader.Padding = new(4, 0);
+        listHeader.CornerRadius = new(10);
         listHeader.HorizontalContentAlignment = HorizontalAlignment.Left;
-        all = Button("全选", () => Run(() => adapter.SetAllItemsSelectionAsync(adapter.Snapshot.SelectedCount < adapter.Snapshot.Items.Count)));
-        effect = Button("仅已加效果", () => Run(adapter.SelectEffectItemsOnlyAsync));
-        all.Padding = effect.Padding = new Thickness(4, 0);
-        options.Children.Add(TwoColumns(listHeader, Row(0, all, effect), "*,Auto"));
+        all = MobileMotion.ChromeButton(Button("全选", () => Run(() => adapter.SetAllItemsSelectionAsync(adapter.Snapshot.SelectedCount < adapter.Snapshot.Items.Count)), ink: AppleBlue));
+        effect = MobileMotion.ChromeButton(Button("仅已加效果", () => Run(adapter.SelectEffectItemsOnlyAsync), ink: AppleBlue));
+        all.Padding = effect.Padding = new Thickness(10, 0);
+        all.CornerRadius = effect.CornerRadius = new(10);
         items.ItemTemplate = new FuncDataTemplate<ExportRow>((_, _) => new ContentControl(), supportsRecycling: true);
         items.ElementPrepared += (_, e) => PresentRow((ContentControl)e.Element, e.Index);
         items.ElementIndexChanged += (_, e) => PresentRow((ContentControl)e.Element, e.NewIndex);
         items.ElementClearing += (_, e) => ((ContentControl)e.Element).Content = null;
         listScroll = Scroll(items);
         listScroll.MaxHeight = 180;
-        options.Children.Add(listScroll);
-        var metadata = Text("自动保留原图 EXIF 元数据并嵌入 sRGB 色彩配置", 11);
+        options.Children.Add(Card(Column(4, TwoColumns(listHeader, Row(2, all, effect), "*,Auto"), listScroll),
+            radius: 14, padding: new Thickness(12, 4), surfaceKey: "SurfaceBrush"));
+        var metadata = Text("自动保留原图 EXIF 元数据并嵌入 sRGB 色彩配置", 11.5);
         metadata.TextWrapping = TextWrapping.Wrap;
+        metadata.Margin = new Thickness(6, 2, 6, 0);
         Token(metadata, TextBlock.ForegroundProperty, "TextMutedBrush");
         options.Children.Add(metadata);
 
-        start = FullButton("开始导出", () => Export(false), primary: true, height: 48);
-        cancel = FullButton("取消导出", () => _ = CancelAsync(), ink: StudioTheme.Danger, height: 46);
-        cancel.BorderBrush = StudioTheme.Danger;
-        cancel.BorderThickness = new(1);
-        retry = FullButton("重试失败项", () => Export(true));
-        shareButton = FullButton("系统分享", () => Run(ShareAsync));
-        done = FullButton("完成", Close, primary: true);
-        progressSection = Column(6, progress, progressMessage, cancel);
-        resultsSection = Column(5, Row(4, successSummary, failureSummary), resultActions);
+        start = FullButton("开始导出", () => Export(false), primary: true, height: 50);
+        cancel = FullButton("取消导出", () => _ = CancelAsync(), ink: AppleRed, height: 48);
+        cancel.Background = AppleRedSoft;
+        retry = FullButton("重试失败项", () => Export(true), height: 48);
+        Token(retry, TemplatedControl.BackgroundProperty, "SurfaceBrush");
+        shareButton = FullButton("系统分享", () => Run(ShareAsync), height: 48);
+        Token(shareButton, TemplatedControl.BackgroundProperty, "SurfaceBrush");
+        done = FullButton("完成", Close, primary: true, height: 48);
+        progressSection = Column(8, progress, progressMessage, cancel);
+        resultsSection = Column(8, Row(6, successSummary, failureSummary), resultActions);
         error.TextWrapping = TextWrapping.Wrap;
-        var footer = Column(5, error, start, progressSection, resultsSection);
-        var root = new Grid { RowDefinitions = new("Auto,*,Auto"), RowSpacing = 8, Margin = new(14, 12) };
+        var footer = Column(8, error, new Border { Child = start, CornerRadius = new(14), BoxShadow = ApplePrimaryShadow }, progressSection, resultsSection);
+        var root = new Grid { RowDefinitions = new("Auto,*,Auto"), RowSpacing = 10, Margin = new(16, 2, 16, 16) };
         root.Children.Add(heading);
         var scroll = Scroll(options);
         Grid.SetRow(scroll, 1);
@@ -210,8 +218,9 @@ public sealed class MobileExportSheet : UserControl, IDisposable
         MobileOverlayAppearance Appearance(bool asSheet)
         {
             sheet.Width = asSheet ? double.NaN : 520;
-            var background = host.TryFindResource("SurfaceElevatedBrush", out var found) && found is IBrush brush ? brush : StudioTheme.CardSurface;
-            return new(asSheet ? new(16, 16, 0, 0) : new(16), background, 520) { MaximumHeightFraction = asSheet ? 0.88 : 1 };
+            var fallback = ResolveResource(host, "WindowBackgroundBrush", MobileVisuals.Page);
+            var background = ResolveResource(host, asSheet ? "MobileGroupedSheetBrush" : "SurfaceElevatedBrush", fallback);
+            return new(asSheet ? new(26, 26, 0, 0) : new(20), background, 520) { MaximumHeightFraction = asSheet ? 0.90 : 1 };
         }
     }
 
@@ -264,54 +273,72 @@ public sealed class MobileExportSheet : UserControl, IDisposable
         finally { confirmingExit = false; }
     }
 
-    private Button Destination(string label, string icon, TextBlock detail, WMExportDestinationKind destination)
+    private Button Destination(string label, string icon, IBrush iconFill, TextBlock detail, WMExportDestinationKind destination)
     {
-        var button = FullButton(label, () => Run(async () => { await adapter.SetDestinationAsync(destination, lifetime.Token); }), height: 46);
-        button.Content = TwoColumns(Icon(icon, 16), Column(2, Text(label, 12, true), detail), "Auto,*");
+        Token(detail, TextBlock.ForegroundProperty, "TextMutedBrush");
+        var button = FullButton(label, () => Run(async () => { await adapter.SetDestinationAsync(destination, lifetime.Token); }), height: 60);
+        button.Padding = new Thickness(12, 9);
+        button.Content = TwoColumns(AppleIconTile(icon, iconFill, size: 32, iconSize: 16, radius: 8),
+            Column(2, Text(label, 14, true), detail), "Auto,*");
         button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         return button;
     }
 
-    private static Grid Choices<T>(Dictionary<T, Button> buttons, (T Value, string Label)[] choices, Action<T> select) where T : notnull
+    private static Border SegmentedChoices<T>(Dictionary<T, Button> buttons, (T Value, string Label)[] choices, Action<T> select) where T : notnull
     {
-        var grid = new Grid { ColumnSpacing = 2, Background = StudioTheme.InputSurface };
+        var grid = new Grid { ColumnSpacing = 2 };
         foreach (var (value, label) in choices)
         {
             grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-            var button = FullButton(label, () => select(value), height: 40);
+            var button = FullButton(label, () => select(value), height: 36);
             button.MinWidth = 0;
-            button.Padding = new(0);
+            button.Padding = new(4, 0);
+            if (button.Content is TextBlock tb) tb.FontSize = 13.5;
             Grid.SetColumn(button, buttons.Count);
             grid.Children.Add(button);
             buttons.Add(value, button);
         }
-        return grid;
+        return SegmentedTrack(grid, radius: 11);
     }
 
     private static Button FullButton(string label, Action action, bool primary = false, int height = 44, IBrush? ink = null)
     {
-        var button = Button(label, action, primary: primary, ink: ink);
+        var button = MobileMotion.SurfaceButton(Button(label, action, primary: primary, ink: ink));
         button.MinHeight = height;
         button.HorizontalAlignment = HorizontalAlignment.Stretch;
-        button.CornerRadius = new(10);
+        button.CornerRadius = new(14);
         return button;
     }
 
     private static Grid TwoColumns(Control left, Control right, string columns)
     {
-        var row = new Grid { ColumnDefinitions = new(columns), ColumnSpacing = 6, Children = { left } };
+        var row = new Grid { ColumnDefinitions = new(columns), ColumnSpacing = 8, Children = { left } };
         Grid.SetColumn(right, 1);
         row.Children.Add(right);
         return row;
     }
 
-    private static TextBlock Heading(string name) => Text(name, 12, true);
+    private static TextBlock Heading(string name) => SectionLabel(name, new Thickness(2, 6, 0, 2));
 
-    private static void Stylize(Button choice, bool selected)
+    private static void StylizeSegment(Button choice, bool selected)
     {
-        choice.Background = selected ? StudioTheme.AccentSoft : Brushes.Transparent;
-        choice.BorderBrush = selected ? StudioTheme.AccentBorder : StudioTheme.Border;
-        choice.BorderThickness = new(1);
+        StyleSegment(choice, selected);
+        AutomationProperties.SetHelpText(choice, selected ? "当前选项" : "选择选项");
+    }
+
+    private static void StylizeCard(Button choice, bool selected)
+    {
+        Token(choice, TemplatedControl.BackgroundProperty, "SurfaceBrush");
+        if (selected)
+        {
+            choice.BorderBrush = AppleBlue;
+            choice.BorderThickness = new(1.75);
+        }
+        else
+        {
+            choice.BorderBrush = Brushes.Transparent;
+            choice.BorderThickness = new(0);
+        }
         AutomationProperties.SetHelpText(choice, selected ? "当前选项" : "选择选项");
     }
 
@@ -442,18 +469,18 @@ public sealed class MobileExportSheet : UserControl, IDisposable
             {
                 button.IsEnabled = format switch { WMExportFormat.Png16 => snapshot.Capabilities.CanPng16,
                     WMExportFormat.Tiff16 => snapshot.Capabilities.CanTiff16, _ => true };
-                Stylize(button, format == draft.Format);
+                StylizeSegment(button, format == draft.Format);
             }
-            foreach (var (edge, button) in sizes) Stylize(button, edge == (draft.MaximumLongEdge ?? 0));
+            foreach (var (edge, button) in sizes) StylizeSegment(button, edge == (draft.MaximumLongEdge ?? 0));
             if (!draggingQuality) quality.Value = draft.Quality;
             qualityReadout.Text = $"{quality.Value:0}%";
             qualitySection.IsVisible = draft.Format == WMExportFormat.Jpeg8;
             if (!customSize.IsInteracting) customSize.Value = draft.CustomMaximumLongEdge;
             customSize.IsVisible = draft.MaximumLongEdge == -1;
             album.IsEnabled = draft.Format != WMExportFormat.Tiff16;
-            Stylize(album, album.IsEnabled && draft.Destination == WMExportDestinationKind.PlatformDefault);
+            StylizeCard(album, album.IsEnabled && draft.Destination == WMExportDestinationKind.PlatformDefault);
             if (!album.IsEnabled) AutomationProperties.SetHelpText(album, "TIFF 16 请保存到指定文件夹");
-            Stylize(directory, draft.Format == WMExportFormat.Tiff16 || draft.Destination == WMExportDestinationKind.SystemPicker);
+            StylizeCard(directory, draft.Format == WMExportFormat.Tiff16 || draft.Destination == WMExportDestinationKind.SystemPicker);
             folder.Text = snapshot.BatchDirectoryName is { Length: > 0 } name ? $"目录：{name}" : "点击选择保存目录";
             PresentList(snapshot);
             PresentActions(snapshot, settingsEnabled);
@@ -522,6 +549,7 @@ public sealed class MobileExportSheet : UserControl, IDisposable
         progress.IsIndeterminate = preparing;
         progress.Value = 100 * Math.Clamp(snapshot.Progress, 0, 1);
         progressMessage.Text = preparing ? "正在读取选中的照片…" : snapshot.ProgressMessage;
+        if (start.Parent is Border startFrame) startFrame.IsVisible = !busy && snapshot.Results.Count == 0;
         start.IsVisible = !busy && snapshot.Results.Count == 0;
         start.IsEnabled = settingsEnabled && snapshot.SelectedCount > 0 && !snapshot.HasUnappliedEdits;
         SetLabel(start, $"开始导出 ({snapshot.SelectedCount} 张)");

@@ -13,13 +13,13 @@ public sealed class MobileGalleryFilterSheet : UserControl
 {
     public sealed record Result(MobileGalleryFilter Filter, PhotoListOptions Ordering);
     private readonly TextBox search = new() { Watermark = "搜索文件名、相机、镜头", MinHeight = 44 };
-    private readonly StackPanel cameras = Row(4);
-    private readonly TextBlock reading = Text("", 12);
+    private readonly StackPanel cameras = Row(8);
+    private readonly TextBlock reading = MutedText("", 12);
     private readonly NativeSelect sort;
     private readonly NativeSelect group;
     private readonly Button direction;
-    private readonly StackPanel formats = Row(4), ratings = Row(4), shapes = Row(4);
-    private readonly ToggleSwitch favorite = new() { Content = "仅收藏", MinWidth = 44, MinHeight = 44 };
+    private readonly StackPanel formats = Row(8), ratings = Row(8), shapes = Row(8);
+    private readonly ToggleSwitch favorite = new() { OnContent = null, OffContent = null, MinWidth = 44, MinHeight = 36, Padding = new(0), VerticalAlignment = VerticalAlignment.Center };
     private readonly int seed;
     private string[] brands;
     private string? camera;
@@ -47,34 +47,68 @@ public sealed class MobileGalleryFilterSheet : UserControl
             Array.FindIndex(PhotoListOrdering.Groups, item => item.Key == options.Group));
         direction = Button("升序或降序", () => { descending = !descending; RenderDirection(); });
         RenderDirection();
-        var close = Button("关闭筛选", () => Cancelled?.Invoke(), "x");
-        var body = Sheet("筛选与排序", search, Field("文件格式", Chips(formats)), favorite,
-            Field("星级", Chips(ratings)), Field("画幅", Chips(shapes)), Field("相机品牌", Chips(cameras)), reading,
-            Field("排序", new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 6, Children = { sort, direction } }),
-            Field("分组", group));
+        var close = CloseCircleButton("关闭筛选", () => Cancelled?.Invoke());
+        var reset = MobileMotion.ChromeButton(Button("重置筛选", Reset, text: "重置", ink: AppleBlue));
+        reset.Padding = new Thickness(8, 0);
+        reset.CornerRadius = new(10);
+        var title = Text("筛选与排序", 17, true);
+        title.HorizontalAlignment = HorizontalAlignment.Center;
+        var header = Bar(reset, title, close, 46);
+
+        var favRow = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 12, Margin = new Thickness(14, 10) };
+        var favCopy = Column(2, Text("仅收藏", 15, true), MutedText("只显示已标记收藏的照片", 12));
+        favCopy.VerticalAlignment = VerticalAlignment.Center;
+        favRow.Children.Add(favCopy);
+        Grid.SetColumn(favorite, 1);
+        favRow.Children.Add(favorite);
+
+        var sortGrid = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 8, Children = { sort, direction } };
         Grid.SetColumn(direction, 1);
-        var header = Bar(new Border(), Text("筛选与排序", 19, true), close, 44);
-        body.Children[0] = header;
-        var apply = Button("应用", () => Applied?.Invoke(new(new(search.Text ?? "", (MobileGalleryFileFilter)format,
+        MobileMotion.SurfaceButton(direction);
+        direction.Height = 42;
+        direction.CornerRadius = new(10);
+        direction.Padding = new(12, 0);
+        direction.BorderThickness = new(0);
+        Token(direction, TemplatedControl.BackgroundProperty, "SurfaceMutedBrush");
+
+        var sortWrap = new Border { Padding = new Thickness(14, 12), Child = Column(12, Field("排序", sortGrid), Field("分组", group)) };
+        var groupedOptions = InsetGroup(14, "SurfaceBrush", favRow, sortWrap);
+
+        var optionsList = Column(14, SearchBar(search),
+            Field("文件格式", Chips(formats)),
+            Field("星级", Chips(ratings)), Field("画幅", Chips(shapes)),
+            Field("相机品牌", Chips(cameras)), reading, groupedOptions);
+        optionsList.Margin = new Thickness(0, 2, 0, 8);
+
+        var apply = MobileMotion.SurfaceButton(Button("应用", () => Applied?.Invoke(new(new(search.Text ?? "", (MobileGalleryFileFilter)format,
             favorite.IsChecked == true, rating, shape == 0 ? null : (PhotoShape)(shape - 1), camera),
             new(PhotoListOrdering.Sorts[Math.Max(0, sort.SelectedIndex)].Key, descending,
-                PhotoListOrdering.Groups[Math.Max(0, group.SelectedIndex)].Key, seed))), primary: true);
-        var footer = new Grid { ColumnDefinitions = new("*,*"), ColumnSpacing = 8 };
-        footer.Children.Add(Button("重置筛选", Reset));
-        Grid.SetColumn(apply, 1); footer.Children.Add(apply);
-        body.Children.Add(footer);
-        Content = body;
+                PhotoListOrdering.Groups[Math.Max(0, group.SelectedIndex)].Key, seed))), primary: true));
+        apply.HorizontalAlignment = HorizontalAlignment.Stretch;
+        apply.MinHeight = 50;
+        apply.CornerRadius = new(14);
+        var footer = new Border { Child = apply, CornerRadius = new(14), BoxShadow = ApplePrimaryShadow, Margin = new Thickness(0, 6, 0, 0) };
+
+        var layout = new Grid { RowDefinitions = new("Auto,*,Auto"), RowSpacing = 10, Margin = new Thickness(16, 2, 16, 16) };
+        layout.Children.Add(header);
+        var scroller = Scroll(optionsList);
+        Grid.SetRow(scroller, 1);
+        layout.Children.Add(scroller);
+        Grid.SetRow(footer, 2);
+        layout.Children.Add(footer);
+        Content = layout;
         RenderChips();
         SetCameraBrands(brands, finished: false);
     }
 
-    private static StackPanel Field(string label, Control control) => Column(3, Text(label, 12, true), control);
+    private static StackPanel Field(string label, Control control) => Column(6, MutedText(label, 12, true), control);
     private static ScrollViewer Chips(Control child) => new() { Content = child, HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
         VerticalScrollBarVisibility = ScrollBarVisibility.Disabled };
 
     public void SetCameraBrands(string[] values, bool finished)
     {
         reading.Text = finished ? null : "正在读取相机信息…";
+        reading.IsVisible = !finished;
         if (cameras.Children.Count > 0 && brands.SequenceEqual(values)) return;
         brands = values;
         RenderCameras();
@@ -105,8 +139,8 @@ public sealed class MobileGalleryFilterSheet : UserControl
 
     private static void AddChip(StackPanel row, string label, bool active, Action change)
     {
-        var chip = Button(label, change, primary: active);
-        if (!active) Token(chip, TemplatedControl.BackgroundProperty, "SurfaceMutedBrush");
+        var chip = PillButton(label, change, text: label, primary: active,
+            surfaceKey: active ? null : "SurfaceBrush", capsuleHeight: 34);
         row.Children.Add(chip);
     }
 

@@ -35,7 +35,7 @@ public sealed partial class MobileTemplatesPage : UserControl,IMobileNavigationG
     private readonly Dictionary<string,NativePreviewBitmapCache.Lease> localLeases=new(StringComparer.Ordinal);
     private readonly CancellationTokenSource lifetime=new();
     private readonly HashSet<Task> operations=[];
-    private readonly Grid root=new(){RowDefinitions=new("Auto,Auto,Auto,*"),RowSpacing=0,Background=MobileVisuals.Brush("#F8F9FB")};
+    private readonly Grid root=new(){RowDefinitions=new("Auto,Auto,Auto,*"),RowSpacing=0};
     private readonly Grid heading=new(){ColumnDefinitions=new("Auto,*,38"),ColumnSpacing=10,MinHeight=38};
     private readonly TextBox search=new(){FontSize=12.48,MinHeight=34,BorderThickness=new(0),Background=Brushes.Transparent,Padding=new(0),VerticalContentAlignment=VerticalAlignment.Center};
     private readonly Button headerAction,clearSearch,more;
@@ -79,16 +79,16 @@ public sealed partial class MobileTemplatesPage : UserControl,IMobileNavigationG
     {
         this.library=library;this.market=market;this.workspace=workspace;this.assets=assets;this.picker=picker;this.shell=shell;this.useTemplate=useTemplate;
         this.haptic=haptic;this.back=back;this.openAssetPreview=openAssetPreview??workspace.Surfaces.OpenRead;feeds=feedStore??new();remoteImages=new(marketImageLoader);
-        TopLevel.SetAutoSafeAreaPadding(this,false);var title=MobileVisuals.Text("模板",23.2,weight:FontWeight.ExtraBold);heading.Children.Add(title);
-        var query=new Grid{ColumnDefinitions=new("27,*,32")};query.Children.Add(MobileVisuals.Icon("magnifying-glass",18,MobileVisuals.Muted));Grid.SetColumn(search,1);query.Children.Add(search);
+        TopLevel.SetAutoSafeAreaPadding(this,false);MobileVisuals.BindToken(root,Panel.BackgroundProperty,"WindowBackgroundBrush");var title=MobileVisuals.Text("模板",24,weight:FontWeight.Bold);heading.Children.Add(title);
+        var query=new Grid{ColumnDefinitions=new("26,*,32")};query.Children.Add(MobileVisuals.Icon("magnifying-glass",16,MobileVisuals.Muted));Grid.SetColumn(search,1);query.Children.Add(search);
         clearSearch=IconButton("清除搜索","x-circle",32);clearSearch.Click+=(_,_)=>search.Text="";Grid.SetColumn(clearSearch,2);query.Children.Add(clearSearch);
-        var searchFrame=new Border{Child=query,Background=Brushes.White,BorderBrush=MobileVisuals.Divider,BorderThickness=new(1),CornerRadius=new(999),Padding=new(11,0,5,0),MinHeight=36};Grid.SetColumn(searchFrame,1);heading.Children.Add(searchFrame);
+        var searchFrame=new Border{Child=query,BorderThickness=new(0),CornerRadius=new(11),Padding=new(10,0,4,0),MinHeight=38};MobileVisuals.BindToken(searchFrame,Border.BackgroundProperty,"SurfaceMutedBrush");Grid.SetColumn(searchFrame,1);heading.Children.Add(searchFrame);
         headerAction=IconButton("新建模板","plus",38);headerAction.Classes.Remove("tool");headerAction.Classes.Add("color-action");headerAction.CornerRadius=new(19);headerAction.Click+=(_,_)=>{if(Tab==MobileTemplateTab.Local)PendingAction=CreateTemplateAsync();else PendingLoad=RefreshAsync();};Grid.SetColumn(headerAction,2);heading.Children.Add(headerAction);root.Children.Add(heading);
         foreach(var (tab,label) in new[]{(MobileTemplateTab.Local,"我的"),(MobileTemplateTab.Market,"市场"),(MobileTemplateTab.Favorites,"收藏")})
-        {var button=TextButton("模板来源 "+label,label);button.MinHeight=32;button.FontSize=11.84;button.CornerRadius=new(7);button.Click+=(_,_)=>PendingLoad=SelectTabAsync(tab);tabs.Children.Add(button);tabButtons[tab]=button;}
-        var tabFrame=new Border{Child=tabs,Background=MobileVisuals.Brush("#F0F2F5"),BorderBrush=MobileVisuals.Divider,BorderThickness=new(1),Padding=new(1),CornerRadius=new(7),Margin=new(0,12,0,0)};Grid.SetRow(tabFrame,1);root.Children.Add(tabFrame);
+        {var button=TextButton("模板来源 "+label,label);MobileMotion.SurfaceButton(button);button.MinHeight=32;button.FontSize=13;button.CornerRadius=new(8);button.Click+=(_,_)=>PendingLoad=SelectTabAsync(tab);tabs.Children.Add(button);tabButtons[tab]=button;}
+        var tabFrame=new Border{Child=tabs,Padding=new(2.5),CornerRadius=new(10),Margin=new(0,12,0,0)};MobileVisuals.BindToken(tabFrame,Border.BackgroundProperty,"SurfaceMutedBrush");Grid.SetRow(tabFrame,1);root.Children.Add(tabFrame);
         foreach(var (category,label) in new[]{(WMTemplateMarketCategory.Recommended,"推荐"),(WMTemplateMarketCategory.Popular,"热门"),(WMTemplateMarketCategory.Latest,"最新"),(WMTemplateMarketCategory.Collage,"拼图")})
-        {var button=TextButton("市场分类 "+label,label);button.MinHeight=26;button.MinWidth=50;button.Padding=new(13,0);button.CornerRadius=new(13);button.BorderBrush=MobileVisuals.Divider;button.BorderThickness=new(1);button.Click+=(_,_)=>PendingLoad=ActivateMarketAsync(category,feeds.Search);categories.Children.Add(button);categoryButtons[category]=button;}
+        {var button=TextButton("市场分类 "+label,label);MobileMotion.SurfaceButton(button);button.MinHeight=30;button.MinWidth=54;button.Padding=new(14,0);button.CornerRadius=new(15);button.BorderThickness=new(0);button.Click+=(_,_)=>PendingLoad=ActivateMarketAsync(category,feeds.Search);categories.Children.Add(button);categoryButtons[category]=button;}
         categories.Margin=new(0,12,0,4);Grid.SetRow(categories,2);root.Children.Add(categories);
         more=TextButton("继续浏览市场模板","继续浏览");more.MinHeight=40;more.Click+=(_,_)=>PendingLoad=LoadMoreAsync();
         scroll=new ScrollViewer{Content=contents,Margin=new(0,14,0,0),HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,VerticalScrollBarVisibility=ScrollBarVisibility.Hidden};Grid.SetRow(scroll,3);root.Children.Add(scroll);Content=root;
@@ -117,8 +117,8 @@ public sealed partial class MobileTemplatesPage : UserControl,IMobileNavigationG
     {if(disposed)return;loadingLocal=true;BuildCards();try{await library.Library.GetOrRefreshAsync(force,lifetime.Token);}catch(OperationCanceledException){}catch(Exception ex){ShowNotice(ex.Message,true);}finally{loadingLocal=false;if(!disposed)BuildCards();}});
     private void RefreshChrome()
     {
-        if(disposed)return;foreach(var (tab,button) in tabButtons){button.IsEnabled=!acting;button.Background=tab==Tab?Brushes.White:Brushes.Transparent;((TextBlock)button.Content!).Foreground=tab==Tab?MobileVisuals.Primary:MobileVisuals.Ink;}
-        categories.IsVisible=Tab==MobileTemplateTab.Market;foreach(var (category,button) in categoryButtons){button.IsEnabled=!acting;button.Background=category==feeds.SelectedCategory?MobileVisuals.Primary:Brushes.White;((TextBlock)button.Content!).Foreground=category==feeds.SelectedCategory?Brushes.White:MobileVisuals.Ink;}
+        if(disposed)return;foreach(var (tab,button) in tabButtons){button.IsEnabled=!acting;Gallery.MobileGalleryUi.StyleSegment(button,tab==Tab);}
+        categories.IsVisible=Tab==MobileTemplateTab.Market;foreach(var (category,button) in categoryButtons){button.IsEnabled=!acting;if(category==feeds.SelectedCategory){button.Background=MobileVisuals.Primary;((TextBlock)button.Content!).Foreground=Brushes.White;}else{MobileVisuals.BindToken(button,TemplatedControl.BackgroundProperty,"SurfaceBrush");MobileVisuals.BindToken((TextBlock)button.Content!,TextBlock.ForegroundProperty,"TextPrimaryBrush");}}
         headerAction.IsVisible=Tab!=MobileTemplateTab.Favorites;headerAction.IsEnabled=!acting&&(Tab!=MobileTemplateTab.Market||active?.IsLoading!=true);headerAction.Content=MobileVisuals.Icon(Tab==MobileTemplateTab.Local?"plus":"arrows-clockwise",20,Tab==MobileTemplateTab.Local?Brushes.White:MobileVisuals.Primary);headerAction.Background=Tab==MobileTemplateTab.Local?MobileVisuals.Primary:Brushes.White;
         heading.ColumnDefinitions=new(Tab==MobileTemplateTab.Favorites?"Auto,*":"Auto,*,38");heading.ColumnSpacing=Tab==MobileTemplateTab.Favorites?31:10;
         AutomationProperties.SetName(headerAction,Tab==MobileTemplateTab.Local?"新建模板":"刷新市场模板");ToolTip.SetTip(headerAction,Tab==MobileTemplateTab.Local?"新建模板":"刷新市场模板");search.IsEnabled=!acting;search.Watermark=Tab==MobileTemplateTab.Market?"搜索模板":"搜索模板名称";AutomationProperties.SetName(search,search.Watermark);clearSearch.IsVisible=!string.IsNullOrEmpty(search.Text);
