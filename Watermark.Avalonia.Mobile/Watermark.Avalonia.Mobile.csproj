@@ -98,6 +98,8 @@
     <ImageAsset Include="Platforms/iOS/Assets.xcassets/**/*" Link="Assets.xcassets/%(RecursiveDir)%(Filename)%(Extension)" />
     <PackageReference Include="Avalonia.iOS" Version="11.3.23" />
     <BundleResource Include="Platforms/iOS/PrivacyInfo.xcprivacy" Link="PrivacyInfo.xcprivacy" />
+    <!-- Swift concurrency is weak-linked because StoreKit 2 is only used from iOS 15 onward. -->
+    <LinkerArgument Include="-Wl,-rpath,/usr/lib/swift" />
     <NativeReference Include="../native/artifacts/ios/Watermark.Imaging.Native.xcframework">
       <Kind>Framework</Kind>
       <ForceLoad>true</ForceLoad>

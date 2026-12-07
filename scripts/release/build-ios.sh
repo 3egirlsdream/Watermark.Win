@@ -82,6 +82,8 @@ plutil -lint "$app/PrivacyInfo.xcprivacy"
 cmp "$app/embedded.mobileprovision" "$work/distribution.mobileprovision"
 binary="$app/$(plutil -extract CFBundleExecutable raw -o - "$info")"
 xcrun lipo "$binary" -verify_arch arm64
+otool -l "$binary" > "$work/load-commands"
+grep -q 'path /usr/lib/swift (offset' "$work/load-commands"
 xcrun nm -gU "$binary" > "$work/symbols"
 for symbol in wmi_get_abi_version wmi_probe_raw wmi_decode_raw_rgb16 wmi_tiff16_open wmi_color_processor_create litograph_store_start litograph_store_request; do
     grep -q " _${symbol}$" "$work/symbols"
