@@ -79,6 +79,7 @@ jobs:
           retention-days: 14
           overwrite: true
       - uses: actions/upload-artifact@v4
+        if: ${{ !inputs.package-only }}
         with:
           name: avalonia-windows-aot-${{ matrix.rid }}
           path: artifacts/windows-aot/${{ matrix.rid }}

@@ -9,13 +9,13 @@ permissions:
   contents: read
 
 jobs:
-  # One Windows run per master push. Publication consumes its exact SHA's AOT ZIP.
   windows:
-    if: github.ref == 'refs/heads/master'
+    needs: version
+    if: github.ref == 'refs/heads/master' && (needs.version.outputs.app == 'true' || needs.version.outputs.publish_installer != 'true')
     uses: ./.github/workflows/avalonia-windows.yml
     secrets: inherit
     with:
-      package-only: ${{ github.event_name == 'workflow_dispatch' }}
+      package-only: ${{ needs.version.outputs.app == 'true' }}
 
   version:
     runs-on: ubuntu-latest
@@ -74,22 +74,24 @@ jobs:
 
   publish:
     if: >-
-      ${{ !cancelled() && needs.windows.result == 'success' && needs.version.result == 'success' &&
+      ${{ !cancelled() && needs.version.result == 'success' &&
       (needs.version.outputs.publish_installer == 'true' || needs.version.outputs.publish_app == 'true') &&
       (needs.version.outputs.publish_app != 'true' ||
-      needs.macos.result == 'success') &&
+      (needs.windows.result == 'success' && needs.macos.result == 'success')) &&
       (needs.version.outputs.publish_installer != 'true' || needs.installer.result == 'success') }}
     needs: [version, windows, installer, macos]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
-      contents: read
+      contents: write
       id-token: write
     concurrency:
       group: desktop-release-production
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         if: needs.version.outputs.publish_app == 'true'
         with:
@@ -131,3 +133,11 @@ jobs:
             args+=(--installer-version "$INSTALLER_VERSION")
           fi
           python scripts/release/publish.py "${args[@]}" packages
+      - name: Publish the same artifacts to GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP_VERSION: ${{ needs.version.outputs.publish_app == 'true' && needs.version.outputs.version || '' }}
+          INSTALLER_VERSION: ${{ needs.version.outputs.publish_installer == 'true' && needs.version.outputs.installer_version || '' }}
+        run: |
+          python scripts/release/publish_github.py --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --app-version "$APP_VERSION" --installer-version "$INSTALLER_VERSION" packages

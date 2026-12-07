@@ -123,13 +123,17 @@ Windows 安装器用 Visual Studio C++ 工具构建，在用户机器上用 Wind
 
 Mac 包沿用 `Litograph.app`、主程序 `Litograph`、Bundle ID `com.top.thankful.watermark.andorid` 和原 PKG 收据。自 2.0.4 起，系统菜单和应用包统一显示为 Litograph。旧包声明最低 macOS 11，新宿主随包的 .NET 10 运行库要求至少 macOS 12。
 
-桌面发布使用同一提交构建的产物。Windows 普通包和 AOT 并行构建，正式更新使用 x64 AOT ZIP 和配套的 SHA-256 文件。macOS 分别构建 Intel 和 Apple Silicon 的影像库与宿主，再组装、签名并公证通用包。Windows 安装器按自己的版本单独构建。发布任务用 GitHub OIDC 身份向原有后台 `POST /api/Deploy/UploadToken` 申请每个文件的临时凭证，按返回的 `uploadUrl` 直传七牛并校验 CDN 内容哈希。凭证限定对象键和文件大小。带版本的文件只允许新增，官网的两个固定下载地址允许更新。后台 `CloudSync/SaveVersion` 按平台记录客户端标识、版本、后台返回的 `downloadUrl` 和完整更新说明，写入后用 `GetVersion` 回读。若发布中断，从该次运行选择 **Re-run failed jobs**，复用原始签名产物。
+桌面应用发布时，Windows x64 AOT、macOS Intel 和 Apple Silicon 并行构建。macOS 两份宿主汇合后组装、签名并公证通用包。Windows 普通包和 ARM64 AOT 在常规 Windows 构建中提供。安装器按自己的版本单独构建，可与应用构建并行。
+
+发布任务使用同一提交构建的产物，通过 GitHub OIDC 向后台 `POST /api/Deploy/UploadToken` 申请每个文件的临时凭证，按返回的 `uploadUrl` 上传七牛并校验 CDN 哈希。官网的固定安装包地址可更新，带版本的对象只允许新增。后台 `CloudSync/SaveVersion` 写入两端更新信息，再用 `GetVersion` 回读。
+
+更新渠道同步后，同一批文件会发布到 [GitHub Releases](https://github.com/3egirlsdream/Watermark.Win/releases)。桌面应用使用 `v<版本>` 标签，包含 Windows x64 ZIP 与校验文件、macOS 通用 PKG 与 ZIP，说明取自 [CHANGELOG.md](CHANGELOG.md)。单独构建的 Windows 安装器使用 `windows-installer-v<版本>` 标签。若发布中断，可从该次运行选择 **Re-run failed jobs** 复用原始构建产物。
 
 桌面回归可在本地运行 `./scripts/test-avalonia.ps1`。展示截图可在本地设置 `WM_CAPTURE_SHOWCASE=1` 后运行 `BuildAndVerifyThreeComplexTemplates_UsingVisualTemplateEditor` 生成。
 
 **GitHub Actions 凭据**
 
-- `SUBMODULE_SSH_KEY`、`SUBMODULE_KNOWN_HOSTS` 用于检出私有共享库。七牛 AK/SK 保存在后台，发布 job 只需要 `id-token: write`。
+- `SUBMODULE_SSH_KEY`、`SUBMODULE_KNOWN_HOSTS` 用于检出私有共享库。七牛 AK/SK 保存在后台，发布任务使用 `id-token: write` 申请上传凭证，用 `contents: write` 创建 GitHub Release。
 - Apple 沿用 FKFinder 的五个 Secret 名称。`WEBSITE_DEVELOPER_ID_P12_BASE64` 和 `WEBSITE_DEVELOPER_ID_P12_PASSWORD` 用于导入签名身份。轻影同时分发应用和 PKG，因此轻影仓库的 PKCS#12 要包含团队 `AXBYDPHN88` 的 Developer ID Application 和 Developer ID Installer 证书及对应私钥。
 - `WEBSITE_NOTARY_KEY_BASE64`、`WEBSITE_NOTARY_KEY_ID`、`WEBSITE_NOTARY_ISSUER_ID` 用于 Apple 公证。使用本机钥匙串打包时可设置 `WEBSITE_NOTARY_PROFILE` 和 `WEBSITE_SIGNING_IDENTITY`。打包脚本要求应用及安装器公证均为 Accepted，并校验装订票据。
 
