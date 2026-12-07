@@ -1,17 +1,17 @@
-using System.Runtime.Versioning;
 using Avalonia.Controls;
 using Avalonia.Platform;
+using Avalonia.Styling;
 
 namespace Watermark.Avalonia;
 
 public sealed partial class App
 {
-    [SupportedOSPlatform("windows")]
-    private static void ConfigureWindowsWorkbench(PhotoWorkspaceWindow window)
+    private void AddWindowsWindowIconStyle()
     {
-        window.Title = "轻影 Litograph";
-        window.WindowStartupLocation = WindowStartupLocation.CenterScreen;
         using var icon = AssetLoader.Open(new Uri($"avares://{typeof(App).Assembly.GetName().Name}/Assets/app.ico"));
-        window.Icon = new WindowIcon(icon);
+        Styles.Add(new Style(selector => selector.Is<Window>())
+        {
+            Setters = { new Setter(Window.IconProperty, new WindowIcon(icon)) }
+        });
     }
 }

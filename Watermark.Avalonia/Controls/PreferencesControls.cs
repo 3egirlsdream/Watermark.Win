@@ -494,7 +494,7 @@ public sealed class PreferencesControls : Grid, IDisposable, IAsyncDisposable
     private void RenderVersion()
     {
         var state = updates.State;
-        versionCaption.Text = "轻影 " + state.CurrentVersion;
+        versionCaption.Text = (OperatingSystem.IsWindows() ? "Litograph " : "轻影 ") + state.CurrentVersion;
         var cancelling = updateDownloadCancellation?.IsCancellationRequested == true;
         versionMessage.Text = cancelling ? "正在取消下载…" : state.Message ?? "当前桌面版本";
         versionMessage.Foreground = state.HasError ? StudioTheme.Danger : Brush("#737A86");

@@ -20,7 +20,8 @@ public sealed class MainWindow : DesktopChromeWindow
         IWMPosterAssetLibrary? posterAssets = null, Func<string, Stream?>? openAssetPreview = null,
         IWMTemplateRenderer? exportRenderer = null)
     {
-        Title = "轻影 / 模板编辑器"; Width = 1360; Height = 860; MinWidth = 1000; MinHeight = 640;
+        Title = OperatingSystem.IsWindows() ? "Litograph / 模板编辑器" : "轻影 / 模板编辑器";
+        Width = 1360; Height = 860; MinWidth = 1000; MinHeight = 640;
         ClosingBehavior = WindowClosingBehavior.OwnerWindowOnly;
         Designer = new(document, configPath, defaultTemplatesRoot, applyInstance, resources, instancePreview, saveTemplate, posterAssets, openAssetPreview, exportRenderer: exportRenderer);
         Content = Designer;

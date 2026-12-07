@@ -257,7 +257,8 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
             else await templateLibrary.Library.ForceReloadAsync();
             RefreshLibrary();
         };
-        Title = "轻影 / Watermark"; Width = 1280; Height = 850; MinWidth = 900; MinHeight = 600;
+        Title = OperatingSystem.IsWindows() ? "Litograph" : "轻影 / Watermark";
+        Width = 1280; Height = 850; MinWidth = 900; MinHeight = 600;
         var root = applicationContent = new Grid
         {
             ColumnDefinitions = new ColumnDefinitions("260,1,*")

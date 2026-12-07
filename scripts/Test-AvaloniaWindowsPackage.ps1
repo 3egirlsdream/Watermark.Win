@@ -23,8 +23,8 @@ if (Test-Path -LiteralPath (Join-Path $Package 'Watermark.Avalonia.exe')) {
 $VersionInfo = [Diagnostics.FileVersionInfo]::GetVersionInfo($Executable)
 $Version = [version]::new($VersionInfo.FileMajorPart, $VersionInfo.FileMinorPart, $VersionInfo.FileBuildPart, $VersionInfo.FilePrivatePart)
 if ($Version -le [version]'1.2.27.0') { throw "Package version $Version must be newer than the legacy Windows release." }
-foreach ($Property in 'ProductName','FileDescription','CompanyName') {
-    if ($VersionInfo.$Property -cne 'Watermark.Win') { throw "Unexpected Windows ${Property}: $($VersionInfo.$Property)" }
+foreach ($Property in 'ProductName','FileDescription') {
+    if ($VersionInfo.$Property -cne 'Litograph') { throw "Unexpected Windows ${Property}: $($VersionInfo.$Property)" }
 }
 if ($VersionInfo.OriginalFilename -cne 'Watermark.Win.dll') { throw "Unexpected original filename: $($VersionInfo.OriginalFilename)" }
 $IncludedRuntime = $null
@@ -112,7 +112,13 @@ public static class WatermarkPackageWindow
     private static extern int GetWindowText(IntPtr window, StringBuilder title, int length);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+
+    public static bool HasApplicationIcon(IntPtr window) =>
+        SendMessage(window, 0x007f, new IntPtr(1), IntPtr.Zero) != IntPtr.Zero; // WM_GETICON, ICON_BIG
 
     public static bool DismissUpdatePrompt(IntPtr owner, uint processId)
     {
@@ -165,15 +171,16 @@ public static class WatermarkPackageWindow
             if (Test-Path -LiteralPath $Workspaces -PathType Container) {
                 $SessionFiles = @(Get-ChildItem -LiteralPath $Workspaces -Recurse -File -Filter 'manifest.json')
             }
-            if ($Process.MainWindowTitle -eq '轻影 Litograph' -and $SessionFiles.Count -eq 1) { break }
+            if ($Process.MainWindowTitle -ceq 'Litograph' -and $SessionFiles.Count -eq 1) { break }
             Start-Sleep -Milliseconds 150
         } while ([datetime]::UtcNow -lt $Deadline)
 
-        if ($Process.MainWindowTitle -ne '轻影 Litograph' -or $SessionFiles.Count -ne 1) {
+        if ($Process.MainWindowTitle -cne 'Litograph' -or $SessionFiles.Count -ne 1) {
             throw "Watermark did not show the workbench and create one startup session. Profile: $Profile"
         }
         $Title = $Process.MainWindowTitle
         $Window = $Process.MainWindowHandle
+        if (![WatermarkPackageWindow]::HasApplicationIcon($Window)) { throw 'Windows did not receive the Litograph window icon.' }
         $Session = Get-Content -LiteralPath $SessionFiles[0].FullName -Raw | ConvertFrom-Json
         if (!$Session.id) { throw 'The startup session manifest has no ID.' }
 

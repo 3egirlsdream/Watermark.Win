@@ -173,12 +173,12 @@ std::wstring AvailableVersion(const Cancellation& cancelled) {
     if (text.starts_with("\xef\xbb\xbf")) text.erase(0, 3);
     winrt::Windows::Data::Json::JsonObject response{nullptr};
     Require(winrt::Windows::Data::Json::JsonObject::TryParse(winrt::to_hstring(text), response) &&
-        response.GetNamedBoolean(L"success", false), L"读取轻影更新渠道失败。");
+        response.GetNamedBoolean(L"success", false), L"读取 Litograph 更新渠道失败。");
     auto data = response.GetNamedObject(L"data");
     std::wstring version(data.GetNamedString(L"VERSION"));
     ParseVersion(version);
     Require(data.GetNamedString(L"CLIENT") == L"WatermarkV3" &&
-        std::wstring(data.GetNamedString(L"PATH")) == ArchiveUrl(version), L"轻影更新渠道返回了无效的下载地址。");
+        std::wstring(data.GetNamedString(L"PATH")) == ArchiveUrl(version), L"Litograph 更新渠道返回了无效的下载地址。");
     return version;
 }
 
@@ -377,26 +377,26 @@ void WaitForApp(DWORD pid, const fs::path& executable, const Report& report,
                 const Cancellation& cancelled, bool required) {
     Handle app{OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid)};
     if (!app.value && (!required || GetLastError() == ERROR_INVALID_PARAMETER)) return;
-    Require(app.value != nullptr, L"无法等待轻影退出，请关闭轻影后重试。");
+    Require(app.value != nullptr, L"无法等待 Litograph 退出，请关闭 Litograph 后重试。");
     if (WaitForSingleObject(app.value, 0) == WAIT_OBJECT_0) return;
     const bool matches = MatchesInstalledApp(app.value, executable);
     if (!matches && !required) return;
-    Require(matches, L"正在运行的轻影与目标目录不匹配。");
+    Require(matches, L"正在运行的 Litograph 与目标目录不匹配。");
     CheckCancel(cancelled);
-    report({L"等待轻影关闭，请先保存当前工作...", 91, false, Stage::Installing, {}});
+    report({L"等待 Litograph 关闭，请先保存当前工作...", 91, false, Stage::Installing, {}});
     EnumWindows(RequestClose, pid);
     for (int attempt = 0; attempt < 1200; ++attempt) {
         CheckCancel(cancelled);
         if (WaitForSingleObject(app.value, 100) == WAIT_OBJECT_0) return;
     }
-    throw Failure{L"轻影仍在运行，请关闭后重试。"};
+    throw Failure{L"Litograph 仍在运行，请关闭后重试。"};
 }
 
 void WaitForInstalledApps(const Options& options, const fs::path& executable, const Report& report,
                           const Cancellation& cancelled) {
     if (options.appProcess) WaitForApp(options.appProcess, executable, report, cancelled, true);
     Handle snapshot{CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)};
-    Require(snapshot.value != INVALID_HANDLE_VALUE, L"无法检查轻影是否正在运行。");
+    Require(snapshot.value != INVALID_HANDLE_VALUE, L"无法检查 Litograph 是否正在运行。");
     PROCESSENTRY32W entry{sizeof(entry)};
     if (!Process32FirstW(snapshot.value, &entry)) return;
     do {
@@ -425,15 +425,15 @@ void Install(const Options& options, const Report& report, const std::atomic_boo
     Handle app{options.appProcess ? OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, options.appProcess) : nullptr};
     if (options.appProcess && !app.value) {
         if (GetLastError() == ERROR_INVALID_PARAMETER) throw Cancelled{};
-        throw Failure{L"无法监视发起更新的轻影进程。"};
+        throw Failure{L"无法监视发起更新的 Litograph 进程。"};
     }
     const Cancellation preparing{cancelled, app.value};
     CheckCancel(preparing);
-    Require(!app.value || MatchesInstalledApp(app.value, executable), L"正在运行的轻影与目标目录不匹配。");
+    Require(!app.value || MatchesInstalledApp(app.value, executable), L"正在运行的 Litograph 与目标目录不匹配。");
     report({L"正在获取版本信息...", -1, false, Stage::Preparing, options.version});
     const auto version = options.version.empty() ? AvailableVersion(preparing) : options.version;
     const auto expected = ParseVersion(version);
-    Require(FileVersion(destination / appFile) <= expected, L"此目录已安装更高版本的轻影。");
+    Require(FileVersion(destination / appFile) <= expected, L"此目录已安装更高版本的 Litograph。");
     report({L"正在连接下载服务器...", 8, false, Stage::Downloading, version});
     const auto url = ArchiveUrl(version);
     const auto expectedHash = ExpectedHash(url, preparing);
@@ -451,7 +451,7 @@ void Install(const Options& options, const Report& report, const std::atomic_boo
     const Cancellation installing{cancelled};
     WaitForInstalledApps(options, executable, report, installing);
     CheckCancel(installing);
-    Require(FileVersion(destination / appFile) <= expected, L"此目录已安装更高版本的轻影。");
+    Require(FileVersion(destination / appFile) <= expected, L"此目录已安装更高版本的 Litograph。");
     report({L"正在写入程序文件...", 93, true, Stage::Installing, version});
     Apply(stage, destination, report);
 }

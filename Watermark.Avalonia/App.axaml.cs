@@ -8,7 +8,12 @@ namespace Watermark.Avalonia;
 
 public sealed partial class App : Application
 {
-    public override void Initialize() => AvaloniaXamlLoader.Load(this);
+    public override void Initialize()
+    {
+        AvaloniaXamlLoader.Load(this);
+        if (OperatingSystem.IsWindows())
+            AddWindowsWindowIconStyle();
+    }
 
     public override void OnFrameworkInitializationCompleted()
     {
@@ -23,14 +28,11 @@ public sealed partial class App : Application
             var workbench = new PhotoWorkspaceWindow { ShowStartupTour = true };
             if (windows || (mac && !NativeDesktopUpdateHost.IsStoreBuild))
                 workbench.Opened += async (_, _) => await workbench.CheckStartupUpdateAsync();
-            if (windows)
-            {
-                ConfigureWindowsWorkbench(workbench);
-            }
-            else if (mac)
+            if (windows || mac)
+                workbench.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            if (mac)
             {
                 workbench.Title = "轻影 Litograph";
-                workbench.WindowStartupLocation = WindowStartupLocation.CenterScreen;
                 NativeMenu.SetMenu(this, ApplicationMenu.Create(new MacApplicationMenuActions(
                     ShowAbout: workbench.ShowAboutFromMenu,
                     OpenPreferences: workbench.OpenPreferencesFromMenu,

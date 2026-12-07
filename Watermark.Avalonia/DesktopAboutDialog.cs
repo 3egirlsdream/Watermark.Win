@@ -38,7 +38,7 @@ internal sealed class DesktopAboutDialog : DesktopModalDialog<bool>
         };
         var subtitle = new TextBlock
         {
-            Text = "轻影 · 水印模板设计与批量影像工作台",
+            Text = OperatingSystem.IsWindows() ? "水印模板设计与批量影像工作台" : "轻影 · 水印模板设计与批量影像工作台",
             FontSize = 12.5,
             Foreground = StudioTheme.InkSecondary,
             HorizontalAlignment = HorizontalAlignment.Center,
@@ -56,7 +56,7 @@ internal sealed class DesktopAboutDialog : DesktopModalDialog<bool>
 
         var copyright = new TextBlock
         {
-            Text = "轻影 Litograph © 2024",
+            Text = OperatingSystem.IsWindows() ? "Litograph © 2024" : "轻影 Litograph © 2024",
             FontSize = 11.5,
             Foreground = StudioTheme.InkMuted,
             HorizontalAlignment = HorizontalAlignment.Center

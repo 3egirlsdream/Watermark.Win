@@ -14,6 +14,8 @@
   <!-- The existing Windows updater and desktop shortcut launch Watermark.Win.exe. -->
   <PropertyGroup Condition="$(RuntimeIdentifier.StartsWith('win-')) Or ('$(RuntimeIdentifier)' == '' And '$(OS)' == 'Windows_NT')">
     <AssemblyName>Watermark.Win</AssemblyName>
+    <Product>Litograph</Product>
+    <AssemblyTitle>Litograph</AssemblyTitle>
     <DefineConstants>$(DefineConstants);WATERMARK_WINDOWS_UI_FONT</DefineConstants>
     <WatermarkWindowsDesktop>true</WatermarkWindowsDesktop>
   </PropertyGroup>

@@ -27,7 +27,7 @@ internal static class WindowsSideloadUpdate
                 progress(0, 0);
                 await DesktopUpdateDownload.DownloadAsync(Http, fallback, partial, progress, token).ConfigureAwait(false);
                 if (!SupportsPinnedUpdate(partial))
-                    throw new InvalidDataException("下载的轻影安装器不支持应用内更新。");
+                    throw new InvalidDataException("下载的 Litograph 安装器不支持应用内更新。");
             }
             token.ThrowIfCancellationRequested();
             File.Move(partial, installer, true);
@@ -40,7 +40,7 @@ internal static class WindowsSideloadUpdate
             info.ArgumentList.Add(Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture));
             // The updater requests a normal application close after staging the ZIP.
             token.ThrowIfCancellationRequested();
-            using var process = Process.Start(info) ?? throw new IOException("无法启动轻影安装器。");
+            using var process = Process.Start(info) ?? throw new IOException("无法启动 Litograph 安装器。");
         }
         finally { File.Delete(partial); }
     }

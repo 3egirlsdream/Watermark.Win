@@ -62,7 +62,7 @@ public sealed class NativeDesktopUpdateHost(
                 await Platforms.Windows.WindowsSideloadUpdate.StartAsync(UpdateVersion, progress, token).ConfigureAwait(false);
             else
                 await windowsInstaller(UpdateVersion).ConfigureAwait(false);
-            UpdateCompletionMessage = "已打开轻影安装器，将更新到当前安装目录。";
+            UpdateCompletionMessage = "已打开 Litograph 安装器，将更新到当前安装目录。";
         }
         else await external.OpenUrlAsync(LinkPath);
         progress(1, 1);

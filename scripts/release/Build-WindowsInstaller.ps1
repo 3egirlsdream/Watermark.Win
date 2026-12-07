@@ -22,8 +22,7 @@ $VS = & $VsWhere -latest -products '*' -requires Microsoft.VisualStudio.Componen
 if (!$VS) { throw 'Install Visual Studio with Desktop development with C++.' }
 $VcVars = Join-Path $VS 'VC/Auxiliary/Build/vcvars64.bat'
 $Source = Join-Path $PSScriptRoot 'windows-updater'
-# Original artwork from JointWatermark.Update v3.
-$Icon = (Join-Path $Source 'update.ico').Replace('\', '/')
+$Icon = (Resolve-Path -LiteralPath "$PSScriptRoot/../../Watermark.Avalonia/Assets/app.ico").ProviderPath.Replace('\', '/')
 $Image = (Join-Path $Source 'update.png').Replace('\', '/')
 $Build = [IO.Directory]::CreateTempSubdirectory('litograph-updater-build-')
 $Installer = Join-Path $Directory 'Watermark.Win.Update.exe'

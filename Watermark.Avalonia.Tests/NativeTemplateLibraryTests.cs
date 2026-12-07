@@ -550,7 +550,7 @@ public sealed class NativeTemplateLibraryTests : IDisposable
         var window = new PhotoWorkspaceWindow(workingRoot: root); window.Show();
         try
         {
-            Assert.Equal("轻影 / Watermark", window.Title);
+            Assert.Equal(OperatingSystem.IsWindows() ? "Litograph" : "轻影 / Watermark", window.Title);
             DesktopMenuTestAccess.Invoke(window, "desktop-titlebar-menu-templates", "我的模板");
             await WaitForAsync(() => window.GetVisualDescendants().OfType<TemplateLibraryControls>().Any(control => control.IsEffectivelyVisible));
             Assert.Empty(window.OwnedWindows);

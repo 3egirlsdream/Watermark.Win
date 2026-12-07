@@ -22,7 +22,8 @@ constexpr UINT finishedMessage = WM_APP + 2;
 constexpr UINT_PTR launchTimer = 1;
 constexpr UINT_PTR animTimer = 2;
 constexpr UINT_PTR copiedTimer = 3;
-constexpr wchar_t windowTitle[] = L"轻影 安装与更新";
+constexpr wchar_t productName[] = L"Litograph";
+constexpr wchar_t windowTitle[] = L"Litograph 安装与更新";
 constexpr wchar_t executable[] = L"Watermark.Win.exe";
 
 constexpr int logicalWidth = 480;
@@ -56,7 +57,7 @@ Options ReadOptions() {
             const std::wstring pid = local.args[++i];
             size_t end = 0;
             options.appProcess = std::stoul(pid, &end);
-            if (end != pid.size() || !options.appProcess) throw Failure{L"轻影进程参数无效。"};
+            if (end != pid.size() || !options.appProcess) throw Failure{L"Litograph 进程参数无效。"};
         } else throw Failure{L"不支持此安装参数。"};
     }
     if ((options.appProcess || options.quiet) && options.directory.empty())
@@ -105,19 +106,39 @@ InstallResult RunInstall(const Options& options, const Report& report, const std
     return {};
 }
 
-bool CreateShortcut(const fs::path& directory) {
+void RemoveLegacyShortcut(const fs::path& shortcut, const fs::path& target, IShellLinkW& link, IPersistFile& file) {
+    if (FAILED(file.Load(shortcut.c_str(), STGM_READ))) return;
+    std::wstring oldTarget(32768, L'\0');
+    if (link.GetPath(oldTarget.data(), int(oldTarget.size()), nullptr, 0) != S_OK || oldTarget.front() == L'\0') return;
+    std::error_code error;
+    if (!fs::equivalent(fs::path(oldTarget.c_str()), target, error)) return;
+    if (!DeleteFileW(shortcut.c_str())) {
+        Log(L"无法移除旧版桌面快捷方式。");
+        return;
+    }
+    SHChangeNotify(SHCNE_DELETE, SHCNF_PATHW, shortcut.c_str(), nullptr);
+}
+
+bool CreateShortcut(const fs::path& directory, REFKNOWNFOLDERID desktopFolder) {
     PWSTR folder = nullptr;
-    if (FAILED(SHGetKnownFolderPath(FOLDERID_Desktop, 0, nullptr, &folder))) return false;
-    const auto shortcut = fs::path(folder) / L"DaVinci Frame Master.lnk";
+    if (FAILED(SHGetKnownFolderPath(desktopFolder, 0, nullptr, &folder))) return false;
+    const fs::path desktop(folder);
     CoTaskMemFree(folder);
+    const auto target = directory / executable;
+    const auto shortcut = desktop / L"Litograph.lnk";
     winrt::com_ptr<IShellLinkW> link;
     if (FAILED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER,
             __uuidof(IShellLinkW), link.put_void()))) return false;
-    if (FAILED(link->SetPath((directory / executable).c_str())) ||
+    if (FAILED(link->SetPath(target.c_str())) ||
         FAILED(link->SetWorkingDirectory(directory.c_str())) ||
-        FAILED(link->SetDescription(L"©copyright 3egrilsdream@github"))) return false;
+        FAILED(link->SetDescription(productName)) ||
+        FAILED(link->SetIconLocation(target.c_str(), 0))) return false;
     const auto file = link.try_as<IPersistFile>();
-    return file && SUCCEEDED(file->Save(shortcut.c_str(), TRUE));
+    if (!file || FAILED(file->Save(shortcut.c_str(), TRUE))) return false;
+    SHChangeNotify(SHCNE_UPDATEITEM, SHCNF_PATHW, target.c_str(), nullptr);
+    SHChangeNotify(SHCNE_UPDATEITEM, SHCNF_PATHW, shortcut.c_str(), nullptr);
+    RemoveLegacyShortcut(desktop / L"DaVinci Frame Master.lnk", target, *link.get(), *file.get());
+    return true;
 }
 
 bool OpenThroughExplorer(const fs::path& directory) {
@@ -159,7 +180,6 @@ bool OpenThroughExplorer(const fs::path& directory) {
 
 bool OpenInstalledApp(const fs::path& directory, HWND owner) {
     if (IsAdmin()) return OpenThroughExplorer(directory);
-    if (!CreateShortcut(directory)) Log(L"无法创建轻影桌面快捷方式。");
     return INT_PTR(ShellExecuteW(owner, L"open", (directory / executable).c_str(),
         nullptr, directory.c_str(), SW_SHOWNORMAL)) > 32;
 }
@@ -713,12 +733,11 @@ class Window {
                 float(icon_->GetWidth()), float(icon_->GetHeight()), Gdiplus::UnitPixel);
         }
 
-        // Product title "轻影"
         Gdiplus::StringFormat leftFmt(Gdiplus::StringFormat::GenericTypographic());
         leftFmt.SetFormatFlags(Gdiplus::StringFormatFlagsNoWrap);
         Gdiplus::Font titleFont(uiFamily_.get(), S(19.0f), Gdiplus::FontStyleBold, Gdiplus::UnitPixel);
         Gdiplus::SolidBrush primaryBrush(Palette::InkPrimary);
-        const std::wstring appName = L"轻影";
+        const std::wstring appName = productName;
         const Gdiplus::PointF titlePos(S(100.0f), S(29.0f));
         g.DrawString(appName.c_str(), int(appName.size()), &titleFont, titlePos, &leftFmt, &primaryBrush);
 
@@ -765,10 +784,10 @@ class Window {
         // Contextual subtitle
         std::wstring subtitle;
         if (closing_) subtitle = L"正在取消安装并清理临时文件";
-        else if (stage_ == Stage::Completed) subtitle = L"已安装最新版本，即将自动启动轻影";
+        else if (stage_ == Stage::Completed) subtitle = L"已安装最新版本，即将自动启动 Litograph";
         else if (stage_ == Stage::Failed) subtitle = L"安装未能完成，原有程序文件未受影响";
         else if (applying_) subtitle = L"正在写入程序文件，请勿关闭此窗口";
-        else subtitle = L"正在为您获取并部署轻影桌面端";
+        else subtitle = L"正在为您获取并部署 Litograph 桌面端";
 
         Gdiplus::Font subFont(uiFamily_.get(), S(12.5f), Gdiplus::FontStyleRegular, Gdiplus::UnitPixel);
         Gdiplus::SolidBrush mutedBrush(Palette::InkMuted);
@@ -1036,7 +1055,7 @@ class Window {
 
         // Subtle helper hint beneath the progress bar
         std::wstring hint;
-        if (stage_ == Stage::Completed) hint = L"点击「立即启动」即可马上打开轻影，无需等待倒计时";
+        if (stage_ == Stage::Completed) hint = L"点击「立即启动」即可马上打开 Litograph，无需等待倒计时";
         else if (applying_) hint = L"正在安全备份并覆盖旧文件，异常时将自动回滚恢复";
         else if (stage_ == Stage::Verifying) hint = L"正在核对更新包 SHA-256 签名，确保文件完整可信";
         else hint = L"下载完成后将自动校验完整性并保留您现有的本地模板";
@@ -1280,7 +1299,7 @@ class Window {
         if (OpenInstalledApp(options_.directory, window_)) {
             DestroyWindow(window_);
         } else {
-            errorText_ = L"安装已完成，但无法自动打开轻影。您可以前往安装目录手动启动。";
+            errorText_ = L"安装已完成，但无法自动打开 Litograph。您可以前往安装目录手动启动。";
             stage_ = Stage::Failed;
             statusText_ = errorText_;
             EnsureAnimationTimer();
@@ -1290,7 +1309,7 @@ class Window {
 
     void TickLaunch() {
         if (remaining_ > 0) {
-            Display({L"安装完成，" + std::to_wstring(remaining_--) + L" 秒后自动启动轻影", 100, false, Stage::Completed, {}});
+            Display({L"安装完成，" + std::to_wstring(remaining_--) + L" 秒后自动启动 Litograph", 100, false, Stage::Completed, {}});
             return;
         }
         LaunchNow();
@@ -1308,6 +1327,10 @@ class Window {
             errorText_ = result_.error;
             Display({result_.error, 0, false, Stage::Failed, {}});
             return;
+        }
+        if (options_.elevate || !IsAdmin()) {
+            const auto& desktop = options_.elevate ? FOLDERID_PublicDesktop : FOLDERID_Desktop;
+            if (!CreateShortcut(options_.directory, desktop)) Log(L"无法创建 Litograph 桌面快捷方式。");
         }
         remaining_ = 3;
         TickLaunch();
@@ -1545,12 +1568,16 @@ public:
     }
 
     int Show(HINSTANCE instance) {
-        WNDCLASSW cls{};
+        WNDCLASSEXW cls{sizeof(cls)};
         cls.lpfnWndProc = Dispatch;
         cls.hInstance = instance;
         cls.hCursor = LoadCursorW(nullptr, IDC_ARROW);
         cls.lpszClassName = L"LitographUpdater";
-        RegisterClassW(&cls);
+        cls.hIcon = static_cast<HICON>(LoadImageW(instance, MAKEINTRESOURCEW(1), IMAGE_ICON,
+            GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), LR_SHARED));
+        cls.hIconSm = static_cast<HICON>(LoadImageW(instance, MAKEINTRESOURCEW(1), IMAGE_ICON,
+            GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_SHARED));
+        RegisterClassExW(&cls);
 
         dpi_ = GetDpiForSystem();
         RECT workspace{};
@@ -1588,9 +1615,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         if (options.elevate && !IsAdmin()) return RelaunchElevated() ? 0 : ERROR_CANCELLED;
         HANDLE mutex = CreateMutexW(nullptr, FALSE, L"Local\\LitographWindowsUpdater");
         const bool alreadyRunning = GetLastError() == ERROR_ALREADY_EXISTS;
-        if (!mutex) throw Failure{L"无法启动轻影安装器。"};
+        if (!mutex) throw Failure{L"无法启动 Litograph 安装器。"};
         winrt::handle lock{mutex};
-        if (alreadyRunning) throw Failure{L"轻影安装器已经打开。"};
+        if (alreadyRunning) throw Failure{L"Litograph 安装器已经打开。"};
         if (quiet) {
             const auto result = RunInstall(options, [](Progress) {}, false);
             if (!result.error.empty()) { Log(result.error); return 1; }
@@ -1609,8 +1636,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         Log(failure.message);
         if (!quiet) MessageBoxW(nullptr, failure.message.c_str(), windowTitle, MB_ICONERROR);
     } catch (...) {
-        Log(L"无法启动轻影安装器。");
-        if (!quiet) MessageBoxW(nullptr, L"无法启动轻影安装器。", windowTitle, MB_ICONERROR);
+        Log(L"无法启动 Litograph 安装器。");
+        if (!quiet) MessageBoxW(nullptr, L"无法启动 Litograph 安装器。", windowTitle, MB_ICONERROR);
     }
     return 1;
 }
