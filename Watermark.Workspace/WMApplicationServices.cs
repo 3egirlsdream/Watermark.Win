@@ -152,14 +152,15 @@ public sealed class WMAccountService : IWMAccountService
     public async Task<WMAccountResult> LoginAsync(WMLoginRequest request, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        if (string.IsNullOrWhiteSpace(request.Email) || string.IsNullOrWhiteSpace(request.Password))
-            return new WMAccountResult(false, "请输入邮箱和密码。");
+        var validation = ValidateLoginCredentials(request.Email, request.Password);
+        if (validation is not null) return new WMAccountResult(false, validation);
+        var userName = request.Email.Trim();
         try
         {
-            var result = await api.LoginIn(request.Email.Trim(), request.Password).ConfigureAwait(false);
+            var result = await api.LoginIn(userName, request.Password).ConfigureAwait(false);
             if (result?.success != true || result.data?.data is null)
                 return await FailureAsync("account-login-failed", result?.message?.content ?? result?.data?.Message ?? "登录失败。").ConfigureAwait(false);
-            await StoreAccountAsync(Global.SetUserInfo(result.data.data), request.Email.Trim(), api.GetMD5(request.Password)).ConfigureAwait(false);
+            await StoreAccountAsync(Global.SetUserInfo(result.data.data), userName, api.GetMD5(request.Password)).ConfigureAwait(false);
             Changed?.Invoke();
             await LogAsync("account-login-completed", WMDiagnosticLogLevel.Information, "账号登录成功。").ConfigureAwait(false);
             return new WMAccountResult(true, "登录成功。");
@@ -312,6 +313,9 @@ public sealed class WMAccountService : IWMAccountService
             DateTime.UtcNow, level, "Application.Account", eventName, message,
             ex?.GetType().FullName, ex is null ? null : $"0x{ex.HResult:X8}", StackTrace: ex?.StackTrace))
         ?? Task.CompletedTask;
+
+    public static string? ValidateLoginCredentials(string account, string password) =>
+        string.IsNullOrWhiteSpace(account) || string.IsNullOrWhiteSpace(password) ? "请输入账号或邮箱，并填写密码。" : null;
 
     public static string? ValidateEmailAndPassword(string email, string password)
     {
@@ -1056,7 +1060,8 @@ public sealed class WMMembershipService(
     IWMAccountService accounts,
     IWMExternalActionService external,
     IWMWorkspaceTraceStore? traces = null,
-    IClientInstance? client = null) : IWMMembershipService
+    IClientInstance? client = null,
+    bool allowsExternalPurchase = true) : IWMMembershipService
 {
     private static readonly TimeSpan[] InteractiveQueryDelays =
     [
@@ -1082,9 +1087,10 @@ public sealed class WMMembershipService(
         new("month", "月度会员", 8, "轻量体验高级能力")
     ];
     private readonly SemaphoreSlim purchaseGate = new(1, 1);
+    private bool ExternalPurchaseAvailable => allowsExternalPurchase && client?.IsMacAppStore != true;
 
     public IReadOnlyList<WMMembershipPlan> Plans =>
-        client?.IsMacAppStore == true ? [] :
+        !ExternalPurchaseAvailable ? [] :
         string.Equals(accounts.State.UserName, "xlz", StringComparison.OrdinalIgnoreCase)
             ? [.. StandardPlans, new WMMembershipPlan("test", "测试套餐", 0.01m, "支付成功后增加 1 分钟会员")]
             : StandardPlans;
@@ -1092,7 +1098,7 @@ public sealed class WMMembershipService(
     public async Task<WMMembershipResult> PurchaseAsync(string planId, CancellationToken token = default)
     {
         token.ThrowIfCancellationRequested();
-        if (client?.IsMacAppStore == true) return Failed("此版本不提供应用内会员购买。");
+        if (!ExternalPurchaseAvailable) return Failed("此版本不提供应用内会员购买。");
         var plan = Plans.FirstOrDefault(item => item.Id == planId);
         if (plan is null) return Failed("会员套餐不存在。");
         var purchaser = accounts.State;
@@ -1143,7 +1149,7 @@ public sealed class WMMembershipService(
 
     public async Task<WMMembershipResult> RefreshAsync(string orderId, CancellationToken token = default)
     {
-        if (client?.IsMacAppStore == true) return Failed("此版本不提供应用内会员购买。");
+        if (!ExternalPurchaseAvailable) return Failed("此版本不提供应用内会员购买。");
         token.ThrowIfCancellationRequested();
         if (string.IsNullOrWhiteSpace(orderId)) return Failed("没有待查询订单。");
         await purchaseGate.WaitAsync(token).ConfigureAwait(false);

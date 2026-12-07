@@ -68,19 +68,8 @@ internal sealed class MobilePhotoGestureCanvas : Grid
 
     public void AnimateSwipeIn(int direction)
     {
-        if (MobileMotion.ReducedMotion || direction == 0)
-        {
-            swipeTransform.Transitions = null;
-            swipeTransform.X = 0;
-            return;
-        }
         swipeTransform.Transitions = null;
-        swipeTransform.X = direction > 0 ? 52 : -52;
-        Dispatcher.UIThread.Post(() =>
-        {
-            swipeTransform.Transitions = MobileMotion.TranslateTransitions(MobileMotion.Standard);
-            swipeTransform.X = 0;
-        }, DispatcherPriority.Render);
+        swipeTransform.X = 0;
     }
 
     public void Stop() => tapTimer.Stop();
@@ -175,7 +164,7 @@ internal sealed class MobilePhotoGestureCanvas : Grid
         {
             if (wasSwiping)
             {
-                swipeTransform.Transitions = MobileMotion.TranslateTransitions(MobileMotion.Fast);
+                swipeTransform.Transitions = null;
                 swipeTransform.X = 0;
             }
             if (!dragged && ((Vector)delta).Length <= 8)
@@ -203,7 +192,7 @@ internal sealed class MobilePhotoGestureCanvas : Grid
         if (swiping)
         {
             swiping = false;
-            swipeTransform.Transitions = MobileMotion.TranslateTransitions(MobileMotion.Fast);
+            swipeTransform.Transitions = null;
             swipeTransform.X = 0;
         }
     }

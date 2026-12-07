@@ -22,11 +22,11 @@ public sealed class MobileNumericField : Grid, Watermark.Avalonia.Controls.INati
     public static readonly StyledProperty<double> StepProperty = AvaloniaProperty.Register<MobileNumericField, double>(nameof(Step), 1);
     public static readonly StyledProperty<double> ValueProperty = AvaloniaProperty.Register<MobileNumericField, double>(nameof(Value), coerce: (owner, value) => ((MobileNumericField)owner).Normalize(value));
 
-    private static readonly IBrush Blue = MobileVisuals.Primary, Outline = MobileVisuals.Divider;
+    private static readonly IBrush Accent = MobileVisuals.Primary, AccentText = MobileVisuals.PrimaryText, Outline = MobileVisuals.Divider;
     private readonly IWMHapticFeedback? haptic;
     private readonly IWMSystemBackDispatcher? systemBack;
-    private readonly TextBlock caption = MobileVisuals.Text("", 13, weight: FontWeight.Medium);
-    private readonly TextBlock number = MobileVisuals.Text("", 15, Blue, FontWeight.SemiBold);
+    private readonly TextBlock caption = MobileVisuals.Text("", 13.5, weight: FontWeight.Medium);
+    private readonly TextBlock number = MobileVisuals.Text("", 14, weight: FontWeight.SemiBold);
     private readonly TextBlock suffix = MobileVisuals.Text("", 11, MobileVisuals.Muted, FontWeight.Medium);
     private readonly Popup picker;
     private readonly Border wheel;
@@ -73,10 +73,13 @@ public sealed class MobileNumericField : Grid, Watermark.Avalonia.Controls.INati
         var readout = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 3,
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         readout.Children.Add(number); readout.Children.Add(suffix);
-        Trigger = MobileMotion.SurfaceButton(MobileVisuals.Button("", readout)); Trigger.Width = 80; Trigger.Height = Trigger.MinHeight = 40;
+        Trigger = MobileMotion.SurfaceButton(MobileVisuals.Button("", readout)); Trigger.Width = 76; Trigger.Height = Trigger.MinHeight = 36;
         Trigger.HorizontalContentAlignment = HorizontalAlignment.Center; Trigger.HorizontalAlignment = HorizontalAlignment.Right;
-        Trigger.Padding = new Thickness(9, 0); Trigger.BorderThickness = new Thickness(1); Trigger.CornerRadius = new CornerRadius(9);
-        MobileVisuals.BindToken(Trigger, TemplatedControl.BackgroundProperty, "SurfaceMutedBrush");
+        Trigger.Padding = new Thickness(9, 0); Trigger.BorderThickness = new Thickness(1.4); Trigger.CornerRadius = new CornerRadius(12);
+        if (trackReset is null)
+            MobileVisuals.BindToken(Trigger, TemplatedControl.BackgroundProperty, "SurfaceMutedBrush");
+        else
+            Trigger.Background = Brushes.Transparent;
         Trigger.BorderBrush = Brushes.Transparent;
         Grid.SetColumn(Trigger, 1); Children.Add(Trigger);
         Trigger.Click += (_, _) => TogglePicker();
@@ -112,23 +115,34 @@ public sealed class MobileNumericField : Grid, Watermark.Avalonia.Controls.INati
         if (trackReset is { } reset)
         {
             resetValue = reset;
-            slider = new Slider { Height = 48, MinWidth = 44, VerticalAlignment = VerticalAlignment.Center,
-                TickPlacement = TickPlacement.BottomRight };
+            slider = new Slider { Height = 38, MinWidth = 44, VerticalAlignment = VerticalAlignment.Center,
+                TickPlacement = TickPlacement.None };
             Children.Add(slider);
             if (inlineTrackLabel)
             {
-                ColumnDefinitions = new("52,*,Auto");
+                ColumnDefinitions = new("54,*,Auto");
                 SetColumn(slider, 1);
                 SetColumn(Trigger, 2);
+                Trigger.Height = Trigger.MinHeight = 36;
+                Trigger.Background = Brushes.Transparent;
+                Trigger.HorizontalContentAlignment = HorizontalAlignment.Right;
+                Trigger.Padding = new Thickness(4, 0);
             }
             else
             {
-                RowDefinitions = new("Auto,48");
-                SetColumnSpan(caption, 2);
-                SetRow(Trigger, 1);
+                RowDefinitions = new("Auto,40");
+                SetColumn(caption, 0);
+                SetRow(caption, 0);
+                SetColumn(Trigger, 1);
+                SetRow(Trigger, 0);
+                SetColumn(slider, 0);
                 SetRow(slider, 1);
+                SetColumnSpan(slider, 2);
+                Trigger.Height = Trigger.MinHeight = 32;
+                Trigger.Background = Brushes.Transparent;
+                Trigger.HorizontalContentAlignment = HorizontalAlignment.Right;
+                Trigger.Padding = new Thickness(4, 0);
             }
-            Trigger.Height = Trigger.MinHeight = 44;
             foreach (var choice in choices) choice.Height = choice.MinHeight = choice.MinWidth = 44;
             number.FontFamily = Watermark.Avalonia.Controls.StudioTheme.MonoFont;
             WireSlider(slider);
@@ -173,7 +187,26 @@ public sealed class MobileNumericField : Grid, Watermark.Avalonia.Controls.INati
         caption.Text = Label; caption.IsVisible = ShowLabel; ColumnSpacing = ShowLabel ? 10 : 0;
         if (slider is not null)
         {
-            if (!inlineTrackLabel) RowDefinitions[0].Height = ShowLabel ? GridLength.Auto : new GridLength(0);
+            if (!inlineTrackLabel)
+            {
+                RowDefinitions[0].Height = ShowLabel ? GridLength.Auto : new GridLength(0);
+                if (ShowLabel)
+                {
+                    SetRow(Trigger, 0);
+                    SetColumn(Trigger, 1);
+                    SetRow(slider, 1);
+                    SetColumn(slider, 0);
+                    SetColumnSpan(slider, 2);
+                }
+                else
+                {
+                    SetRow(slider, 1);
+                    SetColumn(slider, 0);
+                    SetColumnSpan(slider, 1);
+                    SetRow(Trigger, 1);
+                    SetColumn(Trigger, 1);
+                }
+            }
             projectingSlider = true;
             try
             {
@@ -188,18 +221,18 @@ public sealed class MobileNumericField : Grid, Watermark.Avalonia.Controls.INati
             AutomationProperties.SetName(slider, Label);
         }
         number.Text = Format(Value); suffix.Text = Unit; suffix.IsVisible = !string.IsNullOrEmpty(Unit);
-        Trigger.Width = wheel.Width = Unit.Length > 2 ? 104 : 80;
+        Trigger.Width = wheel.Width = Unit.Length > 2 ? 96 : slider is not null ? 58 : 78;
         AutomationProperties.SetName(Trigger, $"{Label}，当前 {Format(Value)}{Unit}");
         AutomationProperties.SetHelpText(Trigger, "点击选择数值，上下滑动微调");
         ToolTip.SetTip(Trigger, Label);
-        Trigger.BorderBrush = picker.IsOpen ? Blue : Brushes.Transparent;
+        Trigger.BorderBrush = picker.IsOpen ? Accent : Brushes.Transparent;
         for (var index = 0; index < choices.Length; index++)
         {
             var raw = Value + (index - 2) * EffectiveStep; var valid = double.IsFinite(raw) && raw >= Min - EffectiveStep / 100 && raw <= Max + EffectiveStep / 100;
             var value = Normalize(raw); var selected = index == 2;
             var button = choices[index]; var text = (TextBlock)button.Content!;
             button.Tag = valid ? value : null; button.IsEnabled = valid; text.Text = valid ? Format(value) : "";
-            text.Foreground = selected ? Blue : MobileVisuals.Muted; text.FontSize = selected ? 18 : 14;
+            text.Foreground = selected ? AccentText : MobileVisuals.Muted; text.FontSize = selected ? 18 : 14;
             text.FontWeight = selected ? FontWeight.SemiBold : FontWeight.Medium;
             button.Background = selected ? MobileVisuals.PrimarySoft : Brushes.Transparent;
             AutomationProperties.SetName(button, valid ? $"{Label} {Format(value)}{Unit}" : "已到达范围边界");

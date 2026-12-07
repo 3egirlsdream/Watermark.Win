@@ -38,15 +38,17 @@ public sealed class MobileSettingsPage:UserControl,IMobileNavigationGuard,IMobil
     private MobileConfirmation? confirmation;
     private Thickness safe;
     private bool disposed,busy,started,saving;
+    private readonly bool showMembershipPurchase;
     private long loadVersion;
     public bool IsBusy=>busy;
     public Task PendingLoad{get;private set;}=Task.CompletedTask;
     public Task PendingAction{get;private set;}=Task.CompletedTask;
     public Task PendingDisposal{get;private set;}=Task.CompletedTask;
     private bool Current=>!disposed&&ReferenceEquals(shell.CurrentPage,this);
-    public MobileSettingsPage(IWMAccountService accounts,IWMAppSettingsService settings,MobileMaintenanceActions maintenance,MobilePageNavigator shell,Action<MobileProfileDestination> navigate,IWMHapticFeedback? haptic=null,IWMSystemBackDispatcher? back=null)
+    public MobileSettingsPage(IWMAccountService accounts,IWMAppSettingsService settings,MobileMaintenanceActions maintenance,MobilePageNavigator shell,Action<MobileProfileDestination> navigate,IWMHapticFeedback? haptic=null,IWMSystemBackDispatcher? back=null,bool showMembershipPurchase=true)
     {
         this.accounts=accounts;this.settings=settings;this.maintenance=maintenance;this.shell=shell;this.navigate=navigate;TopLevel.SetAutoSafeAreaPadding(this,false);MobileVisuals.BindToken(this,BackgroundProperty,"WindowBackgroundBrush");Focusable=true;
+        this.showMembershipPurchase=showMembershipPurchase;
         page.Children.Add(MobileApplicationForms.Header(shell,"设置","PREFERENCES"));var stage=new Grid();stage.Children.Add(cards);stage.Children.Add(loading);loading.HorizontalAlignment=HorizontalAlignment.Center;loading.VerticalAlignment=VerticalAlignment.Center;loading.MinHeight=250;retry.IsVisible=false;retry.HorizontalAlignment=HorizontalAlignment.Center;retry.VerticalAlignment=VerticalAlignment.Center;retry.Margin=new(0,70,0,0);retry.Padding=new(18,0);retry.CornerRadius=new(12);retry.Click+=(_,_)=>PendingLoad=LoadAsync();stage.Children.Add(retry);page.Children.Add(stage);
         cards.Children.Add(Card("账号与会员","user-gear",MobileVisuals.Indigo,accountBody));
         var processing=new StackPanel();var toggle=new Grid{ColumnDefinitions=new("*,Auto"),ColumnSpacing=12};toggle.Children.Add(Copy("增强EXIF解析","尝试读取厂商扩展元数据"));Grid.SetColumn(enhanced,1);toggle.Children.Add(enhanced);processing.Children.Add(Line(toggle,60));AutomationProperties.SetName(enhanced,"增强EXIF解析");
@@ -100,7 +102,8 @@ public sealed class MobileSettingsPage:UserControl,IMobileNavigationGuard,IMobil
         if(state.IsAuthenticated)
         {
             var copy=Copy(state.DisplayName,(state.UserName??"")+" · "+(state.IsVip?"会员":"免费版"));var badge=new Border{Child=copy,Padding=new(12),CornerRadius=new(12),Margin=new(16,0,16,8)};MobileVisuals.BindToken(badge,Border.BackgroundProperty,"SurfaceMutedBrush");accountBody.Children.Add(badge);
-            accountBody.Children.Add(Row("会员与权益","caret-right",()=>Navigate(MobileProfileDestination.Membership)));accountBody.Children.Add(Row("修改密码","caret-right",()=>OpenAccount(NativeAccountMode.ChangePassword)));accountBody.Children.Add(Row("切换账号","sign-in",()=>PendingAction=SwitchAccountAsync()));accountBody.Children.Add(Row("永久删除账号","caret-right",()=>OpenAccount(NativeAccountMode.Delete),danger:true));
+            if(showMembershipPurchase)accountBody.Children.Add(Row("会员与权益","caret-right",()=>Navigate(MobileProfileDestination.Membership)));
+            accountBody.Children.Add(Row("修改密码","caret-right",()=>OpenAccount(NativeAccountMode.ChangePassword)));accountBody.Children.Add(Row("切换账号","sign-in",()=>PendingAction=SwitchAccountAsync()));accountBody.Children.Add(Row("永久删除账号","caret-right",()=>OpenAccount(NativeAccountMode.Delete),danger:true));
         }
         else accountBody.Children.Add(Row("登录或注册账号","caret-right",()=>OpenAccount(NativeAccountMode.Login)));
         RefreshBusy();RestoreFocus();
@@ -116,8 +119,8 @@ public sealed class MobileSettingsPage:UserControl,IMobileNavigationGuard,IMobil
             staging.IsEnabled = !maintenance.CacheBusy;
             storageBody.Children.Insert(2, staging);
         }
-        updateBody.Children.Clear();var state=maintenance.Updates.State;var info=Copy("轻影 "+state.CurrentVersion,state.Message??"点击检查是否有新版本");var check=MobileApplicationForms.Action("检查更新","检查",MobileVisuals.PrimarySoft,MobileVisuals.Primary);check.MinHeight=34;check.Height=34;check.CornerRadius=new(17);check.Padding=new(14,0);check.IsEnabled=!maintenance.UpdateBusy;check.Click+=(_,_)=>{if(Current)PendingAction=maintenance.CheckUpdateAsync(useAvailable:false);};var row=new Grid{ColumnDefinitions=new("*,Auto"),ColumnSpacing=12};row.Children.Add(info);Grid.SetColumn(check,1);row.Children.Add(check);updateBody.Children.Add(Line(row));
-        if(state.IsDownloading){var progress=new StackPanel{Spacing=7,Margin=new(2,10,2,12)};progress.Children.Add(MobileVisuals.Text($"正在下载更新 {state.DownloadProgress}%",10.56,MobileVisuals.Primary));progress.Children.Add(new ProgressBar{Minimum=0,Maximum=100,Value=state.DownloadProgress,IsIndeterminate=state.DownloadProgress<=0,Height=4});updateBody.Children.Add(progress);}
+        updateBody.Children.Clear();var state=maintenance.Updates.State;var info=Copy("轻影 "+state.CurrentVersion,state.Message??"点击检查是否有新版本");var check=MobileApplicationForms.Action("检查更新","检查",MobileVisuals.PrimarySoft,MobileVisuals.PrimaryText);check.MinHeight=34;check.Height=34;check.CornerRadius=new(17);check.Padding=new(14,0);check.IsEnabled=!maintenance.UpdateBusy;check.Click+=(_,_)=>{if(Current)PendingAction=maintenance.CheckUpdateAsync(useAvailable:false);};var row=new Grid{ColumnDefinitions=new("*,Auto"),ColumnSpacing=12};row.Children.Add(info);Grid.SetColumn(check,1);row.Children.Add(check);updateBody.Children.Add(Line(row));
+        if(state.IsDownloading){var progress=new StackPanel{Spacing=7,Margin=new(2,10,2,12)};progress.Children.Add(MobileVisuals.Text($"正在下载更新 {state.DownloadProgress}%",10.56,MobileVisuals.PrimaryText));progress.Children.Add(new ProgressBar{Minimum=0,Maximum=100,Value=state.DownloadProgress,IsIndeterminate=state.DownloadProgress<=0,Height=4});updateBody.Children.Add(progress);}
         if(state.UpdateAvailable){var update=Row(maintenance.IsAndroid?$"下载并安装 {state.AvailableVersion}":$"获取版本 {state.AvailableVersion}",maintenance.IsAndroid?"download-simple":"arrow-square-out",()=>PendingAction=maintenance.StartUpdateAsync(),primary:true);update.IsEnabled=!maintenance.UpdateBusy;updateBody.Children.Add(update);}
         updateBody.Children.Add(Row("诊断与日志","caret-right",()=>Navigate(MobileProfileDestination.Diagnostics)));RestoreFocus();
     }

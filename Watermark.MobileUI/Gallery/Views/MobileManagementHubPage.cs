@@ -25,7 +25,6 @@ public sealed class MobileManagementHubPage : UserControl, IMobileSafeAreaAware,
     private readonly MobilePageNavigator navigation;
     private readonly MobileMaintenanceActions maintenance;
     private readonly WMSystemBackDispatcher back = new();
-    private readonly Border templateBack;
     private readonly Border accountHero = new();
     private Border? menuTopBar;
     private Control? menuRoot;
@@ -52,50 +51,38 @@ public sealed class MobileManagementHubPage : UserControl, IMobileSafeAreaAware,
         services.Accounts.Changed += OnAccountChanged;
         maintenance.CacheCleared += OnCacheCleared;
         navigation.Changed += UpdateChrome;
-        templateBack = new Border
-        {
-            IsVisible = false, VerticalAlignment = VerticalAlignment.Top, ZIndex = 2,
-            BorderThickness = new(0, 0, 0, 0.8),
-            Child = Bar(Button("返回管理中心", () => _ = navigation.BackAsync(), "caret-left"), Text("模板库", 17, true), new Border { Width = 44 }, 50)
-        };
-        ((TextBlock)((Grid)templateBack.Child!).Children[1]).HorizontalAlignment = HorizontalAlignment.Center;
-        Surface(templateBack);
-        BorderLine(templateBack);
-        var view = new Grid { RowDefinitions = new("Auto,*"), Children = { templateBack } };
-        Grid.SetRow(navigation, 1); view.Children.Add(navigation);
-        Content = view;
+        Content = navigation;
     }
 
     private Control CreateMenu()
     {
-        var topBar = new Border { BorderThickness = new(0, 0, 0, 0.8) };
+        var topBar = new Border { BorderThickness = new(0) };
         menuTopBar = topBar;
-        Surface(topBar);
-        BorderLine(topBar);
-        var headerTitle = Text("管理与设置", 17, true);
+        Surface(topBar, "WindowBackgroundBrush");
+        var headerTitle = Text("管理与设置", 18, true);
         headerTitle.HorizontalAlignment = HorizontalAlignment.Center;
         var headerBar = Bar(Button("返回图库", () => _ = gallery.RunAsync(async () => await gallery.PopPageAsync()), "caret-left"),
-            headerTitle, new Border { Width = 44 }, 50);
+            headerTitle, new Border { Width = 44 }, 52);
         headerBar.Margin = new Thickness(6, 0);
         topBar.Child = headerBar;
 
         RefreshAccountHero();
         var body = Column(8,
             accountHero,
-            SectionLabel("创作资源", new Thickness(12, 12, 0, 4)),
+            SectionLabel("创作资源", new Thickness(8, 12, 0, 4)),
             GroupCard(
-                HubRow("模板库", "管理本地模板、模板市场与收藏", "squares-four", AppleBlue, OpenTemplates),
-                HubRow("个人图标与字体", "自定义相机 Logo 图标与字体库", "text-aa", AppleGreen, OpenResources)),
-            SectionLabel("账号与权益", new Thickness(12, 12, 0, 4)),
-            services.Capabilities.IsMacAppStore
-                ? GroupCard(HubRow("账户", "登录状态、密码与账号安全", "user", AppleIndigo, OpenAccount))
+                HubRow("模板库", "管理本地模板、模板市场与收藏", "squares-four", AmberSoft, AmberText, OpenTemplates),
+                HubRow("个人图标与字体", "自定义相机 Logo 图标与字体库", "text-aa", AppleGreenSoft, AppleGreen, OpenResources)),
+            SectionLabel("账号与权益", new Thickness(8, 12, 0, 4)),
+            !services.Capabilities.AllowsExternalMembershipPurchase
+                ? GroupCard(HubRow("账户", "登录状态、密码与账号安全", "user", AppleIndigoSoft, AppleIndigo, OpenAccount))
                 : GroupCard(
-                    HubRow("账户", "登录状态、密码与账号安全", "user", AppleIndigo, OpenAccount),
-                    HubRow("会员", "查看会员权益与订阅服务", "crown", AppleOrange, OpenMembership)),
-            SectionLabel("系统与维护", new Thickness(12, 12, 0, 4)),
+                    HubRow("账户", "登录状态、密码与账号安全", "user", AppleIndigoSoft, AppleIndigo, OpenAccount),
+                    HubRow("会员", "查看会员权益与订阅服务", "crown", AmberSoft, AmberText, OpenMembership)),
+            SectionLabel("系统与维护", new Thickness(8, 12, 0, 4)),
             GroupCard(
-                HubRow("设置", "EXIF 解析、处理线程、缓存与更新", "gear-six", MobileVisuals.Secondary, OpenSettings),
-                HubRow("设备诊断", "设备参数、RAW 解码与运行日志", "pulse", ApplePurple, OpenDiagnostics)));
+                HubRow("设置", "EXIF 解析、处理线程、缓存与更新", "gear-six", MobileVisuals.Brush("#14000000"), MobileVisuals.Secondary, OpenSettings),
+                HubRow("设备诊断", "设备参数、RAW 解码与运行日志", "pulse", ApplePurpleSoft, ApplePurple, OpenDiagnostics)));
         body.Margin = new Thickness(16, 14, 16, 28);
         body.MaxWidth = 680;
 
@@ -115,8 +102,8 @@ public sealed class MobileManagementHubPage : UserControl, IMobileSafeAreaAware,
         var subtitle = state.IsAuthenticated
             ? $"{(string.IsNullOrWhiteSpace(state.UserName) ? "已登录" : state.UserName)} · {(state.IsVip ? "会员" : "免费版")}"
             : "登录后可同步云端收藏、模板市场与会员权益";
-        var avatar = AppleIconTile(state.IsVip ? "crown" : "user",
-            state.IsVip ? AppleOrange : AppleBlue,
+        var avatar = IconBadge(state.IsVip ? "crown" : "user",
+            AmberSoft, AmberText,
             size: 48, iconSize: 23, radius: 24);
         var copy = Column(3, Text(title, 16.5, true), MutedText(subtitle, 12.5));
         copy.VerticalAlignment = VerticalAlignment.Center;
@@ -140,14 +127,14 @@ public sealed class MobileManagementHubPage : UserControl, IMobileSafeAreaAware,
 
     private static Border GroupCard(params Control[] rows) => InsetGroup(58, "SurfaceBrush", rows);
 
-    private static Button HubRow(string label, string subtitle, string icon, IBrush iconFill, Action run)
+    private static Button HubRow(string label, string subtitle, string icon, IBrush iconBg, IBrush iconFg, Action run)
     {
-        var badge = AppleIconTile(icon, iconFill, size: 32, iconSize: 17, radius: 8);
+        var badge = IconBadge(icon, iconBg, iconFg, size: 34, iconSize: 18, radius: 10);
         var copy = Column(2, Text(label, 15.5, false), MutedText(subtitle, 12));
         copy.VerticalAlignment = VerticalAlignment.Center;
         var chevron = Icon("caret-right", 14);
         Token(chevron, TextElement.ForegroundProperty, "TextMutedBrush");
-        var row = new Grid { ColumnDefinitions = new("32,*,16"), ColumnSpacing = 12 };
+        var row = new Grid { ColumnDefinitions = new("34,*,16"), ColumnSpacing = 12 };
         row.Children.Add(badge);
         Grid.SetColumn(copy, 1); row.Children.Add(copy);
         Grid.SetColumn(chevron, 2); row.Children.Add(chevron);
@@ -169,7 +156,8 @@ public sealed class MobileManagementHubPage : UserControl, IMobileSafeAreaAware,
 
     private void OpenAccount() => OpenAccount(NativeAccountMode.Login);
     public void OpenAccount(NativeAccountMode mode) => Open(new MobileAccountPage(services.Accounts, services.External, navigation, mode));
-    public void OpenSettings() => Open(new MobileSettingsPage(services.Accounts, services.Settings, maintenance, navigation, NavigateSettings, services.Haptic, back));
+    public void OpenSettings() => Open(new MobileSettingsPage(services.Accounts, services.Settings, maintenance, navigation, NavigateSettings, services.Haptic, back,
+        showMembershipPurchase: services.Capabilities.AllowsExternalMembershipPurchase));
     private void OpenResources()
     {
         var page = new MobileResourcesPage(services.Resources, navigation);
@@ -184,7 +172,7 @@ public sealed class MobileManagementHubPage : UserControl, IMobileSafeAreaAware,
         switch (destination)
         {
             case MobileProfileDestination.Membership:
-                if (services.Capabilities.IsMacAppStore) OpenSettings(); else OpenMembership();
+                if (services.Capabilities.AllowsExternalMembershipPurchase) OpenMembership(); else OpenSettings();
                 break;
             case MobileProfileDestination.Resources: OpenResources(); break;
             case MobileProfileDestination.Diagnostics: OpenDiagnostics(); break;
@@ -239,7 +227,6 @@ public sealed class MobileManagementHubPage : UserControl, IMobileSafeAreaAware,
 
     private void UpdateChrome()
     {
-        templateBack.IsVisible = navigation.CurrentPage is MobileTemplatesPage;
         ApplySafeArea(safe);
         gallery.UpdateAppearance();
     }
@@ -247,10 +234,10 @@ public sealed class MobileManagementHubPage : UserControl, IMobileSafeAreaAware,
     public void ApplySafeArea(Thickness padding)
     {
         safe = padding;
-        templateBack.Padding = new(padding.Left, padding.Top, padding.Right, 0);
         var onMenu = ReferenceEquals(navigation.CurrentPage, menuRoot);
         if (menuTopBar is not null) menuTopBar.Padding = onMenu ? new(padding.Left, padding.Top, padding.Right, 0) : default;
-        navigation.ApplySafeArea(templateBack.IsVisible || onMenu ? new(padding.Left, 0, padding.Right, padding.Bottom) : padding);
+        var navPadding = onMenu ? new Thickness(padding.Left, 0, padding.Right, padding.Bottom) : padding;
+        navigation.ApplySafeArea(navPadding);
     }
 
     public Task SuspendAsync(CancellationToken ct = default) => disposed ? Task.CompletedTask : work.Run(() =>

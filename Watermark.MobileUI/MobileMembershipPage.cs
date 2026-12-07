@@ -46,7 +46,7 @@ public sealed class MobileMembershipPage:UserControl,IMobileNavigationGuard,IMob
     private bool disposed,loading,purchasing,querying,retryReconcile;
     public bool IsBusy=>purchasing;
     public bool IsWorking=>loading||purchasing||querying;
-    public bool IsRestricted=>capabilities.IsMacAppStore;
+    public bool IsRestricted=>!capabilities.AllowsExternalMembershipPurchase;
     public string? OrderId=>orderId;
     public Task PendingLoad{get;private set;}=Task.CompletedTask;
     public Task PendingAction{get;private set;}=Task.CompletedTask;
@@ -69,9 +69,9 @@ public sealed class MobileMembershipPage:UserControl,IMobileNavigationGuard,IMob
         {
             var content=new Grid{ColumnDefinitions=new("34,*"),RowDefinitions=new("Auto,Auto"),RowSpacing=5};content.Children.Add(MobileVisuals.Icon(icon,24,MobileVisuals.Brush("#A96E16")));var nameText=MobileVisuals.Text(name,16,weight:FontWeight.Bold);Grid.SetColumn(nameText,1);content.Children.Add(nameText);var description=MobileVisuals.Text(detail,12,MobileVisuals.Muted);description.TextWrapping=TextWrapping.Wrap;Grid.SetColumn(description,1);Grid.SetRow(description,1);content.Children.Add(description);var card=MobileApplicationForms.Card(content,16);card.Padding=new(18);benefits.Children.Add(card);
         }
-        page.Children.Add(benefits);refresh=Action("刷新会员支付状态","arrows-clockwise",()=>PendingAction=RefreshPaymentAsync());refresh.Background=Brushes.White;refresh.BorderBrush=MobileVisuals.Divider;refresh.BorderThickness=new(1);SetActionText(refresh,"我已完成支付，刷新状态",MobileVisuals.Primary);page.Children.Add(refresh);
+        page.Children.Add(benefits);refresh=Action("刷新会员支付状态","arrows-clockwise",()=>PendingAction=RefreshPaymentAsync());refresh.Background=Brushes.White;refresh.BorderBrush=MobileVisuals.Divider;refresh.BorderThickness=new(1);SetActionText(refresh,"我已完成支付，刷新状态",MobileVisuals.PrimaryText);page.Children.Add(refresh);
         pendingMessage.TextWrapping=TextWrapping.Wrap;pendingMessage.TextAlignment=TextAlignment.Center;pendingFrame=new(){Child=pendingMessage,Background=MobileVisuals.Brush("#EDF8F2"),CornerRadius=new(12),Padding=new(16,12),Margin=new(0,18,0,0),MaxWidth=560,HorizontalAlignment=HorizontalAlignment.Stretch};page.Children.Add(pendingFrame);
-        agreement=MobileApplicationForms.Action("会员服务协议","《会员服务协议》",foreground:MobileVisuals.Primary);agreement.MinHeight=16.704;agreement.FontSize=11.52;agreement.Padding=new(1,0);
+        agreement=MobileApplicationForms.Action("会员服务协议","《会员服务协议》",foreground:MobileVisuals.PrimaryText);agreement.MinHeight=16.704;agreement.FontSize=11.52;agreement.Padding=new(1,0);
         if(agreement.Content is TextBlock agreementLabel){agreementLabel.FontSize=11.52;agreementLabel.FontWeight=FontWeight.Bold;}
         agreement.Click+=(_,_)=>PendingAction=OpenAgreementAsync();
         var notice=new TextBlock{FontSize=11.52,LineHeight=16.704,Foreground=MobileVisuals.Muted,TextAlignment=TextAlignment.Center,TextWrapping=TextWrapping.Wrap,Margin=new(12,20,12,0),Inlines=new InlineCollection{new Run("开通或续费会员即表示您已阅读并同意"),new InlineUIContainer(agreement)}};
@@ -143,11 +143,11 @@ public sealed class MobileMembershipPage:UserControl,IMobileNavigationGuard,IMob
     private void RefreshBusy()
     {
         foreach(var card in planCards)card.Button.IsEnabled=!IsWorking;login.IsEnabled=!IsWorking;refresh.IsEnabled=!IsWorking;refresh.IsVisible=!IsRestricted&&(orderId is not null||retryReconcile);pendingFrame.IsVisible=!IsRestricted&&orderId is not null&&!string.IsNullOrWhiteSpace(pendingMessage.Text);back.IsEnabled=!purchasing;
-        SetActionText(refresh,retryReconcile&&orderId is null?"重新检查会员状态":"我已完成支付，刷新状态",MobileVisuals.Primary);if(!IsWorking)MobileApplicationForms.RestoreFocus(this,shell,lifetime.Token);
+        SetActionText(refresh,retryReconcile&&orderId is null?"重新检查会员状态":"我已完成支付，刷新状态",MobileVisuals.PrimaryText);if(!IsWorking)MobileApplicationForms.RestoreFocus(this,shell,lifetime.Token);
     }
     private Button Action(string name,string icon,Action action)
     {
-        var body=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};body.Children.Add(MobileVisuals.Icon(icon,24,Brushes.White));body.Children.Add(MobileVisuals.Text(name,16,Brushes.White,FontWeight.SemiBold));var button=MobileApplicationForms.Action(name,"");button.Content=body;button.Background=MobileVisuals.Primary;button.Padding=new(22,0);button.MinHeight=48;button.CornerRadius=new(14);button.HorizontalAlignment=HorizontalAlignment.Center;button.Click+=(_,_)=>{if(Current)action();};return button;
+        var body=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};body.Children.Add(MobileVisuals.Icon(icon,24,Brushes.White));body.Children.Add(MobileVisuals.Text(name,16,Brushes.White,FontWeight.SemiBold));var button=MobileApplicationForms.Action(name,"");button.Content=body;button.Background=MobileVisuals.CtaDark;button.Padding=new(22,0);button.MinHeight=48;button.CornerRadius=new(24);button.HorizontalAlignment=HorizontalAlignment.Center;button.Click+=(_,_)=>{if(Current)action();};return button;
     }
     private static void SetActionText(Button button,string text,IBrush color){if(button.Content is StackPanel row){if(row.Children[0] is Control icon)global::Avalonia.Controls.Documents.TextElement.SetForeground(icon,color);if(row.Children[1] is TextBlock label){label.Text=text;label.Foreground=color;}}}
     public Task<bool> CanLeaveAsync()=>Task.FromResult(!purchasing);

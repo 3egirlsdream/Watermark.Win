@@ -31,7 +31,8 @@ public static class MobileApplicationFactory
             templates = new(root); assets = new(photos);
             var api = new APIHelper(); var accounts = new WMAccountService(api, deviceKey, workspace.Traces);
             var membership = new WMMembershipService(new WMMembershipPaymentGateway(api), alipay, new WMPendingMembershipStore(),
-                new WMSystemMembershipPaymentClock(), accounts, external);
+                new WMSystemMembershipPaymentClock(), accounts, external,
+                allowsExternalPurchase: capabilities.AllowsExternalMembershipPurchase);
             Task<bool> Confirm(string title, string message) => Dispatcher.UIThread.InvokeAsync(async () =>
                 view?.ConfirmationHost is { } host && await host.ConfirmAsync(title, message));
             var marketplace = new WMTemplateMarketplaceService(api, templates.Store, templates.Library, accounts, Confirm, () => accounts.RefreshAsync());

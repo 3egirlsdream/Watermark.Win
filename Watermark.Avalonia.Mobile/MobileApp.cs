@@ -201,5 +201,6 @@ public sealed partial class MobileApp : global::Avalonia.Application
     private sealed class Capabilities : IWMHostCapabilities
     {
         public bool IsMacAppStore => false;
+        public bool AllowsExternalMembershipPurchase => OperatingSystem.IsAndroid();
     }
 }

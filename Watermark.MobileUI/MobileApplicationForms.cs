@@ -40,8 +40,8 @@ internal static class MobileApplicationForms
 
         var titles = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
         if (!string.IsNullOrWhiteSpace(kicker))
-            titles.Children.Add(MobileVisuals.Text(kicker, 11, MobileVisuals.Primary, FontWeight.SemiBold));
-        titles.Children.Add(MobileVisuals.Text(title, 26, weight: FontWeight.Bold));
+            titles.Children.Add(MobileVisuals.Text(kicker, 11.5, MobileVisuals.PrimaryText, FontWeight.SemiBold));
+        titles.Children.Add(MobileVisuals.Text(title, 24, weight: FontWeight.Bold));
         Grid.SetColumn(titles, 1);
         row.Children.Add(titles);
         return row;
@@ -95,8 +95,8 @@ internal sealed class MobileConfirmation : IDisposable
         var vDivider = new Border { Width = 0.8, IsHitTestVisible = false };
         vDivider.Bind(Border.BackgroundProperty, new DynamicResourceExtension("WorkspaceDividerBrush"));
 
-        var no = MobileMotion.RowButton(MobileVisuals.Button("取消", MobileVisuals.Text("取消", 16, MobileVisuals.Primary, FontWeight.Normal)));
-        var confirm = MobileMotion.RowButton(MobileVisuals.Button(yes, MobileVisuals.Text(yes, 16, destructive ? MobileVisuals.Red : MobileVisuals.Primary, FontWeight.SemiBold)));
+        var no = MobileMotion.RowButton(MobileVisuals.Button("取消", MobileVisuals.Text("取消", 16, MobileVisuals.Secondary, FontWeight.Normal)));
+        var confirm = MobileMotion.RowButton(MobileVisuals.Button(yes, MobileVisuals.Text(yes, 16, destructive ? MobileVisuals.Red : MobileVisuals.PrimaryText, FontWeight.SemiBold)));
         no.HorizontalContentAlignment = confirm.HorizontalContentAlignment = HorizontalAlignment.Center;
         no.MinHeight = confirm.MinHeight = 48;
         no.CornerRadius = confirm.CornerRadius = new(0);
@@ -108,7 +108,7 @@ internal sealed class MobileConfirmation : IDisposable
         var body = new StackPanel { Children = { content, hDivider, actions } };
 
         var surface = shell.Dialogs.TryFindResource("SurfaceElevatedBrush", out var found) && found is IBrush bg ? bg : MobileVisuals.Surface;
-        dialog = shell.Dialogs.Show<bool>(body, bottomSheet: false, appearance: new(new(20), surface, MaximumWidth: 304) { ShowGrabber = false });
+        dialog = shell.Dialogs.Show<bool>(body, bottomSheet: false, appearance: new(new(24), surface, MaximumWidth: 304) { ShowGrabber = false });
         no.Click += (_, _) => dialog.Close(false);
         confirm.Click += (_, _) => dialog.Close(true);
     }

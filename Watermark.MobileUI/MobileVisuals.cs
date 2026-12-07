@@ -11,25 +11,29 @@ namespace Watermark.MobileUI;
 
 internal static class MobileVisuals
 {
-    // Apple HIG semantic palette (static fallbacks + dynamic theme tokens via MobileMotion.axaml)
-    public static readonly IBrush Page = Brush("#F2F2F7"),
+    // Warm Neutral Studio + Amber Gold semantic palette (static fallbacks + dynamic theme tokens via MobileMotion.axaml)
+    public static readonly IBrush Page = Brush("#F5F5F5"),
         Surface = Brush("#FFFFFF"),
-        Ink = Brush("#1C1C1E"),
+        ToolTile = Brush("#EAEAEA"),
+        Ink = Brush("#1A1A1A"),
         Muted = Brush("#8E8E93"),
-        Secondary = Brush("#636366"),
-        Primary = Brush("#007AFF"),
-        PrimarySoft = Brush("#1A007AFF"),
-        Green = Brush("#34C759"),
-        GreenSoft = Brush("#1A34C759"),
-        Orange = Brush("#FF9500"),
-        OrangeSoft = Brush("#1AFF9500"),
-        Red = Brush("#FF3B30"),
-        RedSoft = Brush("#1AFF3B30"),
-        Indigo = Brush("#5856D6"),
-        IndigoSoft = Brush("#1A5856D6"),
-        Purple = Brush("#AF52DE"),
-        PurpleSoft = Brush("#1AAF52DE"),
-        Divider = Brush("#1F3C3C43");
+        Secondary = Brush("#666666"),
+        Primary = Brush("#F5B324"),
+        PrimaryText = Brush("#B87A00"),
+        PrimarySoft = Brush("#2BF5B324"),
+        PrimaryInk = Brush("#1A1A1A"),
+        CtaDark = Brush("#1A1A1A"),
+        Green = Brush("#2EB85C"),
+        GreenSoft = Brush("#1E2EB85C"),
+        Orange = Brush("#F59E0B"),
+        OrangeSoft = Brush("#24F59E0B"),
+        Red = Brush("#E5484D"),
+        RedSoft = Brush("#1EE5484D"),
+        Indigo = Brush("#5E6AD2"),
+        IndigoSoft = Brush("#1E5E6AD2"),
+        Purple = Brush("#9B6BDF"),
+        PurpleSoft = Brush("#1E9B6BDF"),
+        Divider = Brush("#14000000");
 
     public static IBrush Brush(string color) => new SolidColorBrush(Color.Parse(color));
 

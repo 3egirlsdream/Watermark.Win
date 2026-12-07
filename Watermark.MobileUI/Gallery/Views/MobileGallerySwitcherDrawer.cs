@@ -1,6 +1,4 @@
 using Avalonia;
-using Avalonia.Animation;
-using Avalonia.Animation.Easings;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
@@ -23,17 +21,18 @@ public sealed class MobileGallerySwitcherDrawer : Grid
     private readonly StackPanel contents = Column(8);
     private readonly ScrollViewer scroll;
     private MobileGalleryRecord[] galleries = [];
-    private string[] tags = [];
-    private string active = "";
+    private string[]? presentedTags;
+    private string? presentedGalleryId;
+    private readonly ChoiceGroup localGroup = new();
+    private readonly ChoiceGroup externalGroup = new();
+    private readonly ChoiceGroup smartGroup = new();
     private IPointer? dragPointer;
     private Point dragStart;
     private bool dragging, isOpen;
-    private int animationVersion;
     private Thickness safe;
     private double viewportWidth, viewportHeight;
     private bool Compact => viewportWidth <= 0 || viewportWidth < 720;
     private readonly TranslateTransform slide = new();
-    private readonly Transitions slideTransitions = MobileMotion.TranslateTransitions(MobileMotion.SheetEnter);
 
     public bool IsOpen => isOpen;
 
@@ -44,6 +43,15 @@ public sealed class MobileGallerySwitcherDrawer : Grid
         scrim.PointerPressed += (_, _) => owner.CloseSwitcher();
         Surface(drawer, "WindowBackgroundBrush");
         BorderLine(drawer);
+        var title = Text("图库与相册", 17, true);
+        title.HorizontalAlignment = HorizontalAlignment.Center;
+        contents.Children.Add(Bar(new Border { Width = 44 }, title, CloseCircleButton("关闭图库切换", owner.CloseSwitcher), 46));
+        contents.Children.Add(SectionLabel("我的图库", new Thickness(8, 6, 0, 2)));
+        contents.Children.Add(localGroup.Card);
+        contents.Children.Add(SectionLabel("外置存储", new Thickness(8, 12, 0, 4)));
+        contents.Children.Add(externalGroup.Card);
+        contents.Children.Add(SectionLabel("智能分类", new Thickness(8, 12, 0, 4)));
+        contents.Children.Add(smartGroup.Card);
         scroll = Scroll(contents);
         var host = new Grid { RowDefinitions = new("Auto,*") };
         host.Children.Add(grabber);
@@ -108,9 +116,9 @@ public sealed class MobileGallerySwitcherDrawer : Grid
             if (distance > 64) owner.CloseSwitcher();
             else
             {
-                slide.Transitions = slideTransitions;
+                slide.Transitions = null;
                 slide.X = 0; slide.Y = 0;
-                MobileMotion.FadeTo(scrim, 1, MobileMotion.Fast);
+                scrim.Opacity = 1;
             }
         }, RoutingStrategies.Tunnel, handledEventsToo: true);
         drawer.PointerCaptureLost += (_, e) =>
@@ -119,9 +127,9 @@ public sealed class MobileGallerySwitcherDrawer : Grid
             EndDrag();
             if (isOpen)
             {
-                slide.Transitions = slideTransitions;
+                slide.Transitions = null;
                 slide.X = 0; slide.Y = 0;
-                MobileMotion.FadeTo(scrim, 1, MobileMotion.Fast);
+                scrim.Opacity = 1;
             }
         };
     }
@@ -136,59 +144,29 @@ public sealed class MobileGallerySwitcherDrawer : Grid
 
     public void Open(MobileGalleryRecord[] records, string[] userTags, string galleryId)
     {
-        UpdateContents(records, userTags, galleryId);
-        ArrangeChrome();
-        animationVersion++;
+        if (!ReferenceEquals(galleries, records) || !ReferenceEquals(presentedTags, userTags) || presentedGalleryId != galleryId)
+            UpdateContents(records, userTags, galleryId);
         isOpen = true;
         slide.Transitions = null;
+        slide.X = 0;
+        slide.Y = 0;
         scrim.Transitions = null;
-        scrim.Opacity = 0;
-        if (Compact)
-        {
-            slide.X = 0;
-            slide.Y = Travel;
-        }
-        else
-        {
-            slide.Y = 0;
-            slide.X = -Travel;
-        }
+        scrim.Opacity = 1;
         IsVisible = true;
         IsHitTestVisible = true;
-        global::Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-        {
-            if (!isOpen || dragging) return;
-            slide.Transitions = MobileMotion.ReducedMotion ? null : slideTransitions;
-            slide.X = 0; slide.Y = 0;
-            MobileMotion.FadeTo(scrim, 1, MobileMotion.Standard);
-        }, global::Avalonia.Threading.DispatcherPriority.Render);
     }
 
     public void Close()
     {
         EndDrag();
-        if (!isOpen)
-        {
-            IsVisible = false;
-            return;
-        }
         isOpen = false;
         IsHitTestVisible = false;
-        if (MobileMotion.ReducedMotion)
-        {
-            IsVisible = false;
-            return;
-        }
-        var version = ++animationVersion;
-        slide.Transitions = MobileMotion.TranslateTransitions(MobileMotion.SheetExit);
-        if (Compact) slide.Y = Travel;
-        else slide.X = -Travel;
-        MobileMotion.FadeTo(scrim, 0, MobileMotion.SheetExit);
-        global::Avalonia.Threading.DispatcherTimer.RunOnce(() =>
-        {
-            if (animationVersion != version || isOpen) return;
-            IsVisible = false;
-        }, TimeSpan.FromMilliseconds(200));
+        slide.Transitions = null;
+        slide.X = 0;
+        slide.Y = 0;
+        scrim.Transitions = null;
+        scrim.Opacity = 0;
+        IsVisible = false;
     }
     public void UpdateWidth(double width) => UpdateSize(width, viewportHeight);
     public void UpdateSize(double width, double height) { viewportWidth = width; viewportHeight = height; ArrangeChrome(); }
@@ -226,75 +204,133 @@ public sealed class MobileGallerySwitcherDrawer : Grid
     internal void UpdateContents(MobileGalleryRecord[] records, string[] userTags, string galleryId)
     {
         galleries = records;
-        tags = userTags;
-        active = galleryId;
-        contents.Children.Clear();
-
-        var close = CloseCircleButton("关闭图库切换", owner.CloseSwitcher);
-        var title = Text("图库与相册", 17, true);
-        title.HorizontalAlignment = HorizontalAlignment.Center;
-        var header = Bar(new Border { Width = 44 }, title, close, 46);
-        contents.Children.Add(header);
-
-        contents.Children.Add(SectionLabel("我的图库", new Thickness(8, 6, 0, 2)));
-        var localRows = new List<Control>();
-        foreach (var gallery in galleries.Where(item => item.ExternalVolume is null))
+        presentedTags = userTags;
+        presentedGalleryId = galleryId;
+        var localRows = new List<ChoiceRow>();
+        var externalRows = new List<ChoiceRow>();
+        foreach (var gallery in records)
         {
-            var row = new Grid { ColumnDefinitions = new("*,44") };
-            var button = Choice(gallery.Name, "folder", AppleBlue, () => owner.SwitchGalleryAsync(gallery.Id), gallery.Id == active,
-                $"{gallery.Folders.Length} 个文件夹 · {gallery.ImportedFiles.Length} 张导入");
-            var more = MobileMotion.ChromeButton(Button(gallery.Name + " 的操作", () => owner.ShowGalleryActions(gallery), "dots-three"));
-            more.Width = more.Height = 44;
-            more.VerticalAlignment = VerticalAlignment.Center;
-            more.CornerRadius = new(22);
-            row.Children.Add(button); Grid.SetColumn(more, 1); row.Children.Add(more);
-            localRows.Add(row);
+            var id = gallery.Id;
+            var selected = id == galleryId;
+            if (gallery.ExternalVolume is null)
+            {
+                var detail = $"{gallery.Folders.Length} 个文件夹 · {gallery.ImportedFiles.Length} 张导入";
+                localRows.Add(new("gallery:" + id, new(gallery.Name, detail, selected), () =>
+                {
+                    var row = new Grid { ColumnDefinitions = new("*,44") };
+                    row.Children.Add(Choice(gallery.Name, "folder", AmberSoft, AmberText, () => owner.SwitchGalleryAsync(id), selected, detail));
+                    var more = MobileMotion.ChromeButton(Button(gallery.Name + " 的操作", () =>
+                    {
+                        if (galleries.FirstOrDefault(record => record.Id == id) is { } current)
+                            owner.ShowGalleryActions(current);
+                    }, "dots-three"));
+                    more.Width = more.Height = 44;
+                    more.VerticalAlignment = VerticalAlignment.Center;
+                    more.CornerRadius = new(22);
+                    Grid.SetColumn(more, 1);
+                    row.Children.Add(more);
+                    return row;
+                }));
+            }
+            else
+            {
+                var online = owner.IsOnline(gallery);
+                var detail = online ? "在线 · 只读浏览" : "离线 · 保留选片记录";
+                externalRows.Add(new("gallery:" + id, new(gallery.Name, detail, selected, online),
+                    () => Choice(gallery.Name, "hard-drives", AppleIndigoSoft, AppleIndigo, () => owner.SwitchGalleryAsync(id), selected, detail, online)));
+            }
         }
-        localRows.Add(Choice("新建图库", "plus", AppleBlue, owner.CreateGalleryAsync, false, "创建独立相册分类", accentAction: true));
-        contents.Children.Add(InsetGroup(56, "SurfaceBrush", localRows.ToArray()));
+        localRows.Add(new("new", default, () =>
+            Choice("新建图库", "plus", AmberSoft, AmberText, owner.CreateGalleryAsync, false, "创建独立相册分类", accentAction: true)));
+        localGroup.Present(localRows);
 
-        contents.Children.Add(SectionLabel("外置存储", new Thickness(8, 10, 0, 2)));
-        var externalRows = new List<Control>();
-        foreach (var gallery in galleries.Where(item => item.ExternalVolume is not null))
-        {
-            var status = owner.IsOnline(gallery);
-            externalRows.Add(Choice(gallery.Name, "hard-drives", AppleIndigo, () => owner.SwitchGalleryAsync(gallery.Id), gallery.Id == active,
-                status ? "在线 · 只读浏览" : "离线 · 保留选片记录", status));
-        }
         foreach (var volume in owner.UndiscoveredVolumes())
         {
-            var item = Choice(volume.DisplayName, "hard-drives", AppleOrange, () => owner.ConnectExternalAsync(volume), false,
-                volume.IsOnline ? volume.IsAuthorized ? "在线" : "点击授权读取" : "离线", volume.IsOnline);
-            item.IsEnabled = volume.IsOnline;
-            if (!volume.IsOnline) item.Opacity = 0.42;
-            externalRows.Add(item);
+            var detail = volume.IsOnline ? volume.IsAuthorized ? "在线" : "点击授权读取" : "离线";
+            externalRows.Add(new("volume:" + volume.Id + "|" + volume.RootUriOrPath, new(volume.DisplayName, detail, false, volume.IsOnline), () =>
+            {
+                var item = Choice(volume.DisplayName, "hard-drives", AmberSoft, AmberText, () =>
+                {
+                    var current = owner.UndiscoveredVolumes().FirstOrDefault(candidate =>
+                        candidate.Id == volume.Id && candidate.RootUriOrPath == volume.RootUriOrPath);
+                    return current is { IsOnline: true } ? owner.ConnectExternalAsync(current) : Task.CompletedTask;
+                }, false, detail, volume.IsOnline);
+                item.IsEnabled = volume.IsOnline;
+                if (!volume.IsOnline) item.Opacity = 0.42;
+                return item;
+            }));
         }
-        externalRows.Add(Choice("连接外置存储 / SD 卡", "plus", AppleIndigo, owner.ConnectExternalAsync, false, "直读读卡器、SD 卡或 U 盘", accentAction: true));
-        contents.Children.Add(InsetGroup(56, "SurfaceBrush", externalRows.ToArray()));
+        externalRows.Add(new("connect", default, () =>
+            Choice("连接外置存储 / SD 卡", "plus", AppleIndigoSoft, AppleIndigo, owner.ConnectExternalAsync, false, "直读读卡器、SD 卡或 U 盘", accentAction: true)));
+        externalGroup.Present(externalRows);
 
-        contents.Children.Add(SectionLabel("智能分类", new Thickness(8, 10, 0, 2)));
-        var smartRows = new List<Control>
+        var favoriteSelected = galleryId == "smart:favorites";
+        var smartRows = new List<ChoiceRow>
         {
-            Choice("我的收藏", "heart", AppleRed, () => owner.OpenSmartAsync(null), active == "smart:favorites", null)
+            new("favorites", new("我的收藏", null, favoriteSelected), () =>
+                Choice("我的收藏", "heart", AppleRedSoft, AppleRed, () => owner.OpenSmartAsync(null), favoriteSelected, null))
         };
-        foreach (var tag in tags)
-            smartRows.Add(Choice(tag, "tag", AppleOrange, () => owner.OpenSmartAsync(tag), active == "smart:tag:" + tag, null));
-        contents.Children.Add(InsetGroup(56, "SurfaceBrush", smartRows.ToArray()));
+        foreach (var tag in userTags)
+        {
+            var selected = galleryId == "smart:tag:" + tag;
+            smartRows.Add(new("tag:" + tag, new(tag, null, selected),
+                () => Choice(tag, "tag", AmberSoft, AmberText, () => owner.OpenSmartAsync(tag), selected, null)));
+        }
+        smartGroup.Present(smartRows);
     }
 
-    private Button Choice(string name, string icon, IBrush iconFill, Func<Task> callback, bool selected, string? detail, bool? online = null, bool accentAction = false)
+    private readonly record struct ChoiceState(string? Name, string? Detail, bool Selected, bool? Online = null);
+    private sealed record ChoiceRow(string Key, ChoiceState State, Func<Control> CreateControl);
+
+    private sealed class ChoiceGroup
+    {
+        public Border Card { get; } = InsetGroup(58, "SurfaceBrush");
+        private readonly Dictionary<string, (ChoiceState State, StackPanel Row)> rows = new(StringComparer.Ordinal);
+
+        public void Present(IReadOnlyList<ChoiceRow> desired)
+        {
+            var children = ((StackPanel)Card.Child!).Children;
+            var desiredKeys = desired.Select(row => row.Key).ToHashSet(StringComparer.Ordinal);
+            foreach (var key in rows.Keys.Where(key => !desiredKeys.Contains(key)).ToArray())
+            {
+                children.Remove(rows[key].Row);
+                rows.Remove(key);
+            }
+
+            for (var i = 0; i < desired.Count; i++)
+            {
+                var item = desired[i];
+                if (!rows.TryGetValue(item.Key, out var entry))
+                {
+                    entry = (item.State, Column(0, Hairline(new Thickness(58, 0, 0, 0)), item.CreateControl()));
+                    rows.Add(item.Key, entry);
+                }
+                else if (entry.State != item.State)
+                {
+                    entry.Row.Children[1] = item.CreateControl();
+                    rows[item.Key] = (item.State, entry.Row);
+                }
+
+                entry.Row.Children[0].IsVisible = i != 0;
+                if (i < children.Count && ReferenceEquals(children[i], entry.Row)) continue;
+                var oldIndex = children.IndexOf(entry.Row);
+                if (oldIndex >= 0) children.Move(oldIndex, i);
+                else children.Insert(i, entry.Row);
+            }
+        }
+    }
+
+    private Button Choice(string name, string icon, IBrush iconBg, IBrush iconFg, Func<Task> callback, bool selected, string? detail, bool? online = null, bool accentAction = false)
     {
         var button = MobileMotion.RowButton(Button(name, () => _ = owner.RunAsync(callback)));
         button.HorizontalAlignment = HorizontalAlignment.Stretch;
         button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-        button.MinHeight = detail is null ? 50 : 58;
+        button.MinHeight = detail is null ? 52 : 60;
         button.CornerRadius = new(0);
         button.Padding = new(14, 10);
-        var leading = accentAction
-            ? IconBadge(icon, AppleBlueSoft, AppleBlue, size: 30, iconSize: 16, radius: 7.5)
-            : AppleIconTile(icon, iconFill, size: 30, iconSize: 16, radius: 7.5);
-        var row = new Grid { ColumnDefinitions = new("30,*,Auto"), ColumnSpacing = 12, Children = { leading } };
-        var labels = Column(2, Text(name, 15, selected || accentAction, accentAction ? AppleBlue : null));
+        var leading = IconBadge(icon, iconBg, iconFg, size: 32, iconSize: 17, radius: 9);
+        var row = new Grid { ColumnDefinitions = new("32,*,Auto"), ColumnSpacing = 12, Children = { leading } };
+        var labels = Column(2, Text(name, 15, selected || accentAction, accentAction ? AmberText : null));
         if (detail is not null)
         {
             var sub = MutedText(detail, 12);
@@ -309,7 +345,7 @@ public sealed class MobileGallerySwitcherDrawer : Grid
         }
         else if (selected)
         {
-            var check = Icon("check", 17, AppleBlue);
+            var check = Icon("check", 18, AmberText);
             Grid.SetColumn(check, 2); row.Children.Add(check);
         }
         button.Content = row;

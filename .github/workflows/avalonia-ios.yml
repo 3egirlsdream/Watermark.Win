@@ -50,13 +50,26 @@ jobs:
           dotnet new globaljson --sdk-version 10.0.401 --roll-forward latestPatch --force
           dotnet workload install ios --version 10.0.401
           xcodebuild -version
-      - name: Link all iOS slices and inspect the isolated simulator's first launch
-        shell: pwsh
-        run: ./scripts/test-avalonia-ios.ps1 -LaunchSimulator
-      - name: Upload native-link checks and untouched first-launch screen
-        if: always()
+      - name: Build and archive the device and simulator apps
+        run: |
+          mkdir -p artifacts/ios
+          for rid in ios-arm64 iossimulator-arm64 iossimulator-x64; do
+            dotnet build Watermark.Avalonia.Mobile/Watermark.Avalonia.Mobile.csproj \
+              -f net10.0-ios -p:WatermarkMobilePlatform=ios -c Release -r "$rid" -m:1 \
+              -p:EnableCodeSigning=false -p:BuildIpa=false
+            output="Watermark.Avalonia.Mobile/bin/Release/net10.0-ios/$rid"
+            app="$output/Watermark.Avalonia.Mobile.app"
+            test "$(plutil -extract CFBundleIdentifier raw -o - "$app/Info.plist")" = com.top.thankful.watermark.ios
+            test "$(plutil -extract CFBundleDisplayName raw -o - "$app/Info.plist")" = Litograph
+            plutil -lint "$app/PrivacyInfo.xcprivacy"
+            COPYFILE_DISABLE=1 tar -czf "artifacts/ios/$rid.tar.gz" \
+              -C "$output" Watermark.Avalonia.Mobile.app
+          done
+      - name: Upload iOS app archives
         uses: actions/upload-artifact@v4
         with:
-          name: avalonia-ios-host-validation
-          path: artifacts/test-results/ios-host/**
+          name: avalonia-ios-apps
+          path: artifacts/ios/*.tar.gz
+          if-no-files-found: error
+          overwrite: true
           retention-days: 7

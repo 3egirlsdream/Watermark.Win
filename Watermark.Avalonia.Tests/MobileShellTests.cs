@@ -93,6 +93,100 @@ public sealed class MobilePageNavigatorTests
         finally { window.Close(); }
     }
 
+    [AvaloniaFact]
+    public void PageStage_KeepsUnderlyingPageStationaryDuringPushAndPop()
+    {
+        var previous = MobileMotion.PageTransitionsEnabled;
+        MobileMotion.PageTransitionsEnabled = true;
+        try
+        {
+            var stage = new MobilePageStage();
+            var root = new Border { Name = "root" };
+            var pushed = new Border { Name = "pushed" };
+            var window = new Window { Width = 393, Height = 800, Content = stage };
+            window.Show();
+            try
+            {
+                stage.Show(root, direction: 0, targetPadding: default);
+                window.UpdateLayout();
+                Assert.Same(root, stage.ActiveChild);
+
+                stage.Show(pushed, direction: 1, targetPadding: default);
+                Assert.True(stage.IsTransitioning);
+                var rootSlot = Assert.IsType<Border>(root.Parent);
+                var pushedSlot = Assert.IsType<Border>(pushed.Parent);
+                Assert.Equal(0, ((global::Avalonia.Media.TranslateTransform)rootSlot.RenderTransform!).X);
+                Assert.Equal(393, ((global::Avalonia.Media.TranslateTransform)pushedSlot.RenderTransform!).X, 1);
+
+                Control? disposed = null;
+                stage.Show(root, direction: -1, targetPadding: default, onOutgoingFinished: c => disposed = c);
+                Assert.True(stage.IsTransitioning);
+                var underSlot = Assert.IsType<Border>(root.Parent);
+                var outgoingSlot = Assert.IsType<Border>(pushed.Parent);
+                Assert.Equal(0, ((global::Avalonia.Media.TranslateTransform)underSlot.RenderTransform!).X);
+                Assert.Equal(0, ((global::Avalonia.Media.TranslateTransform)outgoingSlot.RenderTransform!).X);
+
+                stage.Clear();
+                Assert.Same(pushed, disposed);
+            }
+            finally { window.Close(); }
+        }
+        finally { MobileMotion.PageTransitionsEnabled = previous; }
+    }
+
+    [AvaloniaFact]
+    public async Task ComposedPageStage_ResetsTheReusedSlotAfterInterruptedPop()
+    {
+        var previous = MobileMotion.PageTransitionsEnabled;
+        MobileMotion.PageTransitionsEnabled = true;
+        var stage = new MobilePageStage();
+        var root = new Border { Background = global::Avalonia.Media.Brushes.Red };
+        var page = new Border { Background = global::Avalonia.Media.Brushes.Blue };
+        var next = new Border { Background = global::Avalonia.Media.Brushes.Green };
+        var window = new Window { Width = 393, Height = 800, Content = stage };
+        try
+        {
+            window.Show();
+            stage.Show(root, 0, default);
+            window.UpdateLayout();
+            stage.Show(page, 1, default);
+            await FinishSlideAsync();
+
+            Control? removed = null;
+            stage.Show(root, -1, default, outgoing => removed = outgoing);
+            window.UpdateLayout();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            stage.Show(next, 1, default);
+            await FinishSlideAsync();
+
+            Assert.Same(page, removed);
+            Assert.Same(next, stage.ActiveChild);
+            using var frame = window.CaptureRenderedFrame()!;
+            using var stream = new MemoryStream();
+            frame.Save(stream);
+            using var pixels = SkiaSharp.SKBitmap.Decode(stream.ToArray());
+            Assert.Equal(new SkiaSharp.SKColor(0, 128, 0), pixels.GetPixel(10, 100));
+            Assert.Equal(new SkiaSharp.SKColor(0, 128, 0), pixels.GetPixel(380, 100));
+        }
+        finally
+        {
+            window.Close();
+            MobileMotion.PageTransitionsEnabled = previous;
+        }
+
+        async Task FinishSlideAsync()
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+            while (stage.IsTransitioning)
+            {
+                window.UpdateLayout();
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                await Task.Delay(15, timeout.Token);
+            }
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        }
+    }
+
     private static Button ByName(Control owner, string name) => Assert.Single(owner.GetVisualDescendants().OfType<Button>(), button => AutomationProperties.GetName(button) == name);
     private static async Task Until(Func<bool> ready) { var end = DateTime.UtcNow.AddSeconds(10); while (!ready() && DateTime.UtcNow < end) await Task.Delay(10); Assert.True(ready()); }
     private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

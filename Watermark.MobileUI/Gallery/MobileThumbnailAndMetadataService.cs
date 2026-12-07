@@ -44,6 +44,28 @@ public sealed class MobileThumbnailAndMetadataService : IDisposable
     private static string Fingerprint(MobilePhotoEntry entry) => FormattableString.Invariant(
         $"{entry.EntryId}|{entry.FileSize}|{entry.ModifiedUnixMs}");
 
+    public NativePreviewBitmapCache.Lease? TryAcquireCachedThumbnail(MobilePhotoEntry entry, int edge)
+    {
+        if (disposed || edge <= 0) return null;
+        return memory.TryAcquireCachedPhoto(Fingerprint(entry), edge);
+    }
+
+    public NativePreviewBitmapCache.Lease? TryAcquireAnyCachedThumbnail(MobilePhotoEntry entry)
+    {
+        if (disposed) return null;
+        var key = Fingerprint(entry);
+        return memory.TryAcquireCachedPhoto(key, 160) ?? memory.TryAcquireCachedPhoto(key, 320);
+    }
+
+    public Task<NativePreviewBitmapCache.Lease?> GetDiskCachedThumbnailAsync(MobilePhotoEntry entry, int edge, CancellationToken ct = default)
+    {
+        if (disposed || edge <= 0) return Task.FromResult<NativePreviewBitmapCache.Lease?>(null);
+        var key = Fingerprint(entry);
+        if (memory.TryAcquireCachedPhoto(key, edge) is { } warm)
+            return Task.FromResult<NativePreviewBitmapCache.Lease?>(warm);
+        return memory.AcquireDecodedPhotoAsync(key, () => TryReadBitmap(CacheFile(key, edge)), edge, ct);
+    }
+
     public Task<NativePreviewBitmapCache.Lease?> GetThumbnailAsync(MobilePhotoEntry entry, int edge, CancellationToken ct = default)
     {
         if (disposed || edge <= 0) return Task.FromResult<NativePreviewBitmapCache.Lease?>(null);

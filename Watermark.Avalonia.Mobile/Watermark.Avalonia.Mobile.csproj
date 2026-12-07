@@ -4,10 +4,8 @@
     <TargetFrameworks Condition="'$(WatermarkMobilePlatform)' == 'android'">net10.0-android</TargetFrameworks>
     <TargetFrameworks Condition="'$(WatermarkMobilePlatform)' == 'ios'">net10.0-ios</TargetFrameworks>
     <OutputType>Exe</OutputType>
-    <ApplicationId>com.top.thankful.watermark.andorid</ApplicationId>
-    <ApplicationTitle>轻影</ApplicationTitle>
-    <ApplicationDisplayVersion>2.0.0</ApplicationDisplayVersion>
-    <ApplicationVersion>20</ApplicationVersion>
+    <ApplicationDisplayVersion>2.0.1</ApplicationDisplayVersion>
+    <ApplicationVersion>21</ApplicationVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
@@ -27,8 +25,11 @@
   </ItemGroup>
 
   <PropertyGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">
-    <SupportedOSPlatformVersion>24</SupportedOSPlatformVersion>
+    <ApplicationId>com.top.thankful.watermark.andorid</ApplicationId>
+    <ApplicationTitle>水印相框软件</ApplicationTitle>
+    <SupportedOSPlatformVersion>30</SupportedOSPlatformVersion>
     <RuntimeIdentifier Condition="$(RuntimeIdentifier.StartsWith('ios'))" />
+    <RuntimeIdentifier Condition="'$(Configuration)' == 'Release' And '$(RuntimeIdentifier)' == ''">android-arm64</RuntimeIdentifier>
     <RuntimeIdentifiers Condition="'$(RuntimeIdentifier)' == ''">android-arm64;android-x64</RuntimeIdentifiers>
     <AndroidPackageFormats>apk</AndroidPackageFormats>
     <WarningsAsErrors>$(WarningsAsErrors);XA0141;XA4301</WarningsAsErrors>
@@ -66,12 +67,14 @@
     <AndroidAsset Include="../native/licenses/SkiaSharp-2.88.9-LICENSE.txt" LogicalName="licenses/SkiaSharp-2.88.9-LICENSE.txt" Link="Assets/licenses/SkiaSharp-2.88.9-LICENSE.txt" />
     <AndroidAsset Include="../native/licenses/SkiaSharp-2.88.9-THIRD-PARTY-NOTICES.txt" LogicalName="licenses/SkiaSharp-2.88.9-THIRD-PARTY-NOTICES.txt" Link="Assets/licenses/SkiaSharp-2.88.9-THIRD-PARTY-NOTICES.txt" />
     <AndroidNativeLibrary Include="../native/artifacts/android/arm64-v8a/libWatermark.Imaging.Native.so" Abi="arm64-v8a" />
-    <AndroidNativeLibrary Include="../native/artifacts/android/x86_64/libWatermark.Imaging.Native.so" Abi="x86_64" />
     <AndroidNativeLibrary Include="../native/artifacts/android/arm64-v8a/libSkiaSharp.so" Abi="arm64-v8a" />
-    <AndroidNativeLibrary Include="../native/artifacts/android/x86_64/libSkiaSharp.so" Abi="x86_64" />
+    <AndroidNativeLibrary Include="../native/artifacts/android/x86_64/libWatermark.Imaging.Native.so" Abi="x86_64" Condition="'$(RuntimeIdentifier)' != 'android-arm64'" />
+    <AndroidNativeLibrary Include="../native/artifacts/android/x86_64/libSkiaSharp.so" Abi="x86_64" Condition="'$(RuntimeIdentifier)' != 'android-arm64'" />
   </ItemGroup>
 
   <PropertyGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">
+    <ApplicationId>com.top.thankful.watermark.ios</ApplicationId>
+    <ApplicationTitle>Litograph</ApplicationTitle>
     <SupportedOSPlatformVersion>14.2</SupportedOSPlatformVersion>
     <!-- The CLI restores both target frameworks, even when -f selects one to publish. -->
     <RuntimeIdentifier Condition="$(RuntimeIdentifier.StartsWith('android-'))" />
@@ -85,10 +88,15 @@
     <AppBundleManifest>Platforms/iOS/Info.plist</AppBundleManifest>
     <EnableDefaultiOSItems>false</EnableDefaultiOSItems>
   </PropertyGroup>
+  <PropertyGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios' And '$(RuntimeIdentifier)' == 'ios-arm64' And '$(Configuration)' == 'Release'">
+    <CodesignKey Condition="'$(CodesignKey)' == ''">Apple Distribution</CodesignKey>
+    <CodesignProvision Condition="'$(CodesignProvision)' == ''">Automatic:AppStore</CodesignProvision>
+  </PropertyGroup>
   <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">
     <Compile Remove="Platforms/Android/**/*.cs" />
     <ImageAsset Include="Platforms/iOS/Assets.xcassets/**/*" Link="Assets.xcassets/%(RecursiveDir)%(Filename)%(Extension)" />
     <PackageReference Include="Avalonia.iOS" Version="11.3.23" />
+    <BundleResource Include="Platforms/iOS/PrivacyInfo.xcprivacy" Link="PrivacyInfo.xcprivacy" />
     <NativeReference Include="../native/artifacts/ios/Watermark.Imaging.Native.xcframework">
       <Kind>Framework</Kind>
       <ForceLoad>true</ForceLoad>
@@ -107,8 +115,8 @@
   </ItemGroup>
 
   <Target Name="ValidateNativeMobileImaging" Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'" BeforeTargets="PrepareForBuild">
-    <Error Condition="!Exists('../native/artifacts/android/arm64-v8a/libWatermark.Imaging.Native.so') Or !Exists('../native/artifacts/android/x86_64/libWatermark.Imaging.Native.so')" Text="Build both pinned Android imaging libraries before packaging the native mobile host." />
-    <Error Condition="!Exists('../native/artifacts/android/arm64-v8a/libSkiaSharp.so') Or !Exists('../native/artifacts/android/x86_64/libSkiaSharp.so')" Text="Rebuild the pinned SkiaSharp 2.88.9 Android libraries with 16KB alignment before packaging." />
+    <Error Condition="!Exists('../native/artifacts/android/arm64-v8a/libWatermark.Imaging.Native.so') Or ('$(RuntimeIdentifier)' != 'android-arm64' And !Exists('../native/artifacts/android/x86_64/libWatermark.Imaging.Native.so'))" Text="Build the pinned Android imaging libraries before packaging the native mobile host." />
+    <Error Condition="!Exists('../native/artifacts/android/arm64-v8a/libSkiaSharp.so') Or ('$(RuntimeIdentifier)' != 'android-arm64' And !Exists('../native/artifacts/android/x86_64/libSkiaSharp.so'))" Text="Rebuild the pinned SkiaSharp 2.88.9 Android libraries with 16KB alignment before packaging." />
   </Target>
   <Target Name="ValidateNativeIOSImaging" Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'" BeforeTargets="PrepareForBuild">
     <Error Condition="!Exists('../native/artifacts/ios/Watermark.Imaging.Native.xcframework/ios-arm64/libWatermark.Imaging.Native-device.a') Or !Exists('../native/artifacts/ios/Watermark.Imaging.Native.xcframework/ios-arm64_x86_64-simulator/libWatermark.Imaging.Native-simulator.a')" Text="Build and verify the pinned iOS device and simulator imaging libraries before packaging." />

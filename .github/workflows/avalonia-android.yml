@@ -1,7 +1,23 @@
-name: Avalonia Android
+name: Avalonia Android Release APK
 
 on:
   workflow_dispatch:
+  push:
+    branches: [master]
+    paths:
+      - '.github/workflows/avalonia-android.yml'
+      - 'Watermark.Avalonia.Mobile/**'
+      - 'Watermark.MobileUI/**'
+      - 'Watermark.Editor/**'
+      - 'Watermark.NativeUI/**'
+      - 'Watermark.Workspace/**'
+      - 'Watermark.Shared'
+      - 'native/Avalonia.Skia.Source.props'
+      - 'native/artifacts/android/**'
+      - 'native/artifacts/manifest.json'
+      - 'native/scripts/verify-android-page-sizes.py'
+      - 'native/tests/test_android_page_sizes.py'
+      - 'scripts/release/build-android.py'
 
 concurrency:
   group: avalonia-android-${{ github.ref }}
@@ -18,10 +34,13 @@ env:
 jobs:
   android:
     name: Android Avalonia .NET 10
+    environment: android-release
     runs-on: macos-15
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - name: Configure SSH for private submodule
         env:
           SUBMODULE_SSH_KEY: ${{ secrets.SUBMODULE_SSH_KEY }}
@@ -51,7 +70,7 @@ jobs:
         run: |
           rm -f "$HOME/.ssh/watermark_submodule_key"
           git config --global --unset-all url."git@github.com:".insteadOf || true
-      - name: Install the native Android SDK
+      - name: Set up .NET
         uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 10.0.401
@@ -64,22 +83,27 @@ jobs:
         uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - name: Build the Avalonia Android host and reject incompatible native packaging
+      - name: Install the Android workload and SDK components
         run: |
           dotnet new globaljson --sdk-version 10.0.401 --roll-forward latestPatch --force
           dotnet workload install android --version 10.0.401
-          dotnet publish Watermark.Avalonia.Mobile/Watermark.Avalonia.Mobile.csproj -f net10.0-android -p:WatermarkMobilePlatform=android -c Release -m:1 -o artifacts/android
-          python -m unittest discover -s native/tests -p test_android_page_sizes.py -v
-          python native/scripts/verify-android-page-sizes.py \
-            --apk artifacts/android/com.top.thankful.watermark.andorid-Signed.apk \
-            --report artifacts/test-results/android-16kb-apk.json
-      - name: Upload native Android packaging evidence
-        if: always()
+          sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - name: Test the native packaging verifier
+        run: python -m unittest discover -s native/tests -p test_android_page_sizes.py -v
+      - name: Build and verify the signed ARM64 APK
+        env:
+          WATERMARK_ANDROID_KEYSTORE_BASE64: ${{ secrets.WATERMARK_ANDROID_KEYSTORE_BASE64 }}
+          WATERMARK_ANDROID_KEY_ALIAS: ${{ secrets.WATERMARK_ANDROID_KEY_ALIAS }}
+          WATERMARK_ANDROID_STORE_PASS: ${{ secrets.WATERMARK_ANDROID_STORE_PASS }}
+          WATERMARK_ANDROID_KEY_PASS: ${{ secrets.WATERMARK_ANDROID_KEY_PASS }}
+        run: |
+          python scripts/release/build-android.py --output artifacts/android
+      - name: Upload the signed APK
         uses: actions/upload-artifact@v4
         with:
-          name: avalonia-android-16kb
+          name: avalonia-android-arm64-release
           path: |
-            artifacts/test-results/android-16kb-apk.json
-            artifacts/android/*-Signed.apk
+            artifacts/android/android-16kb-apk.json
+            artifacts/android/com.top.thankful.watermark.andorid-Signed.apk
           if-no-files-found: error
           retention-days: 14

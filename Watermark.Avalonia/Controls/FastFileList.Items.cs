@@ -5,6 +5,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Rendering;
+using Avalonia.Threading;
 
 namespace Watermark.Avalonia.Controls;
 
@@ -15,8 +16,14 @@ internal sealed partial class FastFileList
     {
         private readonly FastFileList owner;
         private readonly bool listMode;
+        private readonly DispatcherTimer? holdTimer;
         private Rect interactionBounds;
-        private bool updating;
+        private bool updating, holdConsumed;
+        private IPointer? holdPointer;
+        private Point holdOrigin;
+        private IPointer? sweepPointer;
+        private Point sweepOrigin, lastSweepPoint;
+        private List<string>? sweptIds;
         public DesktopAssetRow? Row { get; private set; }
         public string SourceText { get; private set; } = "";
         public string ModifiedText { get; private set; } = "—";
@@ -43,50 +50,105 @@ internal sealed partial class FastFileList
             MinWidth = MinHeight = 0;
             FocusAdorner = null;
             Cursor = new Cursor(StandardCursorType.Hand);
+            var checkSize = list.mobileMode ? 44 : 22;
             Check = new TileCheck(this)
             {
-                Width = 22,
-                Height = 22,
+                Width = checkSize,
+                Height = checkSize,
                 Classes = { "desktop-media-selection" }
             };
             AutomationProperties.SetAutomationId(Check, "desktop-media-check");
-            Check.IsCheckedChanged += (_, _) =>
+            if (list.mobileMode)
             {
-                if (!updating && list.Owns(this)) list.Toggled?.Invoke(MediaId);
-                list.InvalidateRows();
-            };
+                Check.Click += (_, _) =>
+                {
+                    if (!updating && list.Owns(this)) list.Toggled?.Invoke(MediaId);
+                    list.InvalidateRows();
+                };
+            }
+            else
+            {
+                Check.IsCheckedChanged += (_, _) =>
+                {
+                    if (!updating && list.Owns(this)) list.Toggled?.Invoke(MediaId);
+                    list.InvalidateRows();
+                };
+            }
             AutomationProperties.SetAutomationId(this, "desktop-media-open");
-            Click += (_, _) => { if (list.Owns(this)) list.Selected?.Invoke(MediaId); };
+            Click += (_, _) =>
+            {
+                if (holdConsumed) { holdConsumed = false; return; }
+                if (list.Owns(this)) list.Selected?.Invoke(MediaId);
+            };
             DoubleTapped += (_, args) =>
             {
-                if ((!listMode || args.GetPosition(this).X >= PhotoListColumnLayout.SelectionWidth) && list.Owns(this))
+                if (!list.mobileMode && (!listMode || args.GetPosition(this).X >= PhotoListColumnLayout.SelectionWidth) && list.Owns(this))
                     list.Activated?.Invoke(MediaId);
             };
 
-            var menu = new ContextMenu();
-            menu.Opening += (_, args) =>
+            if (list.mobileMode)
             {
-                list.EndHover();
-                var commands = list.Owns(this) ? list.CreateMediaCommands?.Invoke(MediaId) : null;
-                args.Cancel = commands is null || commands.Count == 0;
-                if (!args.Cancel)
+                holdTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
+                holdTimer.Tick += (_, _) =>
                 {
-                    list.openMenu = menu;
-                    menu.ItemsSource = commands;
-                }
-            };
-            menu.Closed += (_, _) =>
-            {
-                if (ReferenceEquals(list.openMenu, menu)) list.openMenu = null;
-                menu.ItemsSource = null;
-                list.MenuClosed?.Invoke();
-            };
-            AutomationProperties.SetAutomationId(menu, "desktop-media-context-menu");
-            ContextMenu = menu;
-            Check.ContextMenu = menu;
+                    holdTimer.Stop();
+                    if (holdPointer is null || !list.Owns(this)) return;
+                    holdConsumed = true;
+                    list.LongPressed?.Invoke(MediaId);
+                };
+                AddHandler(PointerPressedEvent, (_, e) =>
+                {
+                    if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+                    holdOrigin = e.GetPosition(this);
+                    holdPointer = e.Pointer;
+                    holdConsumed = false;
+                    holdTimer.Start();
+                }, RoutingStrategies.Tunnel);
+                AddHandler(PointerMovedEvent, (_, e) =>
+                {
+                    if (holdPointer != e.Pointer) return;
+                    if (((Vector)(e.GetPosition(this) - holdOrigin)).Length > 8)
+                    {
+                        holdConsumed = true;
+                        StopHold();
+                    }
+                }, RoutingStrategies.Tunnel, handledEventsToo: true);
+                AddHandler(PointerReleasedEvent, (_, _) => StopHold(), RoutingStrategies.Tunnel, handledEventsToo: true);
+                PointerCaptureLost += (_, _) => StopHold();
 
-            WireInput(this);
-            WireInput(Check);
+                Check.AddHandler(PointerPressedEvent, StartSweep, RoutingStrategies.Tunnel);
+                Check.AddHandler(PointerMovedEvent, MoveSweep, RoutingStrategies.Tunnel);
+                Check.AddHandler(PointerReleasedEvent, FinishSweep, RoutingStrategies.Tunnel);
+                Check.PointerCaptureLost += (_, e) => { if (sweepPointer == e.Pointer) ResetSweep(); };
+            }
+
+            if (!list.mobileMode)
+            {
+                var menu = new ContextMenu();
+                menu.Opening += (_, args) =>
+                {
+                    list.EndHover();
+                    var commands = list.Owns(this) ? list.CreateMediaCommands?.Invoke(MediaId) : null;
+                    args.Cancel = commands is null || commands.Count == 0;
+                    if (!args.Cancel)
+                    {
+                        list.openMenu = menu;
+                        menu.ItemsSource = commands;
+                    }
+                };
+                menu.Closed += (_, _) =>
+                {
+                    if (ReferenceEquals(list.openMenu, menu)) list.openMenu = null;
+                    menu.ItemsSource = null;
+                    list.MenuClosed?.Invoke();
+                };
+                AutomationProperties.SetAutomationId(menu, "desktop-media-context-menu");
+                ContextMenu = menu;
+                Check.ContextMenu = menu;
+
+                WireInput(this);
+                WireInput(Check);
+            }
 
             void WireInput(Control target)
             {
@@ -114,8 +176,76 @@ internal sealed partial class FastFileList
 
         protected override void OnPointerPressed(PointerPressedEventArgs e)
         {
-            if (!listMode || e.GetPosition(this).X >= PhotoListColumnLayout.SelectionWidth)
+            if (owner.mobileMode || !listMode || e.GetPosition(this).X >= PhotoListColumnLayout.SelectionWidth)
                 base.OnPointerPressed(e);
+        }
+
+        private void StopHold()
+        {
+            holdTimer?.Stop();
+            holdPointer = null;
+        }
+
+        private void StartSweep(object? sender, PointerPressedEventArgs e)
+        {
+            if (!owner.mobileMode || e.Pointer.Type != PointerType.Touch || owner.MobileSelectedCount == 0 || listMode || sweepPointer is not null)
+                return;
+            sweepPointer = e.Pointer;
+            sweepOrigin = lastSweepPoint = e.GetPosition(owner);
+            sweepPointer.Capture(Check);
+            e.PreventGestureRecognition();
+            e.Handled = true;
+        }
+
+        private void MoveSweep(object? sender, PointerEventArgs e)
+        {
+            if (sweepPointer != e.Pointer) return;
+            var point = e.GetPosition(owner);
+            if (sweptIds is null && ((Vector)(point - sweepOrigin)).Length < 10) return;
+            if (sweptIds is null)
+            {
+                sweptIds = [];
+                AddSweepId(MediaId);
+            }
+            var delta = (Vector)(point - lastSweepPoint);
+            var steps = Math.Max(1, (int)Math.Ceiling(delta.Length / 12));
+            for (var i = 1; i <= steps; i++)
+            {
+                if (owner.HitTestMediaId(lastSweepPoint + delta * (i / (double)steps)) is { } hitId)
+                    AddSweepId(hitId);
+            }
+            lastSweepPoint = point;
+            e.Handled = true;
+        }
+
+        private void AddSweepId(string id)
+        {
+            if (sweptIds is null || (owner.isSelected?.Invoke(id) ?? false) || sweptIds.Contains(id, StringComparer.Ordinal))
+                return;
+            sweptIds.Add(id);
+            owner.SetSweepPreview(sweptIds);
+        }
+
+        private void FinishSweep(object? sender, PointerReleasedEventArgs e)
+        {
+            if (sweepPointer != e.Pointer) return;
+            MoveSweep(sender, e);
+            var ids = sweptIds?.ToArray();
+            var tap = ids is null && new Rect(Check.Bounds.Size).Contains(e.GetPosition(Check)) ? MediaId : null;
+            ResetSweep();
+            if (ids is { Length: > 0 }) owner.SweepSelected?.Invoke(ids);
+            else if (tap is not null && owner.Owns(this)) owner.Toggled?.Invoke(tap);
+            e.Handled = true;
+        }
+
+        private void ResetSweep()
+        {
+            var contact = sweepPointer;
+            sweepPointer = null;
+            if (contact?.Captured == Check) contact.Capture(null);
+            if (sweptIds is null) return;
+            sweptIds = null;
+            owner.SetSweepPreview(null);
         }
 
         internal void PositionTargets(Rect bounds, Point checkCenter)
@@ -146,6 +276,8 @@ internal sealed partial class FastFileList
             Check.IsChecked = selected;
             updating = false;
             Classes.Set("current", current);
+            if (owner.mobileMode)
+                AutomationProperties.SetName(Check, (selected ? "取消勾选 " : "勾选 ") + row.DisplayName);
             if (ReferenceEquals(Row, row) && HasWatermark == hasWatermark) return;
             Row = row;
             HasWatermark = hasWatermark;
@@ -161,11 +293,21 @@ internal sealed partial class FastFileList
                 ? new DateTime(ticks, DateTimeKind.Utc).ToLocalTime().ToString("yyyy/MM/dd HH:mm") : "—";
             SizeText = row.Facts?.SizeText ?? "—";
             TypeText = row.FileType;
-            AutomationProperties.SetName(this, row.DisplayName);
-            AutomationProperties.SetName(Check, "选择 " + row.DisplayName);
-            var details = row.SourceDetails;
-            ToolTip.SetTip(this, details ?? row.DisplayName);
-            AutomationProperties.SetHelpText(this, hasWatermark ? (details is null ? "已设置水印" : $"已设置水印\n{details}") : details ?? "");
+            if (owner.mobileMode)
+            {
+                AutomationProperties.SetName(this, "查看 " + row.DisplayName);
+                AutomationProperties.SetName(Check, (selected ? "取消勾选 " : "勾选 ") + row.DisplayName);
+                var badge = owner.GetMobileTileBadges?.Invoke(row.Id).FormatBadge;
+                AutomationProperties.SetHelpText(this, badge ?? "");
+            }
+            else
+            {
+                AutomationProperties.SetName(this, row.DisplayName);
+                AutomationProperties.SetName(Check, "选择 " + row.DisplayName);
+                var details = row.SourceDetails;
+                ToolTip.SetTip(this, details ?? row.DisplayName);
+                AutomationProperties.SetHelpText(this, hasWatermark ? (details is null ? "已设置水印" : $"已设置水印\n{details}") : details ?? "");
+            }
         }
 
         private NativePreviewBitmapCache.Lease? thumbnailLease;
@@ -266,6 +408,9 @@ internal sealed partial class FastFileList
 
         public void SetThumbnail(IImage? image, NativePreviewBitmapCache.Lease? lease)
         {
+            StopHold();
+            ResetSweep();
+            holdConsumed = false;
             pending?.Cancel();
             CancelCachedRead();
             requestedKey = null;
@@ -292,7 +437,8 @@ internal sealed partial class FastFileList
             var previous = thumbnailLease;
             thumbnailLease = lease;
             Pixels = image;
-            owner.InvalidateRows();
+            if (owner.mobileMode) owner.drawing.InvalidateVisual();
+            else owner.InvalidateRows();
             if (rememberRatio && image is not null && owner.indices.TryGetValue(MediaId, out var index))
                 owner.RememberRatio(owner.items[index], image);
             previous?.Dispose();

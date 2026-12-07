@@ -29,24 +29,17 @@ public sealed partial class MobileGalleryShell
         ArrangeActionDrawerChrome();
         RefreshDrawerActions();
         if (drawerOpen) return;
-        var wasHidden = !rightLayer.IsVisible;
-        drawerAnimation++;
         drawerOpen = true;
-        if (wasHidden)
-        {
-            drawerTranslation.Transitions = null;
-            rightScrim.Transitions = null;
-            rightScrim.Opacity = 0;
-            if (IsCompactViewport) { drawerTranslation.X = 0; drawerTranslation.Y = DrawerTravel; }
-            else { drawerTranslation.Y = 0; drawerTranslation.X = DrawerTravel; }
-        }
+        drawerTranslation.Transitions = null;
+        drawerTranslation.X = 0;
+        drawerTranslation.Y = 0;
+        rightScrim.Transitions = null;
+        rightScrim.Opacity = 1;
         rightLayer.IsVisible = true;
         RefreshInteraction();
         Dispatcher.UIThread.Post(() =>
         {
             if (!drawerOpen || disposed || draggingDrawer) return;
-            SetDrawerOffset(0, animate: true);
-            MobileMotion.FadeTo(rightScrim, 1, MobileMotion.Standard);
             actionDrawer.Focus();
         }, DispatcherPriority.Loaded);
     }
@@ -61,16 +54,14 @@ public sealed partial class MobileGalleryShell
         drawerOpen = false;
         viewerDrawerEntry = null;
         EndDrawerGesture();
-        SetDrawerOffset(DrawerTravel, animate: true);
-        MobileMotion.FadeTo(rightScrim, 0, MobileMotion.SheetExit);
+        drawerTranslation.Transitions = null;
+        drawerTranslation.X = 0;
+        drawerTranslation.Y = 0;
+        rightScrim.Transitions = null;
+        rightScrim.Opacity = 0;
+        rightLayer.IsVisible = false;
+        actionDrawer.Dismiss();
         RefreshInteraction();
-        var animation = ++drawerAnimation;
-        DispatcherTimer.RunOnce(() =>
-        {
-            if (disposed || drawerAnimation != animation) return;
-            rightLayer.IsVisible = false;
-            actionDrawer.Dispose();
-        }, TimeSpan.FromMilliseconds(220));
     }
 
     private void RefreshDrawerActions()
@@ -81,9 +72,9 @@ public sealed partial class MobileGalleryShell
         actionDrawer.Present(LaunchContext(entries));
     }
 
-    private void SetDrawerOffset(double offset, bool animate)
+    private void SetDrawerOffset(double offset)
     {
-        drawerTranslation.Transitions = animate ? drawerSlide : null;
+        drawerTranslation.Transitions = null;
         if (IsCompactViewport)
         {
             drawerTranslation.X = 0;
@@ -133,7 +124,7 @@ public sealed partial class MobileGalleryShell
             e.Handled = true;
             var travel = DrawerTravel;
             var offset = Math.Clamp(primaryDelta, 0, travel);
-            SetDrawerOffset(offset, animate: false);
+            SetDrawerOffset(offset);
             rightScrim.Transitions = null;
             rightScrim.Opacity = Math.Clamp(1 - offset / travel, 0, 1);
         }, RoutingStrategies.Tunnel, handledEventsToo: true);
@@ -151,8 +142,8 @@ public sealed partial class MobileGalleryShell
             if (close) CloseRightDrawer();
             else
             {
-                SetDrawerOffset(0, animate: true);
-                MobileMotion.FadeTo(rightScrim, 1, MobileMotion.Fast);
+                SetDrawerOffset(0);
+                rightScrim.Opacity = 1;
             }
         }, RoutingStrategies.Tunnel, handledEventsToo: true);
         rightDrawer.PointerCaptureLost += (_, e) =>
@@ -161,8 +152,8 @@ public sealed partial class MobileGalleryShell
             EndDrawerGesture();
             if (drawerOpen)
             {
-                SetDrawerOffset(0, animate: true);
-                MobileMotion.FadeTo(rightScrim, 1, MobileMotion.Fast);
+                SetDrawerOffset(0);
+                rightScrim.Opacity = 1;
             }
         };
     }

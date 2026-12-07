@@ -33,7 +33,6 @@ public sealed class MainActivity : AvaloniaMainActivity<MobileApp>
     }
     private readonly MobileActivityRequests<IReadOnlyList<global::Android.Net.Uri>> photos = new();
     private readonly MobileActivityRequests<global::Android.Net.Uri?> documents = new();
-    private readonly MobileActivityRequests<bool> permissions = new();
     private readonly MobileActivityRequests<AndroidUri?> trees = new();
     private readonly MobileNativeOperationScope pickerRequests = new();
     private readonly MediaReceiver mediaReceiver = new();
@@ -113,16 +112,6 @@ public sealed class MainActivity : AvaloniaMainActivity<MobileApp>
             return intent;
         }, token);
 
-    public Task<bool> RequestLegacyStorageWriteAsync(CancellationToken token = default)
-    {
-        token.ThrowIfCancellationRequested();
-        if (OperatingSystem.IsAndroidVersionAtLeast(29) ||
-            CheckSelfPermission(global::Android.Manifest.Permission.WriteExternalStorage) == Permission.Granted)
-            return Task.FromResult(true);
-        return RunPickerAsync(ct => permissions.RequestAsync(id =>
-            RequestPermissions([global::Android.Manifest.Permission.WriteExternalStorage], id), ct), token);
-    }
-
     private Intent PhotoIntent(WMPhotoPickerPresentation presentation, bool allowMultiple)
     {
         var gallery = new Intent(Intent.ActionPick); gallery.SetDataAndType(MediaStore.Images.Media.ExternalContentUri, "image/*");
@@ -178,8 +167,6 @@ public sealed class MainActivity : AvaloniaMainActivity<MobileApp>
         }
         else documents.Complete(requestCode, resultCode == Result.Ok ? data?.Data : null);
     }
-    public override void OnRequestPermissionsResult(int requestCode, string[] names, Permission[] results)
-    { base.OnRequestPermissionsResult(requestCode, names, results); permissions.Complete(requestCode, results.Length > 0 && results.All(result => result == Permission.Granted)); }
     public void SetKeepScreenOn(bool on) => RunOnUiThread(() =>
     {
         if (on) Window?.AddFlags(global::Android.Views.WindowManagerFlags.KeepScreenOn);
@@ -189,7 +176,27 @@ public sealed class MainActivity : AvaloniaMainActivity<MobileApp>
     public void SetLightStatusBar(bool light) => RunOnUiThread(() =>
     {
         if (Window is { DecorView: { } decor } window)
-            new WindowInsetsControllerCompat(window, decor).AppearanceLightStatusBars = light;
+        {
+            var controller = new WindowInsetsControllerCompat(window, decor);
+            controller.AppearanceLightStatusBars = light;
+            controller.AppearanceLightNavigationBars = light;
+            if (OperatingSystem.IsAndroidVersionAtLeast(29) && !OperatingSystem.IsAndroidVersionAtLeast(35))
+            {
+#pragma warning disable CA1416, CA1422
+                window.StatusBarContrastEnforced = false;
+                window.NavigationBarContrastEnforced = false;
+#pragma warning restore CA1416, CA1422
+            }
+            if (!OperatingSystem.IsAndroidVersionAtLeast(35))
+            {
+#pragma warning disable CA1422
+                window.ClearFlags(global::Android.Views.WindowManagerFlags.TranslucentStatus | global::Android.Views.WindowManagerFlags.TranslucentNavigation);
+                window.AddFlags(global::Android.Views.WindowManagerFlags.DrawsSystemBarBackgrounds);
+                window.SetStatusBarColor(global::Android.Graphics.Color.Transparent);
+                window.SetNavigationBarColor(global::Android.Graphics.Color.Transparent);
+#pragma warning restore CA1422
+            }
+        }
     });
 
     public override void OnTrimMemory(TrimMemory level)
@@ -227,7 +234,6 @@ public sealed class MainActivity : AvaloniaMainActivity<MobileApp>
         var pending = pickerRequests.DisposeAsync().AsTask();
         photos.Dispose();
         documents.Dispose();
-        permissions.Dispose();
         trees.Dispose();
         if (ReferenceEquals(Instance, this))
         {

@@ -1,9 +1,11 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using Watermark.Avalonia.Controls;
 using Watermark.MobileUI.Platform;
 using static Watermark.MobileUI.Gallery.MobileGalleryUi;
@@ -17,8 +19,9 @@ public sealed class MobilePhotoViewerPage : UserControl, IMobileSafeAreaAware, I
     private readonly IReadOnlyList<MobilePhotoEntry> entries;
     private readonly MobilePhotoGestureCanvas canvas = new();
     private readonly Image image = new() { Stretch = Stretch.Uniform, IsHitTestVisible = false };
-    private readonly TextBlock status = Text("", 13, ink: Brushes.White);
-    private readonly TextBlock position = Text("", 14, true, Brushes.White);
+    private readonly TextBlock status = MutedText("", 13);
+    private readonly TextBlock title = Text("", 16.5, true);
+    private readonly TextBlock position = MutedText("", 12);
     private readonly Button select, favorite, rating;
     private readonly Border top, bottom;
     private readonly TranslateTransform topTranslate = new();
@@ -40,56 +43,50 @@ public sealed class MobilePhotoViewerPage : UserControl, IMobileSafeAreaAware, I
         if (entries.Count == 0) throw new ArgumentException("看图器需要至少一张照片。", nameof(entries));
         this.shell = shell; this.imaging = imaging; this.entries = entries.ToArray();
         CurrentIndex = Math.Clamp(index, 0, entries.Count - 1);
-        Background = Immersive;
+        Token(this, BackgroundProperty, "ViewerCanvasBrush");
         TopLevel.SetAutoSafeAreaPadding(this, false);
         canvas.AddLayer(image);
         canvas.Swipe += offset => Move(offset);
-        position.HorizontalAlignment = HorizontalAlignment.Center;
-        select = MobileMotion.CapsuleButton(Button("勾选当前照片", () => _ = shell.RunAsync(() => shell.ToggleSelectionAsync(CurrentEntry)), ink: Brushes.White));
-        select.Padding = new(0);
-        var info = ViewerTopCircle("信息", "info", () => _ = shell.RunAsync(OpenInfoAsync));
-        var back = ViewerTopCircle("返回图库", "caret-left", () => _ = shell.RunAsync(async () => await shell.PopPageAsync()));
-        var leading = new Grid { Width = 88, Children = { back } };
-        back.HorizontalAlignment = HorizontalAlignment.Left;
-        var posPill = new Border
-        {
-            Background = PhotoGlass, BorderBrush = PhotoGlassRim, BorderThickness = new(0.6),
-            CornerRadius = new(999), Padding = new(14, 6),
-            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-            Child = position
-        };
-        var topBar = Bar(leading, posPill, Row(4, select, info), 54);
-        topBar.Margin = new Thickness(12, 4, 12, 6);
-        top = new Border { Child = topBar, Background = Gradient(top: true), VerticalAlignment = VerticalAlignment.Top };
 
-        favorite = MobileMotion.CapsuleButton(Button("收藏", () => _ = shell.RunAsync(() => shell.ToggleFavoriteAsync(CurrentEntry)), "heart", ink: Brushes.White));
+        // Clean HyperOS Light-First Top Bar (minimal back chevron, title + subtitle, select & info)
+        var back = MobileMotion.ChromeButton(Button("返回图库", () => _ = shell.RunAsync(async () => await shell.PopPageAsync()), "caret-left"));
+        back.Width = back.Height = 44;
+        back.CornerRadius = new(22);
+
+        title.MaxWidth = 220;
+        var titleBlock = Column(1, title, position);
+        titleBlock.VerticalAlignment = VerticalAlignment.Center;
+        titleBlock.Margin = new Thickness(4, 0, 8, 0);
+
+        select = MobileMotion.CapsuleButton(Button("勾选当前照片", () => _ = shell.RunAsync(() => shell.ToggleSelectionAsync(CurrentEntry))));
+        select.Padding = new(0);
+        var info = MobileMotion.ChromeButton(Button("信息", () => _ = shell.RunAsync(OpenInfoAsync), "info"));
+        info.Width = info.Height = 44;
+        info.CornerRadius = new(22);
+
+        var topBar = Bar(back, titleBlock, Row(2, select, info), 54);
+        topBar.Margin = new Thickness(8, 4, 10, 4);
+        top = new Border { Child = topBar, VerticalAlignment = VerticalAlignment.Top };
+        Surface(top, "ViewerCanvasBrush");
+
+        // Floating Frosted-White Bottom Action Pill Dock (matching reference screenshot 8)
+        favorite = MobileMotion.CapsuleButton(Button("收藏", () => _ = shell.RunAsync(() => shell.ToggleFavoriteAsync(CurrentEntry)), "heart"));
         favorite.Width = favorite.Height = double.NaN;
-        rating = MobileMotion.CapsuleButton(Button("评分", ShowRatings, "star", ink: Brushes.White));
+        rating = MobileMotion.CapsuleButton(Button("评分", ShowRatings, "star"));
         rating.Width = rating.Height = double.NaN;
         var exif = ViewerAction("EXIF 与直方图", "chart-bar", () => _ = shell.RunAsync(OpenInfoAsync), displayLabel: "信息");
-        var function = PillButton("功能菜单", () => shell.OpenViewerActionDrawer(CurrentEntry), icon: "magic-wand", text: "创作", primary: true, capsuleHeight: 38);
-        function.Margin = new Thickness(4, 0, 2, 0);
-        var actions = new Grid { ColumnDefinitions = new("*,*,*,Auto"), Height = 54, Margin = new(8, 2) };
-        var buttons = new[] { favorite, rating, exif, function };
+        var function = ViewerAction("功能菜单", "sliders-horizontal", () => shell.OpenViewerActionDrawer(CurrentEntry), displayLabel: "编辑");
+        var actions = new Grid { ColumnDefinitions = new("*,*,*,*"), Height = 60, Margin = new(8, 2) };
+        var buttons = new[] { function, favorite, rating, exif };
         for (var i = 0; i < buttons.Length; i++)
         {
             buttons[i].HorizontalAlignment = HorizontalAlignment.Stretch;
             Grid.SetColumn(buttons[i], i); actions.Children.Add(buttons[i]);
         }
-        var floatingDock = new Border
-        {
-            Child = actions, Background = PhotoGlass, BorderBrush = PhotoGlassRim, BorderThickness = new(0.75),
-            CornerRadius = new(29), Margin = new(16, 6, 16, 10), MaxWidth = 420,
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            BoxShadow = BoxShadows.Parse("0 10 30 -4 #66000000")
-        };
-        bottom = new Border { Child = floatingDock, Background = Brushes.Transparent, VerticalAlignment = VerticalAlignment.Bottom };
+        var floatingDock = FloatingDock(actions, radius: 31, margin: new Thickness(18, 16, 18, 12), maxWidth: 420);
+        bottom = new Border { Child = floatingDock, Background = Brushes.Transparent, ClipToBounds = false, VerticalAlignment = VerticalAlignment.Bottom };
         top.RenderTransform = topTranslate;
         bottom.RenderTransform = bottomTranslate;
-        topTranslate.Transitions = MobileMotion.TranslateTransitions(MobileMotion.Fast);
-        bottomTranslate.Transitions = MobileMotion.TranslateTransitions(MobileMotion.Fast);
-        top.Transitions = MobileMotion.OpacityTransitions(MobileMotion.Fast);
-        bottom.Transitions = MobileMotion.OpacityTransitions(MobileMotion.Fast);
         canvas.TappedPhoto += ToggleChrome;
         status.HorizontalAlignment = HorizontalAlignment.Center;
         status.IsHitTestVisible = false;
@@ -103,39 +100,20 @@ public sealed class MobilePhotoViewerPage : UserControl, IMobileSafeAreaAware, I
         RefreshPhoto();
     }
 
-    private static LinearGradientBrush Gradient(bool top) => new()
+    private static Button ViewerAction(string label, string icon, Action action, string? displayLabel = null, IBrush? ink = null)
     {
-        StartPoint = new(0, top ? 0 : 1, RelativeUnit.Relative), EndPoint = new(0, top ? 1 : 0, RelativeUnit.Relative),
-        GradientStops = new() { new GradientStop(Color.Parse("#D9101216"), 0), new GradientStop(Colors.Transparent, 1) }
-    };
-
-    private static Button ViewerTopCircle(string name, string icon, Action action)
-    {
-        var pill = new Border
-        {
-            Width = 36, Height = 36, CornerRadius = new(18), Background = PhotoGlass,
-            BorderBrush = PhotoGlassRim, BorderThickness = new(0.6),
-            Child = Icon(icon, 18, Brushes.White)
-        };
-        var button = MobileMotion.CapsuleButton(Button(name, action, ink: Brushes.White));
-        button.Padding = new(0);
-        button.Content = pill;
-        return button;
-    }
-
-    private static Button ViewerAction(string label, string icon, Action action, string? displayLabel = null)
-    {
-        var button = MobileMotion.CapsuleButton(Button(label, action, ink: Brushes.White));
-        button.Content = ActionLabel(icon, displayLabel ?? label, Brushes.White);
+        var button = MobileMotion.CapsuleButton(Button(label, action));
+        button.Width = button.Height = double.NaN;
+        button.Content = ActionLabel(icon, displayLabel ?? label, ink);
         button.Padding = new(2, 0);
         return button;
     }
 
-    private static StackPanel ActionLabel(string icon, string label, IBrush ink)
+    private static StackPanel ActionLabel(string icon, string label, IBrush? ink = null)
     {
-        var caption = Text(label, 11, ink: Brushes.White);
+        var caption = Text(label, 10.5, bold: ink is not null, ink: ink);
         caption.HorizontalAlignment = HorizontalAlignment.Center;
-        return Column(4, Icon(icon, 20, ink), caption);
+        return Column(3, Icon(icon, 21, ink), caption);
     }
 
     private void ToggleChrome()
@@ -158,44 +136,45 @@ public sealed class MobilePhotoViewerPage : UserControl, IMobileSafeAreaAware, I
 
     private void RefreshPhoto(int direction = 0)
     {
-        position.Text = $"{CurrentIndex + 1} / {entries.Count}";
+        var entry = CurrentEntry;
+        var unixMs = entry.CreatedUnixMs > 0 ? entry.CreatedUnixMs : entry.ModifiedUnixMs;
+        DateTimeOffset? stamp = unixMs > 946684800000L ? DateTimeOffset.FromUnixTimeMilliseconds(unixMs).ToLocalTime() : null;
+        title.Text = stamp is { } dt ? dt.ToString("yyyy年M月d日") : entry.DisplayName;
+        var badge = MobilePhotoExtensions.GetFormatBadge(entry.Extension);
+        var timePart = stamp?.ToString("HH:mm");
+        var parts = new[] { timePart, $"{CurrentIndex + 1} / {entries.Count}", string.IsNullOrEmpty(badge) ? null : badge }
+            .Where(v => !string.IsNullOrWhiteSpace(v));
+        position.Text = string.Join(" · ", parts);
+
         canvas.Reset();
-        if (direction != 0) canvas.AnimateSwipeIn(direction);
         RefreshNotes();
         loading?.Cancel();
         var source = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         var token = source.Token;
         loading = source;
-        var entry = CurrentEntry;
         image.Transitions = null;
         image.Opacity = 1;
-        image.Source = null;
-        pixels?.Dispose(); pixels = null;
-        status.Text = "正在加载…";
+        var previous = pixels;
+        pixels = imaging.TryAcquireAnyCachedThumbnail(entry);
+        image.Source = pixels?.Bitmap;
+        previous?.Dispose();
+        status.Text = pixels is null ? "正在加载…" : null;
         PendingImage = work.Run(async () =>
         {
             try
             {
-                var task = imaging.GetThumbnailAsync(entry, 1600, token);
-                var instant = task.IsCompletedSuccessfully;
-                var result = await task;
+                await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background, token);
+                var result = await imaging.GetThumbnailAsync(entry, 1600, token);
                 if (token.IsCancellationRequested) { result?.Dispose(); return; }
+                var thumbnail = pixels;
                 pixels = result;
-                if (result is not null && !instant && !MobileMotion.ReducedMotion)
-                {
-                    image.Transitions = null;
-                    image.Opacity = 0;
-                    image.Source = result.Bitmap;
-                    MobileMotion.FadeTo(image, 1, MobileMotion.Fast);
-                }
-                else
-                {
-                    image.Transitions = null;
-                    image.Opacity = 1;
-                    image.Source = result?.Bitmap;
-                }
+                image.Transitions = null;
+                image.Opacity = 1;
+                image.Source = result?.Bitmap;
+                thumbnail?.Dispose();
                 status.Text = result is null ? string.IsNullOrEmpty(entry.SourceUriOrPath) ? "外置存储已离线" : "无法加载预览" : null;
             }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
             finally
             {
                 if (loading == source) loading = null;
@@ -208,11 +187,11 @@ public sealed class MobilePhotoViewerPage : UserControl, IMobileSafeAreaAware, I
     {
         var note = shell.GetNote(CurrentEntry);
         var checkedIndex = shell.SelectionIndex(CurrentEntry);
-        select.Content = CheckMark(checkedIndex);
+        select.Content = CheckMark(checkedIndex, lightSurface: true);
         AutomationProperties.SetName(select, checkedIndex > 0 ? "取消勾选当前照片" : "勾选当前照片");
-        favorite.Content = ActionLabel("heart", note.Favorite ? "已收藏" : "收藏", note.Favorite ? AppleRed : Brushes.White);
+        favorite.Content = ActionLabel("heart", note.Favorite ? "已收藏" : "收藏", note.Favorite ? AppleRed : null);
         AutomationProperties.SetName(favorite, note.Favorite ? "取消收藏" : "收藏");
-        rating.Content = ActionLabel("star", note.Rating > 0 ? $"{note.Rating} 星" : "评分", note.Rating > 0 ? AppleOrange : Brushes.White);
+        rating.Content = ActionLabel("star", note.Rating > 0 ? $"{note.Rating} 星" : "评分", note.Rating > 0 ? AmberText : null);
     }
 
     private void ShowRatings()
@@ -236,22 +215,24 @@ public sealed class MobilePhotoViewerPage : UserControl, IMobileSafeAreaAware, I
             var active = value <= current;
             var btn = MobileMotion.SurfaceButton(Button($"{i} 星", () => Change(value)));
             btn.HorizontalAlignment = HorizontalAlignment.Stretch;
-            btn.MinHeight = 58;
+            btn.MinHeight = 60;
             btn.Padding = new(4, 8);
-            btn.CornerRadius = new(14);
-            btn.Background = active ? AppleOrangeSoft : Brushes.Transparent;
-            if (!active) Token(btn, global::Avalonia.Controls.Primitives.TemplatedControl.BackgroundProperty, "SurfaceBrush");
-            var label = Text($"{i} 星", 11.5, active, active ? AppleOrange : null);
+            btn.CornerRadius = new(15);
+            btn.BorderThickness = new(active ? 2 : 0);
+            btn.BorderBrush = active ? Amber : Brushes.Transparent;
+            btn.Background = active ? AmberSoft : Brushes.Transparent;
+            if (!active) Token(btn, TemplatedControl.BackgroundProperty, "SurfaceBrush");
+            var label = Text($"{i} 星", 11.5, active, active ? AmberText : null);
             label.HorizontalAlignment = HorizontalAlignment.Center;
-            btn.Content = Column(4, Icon("star", 21, active ? AppleOrange : null), label);
+            btn.Content = Column(4, Icon("star", 21, active ? Amber : null), label);
             Grid.SetColumn(btn, i - 1);
             stars.Children.Add(btn);
         }
         var clear = MobileMotion.SurfaceButton(Button("清除评分", () => Change(0), text: "清除评分", ink: AppleRed));
         clear.HorizontalAlignment = HorizontalAlignment.Stretch;
         clear.MinHeight = 48;
-        clear.CornerRadius = new(14);
-        Token(clear, global::Avalonia.Controls.Primitives.TemplatedControl.BackgroundProperty, "SurfaceBrush");
+        clear.CornerRadius = new(15);
+        Token(clear, TemplatedControl.BackgroundProperty, "SurfaceBrush");
         body.Children.Add(clear);
         void Change(int value)
         {

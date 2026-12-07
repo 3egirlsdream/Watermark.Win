@@ -1,11 +1,13 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Watermark.Avalonia.Controls;
+using Watermark.Avalonia.Galleries;
 using Watermark.MobileUI.Export;
 using Watermark.MobileUI.Gallery;
 using Watermark.Razor.Workspace;
@@ -15,25 +17,25 @@ namespace Watermark.MobileUI.Studios;
 
 public sealed class MobileColorStudioPage : MobileMediaStudioPage
 {
-    private sealed record Adjustment(string Label, Func<WMColorGradeSettings, float> Read,
+    private sealed record Adjustment(string Label, string Icon, Func<WMColorGradeSettings, float> Read,
         Action<WMColorGradeSettings, float> Write, double Limit = 100, double Step = 1, string Unit = "");
 
     private static readonly Adjustment[] Light =
     [
-        new("曝光", g => g.Exposure, (g, v) => g.Exposure = v, 5, .05, "EV"),
-        new("对比", g => g.Contrast, (g, v) => g.Contrast = v),
-        new("高光", g => g.Highlights, (g, v) => g.Highlights = v),
-        new("阴影", g => g.Shadows, (g, v) => g.Shadows = v),
-        new("白色", g => g.Whites, (g, v) => g.Whites = v),
-        new("黑色", g => g.Blacks, (g, v) => g.Blacks = v)
+        new("曝光", "sun", g => g.Exposure, (g, v) => g.Exposure = v, 5, .05, "EV"),
+        new("对比", "circle-half", g => g.Contrast, (g, v) => g.Contrast = v),
+        new("高光", "sun-dim", g => g.Highlights, (g, v) => g.Highlights = v),
+        new("阴影", "moon", g => g.Shadows, (g, v) => g.Shadows = v),
+        new("白色", "circle", g => g.Whites, (g, v) => g.Whites = v),
+        new("黑色", "diamond", g => g.Blacks, (g, v) => g.Blacks = v)
     ];
 
     private static readonly Adjustment[] ColorAdjustments =
     [
-        new("色温", g => g.Temperature, (g, v) => g.Temperature = v),
-        new("色调", g => g.Tint, (g, v) => g.Tint = v),
-        new("自然饱和", g => g.Vibrance, (g, v) => g.Vibrance = v),
-        new("饱和度", g => g.Saturation, (g, v) => g.Saturation = v)
+        new("色温", "thermometer", g => g.Temperature, (g, v) => g.Temperature = v),
+        new("色调", "drop-half", g => g.Tint, (g, v) => g.Tint = v),
+        new("自然饱和", "swatches", g => g.Vibrance, (g, v) => g.Vibrance = v),
+        new("饱和度", "palette", g => g.Saturation, (g, v) => g.Saturation = v)
     ];
 
     private static readonly (WMHslBand Band, string Name, string Tint)[] Bands =
@@ -75,39 +77,33 @@ public sealed class MobileColorStudioPage : MobileMediaStudioPage
         MobileExportPreferencesStore preferences, MobilePhotoBrowserStateStore galleryState,
         string cacheDir, MobileStudioLaunchContext context, CancellationToken launchCancellation = default)
         : this(services, gallery, preferences, galleryState, cacheDir, context, launchCancellation,
-            MobileVisuals.Button("对比原图", MobileVisuals.Icon("circle-half", 20)))
+            CreateCompareButton())
     {
     }
+
+    private static Button CreateCompareButton() =>
+        MobileGalleryUi.FloatingCircleButton("对比原图", "circle-half", () => { }, circleSize: 40, iconSize: 19);
 
     private MobileColorStudioPage(MobileApplicationServices services, MobileGalleryShell gallery,
         MobileExportPreferencesStore preferences, MobilePhotoBrowserStateStore galleryState,
         string cacheDir, MobileStudioLaunchContext context, CancellationToken ct, Button compare)
         : base(services, gallery, preferences, context, "导出调色", showHistory: true, [compare])
     {
-        this.compare = MobileMotion.ChromeButton(compare);
+        this.compare = compare;
         this.galleryState = galleryState;
-        SetHeading(context.Entries.Count == 1 ? "调色" : $"调色 · {context.Entries.Count}张");
-        compare.Width = compare.Height = compare.MinHeight = 44;
-        compare.CornerRadius = new(22);
-        compare.HorizontalContentAlignment = HorizontalAlignment.Center;
+        SetHeading(context.Entries.Count == 1 ? "" : $"{context.Entries.Count}张");
         WireCompare();
 
-        histogramButton = MobileMotion.SurfaceButton(IconButton("直方图", "chart-bar", () =>
+        histogramButton = FloatingTopCircle("直方图", "chart-bar", () =>
         {
             showHistogram = !showHistogram;
             PresentHistogram();
             return Task.CompletedTask;
-        }));
-        histogramButton.Foreground = Brushes.White;
-        histogramButton.Content = MobileVisuals.Icon("chart-bar", 18, Brushes.White);
-        histogramButton.Width = histogramButton.Height = 40;
-        histogramButton.CornerRadius = new(20);
-        histogramButton.BorderBrush = MobileGalleryUi.PhotoGlassRim;
-        histogramButton.BorderThickness = new(0.6);
+        }, circleSize: 36, iconSize: 17);
         histogramButton.HorizontalAlignment = HorizontalAlignment.Right;
         histogramButton.VerticalAlignment = VerticalAlignment.Top;
-        histogramButton.Margin = new(12);
-        histogram.Margin = new(12, 62, 12, 12);
+        histogramButton.Margin = new(14);
+        histogram.Margin = new(14, 62, 14, 14);
         histogram.HorizontalAlignment = HorizontalAlignment.Right;
         histogram.VerticalAlignment = VerticalAlignment.Top;
         cancelReference = ActionButton("取消参考图分析", () =>
@@ -117,7 +113,7 @@ public sealed class MobileColorStudioPage : MobileMediaStudioPage
         });
         cancelReference.HorizontalAlignment = HorizontalAlignment.Center;
         cancelReference.VerticalAlignment = VerticalAlignment.Top;
-        cancelReference.Background = StudioTheme.ChromeSurface;
+        MobileVisuals.BindToken(cancelReference, TemplatedControl.BackgroundProperty, "MobileFloatingPillBrush");
         cancelReference.IsVisible = false;
         Stage.Children.AddRange([histogramButton, histogram, cancelReference]);
 
@@ -152,7 +148,7 @@ public sealed class MobileColorStudioPage : MobileMediaStudioPage
         {
             var image = new Border
             {
-                CornerRadius = new(6),
+                CornerRadius = new(9),
                 ClipToBounds = true,
                 Child = new Image { Source = MediaThumbnail(media), Stretch = Stretch.UniformToFill }
             };
@@ -160,7 +156,8 @@ public sealed class MobileColorStudioPage : MobileMediaStudioPage
             button.Height = button.MinHeight = 48;
             button.Width = 54;
             button.Padding = new(2);
-            button.CornerRadius = new(8);
+            button.CornerRadius = new(11);
+            button.BorderThickness = new(2);
             button.Click += async (_, _) => await SelectPhotoAsync(media.Id);
             rail.Children.Add(button);
             thumbnailButtons.Add(media.Id, button);
@@ -168,7 +165,8 @@ public sealed class MobileColorStudioPage : MobileMediaStudioPage
 
         var strip = new Grid { Height = 52, ColumnDefinitions = new("*,Auto"), Margin = new(12, 0), ColumnSpacing = 8 };
         strip.Children.Add(Horizontal(rail));
-        var sync = ActionButton($"同步到全部 ({State.Media.Count})", SyncAllAsync);
+        var sync = ActionButton($"同步到全部 ({State.Media.Count})", SyncAllAsync, height: 36);
+        MobileVisuals.BindToken(sync, TemplatedControl.BackgroundProperty, "MobileToolTileBrush");
         Grid.SetColumn(sync, 1);
         strip.Children.Add(sync);
         ShowFilmstrip(strip);
@@ -178,9 +176,14 @@ public sealed class MobileColorStudioPage : MobileMediaStudioPage
     protected override void PresentMediaState(WMWorkspaceState state)
     {
         compare.IsEnabled = state.CurrentMediaId is not null;
-        compare.Background = state.IsComparingOriginal ? MobileVisuals.PrimarySoft : Brushes.Transparent;
+        if (compare.Content is Border compareCircle)
+        {
+            compareCircle.BorderThickness = new(state.IsComparingOriginal ? 2 : 0.75);
+            if (state.IsComparingOriginal) compareCircle.BorderBrush = MobileGalleryUi.Amber;
+            else MobileGalleryUi.BorderLine(compareCircle, "MobileFloatingRimBrush");
+        }
         foreach (var (id, button) in thumbnailButtons)
-            button.Background = id == state.CurrentMediaId ? MobileVisuals.Primary : Brushes.Transparent;
+            button.BorderBrush = id == state.CurrentMediaId ? MobileGalleryUi.Amber : Brushes.Transparent;
         cancelReference.IsVisible = state.ColorGradeTool.ReferenceImportPending;
         PresentHistogram();
     }
@@ -188,7 +191,12 @@ public sealed class MobileColorStudioPage : MobileMediaStudioPage
     private void PresentHistogram()
     {
         histogram.IsVisible = showHistogram;
-        histogramButton.Background = showHistogram ? MobileVisuals.Primary : MobileGalleryUi.PhotoGlass;
+        if (histogramButton.Content is Border circle)
+        {
+            circle.BorderThickness = new(showHistogram ? 2 : 0.75);
+            if (showHistogram) circle.BorderBrush = MobileGalleryUi.Amber;
+            else MobileGalleryUi.BorderLine(circle, "MobileFloatingRimBrush");
+        }
         if (!showHistogram || Preview?.DisplayedBitmap is not { } bitmap || State.HasTransientEdits
             || histogramUrl == Preview.DisplayedUrl) return;
         histogramUrl = Preview.DisplayedUrl;
@@ -251,62 +259,85 @@ public sealed class MobileColorStudioPage : MobileMediaStudioPage
         curve = null;
     }
 
-    private Button Chip(string label, bool selected, Func<Task> change)
-    {
-        var button = ActionButton(label, change, height: 36);
-        button.CornerRadius = new(18);
-        if (selected)
-        {
-            button.Background = MobileVisuals.PrimarySoft;
-            if (button.Content is TextBlock tb) tb.Foreground = MobileVisuals.Primary;
-        }
-        else
-        {
-            MobileVisuals.BindToken(button, global::Avalonia.Controls.Primitives.TemplatedControl.BackgroundProperty, "SurfaceMutedBrush");
-        }
-        return button;
-    }
+    private Button Chip(string label, bool selected, Func<Task> change) =>
+        MobileGalleryUi.SubTabButton(label, selected, () => _ = change(), pillWhenSelected: true);
 
     private Control AdjustmentPanel(Adjustment[] options, int selected, Action<int> select)
     {
-        var chips = Row(6, options.Select((spec, index) => Chip(spec.Label, index == selected, () =>
-        {
-            CloseInputs();
-            select(index);
-            RefreshPanel();
-            return Task.CompletedTask;
-        })).ToArray());
         var current = options[selected];
-        return PanelContent(Horizontal(chips), Field(current.Label, current.Read(Draft.Grade),
+        var slider = Field(current.Label, current.Read(Draft.Grade),
             -current.Limit, current.Limit, current.Step, current.Unit, 0,
-            (recipe, value) => current.Write(recipe.Grade, value), showLabel: false));
+            (recipe, value) => current.Write(recipe.Grade, value), showLabel: false);
+        var cards = Row(8, options.Select((spec, index) =>
+        {
+            var isSelected = index == selected;
+            var changed = Math.Abs(spec.Read(Draft.Grade)) > 0.001;
+            var iconHost = new Grid { Width = 28, Height = 26 };
+            iconHost.Children.Add(MobileVisuals.Icon(spec.Icon, 22, CurrentInk));
+            if (changed)
+            {
+                iconHost.Children.Add(new Border
+                {
+                    Width = 5, Height = 5, CornerRadius = new(2.5),
+                    Background = MobileGalleryUi.Amber,
+                    HorizontalAlignment = HorizontalAlignment.Right,
+                    VerticalAlignment = VerticalAlignment.Top
+                });
+            }
+            return MobileGalleryUi.StudioToolCard(spec.Label, spec.Label, iconHost, isSelected, () =>
+            {
+                CloseInputs();
+                select(index);
+                RefreshPanel();
+            }, width: 70, height: 70);
+        }).ToArray());
+        return PanelContent(slider, Horizontal(cards));
     }
 
     private Control HslPanel()
     {
-        var choices = Row(4);
+        var choices = Row(6);
         foreach (var (color, name, tint) in Bands)
         {
             var adjustment = Draft.Grade.Hsl[color];
-            var dot = new Border { Width = 23, Height = 23, CornerRadius = new(12), Background = StudioTheme.Brush(tint),
-                BorderThickness = new(2), BorderBrush = color == band ? Brushes.White : Brushes.Transparent };
+            var dot = new Border
+            {
+                Width = 24, Height = 24, CornerRadius = new(12),
+                Background = StudioTheme.Brush(tint),
+                BorderThickness = new(2), BorderBrush = color == band ? Brushes.White : Brushes.Transparent
+            };
             if (adjustment.Hue != 0 || adjustment.Saturation != 0 || adjustment.Luminance != 0)
-                dot.Child = new Border { Width = 5, Height = 5, CornerRadius = new(3), Background = Brushes.White,
-                    HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-            var button = MobileMotion.SurfaceButton(MobileVisuals.Button($"{name} HSL", dot));
-            button.Background = color == band ? StudioTheme.Accent : StudioTheme.InputSurface;
-            button.Width = button.Height = 44;
-            button.CornerRadius = new(22);
+                dot.Child = new Border
+                {
+                    Width = 5, Height = 5, CornerRadius = new(3), Background = Brushes.White,
+                    HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
+                };
+            var ring = new Border
+            {
+                Width = 36, Height = 36, CornerRadius = new(18),
+                BorderThickness = new(color == band ? 2.2 : 0),
+                BorderBrush = color == band ? MobileGalleryUi.Amber : Brushes.Transparent,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = dot
+            };
+            MobileGalleryUi.Surface(ring, "MobileToolTileBrush");
+            var button = MobileMotion.CapsuleButton(MobileVisuals.Button($"{name} HSL", ring));
+            button.Width = button.Height = 42;
+            button.Padding = new(0);
             button.HorizontalContentAlignment = HorizontalAlignment.Center;
             button.Click += (_, _) => SelectBand(color);
             choices.Children.Add(button);
         }
         var selected = band;
         var current = Draft.Grade.Hsl[selected];
-        return PanelContent(Horizontal(choices),
+        var hslBody = Column(Horizontal(choices),
             Field("色相", current.Hue, -100, 100, 1, "", 0, (r, v) => r.Grade.Hsl[selected].Hue = v, compact: true),
             Field("饱和度", current.Saturation, -100, 100, 1, "", 0, (r, v) => r.Grade.Hsl[selected].Saturation = v, compact: true),
             Field("明度", current.Luminance, -100, 100, 1, "", 0, (r, v) => r.Grade.Hsl[selected].Luminance = v, compact: true));
+        hslBody.Spacing = 4;
+        hslBody.Margin = new(12, 4);
+        return Vertical(hslBody);
     }
 
     public void SelectBand(WMHslBand next)
@@ -365,34 +396,50 @@ public sealed class MobileColorStudioPage : MobileMediaStudioPage
 
     private Control FilmPanel()
     {
-        var row = Row(8, FilmCard("无", null, null));
+        var row = Row(8, FilmCard("无", null));
         foreach (var look in FilmLooks)
-            row.Children.Add(FilmCard(look.Name, look.FilmLookId, WMFilmLooks.GetPresetAbbreviation(look.FilmLookId)));
+            row.Children.Add(FilmCard(look.Name, look.FilmLookId));
         foreach (var look in DraftPresets.Where(IsCube))
-            row.Children.Add(FilmCard(look.Name, look.FilmLookId, "LUT"));
-        row.Children.Add(ActionButton("导入 .cube", ImportCubeAsync, icon: "plus", height: 76));
+            row.Children.Add(FilmCard(look.Name, look.FilmLookId));
+        var importVisual = MobileVisuals.Icon("plus", 22, CurrentInk);
+        row.Children.Add(MobileGalleryUi.StudioToolCard("导入 .cube", "导入 LUT", importVisual, false, () => _ = ImportCubeAsync(), width: 76, height: 78));
         return PanelContent(Horizontal(row));
     }
 
-    private Button FilmCard(string label, string? id, string? abbreviation)
+    private Button FilmCard(string label, string? id)
     {
         var selected = Draft.FilmLookId == id;
-        var button = ActionButton(label, () => SelectFilmAsync(id), height: 74);
-        button.Width = 96;
-        button.Padding = new(8, 6);
-        button.CornerRadius = new(12);
-        button.BorderThickness = new(selected ? 1.75 : 0);
-        button.BorderBrush = selected ? MobileVisuals.Primary : Brushes.Transparent;
-        if (selected) button.Background = MobileVisuals.PrimarySoft;
-        else MobileVisuals.BindToken(button, global::Avalonia.Controls.Primitives.TemplatedControl.BackgroundProperty, "SurfaceMutedBrush");
-        var title = MobileVisuals.Text(label, 11, selected ? MobileVisuals.Primary : CurrentInk, selected ? FontWeight.SemiBold : FontWeight.Normal);
-        title.TextTrimming = TextTrimming.CharacterEllipsis;
-        title.HorizontalAlignment = HorizontalAlignment.Center;
-        var badge = MobileVisuals.Text(abbreviation ?? (id is null ? "—" : "35"), 18, MobileVisuals.Primary, FontWeight.Bold);
-        badge.FontFamily = StudioTheme.MonoFont;
-        badge.HorizontalAlignment = HorizontalAlignment.Center;
-        button.Content = Column(badge, title);
-        return button;
+        Control visual;
+        if (id is null)
+        {
+            visual = MobileVisuals.Icon("prohibit", 24, MobileVisuals.Muted);
+        }
+        else
+        {
+            // Reuse desktop's original vector FilmPresetIcon film-frame mark directly
+            var presetIcon = new FilmPresetIcon(id)
+            {
+                Width = 38,
+                Height = 30,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            global::Avalonia.Controls.Documents.TextElement.SetForeground(presetIcon, CurrentInk);
+            visual = presetIcon;
+        }
+        var displayName = ShortFilmLabel(label);
+        return MobileGalleryUi.StudioToolCard(label, displayName, visual, selected, () => _ = SelectFilmAsync(id), width: 76, height: 78);
+    }
+
+    private static string ShortFilmLabel(string label)
+    {
+        var slash = label.LastIndexOf('/');
+        if (slash >= 0 && slash + 1 < label.Length)
+            return label[(slash + 1)..].Trim();
+        var dot = label.IndexOf('·');
+        if (dot >= 0 && dot + 1 < label.Length)
+            return label[(dot + 1)..].Trim();
+        return label;
     }
 
     public Task SelectFilmAsync(string? filmId) => CommitChangeAsync(r => r.FilmLookId = filmId);

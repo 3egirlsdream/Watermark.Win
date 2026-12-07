@@ -76,10 +76,10 @@ public sealed class MobileExportSheet : UserControl, IDisposable
         var heading = new Grid { ColumnDefinitions = new("*,44"), ColumnSpacing = 10 };
         var tag = new Border
         {
-            Background = AppleBlueSoft, CornerRadius = new(999), Padding = new(10, 3),
+            Background = AmberSoft, CornerRadius = new(999), Padding = new(10, 3),
             HorizontalAlignment = HorizontalAlignment.Left, Child = badge
         };
-        badge.Foreground = AppleBlue;
+        badge.Foreground = AmberText;
         Token(count, TextBlock.ForegroundProperty, "TextMutedBrush");
         heading.Children.Add(Column(4, tag, title, count));
         Grid.SetColumn(close, 1);
@@ -88,9 +88,9 @@ public sealed class MobileExportSheet : UserControl, IDisposable
         apply = MobileMotion.SurfaceButton(Button("立即应用", () => Run(async () =>
         {
             if (!await adapter.ApplyUnappliedEditsAsync()) throw new InvalidOperationException("调整尚未应用，请检查当前工坊。");
-        }), text: "立即应用", ink: AppleBlue));
-        apply.CornerRadius = new(10);
-        apply.Background = AppleBlueSoft;
+        }), text: "立即应用", ink: AmberText));
+        apply.CornerRadius = new(12);
+        apply.Background = AmberSoft;
         pendingSection = Card(TwoColumns(pending, apply, "*,Auto"), radius: 14, padding: new Thickness(12, 10), surfaceKey: "SurfaceBrush");
 
         introduction.TextWrapping = TextWrapping.Wrap;
@@ -129,7 +129,7 @@ public sealed class MobileExportSheet : UserControl, IDisposable
         options.Children.Add(customSize);
 
         options.Children.Add(Heading("保存位置"));
-        album = Destination("系统相册", "images", AppleBlue, Text("保存到手机相册", 11.5), WMExportDestinationKind.PlatformDefault);
+        album = Destination("系统相册", "images", Amber, Text("保存到手机相册", 11.5), WMExportDestinationKind.PlatformDefault);
         directory = Destination("指定文件夹", "folder-open", AppleOrange, folder, WMExportDestinationKind.SystemPicker);
         options.Children.Add(TwoColumns(album, directory, "*,*"));
 
@@ -137,8 +137,8 @@ public sealed class MobileExportSheet : UserControl, IDisposable
         listHeader.Padding = new(4, 0);
         listHeader.CornerRadius = new(10);
         listHeader.HorizontalContentAlignment = HorizontalAlignment.Left;
-        all = MobileMotion.ChromeButton(Button("全选", () => Run(() => adapter.SetAllItemsSelectionAsync(adapter.Snapshot.SelectedCount < adapter.Snapshot.Items.Count)), ink: AppleBlue));
-        effect = MobileMotion.ChromeButton(Button("仅已加效果", () => Run(adapter.SelectEffectItemsOnlyAsync), ink: AppleBlue));
+        all = MobileMotion.ChromeButton(Button("全选", () => Run(() => adapter.SetAllItemsSelectionAsync(adapter.Snapshot.SelectedCount < adapter.Snapshot.Items.Count)), ink: AmberText));
+        effect = MobileMotion.ChromeButton(Button("仅已加效果", () => Run(adapter.SelectEffectItemsOnlyAsync), ink: AmberText));
         all.Padding = effect.Padding = new Thickness(10, 0);
         all.CornerRadius = effect.CornerRadius = new(10);
         items.ItemTemplate = new FuncDataTemplate<ExportRow>((_, _) => new ContentControl(), supportsRecycling: true);
@@ -156,6 +156,7 @@ public sealed class MobileExportSheet : UserControl, IDisposable
         options.Children.Add(metadata);
 
         start = FullButton("开始导出", () => Export(false), primary: true, height: 50);
+        start.CornerRadius = new(25);
         cancel = FullButton("取消导出", () => _ = CancelAsync(), ink: AppleRed, height: 48);
         cancel.Background = AppleRedSoft;
         retry = FullButton("重试失败项", () => Export(true), height: 48);
@@ -166,8 +167,9 @@ public sealed class MobileExportSheet : UserControl, IDisposable
         progressSection = Column(8, progress, progressMessage, cancel);
         resultsSection = Column(8, Row(6, successSummary, failureSummary), resultActions);
         error.TextWrapping = TextWrapping.Wrap;
-        var footer = Column(8, error, new Border { Child = start, CornerRadius = new(14), BoxShadow = ApplePrimaryShadow }, progressSection, resultsSection);
-        var root = new Grid { RowDefinitions = new("Auto,*,Auto"), RowSpacing = 10, Margin = new(16, 2, 16, 16) };
+        var footer = Column(8, error, new Border { Child = start, CornerRadius = new(25), BoxShadow = ApplePrimaryShadow, Margin = new(0, 4, 0, 6) }, progressSection, resultsSection);
+        footer.ClipToBounds = false;
+        var root = new Grid { RowDefinitions = new("Auto,*,Auto"), RowSpacing = 10, Margin = new(16, 2, 16, 20), ClipToBounds = false };
         root.Children.Add(heading);
         var scroll = Scroll(options);
         Grid.SetRow(scroll, 1);

@@ -38,39 +38,39 @@ public sealed class MobilePrivacyOnboardingView : UserControl, IMobileSafeAreaAw
         var step = Copy("首次使用设置", 10.24, Blue, (FontWeight)750); step.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(step, 2); brand.Children.Add(step); body.Children.Add(brand);
         var kicker = Copy("隐私优先 · 本地创作", 10.56, Blue, (FontWeight)820); kicker.LetterSpacing = 10.56 * .11; hero.Children.Add(kicker); title.Margin = new(0, 5, 0, 0); hero.Children.Add(title);
         var introduction = Copy("模板、调色与导出默认在本机完成，不会为了处理照片而上传原图。", 12, Muted); introduction.LineHeight = 18.6; introduction.Margin = new(0, 8, 0, 0); hero.Children.Add(introduction);
-        var local = new Grid { ColumnDefinitions = new("16,*"), ColumnSpacing = 6 }; local.Children.Add(MobileVisuals.Icon("device-mobile", 16, Blue)); var localText = Copy("默认本地处理 · 启动时不索取相册权限", 9.92, Blue, (FontWeight)750); Grid.SetColumn(localText, 1); local.Children.Add(localText);
-        badge = new() { Child = local, MinHeight = 32, Padding = new(11, 0), CornerRadius = new(999), Background = MobileVisuals.Brush("#CCFFFFFF"), BorderBrush = MobileVisuals.Brush("#21155FCF"), BorderThickness = new(1), HorizontalAlignment = HorizontalAlignment.Left, Margin = new(0, 10, 0, 0) }; hero.Children.Add(badge); content.Children.Add(hero);
-        var accessBody = new StackPanel(); var accessKicker = Copy("按需授权", 9.6, Blue, FontWeight.ExtraBold); accessKicker.LetterSpacing = .96; accessBody.Children.Add(accessKicker); var accessTitle = Copy("只在你使用对应功能时访问", 14.4, weight: FontWeight.Bold); accessTitle.LetterSpacing = -.02 * 14.4; accessTitle.Margin = new(0, 2, 0, 8); accessBody.Children.Add(accessTitle);
+        var local = new Grid { ColumnDefinitions = new("16,*"), ColumnSpacing = 6 }; local.Children.Add(MobileVisuals.Icon("device-mobile", 16, AccentText)); var localText = Copy("默认本地处理 · 启动时不索取相册权限", 9.92, AccentText, (FontWeight)750); Grid.SetColumn(localText, 1); local.Children.Add(localText);
+        badge = new() { Child = local, MinHeight = 32, Padding = new(11, 0), CornerRadius = new(999), Background = MobileVisuals.Brush("#CCFFFFFF"), BorderBrush = MobileVisuals.Brush("#3DF5B324"), BorderThickness = new(1), HorizontalAlignment = HorizontalAlignment.Left, Margin = new(0, 10, 0, 0) }; hero.Children.Add(badge); content.Children.Add(hero);
+        var accessBody = new StackPanel(); var accessKicker = Copy("按需授权", 9.6, AccentText, FontWeight.ExtraBold); accessKicker.LetterSpacing = .96; accessBody.Children.Add(accessKicker); var accessTitle = Copy("只在你使用对应功能时访问", 14.4, weight: FontWeight.Bold); accessTitle.LetterSpacing = -.02 * 14.4; accessTitle.Margin = new(0, 2, 0, 8); accessBody.Children.Add(accessTitle);
         foreach (var (label, description, icon, background, color) in new[] {
-            ("选择照片", "点击导入时才打开系统相册，不扫描整个相册。", "images", "#E9F2FF", "#155FCF"),
+            ("选择照片", "点击导入时才打开系统相册，不扫描整个相册。", "images", "#FDF4DD", "#B87A00"),
             ("保存作品", "点击导出时才写入照片或你选择的位置。", "tray-arrow-down", "#E9F7F1", "#187052"),
-            ("联网服务", "仅用于账号、模板市场、收藏与版本更新。", "cloud", "#FFF2DF", "#A85E0A") })
+            ("联网服务", "仅用于账号、模板市场、收藏与版本更新。", "cloud", "#EFEFF4", "#55555E") })
         {
             var row = new Grid { ColumnDefinitions = new("38,*"), ColumnSpacing = 11 };
             row.Children.Add(new Border { Width = 38, Height = 38, CornerRadius = new(12), Background = MobileVisuals.Brush(background), Child = MobileVisuals.Icon(icon, 15.2, MobileVisuals.Brush(color)), VerticalAlignment = VerticalAlignment.Center });
             var copy = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center }; copy.Children.Add(Copy(label, 11.84, weight: FontWeight.Bold)); var detail = Copy(description, 10.08, Muted); detail.LineHeight = 14.112; copy.Children.Add(detail); Grid.SetColumn(copy, 1); row.Children.Add(copy);
             var surface = new Border { Child = row, BorderBrush = Line, BorderThickness = new(0, accessRows.Count == 0 ? 0 : 1, 0, 0), Padding = new(0, 7), MinHeight = 57 }; accessRows.Add(surface); accessBody.Children.Add(surface);
         }
-        var commitment = new Grid { ColumnDefinitions = new("22,*"), ColumnSpacing = 8 }; commitment.Children.Add(MobileVisuals.Icon("eye-slash", 14.4, Blue)); var promise = Copy("创作图片默认不上云，权限可在系统设置中随时修改。", 9.76, Muted); promise.LineHeight = 13.664; Grid.SetColumn(promise, 1); commitment.Children.Add(promise);
-        accessBody.Children.Add(new Border { Child = commitment, Padding = new(10, 9), Background = MobileVisuals.Brush("#11155FCF"), CornerRadius = new(12), Margin = new(0, 8, 0, 0) });
-        access = new() { Child = accessBody, Padding = new(15, 14, 15, 12), CornerRadius = new(20), Background = MobileVisuals.Brush("#E6FFFFFF"), BorderBrush = Line, BorderThickness = new(1), BoxShadow = new(new BoxShadow { OffsetY = 13, Blur = 34, Color = Color.Parse("#12293954") }), VerticalAlignment = VerticalAlignment.Top }; content.Children.Add(access); body.Children.Add(content);
+        var commitment = new Grid { ColumnDefinitions = new("22,*"), ColumnSpacing = 8 }; commitment.Children.Add(MobileVisuals.Icon("eye-slash", 14.4, AccentText)); var promise = Copy("创作图片默认不上云，权限可在系统设置中随时修改。", 9.76, Muted); promise.LineHeight = 13.664; Grid.SetColumn(promise, 1); commitment.Children.Add(promise);
+        accessBody.Children.Add(new Border { Child = commitment, Padding = new(10, 9), Background = MobileVisuals.Brush("#1CF5B324"), CornerRadius = new(12), Margin = new(0, 8, 0, 0) });
+        access = new() { Child = accessBody, Padding = new(15, 14, 15, 12), CornerRadius = new(20), Background = MobileVisuals.Brush("#F5FFFFFF"), BorderBrush = Line, BorderThickness = new(0.8), BoxShadow = new(new BoxShadow { OffsetY = 10, Blur = 28, Color = Color.Parse("#12000000") }), VerticalAlignment = VerticalAlignment.Top }; content.Children.Add(access); body.Children.Add(content);
         scrollFrame = new() { Child = body }; var scroll = new ScrollViewer { Content = scrollFrame, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden };
         var terms = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center, Orientation = Orientation.Horizontal, Margin = new(0, 0, 0, 7) }; terms.Children.Add(Copy("继续即表示你已阅读并同意", 9.44, Muted));
         protocol = Link("《用户协议》", "https://thankful.top/protocol"); terms.Children.Add(protocol); terms.Children.Add(Copy("和", 9.44, Muted)); privacy = Link("《隐私协议》", "https://thankful.top/private"); terms.Children.Add(privacy); choices.Children.Add(terms);
-        agree = MobileApplicationForms.Action("同意并开始使用", "", new LinearGradientBrush { StartPoint = new(0, 0, RelativeUnit.Relative), EndPoint = new(1, 1, RelativeUnit.Relative), GradientStops = new() { new(Color.Parse("#1767DA"), 0), new(Color.Parse("#0F50AF"), 1) } }, Brushes.White);
-        var primary = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }; primary.Children.Add(agreeLabel); primary.Children.Add(MobileVisuals.Icon("arrow-right", 20, Brushes.White)); agree.Content = primary; agree.MinHeight = 48; agree.CornerRadius = new(14); agree.Padding = new(12, 0); agree.Click += (_, _) => ChoiceRequested?.Invoke(true);
-        var primarySurface = new Border { Child = agree, CornerRadius = new(14), BoxShadow = new(new BoxShadow { Blur = 22, OffsetY = 9, Color = Color.Parse("#38155FCF") }) }; choices.Children.Add(primarySurface);
-        decline = MobileApplicationForms.Action("暂不同意，先浏览应用", "暂不同意，先浏览应用", foreground: Muted); decline.Content = Copy("暂不同意，先浏览应用", 10.88, Muted, (FontWeight)680); decline.MinHeight = 38; decline.CornerRadius = new(14); decline.Click += (_, _) => ChoiceRequested?.Invoke(false); choices.Children.Add(decline);
-        actions = new() { Child = choices, Background = MobileVisuals.Brush("#F7FFFFFF"), BorderBrush = Line, BorderThickness = new(0, 1, 0, 0), BoxShadow = new(new BoxShadow { OffsetY = -10, Blur = 28, Color = Color.Parse("#0F1E293B") }) };
+        agree = MobileApplicationForms.Action("同意并开始使用", "", MobileVisuals.CtaDark, Brushes.White);
+        var primary = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }; primary.Children.Add(agreeLabel); primary.Children.Add(MobileVisuals.Icon("arrow-right", 20, Brushes.White)); agree.Content = primary; agree.MinHeight = 48; agree.CornerRadius = new(24); agree.Padding = new(12, 0); agree.Click += (_, _) => ChoiceRequested?.Invoke(true);
+        var primarySurface = new Border { Child = agree, CornerRadius = new(24), BoxShadow = new(new BoxShadow { Blur = 18, OffsetY = 6, Color = Color.Parse("#24000000") }) }; choices.Children.Add(primarySurface);
+        decline = MobileApplicationForms.Action("暂不同意", "暂不同意", foreground: Muted); decline.Content = Copy("暂不同意", 10.88, Muted, (FontWeight)680); decline.MinHeight = 38; decline.CornerRadius = new(19); decline.Click += (_, _) => ChoiceRequested?.Invoke(false); choices.Children.Add(decline);
+        actions = new() { Child = choices, Background = MobileVisuals.Brush("#F7FFFFFF"), BorderBrush = Line, BorderThickness = new(0, 0.8, 0, 0), BoxShadow = new(new BoxShadow { OffsetY = -8, Blur = 24, Color = Color.Parse("#0E000000") }) };
         var rows = new Grid { RowDefinitions = new("*,Auto") }; rows.Children.Add(scroll); Grid.SetRow(actions, 1); rows.Children.Add(actions);
         var root = new Grid(); root.Children.Add(new PrivacyPaper()); root.Children.Add(rows); Content = root; SizeChanged += (_, _) => Resize(); Resize();
     }
-    private static readonly IBrush Blue = MobileVisuals.Brush("#155FCF"), Muted = MobileVisuals.Brush("#69758A"), Line = MobileVisuals.Brush("#171E293B");
+    private static readonly IBrush AccentText = MobileVisuals.PrimaryText, Blue = MobileVisuals.PrimaryText, Muted = MobileVisuals.Brush("#737378"), Line = MobileVisuals.Brush("#14000000");
     private static readonly FontFamily UiFonts = new("Microsoft YaHei UI,PingFang SC,sans-serif");
     private static TextBlock Copy(string text, double size, IBrush? brush = null, FontWeight? weight = null)
     {
         var face = NativeCssFontWeight.SystemTypeface(UiFonts, weight ?? FontWeight.Normal);
-        var copy = MobileVisuals.Text(text, size, brush ?? MobileVisuals.Brush("#142038"), face.Weight); copy.FontFamily = face.FontFamily; copy.TextWrapping = TextWrapping.Wrap; return copy;
+        var copy = MobileVisuals.Text(text, size, brush ?? MobileVisuals.Ink, face.Weight); copy.FontFamily = face.FontFamily; copy.TextWrapping = TextWrapping.Wrap; return copy;
     }
     private Button Link(string label, string url)
     {
@@ -98,9 +98,9 @@ public sealed class MobilePrivacyOnboardingView : UserControl, IMobileSafeAreaAw
         public override void Render(DrawingContext context)
         {
             var rect = new Rect(Bounds.Size);
-            context.FillRectangle(new LinearGradientBrush { StartPoint = new(0, 0, RelativeUnit.Relative), EndPoint = new(0, 1, RelativeUnit.Relative), GradientStops = new() { new(Color.Parse("#F8FBFF"), 0), new(Color.Parse("#F4F7FB"), 1) } }, rect);
+            context.FillRectangle(new LinearGradientBrush { StartPoint = new(0, 0, RelativeUnit.Relative), EndPoint = new(0, 1, RelativeUnit.Relative), GradientStops = new() { new(Color.Parse("#F9F9F7"), 0), new(Color.Parse("#F5F5F5"), 1) } }, rect);
             var radius = Math.Sqrt(Bounds.Width * Bounds.Width * .92 * .92 + Bounds.Height * Bounds.Height) * .3;
-            context.FillRectangle(new RadialGradientBrush { Center = new(.92, 0, RelativeUnit.Relative), GradientOrigin = new(.92, 0, RelativeUnit.Relative), RadiusX = new(radius, RelativeUnit.Absolute), RadiusY = new(radius, RelativeUnit.Absolute), GradientStops = new() { new(Color.Parse("#21155FCF"), 0), new(Colors.Transparent, 1) } }, rect);
+            context.FillRectangle(new RadialGradientBrush { Center = new(.92, 0, RelativeUnit.Relative), GradientOrigin = new(.92, 0, RelativeUnit.Relative), RadiusX = new(radius, RelativeUnit.Absolute), RadiusY = new(radius, RelativeUnit.Absolute), GradientStops = new() { new(Color.Parse("#24F5B324"), 0), new(Colors.Transparent, 1) } }, rect);
         }
     }
 }

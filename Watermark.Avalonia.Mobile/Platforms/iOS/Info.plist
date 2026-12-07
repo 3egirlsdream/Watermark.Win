@@ -3,6 +3,16 @@
 <plist version="1.0">
 <dict>
   <key>LSRequiresIPhoneOS</key><true/>
+  <key>CFBundleName</key><string>Litograph</string>
+  <key>CFBundleDisplayName</key><string>Litograph</string>
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key><string>com.top.thankful.watermark.ios</string>
+      <key>CFBundleURLSchemes</key><array><string>com.top.thankful.watermark.ios</string></array>
+      <key>CFBundleTypeRole</key><string>Editor</string>
+    </dict>
+  </array>
   <key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
   <key>UISupportedInterfaceOrientations</key>
   <array><string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>

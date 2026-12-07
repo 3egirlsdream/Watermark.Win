@@ -15,7 +15,8 @@ public sealed partial class TemplateCanvas
     private DispatcherTimer? mobileHold;
     private string? mobileFrame, mobileTarget;
     private string? mobileSwapSource;
-    private bool mobileDragging, mobileMoved, mobileBlank;
+    private WMDesignSceneLayer? mobileFrameHit;
+    private bool mobileDragging, mobileMoved, mobileBlank, mobileFrameWasSelected;
     private Point mobileStart;
     private (long Time, Point Position)? lastMobileBlankTap;
 
@@ -37,6 +38,8 @@ public sealed partial class TemplateCanvas
             return false;
 
         mobileFrame = slot.ID;
+        mobileFrameHit = hit;
+        mobileFrameWasSelected = editor.SelectedControlId == slot.ID && mobileSwapSource is null;
         editor.Select(slot.ID);
         InvalidateVisual();
         if (pointerType == PointerType.Touch && !IsLocked(hit) && !string.IsNullOrEmpty(slot.Path))
@@ -67,6 +70,18 @@ public sealed partial class TemplateCanvas
             mobileHold?.Stop();
         }
         if (mobileFrame is null) return false;
+        if (!mobileDragging && mobileMoved && mobileFrameWasSelected && mobileFrameHit is { } hit
+            && Editor is { IsTransactionActive: false } owner && !IsLocked(hit)
+            && LiveControl(hit.NodeId) is WMContainer frame && !string.IsNullOrEmpty(frame.Path))
+        {
+            mobileFrame = null;
+            mobileFrameHit = null;
+            mobileFrameWasSelected = false;
+            origin = mobileStart;
+            if (BeginPhotoPan(owner, frame, hit.Bounds))
+                UpdatePhotoView(origin, point, 1);
+            return true;
+        }
         if (mobileDragging)
         {
             var target = HitLayer(point, false);
@@ -107,11 +122,27 @@ public sealed partial class TemplateCanvas
         return false;
     }
 
+    private bool TryBeginSelectedCollagePhotoPinch(Point first, Point second, Point midpoint, string? pressedFrameId)
+    {
+        if (!IsCollage || Editor is not { IsTransactionActive: false, SelectedControlId: { } selectedId } owner || frame is null)
+            return false;
+        var selectedLayer = frame.Layers.FirstOrDefault(layer => layer.NodeId == selectedId);
+        if (selectedLayer is null || IsLocked(selectedLayer) || LiveControl(selectedId) is not WMContainer slot
+            || !WMCollageTemplate.IsFrame(owner.Draft, slot) || string.IsNullOrEmpty(slot.Path))
+            return false;
+        view = ViewMatrix();
+        if (pressedFrameId != selectedId && !Hit(selectedLayer.Bounds, first, touch: true)
+            && !Hit(selectedLayer.Bounds, second, touch: true) && !Hit(selectedLayer.Bounds, midpoint, touch: true))
+            return false;
+        return BeginPhotoPan(owner, slot, selectedLayer.Bounds);
+    }
+
     private void ResetMobilePress()
     {
         mobileHold?.Stop();
         mobileFrame = mobileTarget = null;
-        mobileDragging = mobileMoved = mobileBlank = false;
+        mobileFrameHit = null;
+        mobileDragging = mobileMoved = mobileBlank = mobileFrameWasSelected = false;
         lastMobileBlankTap = null;
         InvalidateVisual();
     }

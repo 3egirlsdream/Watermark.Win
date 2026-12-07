@@ -1,8 +1,60 @@
 using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Media;
 using Watermark.Razor.Workspace;
 using Watermark.Shared.Models;
 
 namespace Watermark.MobileUI.Studios;
+
+/// <summary>Vector miniature layout preview for built-in collage grid presets.</summary>
+internal sealed class CollagePresetPreview : Control
+{
+    private static readonly IBrush PaperFill = new SolidColorBrush(global::Avalonia.Media.Color.Parse("#FFFFFF"));
+    private static readonly IPen PaperBorder = new Pen(new SolidColorBrush(global::Avalonia.Media.Color.Parse("#1F000000")), 0.8);
+    private static readonly IBrush CellFill = new SolidColorBrush(global::Avalonia.Media.Color.Parse("#CFD6E0"));
+    private static readonly IBrush CellSelectedFill = new SolidColorBrush(global::Avalonia.Media.Color.Parse("#F5C85B"));
+    private static readonly IBrush CellAccentFill = new SolidColorBrush(global::Avalonia.Media.Color.Parse("#BCC6D4"));
+    private readonly IReadOnlyList<Rect> cells;
+    private readonly bool selected;
+
+    public CollagePresetPreview(IReadOnlyList<Rect> cells, bool selected = false)
+    {
+        this.cells = cells;
+        this.selected = selected;
+        Width = 52;
+        Height = 58;
+        IsHitTestVisible = false;
+    }
+
+    public override void Render(DrawingContext context)
+    {
+        var w = Bounds.Width;
+        var h = Bounds.Height;
+        if (w <= 4 || h <= 4) return;
+        // Draw crisp miniature poster card
+        var paperW = Math.Min(w - 2, (h - 2) * 0.84);
+        var paperH = Math.Min(h - 2, paperW / 0.84);
+        var paper = new Rect((w - paperW) / 2, (h - paperH) / 2, paperW, paperH);
+        context.DrawRectangle(PaperFill, PaperBorder, paper, 4, 4);
+
+        var margin = Math.Max(2.5, paperW * 0.08);
+        var gap = Math.Max(1.8, paperW * 0.045);
+        var innerW = Math.Max(1, paper.Width - margin * 2);
+        var innerH = Math.Max(1, paper.Height - margin * 2);
+
+        for (var i = 0; i < cells.Count; i++)
+        {
+            var c = cells[i];
+            var left = paper.Left + margin + c.Left * innerW + (c.Left > 0.001 ? gap / 2 : 0);
+            var top = paper.Top + margin + c.Top * innerH + (c.Top > 0.001 ? gap / 2 : 0);
+            var right = paper.Left + margin + c.Right * innerW - (c.Right < 0.999 ? gap / 2 : 0);
+            var bottom = paper.Top + margin + c.Bottom * innerH - (c.Bottom < 0.999 ? gap / 2 : 0);
+            var rect = new Rect(left, top, Math.Max(2, right - left), Math.Max(2, bottom - top));
+            var fill = selected ? CellSelectedFill : (i % 2 == 0 ? CellFill : CellAccentFill);
+            context.DrawRectangle(fill, null, rect, 2, 2);
+        }
+    }
+}
 
 public sealed record MobileCollageGridPreset(string Name, int MinimumPhotos, IReadOnlyList<Rect> Cells)
 {

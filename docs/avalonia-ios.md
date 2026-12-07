@@ -1,12 +1,13 @@
 # Avalonia iOS 宿主与验收
 
-`Watermark.Avalonia.Mobile` 使用 .NET 10、Avalonia.iOS 11.3.23 和同一套 `Watermark.MobileUI`，不引用 MAUI 运行时。最低 iOS 14.2，保留原包名、应用版本、iPhone/iPad 和横竖屏配置；既有文档目录、账户文件和设备标识回退键不变。桌面 Mac 仍使用独立 Avalonia 桌面入口。
+`Watermark.Avalonia.Mobile` 使用 .NET 10、Avalonia.iOS 11.3.23 和同一套 `Watermark.MobileUI`。iOS 保留已上架的 Bundle ID `com.top.thankful.watermark.ios`，系统显示名为 `Litograph`，更新入口指向原 iPhone/iPad 商店条目。保留首次隐私确认、本地记录、文档目录、账户文件、设备标识回退键及横竖屏配置。
 
 ## 平台能力
 
 - 图库支持从 Photos 选片，也可从 Files 选取本地、云端图片和 RAW，或授权一个目录作为图库来源。
 - 文件提供方访问经安全作用域与 `NSFileCoordinator` 协调。`NSItemProvider` 的临时文件在其回调返回前保存为私有租约；原文件不属于租约。提供方回调中的托管异常只完成请求，不穿出 Objective-C 边界。每张图仍只进入原工作区导入、解码与渲染入口。
 - JPEG/PNG 默认通过添加照片权限写入相册，直接提交共享管道已经编码的文件；TIFF 和“选择位置”通过系统文件导出。诊断报告也直接导出已有文件，不先创建空白目标。相册事务开始后等待真实完成，避免文件已保存却误报取消。
+- `PrivacyInfo.xcprivacy` 随应用打包，声明应用设置、文件时间、磁盘剩余空间及单调时钟的用途。保留已有账号及权益，iOS 隐藏外部数字会员购买入口。
 - 系统窗口串行呈现；取消只关闭本次窗口，排队请求不提前启动。关闭应用等待实际提供方回调、模态关闭和临时文件清理。管理中心的模板设计器在进入后台时保存正在编辑的草稿。导出和星轨计算使用 iOS 限时后台任务，系统收回时间时取消正在执行的操作。
 - 更新进入原 App Store 地址，独立于 Mac App Store 平台身份，不能调用 Android 更新或安装入口。支付保持原 iOS 的“不支持支付宝启动”结果，没有沿用旧代码中的演示 Apple Pay 商户配置，也没有模拟支付成功。
 - 原生影像 XCFramework 强制链接 ABI 4 的真机 arm64 与模拟器 arm64/x64 切片；许可证随包携带。应用图标从原 `appicon.svg` 通过既有 Resizetizer 9.0.12 的 SVG/Skia 渲染器生成 1024px RGB PNG，不带 Alpha 通道。主题使用编译后的 XAML。iOS 目标关闭解释器和动态代码生成，采用 Mono AOT 与静态 Objective-C 注册器。
@@ -30,16 +31,28 @@ Windows x64 实拍验收重跑 DNG、NEF、CR3、ORF，各只打开/解码原片
 
 旧版独立宿主在 Windows 使用 SDK 10.0.400 / iOS 26.5.10301。共享安全区改造后的三组托管检查结果在 `artifacts/test-results/ios-host/c931a20ff0c946ff8c367a25a574d553/summary.json`；此前回调回归汇总为 `artifacts/test-results/native-callback-validation.json`。安全区保留系统实际有限非负值，不再截断至特定 iPhone 的 59/34px；这项改动已通过共享原生 UI 回归，尚未在 iOS 设备运行。共享和原生回归包含提供方生命周期、取消、文件所有权、后台输入与 App Store 更新检查，原模板和渲染断言未修改。
 
-## Mac 链接与首屏检查
+## Mac 构建与本地首屏检查
+
+[iOS 工作流](../.github/workflows/avalonia-ios.yml)可手动触发，在 macOS 26 runner 上使用 SDK/workload set 10.0.401 和 Xcode 26.6。产物 `avalonia-ios-apps` 含真机 arm64 和模拟器 arm64、x64 各自的 `.app` 压缩包，可用于后续签名或验证。
 
 ```powershell
 ./scripts/test-avalonia-ios.ps1 -LaunchSimulator
 ```
 
-CI 文件为 `.github/workflows/avalonia-ios.yml`，固定 SDK/workload set 10.0.401、Xcode 26.6 与 macOS 26 runner。它复用已有私有子模块密钥配置。脚本从 SDK 的默认构建目录收集三个 RID 的应用包，检查可执行文件架构、实际链接的 RAW/OCIO/TIFF 原生符号、包标识及许可证。启动模拟器前会验证测试副本的签名，需要时使用本机临时签名。随后在独立模拟器安装 arm64 包、核对进程与首屏截图，再删除本次测试创建的模拟器。不选择隐私同意、不登录、不触发相册权限、支付或上传。
+本地脚本从 SDK 的默认构建目录收集三个 RID 的应用包，检查可执行文件架构、实际链接的 RAW/OCIO/TIFF 原生符号、包标识及许可证。启动模拟器前会验证测试副本的签名，需要时使用本机临时签名。随后在独立模拟器安装 arm64 包、核对进程与首屏截图，再删除本次测试创建的模拟器。不选择隐私同意、不登录、不触发相册权限、支付或上传。
 
 固定组合依据 [.NET iOS 发布说明](https://github.com/dotnet/macios/releases/tag/dotnet-10.0.1xx-xcode26.5-10318) 和 [官方 macOS 26 runner 镜像清单](https://github.com/actions/runner-images/blob/main/images/macos/macos-26-Readme.md)。框架代理与文件选择行为依据 [Avalonia 11.3.23 应用代理](https://github.com/AvaloniaUI/Avalonia/blob/11.3.23/src/iOS/Avalonia.iOS/AvaloniaAppDelegate.cs) 和 [同版本系统存储实现](https://github.com/AvaloniaUI/Avalonia/blob/11.3.23/src/iOS/Avalonia.iOS/Storage/IOSStorageProvider.cs)。
 
+## App Store 签名
+
+真机 Release 沿用 Apple Distribution，并匹配 `com.top.thankful.watermark.ios` 的 App Store 描述文件。安装与本机发行证书匹配且有效的描述文件后，可显式指定其 UUID 生成签名 IPA。
+
+```sh
+dotnet publish Watermark.Avalonia.Mobile/Watermark.Avalonia.Mobile.csproj \
+  -f net10.0-ios -p:WatermarkMobilePlatform=ios -c Release -r ios-arm64 \
+  -p:BuildIpa=true -p:CodesignProvision='<iOS App Store 描述文件 UUID>'
+```
+
 ## 未完成验收
 
-真机交互仍需验证 Photos/Files/iCloud 的多选、原始 RAW、取消与后台恢复，16 位照片和文件导出的字节/ICC/EXIF，系统权限拒绝与重试，以及长期内存和安全区。CI 首屏存活检查不能替代这些交互与渲染验收。发布签名和商店发行配置也未在本阶段验证。
+真机交互仍需验证 Photos/Files/iCloud 的多选、原始 RAW、取消与后台恢复，16 位照片和文件导出的字节/ICC/EXIF，系统权限拒绝与重试，以及长期内存和安全区。发布签名和商店发行配置也未在本阶段验证。

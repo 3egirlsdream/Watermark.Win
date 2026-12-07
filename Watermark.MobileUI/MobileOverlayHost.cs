@@ -48,7 +48,7 @@ public sealed class MobileOverlayHost : Grid, IDisposable
         frameBody.Children.Add(contentHost);
         var frame = new Border { Child = frameBody, ClipToBounds = true };
         StyleFrame(frame, grabber, bottomSheet, appearance);
-        var scrim = new Border { Background = MobileVisuals.Brush("#66000000"), Opacity = 0 };
+        var scrim = new Border { Background = MobileVisuals.Brush("#66000000"), Opacity = 1 };
         var layer = new Grid { Focusable = true };
         layer.Children.Add(scrim);
         layer.Children.Add(frame);
@@ -84,14 +84,6 @@ public sealed class MobileOverlayHost : Grid, IDisposable
         };
         foreach (var item in entries) item.Layer.IsEnabled = false;
         entries.Add(entry); Children.Add(layer); ResizeFrames(); IsVisible = true; Changed?.Invoke();
-        MobileMotion.FadeTo(scrim, 1, MobileMotion.Standard);
-        if (appearance?.Fullscreen != true)
-        {
-            if (bottomSheet)
-                MobileMotion.AnimateEnter(frame, offsetY: 112, startOpacity: 0.45, duration: MobileMotion.SheetEnter);
-            else
-                MobileMotion.AnimateZoomEnter(frame, startScale: 0.93, startOpacity: 0, duration: MobileMotion.Fast);
-        }
         Dispatcher.UIThread.Post(() =>
         {
             if (!disposed && entries.LastOrDefault() == entry)
@@ -104,26 +96,7 @@ public sealed class MobileOverlayHost : Grid, IDisposable
             if (disposed || entries.LastOrDefault() != target || !session.CanDismiss()) return false;
             entries.RemoveAt(entries.Count - 1);
             if (entries.LastOrDefault() is { } previous) previous.Layer.IsEnabled = true;
-            var animateExit = MobileMotion.UseCompositorAnimations && !MobileMotion.ReducedMotion && !target.Fullscreen;
-            if (animateExit)
-            {
-                target.Layer.IsHitTestVisible = false;
-                target.Layer.IsEnabled = false;
-                MobileMotion.FadeTo(scrim, 0, MobileMotion.SheetExit, MobileMotion.EaseIn);
-                if (target.BottomSheet)
-                    MobileMotion.AnimateExit(target.Frame, offsetY: 96, endOpacity: 0, duration: MobileMotion.SheetExit);
-                else
-                    MobileMotion.AnimateExit(target.Frame, endScale: 0.94, endOpacity: 0, duration: MobileMotion.SheetExit);
-                DispatcherTimer.RunOnce(() =>
-                {
-                    if (disposed) return;
-                    CleanupEntry(target);
-                }, MobileMotion.SheetExit);
-            }
-            else
-            {
-                CleanupEntry(target);
-            }
+            CleanupEntry(target);
             Changed?.Invoke();
             session.Finish(value);
             if (target.PreviousFocus?.IsEffectivelyEnabled == true) target.PreviousFocus.Focus();
@@ -213,10 +186,11 @@ public sealed class MobileOverlayHost : Grid, IDisposable
         {
             if (frame.RenderTransform is TranslateTransform translate)
             {
-                translate.Transitions = MobileMotion.TranslateTransitions(MobileMotion.Fast);
+                translate.Transitions = null;
                 translate.Y = 0;
             }
-            MobileMotion.FadeTo(scrim, 1, MobileMotion.Fast);
+            scrim.Transitions = null;
+            scrim.Opacity = 1;
         }
     }
 
@@ -239,14 +213,14 @@ public sealed class MobileOverlayHost : Grid, IDisposable
             frame.BoxShadow = default;
             return;
         }
-        frame.CornerRadius = appearance?.Corners ?? (bottomSheet ? new CornerRadius(26, 26, 0, 0) : new CornerRadius(20));
+        frame.CornerRadius = appearance?.Corners ?? (bottomSheet ? new CornerRadius(28, 28, 0, 0) : new CornerRadius(24));
         frame.HorizontalAlignment = HorizontalAlignment.Stretch;
         frame.VerticalAlignment = bottomSheet ? VerticalAlignment.Bottom : VerticalAlignment.Center;
         frame.MaxWidth = bottomSheet ? double.PositiveInfinity : appearance?.MaximumWidth ?? 320;
         frame.Margin = bottomSheet ? new Thickness(0) : new Thickness(28, 24, 28, 64);
         frame.BoxShadow = bottomSheet
-            ? BoxShadows.Parse("0 -10 34 -6 #2E000000")
-            : BoxShadows.Parse("0 16 44 -8 #38000000");
+            ? BoxShadows.Parse("0 -8 30 -6 #22000000")
+            : BoxShadows.Parse("0 14 40 -8 #2A000000");
     }
 
     private static void FocusContent(Control content, Control fallback) =>
@@ -291,15 +265,15 @@ public sealed class MobileOverlayHost : Grid, IDisposable
             Text = cancelText, FontSize = 16, FontWeight = FontWeight.Normal,
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
         };
-        noLabel.Foreground = MobileVisuals.Primary;
+        noLabel.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension("TextSecondaryBrush"));
         var no = MobileMotion.RowButton(MobileVisuals.Button(cancelText, noLabel));
-        var yesColor = destructive ? MobileVisuals.Red : MobileVisuals.Primary;
         var yesLabel = new TextBlock
         {
             Text = confirmText, FontSize = 16, FontWeight = FontWeight.SemiBold,
-            Foreground = yesColor,
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
         };
+        if (destructive) yesLabel.Foreground = MobileVisuals.Red;
+        else yesLabel.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension("AccentTextBrush"));
         var yes = MobileMotion.RowButton(MobileVisuals.Button(confirmText, yesLabel));
         no.HorizontalContentAlignment = yes.HorizontalContentAlignment = HorizontalAlignment.Center;
         no.MinHeight = yes.MinHeight = 48;
@@ -312,7 +286,7 @@ public sealed class MobileOverlayHost : Grid, IDisposable
         var panel = new StackPanel { Children = { copy, hDivider, actions } };
 
         var surface = this.TryFindResource("SurfaceElevatedBrush", out var found) && found is IBrush bg ? bg : StudioTheme.CardSurface;
-        var session = Show<bool>(panel, bottomSheet: false, appearance: new(new(20), surface, MaximumWidth: 304) { ShowGrabber = false });
+        var session = Show<bool>(panel, bottomSheet: false, appearance: new(new(24), surface, MaximumWidth: 304) { ShowGrabber = false });
         if (preferConfirm) Dispatcher.UIThread.Post(() => yes.Focus(), DispatcherPriority.Loaded);
         using var cancellation = cancellationToken.Register(() => global::Avalonia.Threading.Dispatcher.UIThread.Post(() => session.Close(false)));
         no.Click += (_, _) => session.Close(false); yes.Click += (_, _) => session.Close(true);

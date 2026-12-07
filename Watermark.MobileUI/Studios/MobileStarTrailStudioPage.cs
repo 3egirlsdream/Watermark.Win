@@ -66,7 +66,7 @@ public sealed class MobileStarTrailStudioPage : MobileMediaStudioPage
     {
         entryIds = context.Entries.Select(entry => entry.EntryId).ToHashSet(StringComparer.Ordinal);
         entryPaths = context.Entries.Select(entry => entry.SourceUriOrPath).ToHashSet(StringComparer.Ordinal);
-        SetHeading($"星轨 · {context.Entries.Count}帧");
+        SetHeading($"{context.Entries.Count}帧");
         cancel = ActionButton("取消", CancelAsync);
         ((TextBlock)cancel.Content!).Foreground = Brushes.White;
         var status = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 8 };
@@ -123,23 +123,25 @@ public sealed class MobileStarTrailStudioPage : MobileMediaStudioPage
             preview.Height = preview.MinHeight = 58;
             preview.Width = 76;
             preview.Padding = new(2);
-            preview.CornerRadius = new(8);
-            preview.Background = frameShown && State.CurrentMediaId == media.Id ? StudioTheme.Accent : Brushes.Transparent;
+            preview.CornerRadius = new(10);
+            preview.BorderThickness = new(2);
+            preview.BorderBrush = frameShown && State.CurrentMediaId == media.Id ? MobileGalleryUi.Amber : Brushes.Transparent;
+            preview.Background = Brushes.Transparent;
             preview.Click += async (_, _) => await SelectFrameAsync(media.Id);
             var roleButton = ActionButton(roleName, () => SetFrameRoleAsync(media.Id, role switch
             {
                 WMFrameRole.Light => WMFrameRole.Dark,
                 WMFrameRole.Dark => null,
                 _ => WMFrameRole.Light
-            }), $"{media.DisplayName} {roleName}");
-            roleButton.Background = role switch { WMFrameRole.Light => MobileVisuals.Primary, WMFrameRole.Dark => MobileVisuals.Indigo, _ => MobileVisuals.Muted };
-            ((TextBlock)roleButton.Content!).Foreground = Brushes.White;
+            }), $"{media.DisplayName} {roleName}", height: 34);
+            roleButton.Background = role switch { WMFrameRole.Light => MobileGalleryUi.Amber, WMFrameRole.Dark => MobileVisuals.Indigo, _ => MobileVisuals.Muted };
+            ((TextBlock)roleButton.Content!).Foreground = role == WMFrameRole.Light ? MobileVisuals.PrimaryInk : Brushes.White;
             frames.Children.Add(Column(preview, roleButton));
         }
         var add = ActionButton("增补帧", AddFramesAsync, icon: "plus", height: 58);
-        add.Background = StudioTheme.InputSurface;
-        add.CornerRadius = new(10);
-        add.Padding = new(12, 0);
+        MobileVisuals.BindToken(add, global::Avalonia.Controls.Primitives.TemplatedControl.BackgroundProperty, "MobileToolTileBrush");
+        add.CornerRadius = new(15);
+        add.Padding = new(14, 0);
         frames.Children.Add(add);
         return PanelContent(Horizontal(frames));
     }

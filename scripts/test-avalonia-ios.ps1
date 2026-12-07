@@ -11,6 +11,7 @@ $PSNativeCommandUseErrorActionPreference = $false
 if (-not $IsMacOS -and -not $ManagedOnly) { throw 'Native iOS linking requires macOS with the workload-matched Xcode. On Windows, explicitly use -ManagedOnly for C# and reference validation.' }
 if ($LaunchSimulator -and ($ManagedOnly -or 'iossimulator-arm64' -notin $RuntimeIdentifiers)) { throw 'Simulator launch requires a native iossimulator-arm64 build on an Apple Silicon Mac.' }
 $Repository = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+$BundleId = 'com.top.thankful.watermark.ios'
 if (-not $ResultsDirectory) { $ResultsDirectory = Join-Path $Repository 'artifacts/test-results/ios-host' }
 $ResultsDirectory = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ResultsDirectory)
 $RunDirectory = Join-Path $ResultsDirectory ([Guid]::NewGuid().ToString('N'))
@@ -56,7 +57,11 @@ try {
             if ($LASTEXITCODE -ne 0) { throw "Could not copy iOS bundle to $Bundle. See $CopyLog" }
             $Info = Join-Path $Bundle 'Info.plist'
             $Identity = & /usr/bin/plutil -extract CFBundleIdentifier raw -o - $Info
-            if ($LASTEXITCODE -ne 0 -or $Identity -ne 'com.top.thankful.watermark.andorid') { throw "iOS bundle identity mismatch: $Rid" }
+            if ($LASTEXITCODE -ne 0 -or $Identity -ne $BundleId) { throw "iOS bundle identity mismatch: $Rid" }
+            $DisplayName = & /usr/bin/plutil -extract CFBundleDisplayName raw -o - $Info
+            if ($LASTEXITCODE -ne 0 -or $DisplayName -ne 'Litograph') { throw "iOS display name mismatch: $Rid" }
+            & /usr/bin/plutil -lint (Join-Path $BuildBundle 'PrivacyInfo.xcprivacy')
+            if ($LASTEXITCODE -ne 0) { throw "Invalid or missing iOS privacy manifest: $Rid" }
             $ExecutableName = & /usr/bin/plutil -extract CFBundleExecutable raw -o - $Info
             if ($LASTEXITCODE -ne 0 -or -not $ExecutableName) { throw "iOS bundle executable is not declared: $Info" }
             $Executable = Join-Path $Bundle $ExecutableName
@@ -114,7 +119,6 @@ try {
             if ($LASTEXITCODE -ne 0) { throw "Simulator boot did not complete. See $BootLog" }
             & xcrun simctl install $CreatedSimulator $SimulatorApp
             if ($LASTEXITCODE -ne 0) { throw 'Simulator installation failed.' }
-            $BundleId = 'com.top.thankful.watermark.andorid'
             $InstalledBundle = & xcrun simctl get_app_container $CreatedSimulator $BundleId app
             if ($LASTEXITCODE -ne 0 -or -not $InstalledBundle) { throw 'Cannot locate the installed simulator bundle.' }
             $ExecutableHash = (Get-FileHash -LiteralPath (Join-Path $SimulatorApp $Simulator.executable)).Hash

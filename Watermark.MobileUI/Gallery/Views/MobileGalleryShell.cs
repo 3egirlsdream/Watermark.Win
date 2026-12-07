@@ -40,44 +40,39 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
     private readonly List<Task> outgoingPages = [];
     private readonly List<MobilePhotoEntry> selection = [];
     private readonly Dictionary<string, double> offsets = new(StringComparer.Ordinal);
-    private readonly Grid home = new() { RowDefinitions = new("Auto,Auto,Auto,*,Auto") };
-    private readonly Border pageHost = new();
+    private readonly Grid home = new() { RowDefinitions = new("Auto,Auto,Auto,*") };
+    private readonly MobilePageStage pageHost = new();
     private readonly Border toolbar = new() { BorderThickness = new(0) };
-    private readonly Border tabHost = new() { BorderThickness = new(0, 0, 0, 0.8) };
+    private readonly Border tabHost = new() { BorderThickness = new(0) };
     private readonly Border bannerHost = new() { IsVisible = false };
-    private readonly Border banner = new() { CornerRadius = new(14), Padding = new(12, 9) };
+    private readonly Border banner = new() { CornerRadius = new(16), Padding = new(14, 10) };
     private readonly Border bottomBar = new()
     {
-        BorderThickness = new(0, 0.8, 0, 0),
-        BoxShadow = BoxShadows.Parse("0 -2 14 -4 #14000000")
+        Background = Brushes.Transparent,
+        BorderThickness = new(0),
+        ClipToBounds = false,
+        VerticalAlignment = VerticalAlignment.Bottom,
+        HorizontalAlignment = HorizontalAlignment.Stretch
     };
     private readonly Border empty = new() { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
     private readonly TextBlock status = MutedText("", 13);
     private readonly StackPanel tabs = Row(7);
     private readonly ScrollViewer tabScroll;
     private readonly ScrollViewer photoScroll;
-    private readonly ItemsRepeater photos = new() { VerticalCacheLength = 1.5 };
+    private readonly FastFileList photos = new() { MobileMode = true, BottomPadding = 104 };
     private readonly NativeToast toast = new();
     private readonly MobileGallerySwitcherDrawer leftDrawer;
     private readonly Border rightScrim = new() { Background = DrawerScrim, Opacity = 0 };
     private readonly Border rightDrawer = new() { ClipToBounds = true };
     private readonly Grid rightLayer = new() { IsVisible = false, ClipToBounds = true };
     private readonly TranslateTransform drawerTranslation = new();
-    private readonly Transitions drawerSlide = new()
-    {
-        new DoubleTransition { Property = TranslateTransform.XProperty, Duration = MobileMotion.SheetEnter, Easing = MobileMotion.EaseOut },
-        new DoubleTransition { Property = TranslateTransform.YProperty, Duration = MobileMotion.SheetEnter, Easing = MobileMotion.EaseOut }
-    };
     private readonly MobileActionDrawer actionDrawer;
     private bool drawerOpen;
     private bool manualSelectionMode;
-    private bool lastSelectionMode;
-    private int drawerAnimation;
     private IPointer? drawerPointer;
     private Point drawerStart;
     private bool draggingDrawer;
     private MobilePhotoEntry? viewerDrawerEntry;
-    private readonly HashSet<MobileGalleryTile> tiles = [];
     private MobileGalleryRecord[] galleries = [];
     private IReadOnlyList<MobileStorageVolume> volumes = [];
     private MobilePhotoBrowserStateRecord state = new(null, 3, nameof(PhotoSort.Added), false, nameof(PhotoGroup.None), [], []);
@@ -85,16 +80,16 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
     private MobileGalleryFilter filter = new();
     private PhotoListOptions ordering = new();
     private MobilePhotoEntry[] inventory = [];
-    private GalleryCell[] cells = [];
+    private MobilePhotoEntry[] visibleEntries = [];
+    private Dictionary<string, MobilePhotoEntry> visibleById = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Watermark.Shared.Models.WMPhotoMetadata> metadata = [];
     private readonly HashSet<string> metadataRead = [];
     private CancellationTokenSource? loading, indexing;
     private IInsetsManager? insets;
     private Thickness safe;
     private bool isLoading, disposed, popping, online;
-    private int operationCount, renderedColumns = -1;
+    private int operationCount;
     private string? loadError;
-    private double cellEdge = 110;
 
     public MobileOverlayHost Dialogs { get; } = new();
     public ContentControl RightDrawerHost { get; } = new();
@@ -108,7 +103,8 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
     public bool IsRightDrawerOpen => drawerOpen;
     internal bool IsCompactViewport => Bounds.Width <= 0 || Bounds.Width < 720;
     internal IReadOnlyList<MobilePhotoEntry> StudioPhotoEntries => inventory;
-    public IReadOnlyList<MobilePhotoEntry> VisibleEntries => cells.Select(cell => cell.Entry).ToArray();
+    public IReadOnlyList<MobilePhotoEntry> VisibleEntries => visibleEntries;
+    internal FastFileList PhotoList => photos;
     private MobileGalleryRecord? CurrentGallery => galleries.FirstOrDefault(gallery => gallery.Id == active);
 
     public MobileGalleryShell(MobileGalleryCatalog catalog, MobilePhotoBrowserStateStore preferences,
@@ -121,49 +117,41 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
         this.router = router ?? new GalleryStudioRouter(() => this);
         TopLevel.SetAutoSafeAreaPadding(this, false);
         Token(this, BackgroundProperty, "WindowBackgroundBrush");
-        Surface(toolbar);
-        Surface(tabHost);
-        BorderLine(tabHost);
-        Surface(bottomBar, "SurfaceBrush");
-        BorderLine(bottomBar);
+        Surface(toolbar, "WindowBackgroundBrush");
+        Surface(tabHost, "WindowBackgroundBrush");
 
         tabScroll = new()
         {
             Content = tabs, HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled
         };
-        tabs.Margin = new Thickness(14, 2, 14, 10);
+        tabs.Margin = new Thickness(14, 2, 14, 8);
         tabHost.Child = tabScroll;
-        bannerHost.Padding = new Thickness(14, 8, 14, 2);
+        bannerHost.Padding = new Thickness(14, 6, 14, 2);
         bannerHost.Child = banner;
 
+        photos.SetAppearance(new PhotoGridAppearance(Size: 120, Compact: false, NameOutside: false,
+            Density: PhotoGridDensity.Compact, GlassCaption: false), animate: false);
+        photos.Selected += id => { if (visibleById.TryGetValue(id, out var entry)) ActivatePhoto(entry); };
+        photos.Toggled += id => { if (visibleById.TryGetValue(id, out var entry)) _ = RunAsync(() => ToggleSelectionAsync(entry)); };
+        photos.LongPressed += id => { if (visibleById.TryGetValue(id, out var entry)) LongPress(entry); };
+        photos.SweepSelected += ids =>
+        {
+            var swept = ids.Where(visibleById.ContainsKey).Select(id => visibleById[id]).ToArray();
+            if (swept.Length > 0) _ = RunAsync(() => AddSweptPhotosAsync(swept));
+        };
+        photos.GetMobileTileBadges = GetTileBadges;
+        photos.AcquireMovingThumbnail = row => visibleById.TryGetValue(row.Id, out var entry)
+            ? imaging.TryAcquireAnyCachedThumbnail(entry) : null;
         photoScroll = Scroll(photos);
-        photos.Margin = new(2, 2, 2, 16);
+        photoScroll.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         photoScroll.SizeChanged += (_, _) => RefreshLayout();
-        photos.ItemTemplate = new FuncDataTemplate<GalleryCell>((_, _) => new MobileGalleryTile(this), supportsRecycling: true);
-        photos.ElementPrepared += (_, e) =>
-        {
-            if (e.Element is MobileGalleryTile tile && e.Index >= 0 && e.Index < cells.Length)
-            {
-                tiles.Add(tile);
-                tile.Prepare(cells[e.Index], renderedColumns == 0);
-            }
-        };
-        photos.ElementClearing += (_, e) =>
-        {
-            if (e.Element is MobileGalleryTile tile) { tiles.Remove(tile); tile.Clear(); }
-        };
-        photos.ElementIndexChanged += (_, e) =>
-        {
-            if (e.Element is MobileGalleryTile tile && e.NewIndex >= 0 && e.NewIndex < cells.Length)
-                tile.Prepare(cells[e.NewIndex], renderedColumns == 0);
-        };
-        var galleryBody = new Grid { Children = { photoScroll, empty, status } };
+        var galleryBody = new Grid { Children = { photoScroll, empty, status, bottomBar } };
         status.HorizontalAlignment = HorizontalAlignment.Center;
         status.VerticalAlignment = VerticalAlignment.Center;
         status.IsVisible = false;
         home.Children.Add(toolbar);
-        At(home, tabHost, 1); At(home, bannerHost, 2); At(home, galleryBody, 3); At(home, bottomBar, 4);
+        At(home, tabHost, 1); At(home, bannerHost, 2); At(home, galleryBody, 3);
 
         leftDrawer = new(this);
         rightScrim.PointerPressed += (_, _) => CloseRightDrawer();
@@ -183,7 +171,7 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
 
         var root = new Grid { Children = { pageHost, leftDrawer, rightLayer, Dialogs, toast } };
         Content = root;
-        pageHost.Child = home;
+        pageHost.Show(home, direction: 0, targetPadding: default);
         Dialogs.Changed += RefreshInteraction;
         systemBack = back?.Register(TryHandleBack);
         AddHandler(KeyDownEvent, (_, e) =>
@@ -206,17 +194,17 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
     {
         if (IsSelectionMode)
         {
-            var cancel = MobileMotion.ChromeButton(Button("取消多选", () => _ = RunAsync(ClearSelectionAsync), text: "取消", ink: AppleBlue));
-            cancel.Padding = new Thickness(10, 0);
-            cancel.CornerRadius = new(10);
-            var count = Text(SelectedCount > 0 ? $"已选 {SelectedCount} 张" : "选择照片", 17, true);
+            var cancel = MobileMotion.ChromeButton(Button("取消多选", () => _ = RunAsync(ClearSelectionAsync), text: "取消"));
+            cancel.Padding = new Thickness(12, 0);
+            cancel.CornerRadius = new(14);
+            var count = Text(SelectedCount > 0 ? $"已选 {SelectedCount} 张" : "选择照片", 17.5, true);
             count.HorizontalAlignment = HorizontalAlignment.Center;
-            var all = cells.Length > 0 && cells.All(cell => SelectionIndex(cell.Entry) > 0);
+            var all = visibleEntries.Length > 0 && visibleEntries.All(entry => SelectionIndex(entry) > 0);
             var select = MobileMotion.ChromeButton(Button(all ? "取消全选" : "全选", () => _ = RunAsync(ToggleAllAsync),
-                text: all ? "取消全选" : "全选", ink: AppleBlue));
-            select.Padding = new Thickness(10, 0);
-            select.CornerRadius = new(10);
-            var bar = Bar(cancel, count, select, 50);
+                text: all ? "取消全选" : "全选", ink: AmberText));
+            select.Padding = new Thickness(12, 0);
+            select.CornerRadius = new(14);
+            var bar = Bar(cancel, count, select, 52);
             bar.Margin = new Thickness(8, 2, 8, 0);
             toolbar.Child = bar;
         }
@@ -230,7 +218,7 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
             switcher.CornerRadius = new(12);
             switcher.Padding = new Thickness(6, 4, 8, 4);
             var titleRow = Row(6);
-            var nameText = Text(label, 22, true);
+            var nameText = Text(label, 21, true);
             nameText.FontWeight = FontWeight.Bold;
             nameText.MaxWidth = 185;
             titleRow.Children.Add(nameText);
@@ -239,27 +227,27 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
             var caret = Icon("caret-down", 13);
             Token(caret, TextElement.ForegroundProperty, "TextMutedBrush");
             titleRow.Children.Add(caret);
-            var countText = cells.Length > 0
-                ? (filter != new MobileGalleryFilter() ? $"{cells.Length} / {inventory.Length} 张 · 已筛选" : $"{cells.Length} 张")
+            var countText = visibleEntries.Length > 0
+                ? (filter != new MobileGalleryFilter() ? $"{visibleEntries.Length} / {inventory.Length} 张 · 已筛选" : $"{visibleEntries.Length} 张")
                 : (isLoading ? "读取中…" : "空图库");
             var subtitle = MutedText(countText, 12);
             var titleStack = Column(1, titleRow, subtitle);
             titleStack.VerticalAlignment = VerticalAlignment.Center;
             switcher.Content = titleStack;
 
-            var selectBtn = PillButton("多选照片", EnterSelectionMode, text: "选择", surfaceKey: "SurfaceMutedBrush", capsuleHeight: 32);
-            selectBtn.IsVisible = cells.Length > 0;
-            if (selectBtn.Content is Border selectPill) selectPill.Padding = new Thickness(13, 0);
+            var selectBtn = PillButton("多选照片", EnterSelectionMode, text: "选择", surfaceKey: "MobileToolTileBrush", capsuleHeight: 32);
+            selectBtn.IsVisible = visibleEntries.Length > 0;
+            if (selectBtn.Content is Border selectPill) selectPill.Padding = new Thickness(14, 0);
 
             var filterActive = filter != new MobileGalleryFilter();
-            var filters = ChromeCircleButton("筛选与排序", "funnel", () => _ = RunAsync(OpenFiltersAsync), active: filterActive);
+            var filters = ChromeCircleButton("筛选与排序", "sliders-horizontal", () => _ = RunAsync(OpenFiltersAsync), active: filterActive);
             var filterSlot = new Grid { Children = { filters } };
             if (filterActive)
                 filterSlot.Children.Add(new Border
                 {
-                    Width = 7, Height = 7, CornerRadius = new(4), Background = AppleBlue,
+                    Width = 7, Height = 7, CornerRadius = new(4), Background = Amber,
                     HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
-                    Margin = new(0, 6, 6, 0), IsHitTestVisible = false
+                    Margin = new(0, 7, 7, 0), IsHitTestVisible = false
                 });
             var grid = ChromeCircleButton("视图切换",
                 state.GridColumns switch { 3 => "grid-four", 4 => "squares-four", _ => "rows" },
@@ -270,12 +258,7 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
             toolbar.Child = normal;
         }
 
-        var selectingNow = IsSelectionMode;
-        var modeSwitched = selectingNow != lastSelectionMode;
-        lastSelectionMode = selectingNow;
-        RenderBottomBar(animate: modeSwitched);
-        if (modeSwitched && toolbar.Child is Control barContent)
-            MobileMotion.AnimateEnter(barContent, offsetY: selectingNow ? -6 : 6, startOpacity: 0.4, duration: MobileMotion.Fast);
+        RenderBottomBar();
         RefreshInteraction();
     }
 
@@ -283,30 +266,35 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
     {
         if (disposed || IsSelectionMode) return;
         manualSelectionMode = true;
+        photos.IsMobileSelectionMode = true;
+        photos.MobileSelectedCount = SelectedCount;
         RenderToolbar();
-        foreach (var tile in tiles) tile.RefreshNotes();
+        photos.RefreshMobileVisuals();
     }
 
-    private void RenderBottomBar(bool animate = false)
+    private void RenderBottomBar()
     {
         if (IsSelectionMode)
         {
             var context = LaunchContext(selection.ToArray());
             var enabled = SelectedCount > 0 && !context.IsExternalOffline;
-            var dock = new Grid { ColumnDefinitions = new("*,*,*,*,Auto"), ColumnSpacing = 4, Margin = new(10, 3, 12, 2), MaxWidth = 560 };
-            var watermark = DockAction("加水印", "加水印", "frame-corners", () => _ = RunAsync(() => router.LaunchFeatureAsync(MobileStudioFeature.Watermark, context, lifetime.Token)), enabled);
+            var dock = new Grid { ColumnDefinitions = new("*,*,*,*,Auto"), ColumnSpacing = 2, Height = 60, Margin = new(8, 2, 8, 2) };
+            var watermark = DockAction("加水印", "水印", "frame-corners", () => _ = RunAsync(() => router.LaunchFeatureAsync(MobileStudioFeature.Watermark, context, lifetime.Token)), enabled);
             var collage = DockAction("拼图", "拼图", "squares-four", () => _ = RunAsync(() => router.LaunchFeatureAsync(MobileStudioFeature.Collage, context, lifetime.Token)), enabled);
             var color = DockAction("调色", "调色", "sliders-horizontal", () => _ = RunAsync(() => router.LaunchFeatureAsync(MobileStudioFeature.ColorGrade, context, lifetime.Token)), enabled);
             var export = DockAction("直接导出", "导出", "export", () => _ = RunAsync(() => router.LaunchDirectExportAsync(context, lifetime.Token)), enabled, accent: true);
-            var moreLabel = Text(SelectedCount > 0 ? $"更多 {SelectedCount}" : "更多", 13.5, true, Brushes.White);
+            var moreLabel = Text(SelectedCount > 0 ? $"更多 {SelectedCount}" : "更多", 12.5, true);
+            Token(moreLabel, TextBlock.ForegroundProperty, "MobilePrimaryCtaFgBrush");
+            var moreIcon = Icon("dots-three", 16);
+            Token(moreIcon, TextElement.ForegroundProperty, "MobilePrimaryCtaFgBrush");
             var morePill = new Border
             {
-                Height = 38, MinWidth = 88, CornerRadius = new(19),
-                Background = enabled ? AppleBlue : MobileVisuals.Brush("#408E8E93"),
-                BoxShadow = enabled ? ApplePrimaryShadow : default,
-                Padding = new(14, 0),
-                Child = Row(5, Icon("dots-three", 18, Brushes.White), moreLabel)
+                Height = 40, MinWidth = 78, CornerRadius = new(20),
+                Padding = new(12, 0),
+                Child = Row(4, moreIcon, moreLabel)
             };
+            if (enabled) Surface(morePill, "MobilePrimaryCtaBgBrush");
+            else Surface(morePill, "MobileFillStrongBrush");
             ((StackPanel)morePill.Child!).HorizontalAlignment = HorizontalAlignment.Center;
             var more = MobileMotion.CapsuleButton(Button($"功能抽屉拉手，已选 {SelectedCount} 张", OpenActionDrawer));
             more.Padding = new(0);
@@ -320,79 +308,111 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
                 Grid.SetColumn(items[i], i);
                 dock.Children.Add(items[i]);
             }
-            bottomBar.Child = dock;
-            if (animate) MobileMotion.AnimateEnter(dock, offsetY: 14, startOpacity: 0.25, duration: MobileMotion.Fast);
+            var floatingSelection = FloatingDock(dock, radius: 32, margin: new Thickness(16, 16, 16, 10), maxWidth: 480);
+            bottomBar.Child = floatingSelection;
             return;
         }
 
-        var nav = new Grid { ColumnDefinitions = new("*,*,1.18*,*"), ColumnSpacing = 4, Margin = new(10, 3, 10, 2), MaxWidth = 560 };
-        var galleryTab = NavItem("当前图库", "图库", "images-square", () => photoScroll.Offset = new Vector(0, 0), activeTab: true);
-        var albumsTab = NavItem("图库列表", "相册", "folders", OpenSwitcher, activeTab: false);
+        // HyperOS-inspired Floating Frosted White Navigation Pill + Adjacent Floating Circular Import Button
+        var pillTabs = Row(2,
+            NavItem("当前图库", "照片", "images-square", () => photoScroll.Offset = new Vector(0, 0), activeTab: true),
+            NavItem("图库列表", "相册", "folders", OpenSwitcher, activeTab: false),
+            NavItem("管理与设置", "管理", "sliders-horizontal", () =>
+            {
+                if (management is not null) PushPage(management(this));
+            }, activeTab: false));
+        ((Button)pillTabs.Children[2]).IsEnabled = management is not null;
 
-        var importPill = new Border
+        var mainPill = new Border
         {
-            Height = 38, MinWidth = 96, CornerRadius = new(19), Background = AppleBlue,
-            BoxShadow = ApplePrimaryShadow, Padding = new(16, 0),
-            HorizontalAlignment = HorizontalAlignment.Center,
-            Child = Row(5, Icon("plus", 17, Brushes.White), Text("导入", 14, true, Brushes.White))
+            Height = 60,
+            CornerRadius = new(30),
+            Padding = new Thickness(5),
+            BorderThickness = new(0.8),
+            BoxShadow = FloatingDockShadow,
+            Child = pillTabs
         };
-        ((StackPanel)importPill.Child!).HorizontalAlignment = HorizontalAlignment.Center;
+        Surface(mainPill, "MobileFloatingPillBrush");
+        BorderLine(mainPill, "MobileFloatingRimBrush");
+
+        var importCircle = new Border
+        {
+            Width = 60,
+            Height = 60,
+            CornerRadius = new(30),
+            BorderThickness = new(0.8),
+            BoxShadow = FloatingDockShadow,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = Icon("plus", 23)
+        };
+        Surface(importCircle, "MobileFloatingPillBrush");
+        BorderLine(importCircle, "MobileFloatingRimBrush");
         var importBtn = MobileMotion.CapsuleButton(Button("导入照片与文件夹", ShowImport));
+        importBtn.Width = importBtn.Height = importBtn.MinWidth = importBtn.MinHeight = 60;
         importBtn.Padding = new(0);
-        importBtn.HorizontalAlignment = HorizontalAlignment.Stretch;
-        importBtn.Content = importPill;
+        importBtn.ClipToBounds = false;
+        importBtn.Content = importCircle;
 
-        var manageTab = NavItem("管理与设置", "管理", "sliders-horizontal", () =>
-        {
-            if (management is not null) PushPage(management(this));
-        }, activeTab: false);
-        manageTab.IsEnabled = management is not null;
-
-        var navItems = new Control[] { galleryTab, albumsTab, importBtn, manageTab };
-        for (var i = 0; i < navItems.Length; i++)
-        {
-            Grid.SetColumn(navItems[i], i);
-            nav.Children.Add(navItems[i]);
-        }
-        bottomBar.Child = nav;
-        if (animate) MobileMotion.AnimateEnter(nav, offsetY: 12, startOpacity: 0.3, duration: MobileMotion.Fast);
+        var floatingRow = Row(12, mainPill, importBtn);
+        floatingRow.HorizontalAlignment = HorizontalAlignment.Center;
+        floatingRow.ClipToBounds = false;
+        floatingRow.Margin = new Thickness(16, 16, 16, 10);
+        bottomBar.Child = floatingRow;
     }
 
     private static Button NavItem(string automationName, string label, string icon, Action click, bool activeTab)
     {
-        var glyph = Icon(icon, 22, activeTab ? AppleBlue : null);
-        if (!activeTab) Token(glyph, TextElement.ForegroundProperty, "TextMutedBrush");
-        var caption = Text(label, 10.5, activeTab, activeTab ? AppleBlue : null);
+        var glyph = Icon(icon, 20);
+        var caption = Text(label, 10.5, activeTab);
         caption.HorizontalAlignment = HorizontalAlignment.Center;
-        if (!activeTab) Token(caption, TextBlock.ForegroundProperty, "TextMutedBrush");
-        var stack = Column(3, glyph, caption);
+        if (!activeTab)
+        {
+            Token(glyph, TextElement.ForegroundProperty, "TextSecondaryBrush");
+            Token(caption, TextBlock.ForegroundProperty, "TextSecondaryBrush");
+        }
+        var stack = Column(2.5, glyph, caption);
         stack.HorizontalAlignment = HorizontalAlignment.Center;
         stack.VerticalAlignment = VerticalAlignment.Center;
+        var inner = new Border
+        {
+            Height = 50,
+            MinWidth = 74,
+            CornerRadius = new(25),
+            Padding = new Thickness(14, 0),
+            Child = stack
+        };
+        if (activeTab) Surface(inner, "MobileToolTileBrush");
+        else inner.Background = Brushes.Transparent;
+
         var button = MobileMotion.CapsuleButton(Button(automationName, click));
         button.MinHeight = 50;
-        button.Padding = new(4, 2);
-        button.HorizontalAlignment = HorizontalAlignment.Stretch;
-        button.Content = stack;
+        button.MinWidth = 74;
+        button.Padding = new(0);
+        button.Content = inner;
         return button;
     }
 
     private static Button DockAction(string automationName, string label, string icon, Action click, bool enabled, bool accent = false)
     {
-        var ink = accent ? AppleBlue : null;
-        var glyph = Icon(icon, 21, ink);
+        var ink = accent ? AmberText : null;
+        var glyph = Icon(icon, 20, ink);
         var caption = Text(label, 10.5, accent, ink);
         caption.HorizontalAlignment = HorizontalAlignment.Center;
-        var stack = Column(3, glyph, caption);
+        var stack = Column(2.5, glyph, caption);
         stack.HorizontalAlignment = HorizontalAlignment.Center;
         stack.VerticalAlignment = VerticalAlignment.Center;
         var button = MobileMotion.CapsuleButton(Button(automationName, click));
         button.MinHeight = 50;
-        button.Padding = new(4, 2);
+        button.Padding = new(2, 2);
         button.HorizontalAlignment = HorizontalAlignment.Stretch;
         button.Content = stack;
         button.IsEnabled = enabled;
         return button;
     }
+
+    private string[] switcherTags = [];
+    private bool switcherRefreshQueued;
 
     private void RenderTabs()
     {
@@ -402,7 +422,18 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
             Add(gallery.Id, gallery.Name, gallery.ExternalVolume is null ? null : "hard-drives",
                 gallery.ExternalVolume is null ? null : IsOnline(gallery));
         Add(Favorites, "我的收藏", "heart", null);
-        foreach (var tag in MobilePhotoBrowserStateStore.GetAllTags(state)) Add(TagPrefix + tag, tag, "tag", null);
+        switcherTags = MobilePhotoBrowserStateStore.GetAllTags(state);
+        foreach (var tag in switcherTags) Add(TagPrefix + tag, tag, "tag", null);
+        if (leftDrawer.IsOpen) leftDrawer.UpdateContents(galleries, switcherTags, active);
+        else if (!switcherRefreshQueued)
+        {
+            switcherRefreshQueued = true;
+            Dispatcher.UIThread.Post(() =>
+            {
+                switcherRefreshQueued = false;
+                if (!disposed && !leftDrawer.IsOpen) leftDrawer.UpdateContents(galleries, switcherTags, active);
+            }, DispatcherPriority.Background);
+        }
         Dispatcher.UIThread.Post(() => { if (!disposed) tabScroll.Offset = old; }, DispatcherPriority.Loaded);
 
         void Add(string id, string label, string? icon, bool? connected)
@@ -481,14 +512,14 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
 
     private void RenderEmpty()
     {
-        empty.IsVisible = cells.Length == 0 && !isLoading && loadError is null;
-        status.Text = loadError ?? (isLoading && cells.Length == 0 ? "正在读取图库…" : null);
+        empty.IsVisible = visibleEntries.Length == 0 && !isLoading && loadError is null;
+        status.Text = loadError ?? (isLoading && visibleEntries.Length == 0 ? "正在读取图库…" : null);
         status.IsVisible = !string.IsNullOrEmpty(status.Text);
         if (!empty.IsVisible) return;
         var start = CurrentGallery is { ExternalVolume: null } && inventory.Length == 0 && filter == new MobileGalleryFilter();
         var emptyTitle = start ? "开始整理你的照片" : CurrentGallery?.ExternalVolume is not null && !online ? "外置存储已离线" : "没有符合条件的照片";
-        var heroIcon = AppleIconTile(start ? "images-square" : CurrentGallery?.ExternalVolume is not null && !online ? "hard-drives" : "funnel",
-            start ? AppleBlue : AppleOrange, size: 60, iconSize: 28, radius: 16);
+        var heroIcon = IconBadge(start ? "images-square" : CurrentGallery?.ExternalVolume is not null && !online ? "hard-drives" : "funnel",
+            AmberSoft, AmberText, size: 60, iconSize: 28, radius: 18);
         var heading = Text(emptyTitle, 19, true);
         heading.HorizontalAlignment = HorizontalAlignment.Center;
         var body = Column(10, heroIcon, heading);
@@ -538,29 +569,12 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
     private void RefreshLayout()
     {
         var wide = Bounds.Width >= 720 || Bounds.Width >= 470 && Bounds.Width > Bounds.Height;
-        var columns = state.GridColumns == 0 ? 0 : state.GridColumns + (wide ? 2 : 0);
-        var spacing = columns == 0 ? 10.0 : 2.5;
-        photos.Margin = columns == 0 ? new Thickness(14, 10, 14, 18) : new Thickness(2.5, 2.5, 2.5, 18);
-        var width = Math.Max(0, photoScroll.Bounds.Width - photos.Margin.Left - photos.Margin.Right - 1);
-        var edge = columns <= 0 ? 80 : Math.Max(44, (width - spacing * (columns - 1)) / columns);
-        if (columns == renderedColumns && Math.Abs(edge - cellEdge) < 1) return;
-        var modeChanged = renderedColumns != columns;
-        renderedColumns = columns;
-        cellEdge = edge;
-        if (columns == 0)
-        {
-            if (modeChanged) photos.Layout = new StackLayout { Spacing = spacing };
-        }
-        else
-        {
-            photos.Layout = new UniformGridLayout
-            {
-                MinColumnSpacing = spacing, MinRowSpacing = spacing, MinItemWidth = edge, MinItemHeight = edge,
-                MaximumRowsOrColumns = columns, Orientation = Orientation.Horizontal
-            };
-        }
-        if (modeChanged)
-            foreach (var tile in tiles.ToArray()) tile.UpdateMode(columns == 0);
+        var isList = state.GridColumns == 0;
+        var columns = isList ? 1 : state.GridColumns + (wide ? 2 : 0);
+        photos.IsListView = isList;
+        if (!isList) photos.MobileColumns = columns;
+        var scale = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
+        photos.SetThumbnailPixels(isList || photos.MobileCellEdge * scale <= 160 ? 160 : 320);
     }
 
     public void PushPage(Control page)
@@ -582,8 +596,7 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
             if (current is IMobileNavigationGuard guard && !await guard.CanLeaveAsync()) return false;
             if (disposed || !ReferenceEquals(current, CurrentPage)) return false;
             pages.RemoveAt(pages.Count - 1);
-            ShowPage(direction: -1);
-            ReleasePage(current);
+            ShowPage(direction: -1, onOutgoingFinished: ReleasePage);
             return true;
         }
         finally { popping = false; }
@@ -606,28 +619,18 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
 
     private bool SelectionBelongsToCurrentView => pages.Count == 0 || CurrentPage is MobilePhotoViewerPage or MobileComparePage;
 
-    private void ShowPage(int direction = 0)
+    private void ShowPage(int direction = 0, Action<Control>? onOutgoingFinished = null)
     {
-        pageHost.Child = CurrentPage;
-        ApplySafeArea(safe);
+        var padding = PreparePageSafeArea(CurrentPage);
+        pageHost.Show(CurrentPage, direction, padding, onOutgoingFinished);
+        ApplyChromeSafeArea();
         ApplyAppearance();
         RefreshInteraction();
-        if (direction > 0)
-        {
-            if (CurrentPage is MobilePhotoViewerPage or MobileComparePage)
-                MobileMotion.AnimateZoomEnter(CurrentPage, startScale: 0.93, startOpacity: 0, duration: MobileMotion.Standard);
-            else
-                MobileMotion.AnimateEnter(CurrentPage, offsetX: 72, startOpacity: 0.25, duration: MobileMotion.PageEnter);
-        }
-        else if (direction < 0)
-        {
-            MobileMotion.AnimateEnter(CurrentPage, offsetX: -32, startOpacity: 0.72, duration: MobileMotion.PagePop);
-        }
     }
 
     private void ApplyAppearance()
     {
-        var immersive = !disposed && (CurrentPage is MobilePhotoViewerPage or MobileComparePage ||
+        var immersive = !disposed && (CurrentPage is MobileComparePage ||
             CurrentPage is MobileManagementHubPage { IsEditing: true });
         appearance?.SetGalleryAppearance(immersive, ActualThemeVariant == global::Avalonia.Styling.ThemeVariant.Dark);
     }
@@ -637,26 +640,37 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
     public void ApplySafeArea(Thickness padding)
     {
         safe = MobileSafeArea.Normalize(padding);
+        pageHost.SetActivePadding(PreparePageSafeArea(CurrentPage));
+        ApplyChromeSafeArea();
+    }
+
+    private Thickness PreparePageSafeArea(Control page)
+    {
         var bottom = Math.Max(safe.Bottom, 12);
         var normalized = new Thickness(safe.Left, safe.Top, safe.Right, bottom);
-        if (ReferenceEquals(CurrentPage, home))
+        if (ReferenceEquals(page, home))
         {
-            pageHost.Padding = default;
             toolbar.Padding = new Thickness(safe.Left, safe.Top, safe.Right, 0);
             tabHost.Padding = new Thickness(safe.Left, 0, safe.Right, 0);
             bannerHost.Padding = new Thickness(12 + safe.Left, 8, 12 + safe.Right, 2);
-            bottomBar.Padding = new Thickness(safe.Left, 6, safe.Right, Math.Max(safe.Bottom, 8));
+            bottomBar.Padding = new Thickness(safe.Left, 0, safe.Right, Math.Max(safe.Bottom, 10));
+            return default;
         }
-        else if (CurrentPage is IMobileSafeAreaAware aware)
+        if (page is IMobileSafeAreaAware aware)
         {
-            pageHost.Padding = default;
             aware.ApplySafeArea(normalized);
+            return default;
         }
-        else pageHost.Padding = normalized;
+        return normalized;
+    }
 
+    private void ApplyChromeSafeArea()
+    {
+        var bottom = Math.Max(safe.Bottom, 12);
+        var normalized = new Thickness(safe.Left, safe.Top, safe.Right, bottom);
         Dialogs.Margin = new(safe.Left, safe.Top, safe.Right, 0);
         Dialogs.BottomSafeArea = bottom;
-        toast.Margin = new(16 + safe.Left, 0, 16 + safe.Right, bottom + (pages.Count == 0 ? 74 : 14));
+        toast.Margin = new(16 + safe.Left, 0, 16 + safe.Right, bottom + (pages.Count == 0 ? 84 : 14));
         leftDrawer.ApplySafeArea(normalized);
         ArrangeActionDrawerChrome();
     }
@@ -776,9 +790,9 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
         disposed = true;
         DetachInsets(); systemBack?.Dispose(); storage.VolumesChanged -= OnVolumesChanged;
         lifetime.Cancel(); loading?.Cancel(); indexing?.Cancel();
-        foreach (var tile in tiles.ToArray()) tile.Clear();
-        tiles.Clear(); photos.ItemsSource = null;
-        actionDrawer.Dispose(); Dialogs.Dispose(); toast.Dispose(); pageHost.Child = null;
+        photos.ClearThumbnails();
+        photos.Present([], null, _ => null, null);
+        actionDrawer.Dispose(); Dialogs.Dispose(); toast.Dispose(); pageHost.Clear();
         foreach (var page in pages.AsEnumerable().Reverse()) ReleasePage(page);
         pages.Clear(); ApplyAppearance();
         PendingDisposal = DrainAsync();
@@ -789,6 +803,4 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
         try { await Task.WhenAll(work.DrainAsync(), Task.WhenAll(outgoingPages)); }
         finally { imaging.Dispose(); lifetime.Dispose(); }
     }
-
-    internal sealed record GalleryCell(MobilePhotoEntry Entry, string? GroupHeading);
 }

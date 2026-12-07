@@ -5,73 +5,93 @@
     <ResourceDictionary>
       <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Light">
-          <!-- Apple iOS / macOS Light System Surfaces -->
-          <SolidColorBrush x:Key="WindowBackgroundBrush" Color="#F2F2F7" />
-          <SolidColorBrush x:Key="SurfaceBackgroundBrush" Color="#F2F2F7" />
+          <!-- Warm Neutral Light-First Studio Palette (HyperOS Gallery / Editor Inspired) -->
+          <SolidColorBrush x:Key="WindowBackgroundBrush" Color="#F5F5F5" />
+          <SolidColorBrush x:Key="SurfaceBackgroundBrush" Color="#F5F5F5" />
+          <SolidColorBrush x:Key="ViewerCanvasBrush" Color="#FFFFFF" />
           <SolidColorBrush x:Key="SurfaceBrush" Color="#FFFFFF" />
           <SolidColorBrush x:Key="SurfaceElevatedBrush" Color="#FFFFFF" />
-          <SolidColorBrush x:Key="SurfaceMutedBrush" Color="#14767680" />
-          <SolidColorBrush x:Key="WorkspaceDividerBrush" Color="#1F3C3C43" />
-          <SolidColorBrush x:Key="BorderBrush" Color="#1F3C3C43" />
-          <SolidColorBrush x:Key="BorderStrongBrush" Color="#4D3C3C43" />
-          <SolidColorBrush x:Key="InteractionHoverBrush" Color="#14767680" />
-          <SolidColorBrush x:Key="TextPrimaryBrush" Color="#1C1C1E" />
-          <SolidColorBrush x:Key="TextSecondaryBrush" Color="#636366" />
+          <SolidColorBrush x:Key="SurfaceMutedBrush" Color="#EAEAEA" />
+          <SolidColorBrush x:Key="WorkspaceDividerBrush" Color="#14000000" />
+          <SolidColorBrush x:Key="BorderBrush" Color="#14000000" />
+          <SolidColorBrush x:Key="BorderStrongBrush" Color="#38000000" />
+          <SolidColorBrush x:Key="InteractionHoverBrush" Color="#0F000000" />
+          <SolidColorBrush x:Key="TextPrimaryBrush" Color="#1A1A1A" />
+          <SolidColorBrush x:Key="TextSecondaryBrush" Color="#666666" />
           <SolidColorBrush x:Key="TextMutedBrush" Color="#8E8E93" />
-          <SolidColorBrush x:Key="AccentBrush" Color="#007AFF" />
-          <SolidColorBrush x:Key="AccentHoverBrush" Color="#0066D6" />
-          <SolidColorBrush x:Key="FocusRingBrush" Color="#007AFF" />
-          <SolidColorBrush x:Key="DangerBrush" Color="#FF3B30" />
-          <SolidColorBrush x:Key="SuccessBrush" Color="#34C759" />
-          <SolidColorBrush x:Key="WarningBrush" Color="#FF9500" />
-          <SolidColorBrush x:Key="OverlayBrush" Color="#66000000" />
+          <SolidColorBrush x:Key="AccentBrush" Color="#F5B324" />
+          <SolidColorBrush x:Key="AccentHoverBrush" Color="#E09E14" />
+          <SolidColorBrush x:Key="AccentSoftBrush" Color="#2EF5B324" />
+          <SolidColorBrush x:Key="AccentTrackBrush" Color="#F7D78C" />
+          <SolidColorBrush x:Key="AccentTextBrush" Color="#B87A00" />
+          <SolidColorBrush x:Key="FocusRingBrush" Color="#F5B324" />
+          <SolidColorBrush x:Key="DangerBrush" Color="#E5484D" />
+          <SolidColorBrush x:Key="SuccessBrush" Color="#2EB85C" />
+          <SolidColorBrush x:Key="WarningBrush" Color="#F5B324" />
+          <SolidColorBrush x:Key="OverlayBrush" Color="#5C000000" />
 
-          <!-- Mobile Apple Extended Semantic Tokens -->
-          <SolidColorBrush x:Key="MobileGroupedSheetBrush" Color="#F2F2F7" />
-          <SolidColorBrush x:Key="MobileChromeBarBrush" Color="#F5FFFFFF" />
-          <SolidColorBrush x:Key="MobileFillBrush" Color="#16767680" />
-          <SolidColorBrush x:Key="MobileFillStrongBrush" Color="#24767680" />
-          <SolidColorBrush x:Key="MobileSegmentedTrackBrush" Color="#1E767680" />
+          <!-- Floating Chrome & Studio Semantic Tokens -->
+          <SolidColorBrush x:Key="MobileGroupedSheetBrush" Color="#F5F5F5" />
+          <SolidColorBrush x:Key="MobileChromeBarBrush" Color="#F5F5F5" />
+          <SolidColorBrush x:Key="MobileFloatingPillBrush" Color="#F5FFFFFF" />
+          <SolidColorBrush x:Key="MobileFloatingRimBrush" Color="#14000000" />
+          <SolidColorBrush x:Key="MobileToolTileBrush" Color="#EAEAEA" />
+          <SolidColorBrush x:Key="MobileToolTileSelectedBrush" Color="#EFEFEF" />
+          <SolidColorBrush x:Key="MobileFillBrush" Color="#EAEAEA" />
+          <SolidColorBrush x:Key="MobileFillStrongBrush" Color="#DCDCDC" />
+          <SolidColorBrush x:Key="MobileSegmentedTrackBrush" Color="#E8E8E8" />
           <SolidColorBrush x:Key="MobileSegmentedThumbBrush" Color="#FFFFFF" />
-          <SolidColorBrush x:Key="MobilePillActiveBgBrush" Color="#1C1C1E" />
+          <SolidColorBrush x:Key="MobilePillActiveBgBrush" Color="#1A1A1A" />
           <SolidColorBrush x:Key="MobilePillActiveFgBrush" Color="#FFFFFF" />
-          <SolidColorBrush x:Key="MobileSwitchOffBrush" Color="#29787880" />
-          <SolidColorBrush x:Key="MobileSliderRailBrush" Color="#24787880" />
+          <SolidColorBrush x:Key="MobilePrimaryCtaBgBrush" Color="#1A1A1A" />
+          <SolidColorBrush x:Key="MobilePrimaryCtaFgBrush" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="MobileSwitchOffBrush" Color="#DCDCE0" />
+          <SolidColorBrush x:Key="MobileSliderRailBrush" Color="#E4E4E4" />
         </ResourceDictionary>
 
         <ResourceDictionary x:Key="Dark">
-          <!-- Apple iOS / macOS Dark System Surfaces -->
-          <SolidColorBrush x:Key="WindowBackgroundBrush" Color="#000000" />
-          <SolidColorBrush x:Key="SurfaceBackgroundBrush" Color="#000000" />
-          <SolidColorBrush x:Key="SurfaceBrush" Color="#1C1C1E" />
-          <SolidColorBrush x:Key="SurfaceElevatedBrush" Color="#2C2C2E" />
-          <SolidColorBrush x:Key="SurfaceMutedBrush" Color="#2E767680" />
-          <SolidColorBrush x:Key="WorkspaceDividerBrush" Color="#47545458" />
-          <SolidColorBrush x:Key="BorderBrush" Color="#47545458" />
-          <SolidColorBrush x:Key="BorderStrongBrush" Color="#73EBEBF5" />
-          <SolidColorBrush x:Key="InteractionHoverBrush" Color="#33767680" />
-          <SolidColorBrush x:Key="TextPrimaryBrush" Color="#FFFFFF" />
-          <SolidColorBrush x:Key="TextSecondaryBrush" Color="#AEAEB2" />
-          <SolidColorBrush x:Key="TextMutedBrush" Color="#8E8E93" />
-          <SolidColorBrush x:Key="AccentBrush" Color="#0A84FF" />
-          <SolidColorBrush x:Key="AccentHoverBrush" Color="#409CFF" />
-          <SolidColorBrush x:Key="FocusRingBrush" Color="#0A84FF" />
-          <SolidColorBrush x:Key="DangerBrush" Color="#FF453A" />
-          <SolidColorBrush x:Key="SuccessBrush" Color="#30D158" />
-          <SolidColorBrush x:Key="WarningBrush" Color="#FF9F0A" />
-          <SolidColorBrush x:Key="OverlayBrush" Color="#88000000" />
+          <!-- Warm Neutral Dark Studio Palette -->
+          <SolidColorBrush x:Key="WindowBackgroundBrush" Color="#111113" />
+          <SolidColorBrush x:Key="SurfaceBackgroundBrush" Color="#111113" />
+          <SolidColorBrush x:Key="ViewerCanvasBrush" Color="#0B0B0D" />
+          <SolidColorBrush x:Key="SurfaceBrush" Color="#1E1E22" />
+          <SolidColorBrush x:Key="SurfaceElevatedBrush" Color="#26262B" />
+          <SolidColorBrush x:Key="SurfaceMutedBrush" Color="#26262B" />
+          <SolidColorBrush x:Key="WorkspaceDividerBrush" Color="#24FFFFFF" />
+          <SolidColorBrush x:Key="BorderBrush" Color="#24FFFFFF" />
+          <SolidColorBrush x:Key="BorderStrongBrush" Color="#52FFFFFF" />
+          <SolidColorBrush x:Key="InteractionHoverBrush" Color="#1AFFFFFF" />
+          <SolidColorBrush x:Key="TextPrimaryBrush" Color="#F5F5F7" />
+          <SolidColorBrush x:Key="TextSecondaryBrush" Color="#B2B2B8" />
+          <SolidColorBrush x:Key="TextMutedBrush" Color="#82828A" />
+          <SolidColorBrush x:Key="AccentBrush" Color="#F8BD38" />
+          <SolidColorBrush x:Key="AccentHoverBrush" Color="#FFD062" />
+          <SolidColorBrush x:Key="AccentSoftBrush" Color="#3DF8BD38" />
+          <SolidColorBrush x:Key="AccentTrackBrush" Color="#88F8BD38" />
+          <SolidColorBrush x:Key="AccentTextBrush" Color="#F8BD38" />
+          <SolidColorBrush x:Key="FocusRingBrush" Color="#F8BD38" />
+          <SolidColorBrush x:Key="DangerBrush" Color="#FF5C60" />
+          <SolidColorBrush x:Key="SuccessBrush" Color="#34C768" />
+          <SolidColorBrush x:Key="WarningBrush" Color="#F8BD38" />
+          <SolidColorBrush x:Key="OverlayBrush" Color="#7D000000" />
 
-          <!-- Mobile Apple Extended Semantic Tokens -->
-          <SolidColorBrush x:Key="MobileGroupedSheetBrush" Color="#1C1C1E" />
-          <SolidColorBrush x:Key="MobileChromeBarBrush" Color="#F0161618" />
-          <SolidColorBrush x:Key="MobileFillBrush" Color="#2E767680" />
-          <SolidColorBrush x:Key="MobileFillStrongBrush" Color="#42767680" />
-          <SolidColorBrush x:Key="MobileSegmentedTrackBrush" Color="#3D767680" />
-          <SolidColorBrush x:Key="MobileSegmentedThumbBrush" Color="#636366" />
-          <SolidColorBrush x:Key="MobilePillActiveBgBrush" Color="#FFFFFF" />
-          <SolidColorBrush x:Key="MobilePillActiveFgBrush" Color="#1C1C1E" />
-          <SolidColorBrush x:Key="MobileSwitchOffBrush" Color="#52787880" />
-          <SolidColorBrush x:Key="MobileSliderRailBrush" Color="#4A787880" />
+          <!-- Floating Chrome & Studio Semantic Tokens -->
+          <SolidColorBrush x:Key="MobileGroupedSheetBrush" Color="#18181B" />
+          <SolidColorBrush x:Key="MobileChromeBarBrush" Color="#111113" />
+          <SolidColorBrush x:Key="MobileFloatingPillBrush" Color="#EB242429" />
+          <SolidColorBrush x:Key="MobileFloatingRimBrush" Color="#26FFFFFF" />
+          <SolidColorBrush x:Key="MobileToolTileBrush" Color="#26262B" />
+          <SolidColorBrush x:Key="MobileToolTileSelectedBrush" Color="#2E2E34" />
+          <SolidColorBrush x:Key="MobileFillBrush" Color="#26262B" />
+          <SolidColorBrush x:Key="MobileFillStrongBrush" Color="#35353C" />
+          <SolidColorBrush x:Key="MobileSegmentedTrackBrush" Color="#26262B" />
+          <SolidColorBrush x:Key="MobileSegmentedThumbBrush" Color="#3A3A42" />
+          <SolidColorBrush x:Key="MobilePillActiveBgBrush" Color="#F5F5F7" />
+          <SolidColorBrush x:Key="MobilePillActiveFgBrush" Color="#1A1A1A" />
+          <SolidColorBrush x:Key="MobilePrimaryCtaBgBrush" Color="#F5F5F7" />
+          <SolidColorBrush x:Key="MobilePrimaryCtaFgBrush" Color="#1A1A1A" />
+          <SolidColorBrush x:Key="MobileSwitchOffBrush" Color="#3A3A40" />
+          <SolidColorBrush x:Key="MobileSliderRailBrush" Color="#2C2C32" />
         </ResourceDictionary>
       </ResourceDictionary.ThemeDictionaries>
 
@@ -79,9 +99,11 @@
 
       <ControlTheme x:Key="MobileSurfaceButtonTheme" TargetType="Button">
         <Setter Property="FocusAdorner" Value="{x:Null}" />
+        <Setter Property="ClipToBounds" Value="False" />
         <Setter Property="Template">
           <ControlTemplate>
             <Border Name="PART_ButtonSurface"
+                    ClipToBounds="False"
                     Background="{TemplateBinding Background}"
                     BorderBrush="{TemplateBinding BorderBrush}"
                     BorderThickness="{TemplateBinding BorderThickness}"
@@ -97,7 +119,7 @@
         </Setter>
       </ControlTheme>
 
-      <!-- Apple iOS 51x31 Capsule ToggleSwitch -->
+      <!-- Capsule ToggleSwitch (Warm Amber Active Track) -->
       <ControlTheme x:Key="AppleToggleSwitchTheme" TargetType="ToggleSwitch">
         <Setter Property="FocusAdorner" Value="{x:Null}" />
         <Setter Property="MinHeight" Value="36" />
@@ -106,21 +128,14 @@
           <ControlTemplate>
             <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Background="Transparent">
               <Border Name="SwitchTrack"
-                      Width="51" Height="31" CornerRadius="15.5"
+                      Width="50" Height="30" CornerRadius="15"
                       Background="{DynamicResource MobileSwitchOffBrush}">
-                <Border.Transitions>
-                  <Transitions>
-                    <BrushTransition Property="Background" Duration="0:0:0.18">
-                      <BrushTransition.Easing><SplineEasing X1="0.22" Y1="1" X2="0.36" Y2="1" /></BrushTransition.Easing>
-                    </BrushTransition>
-                  </Transitions>
-                </Border.Transitions>
-                <Canvas Name="PART_SwitchKnob" Width="20" Height="27" Margin="2,0,0,0"
+                <Canvas Name="PART_SwitchKnob" Width="20" Height="26" Margin="2,0,0,0"
                         HorizontalAlignment="Left" VerticalAlignment="Center">
-                  <Grid Name="PART_MovingKnobs" Width="27" Height="27">
-                    <Border Name="SwitchThumb" Width="27" Height="27" CornerRadius="13.5"
+                  <Grid Name="PART_MovingKnobs" Width="26" Height="26">
+                    <Border Name="SwitchThumb" Width="26" Height="26" CornerRadius="13"
                             Background="#FFFFFF"
-                            BoxShadow="0 2 6 0 #2E000000, 0 1 1 0 #14000000" />
+                            BoxShadow="0 2 6 0 #26000000, 0 1 1 0 #12000000" />
                   </Grid>
                 </Canvas>
               </Border>
@@ -138,7 +153,7 @@
           </ControlTemplate>
         </Setter>
         <Style Selector="^:checked /template/ Border#SwitchTrack">
-          <Setter Property="Background" Value="{DynamicResource SuccessBrush}" />
+          <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
         </Style>
         <Style Selector="^:checked /template/ ContentPresenter#PART_OffContentPresenter">
           <Setter Property="IsVisible" Value="False" />
@@ -147,14 +162,14 @@
           <Setter Property="IsVisible" Value="{Binding $parent[ToggleSwitch].OnContent, Converter={x:Static ObjectConverters.IsNotNull}}" />
         </Style>
         <Style Selector="^:pressed /template/ Border#SwitchThumb">
-          <Setter Property="BoxShadow" Value="0 3 8 0 #38000000, 0 1 2 0 #1A000000" />
+          <Setter Property="BoxShadow" Value="0 3 8 0 #30000000, 0 1 2 0 #16000000" />
         </Style>
         <Style Selector="^:disabled">
           <Setter Property="Opacity" Value="0.42" />
         </Style>
       </ControlTheme>
 
-      <!-- Apple iOS Slider -->
+      <!-- HyperOS Pill-Track Tactile Slider (Thick 22px Rounded Rail + White Disc / Warm Amber Ring Thumb) -->
       <ControlTheme x:Key="AppleSliderTrackButtonTheme" TargetType="RepeatButton">
         <Setter Property="Focusable" Value="False" />
         <Setter Property="Template">
@@ -165,47 +180,38 @@
       </ControlTheme>
 
       <ControlTheme x:Key="AppleSliderThumbTheme" TargetType="Thumb">
-        <Setter Property="Width" Value="28" />
-        <Setter Property="Height" Value="28" />
+        <Setter Property="Width" Value="26" />
+        <Setter Property="Height" Value="26" />
         <Setter Property="ClipToBounds" Value="False" />
         <Setter Property="Template">
           <ControlTemplate>
             <Grid Background="Transparent">
-              <Border Name="AppleThumbKnob" Width="22" Height="22" CornerRadius="11"
+              <Border Name="AppleThumbKnob" Width="24" Height="24" CornerRadius="12"
                       HorizontalAlignment="Center" VerticalAlignment="Center"
                       Background="#FFFFFF"
-                      BorderBrush="#14000000" BorderThickness="0.5"
-                      BoxShadow="0 2 7 0 #2E000000, 0 0 2 0 #14000000">
-                <Border.Transitions>
-                  <Transitions>
-                    <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.12">
-                      <TransformOperationsTransition.Easing><SplineEasing X1="0.22" Y1="1" X2="0.36" Y2="1" /></TransformOperationsTransition.Easing>
-                    </TransformOperationsTransition>
-                  </Transitions>
-                </Border.Transitions>
-                <Border.RenderTransform>none</Border.RenderTransform>
-              </Border>
+                      BorderBrush="{DynamicResource AccentBrush}" BorderThickness="3.2"
+                      BoxShadow="0 2 6 0 #1E000000" />
             </Grid>
           </ControlTemplate>
         </Setter>
         <Style Selector="^:pressed /template/ Border#AppleThumbKnob">
-          <Setter Property="RenderTransform" Value="scale(1.12)" />
+          <Setter Property="BoxShadow" Value="0 3 8 0 #2C000000" />
         </Style>
       </ControlTheme>
 
       <ControlTheme x:Key="AppleSliderTheme" TargetType="Slider">
-        <Setter Property="Height" Value="36" />
+        <Setter Property="Height" Value="38" />
         <Setter Property="ClipToBounds" Value="False" />
         <Setter Property="FocusAdorner" Value="{x:Null}" />
         <Setter Property="Template">
           <ControlTemplate>
             <Grid Background="Transparent">
-              <Border Name="SliderRail" Height="4" VerticalAlignment="Center"
-                      CornerRadius="2" Background="{DynamicResource MobileSliderRailBrush}"
+              <Border Name="SliderRail" Height="22" VerticalAlignment="Center"
+                      CornerRadius="11" Background="{DynamicResource MobileSliderRailBrush}"
                       ClipToBounds="True" IsHitTestVisible="False">
                 <Grid>
-                  <Border Name="SliderFill" HorizontalAlignment="Left" Padding="0,0,14,0"
-                          CornerRadius="2" Background="{DynamicResource AccentBrush}">
+                  <Border Name="SliderFill" HorizontalAlignment="Left" Padding="0,0,13,0"
+                          CornerRadius="11" Background="{DynamicResource AccentTrackBrush}">
                     <Border Width="{Binding #PART_DecreaseButton.Bounds.Width}" />
                   </Border>
                 </Grid>
@@ -233,7 +239,7 @@
     </ResourceDictionary>
   </Styles.Resources>
 
-  <!-- Global Apple mobile control styling -->
+  <!-- Global mobile control styling -->
   <Style Selector="ToggleSwitch">
     <Setter Property="Theme" Value="{StaticResource AppleToggleSwitchTheme}" />
   </Style>
@@ -246,52 +252,39 @@
     <Setter Property="Background" Value="{DynamicResource MobileFillBrush}" />
   </Style>
   <Style Selector="TextBox">
-    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="CornerRadius" Value="14" />
     <Setter Property="Background" Value="{DynamicResource MobileFillBrush}" />
     <Setter Property="BorderBrush" Value="Transparent" />
-    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="BorderThickness" Value="1.2" />
     <Setter Property="Padding" Value="14,8" />
     <Setter Property="FontSize" Value="15" />
   </Style>
   <Style Selector="TextBox:focus /template/ Border#PART_BorderElement">
     <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
-    <Setter Property="BorderThickness" Value="1.5" />
+    <Setter Property="BorderThickness" Value="1.6" />
     <Setter Property="Background" Value="{DynamicResource SurfaceBrush}" />
   </Style>
 
-  <!-- Filled mobile cards, primary CTAs, chips, option tiles -->
+  <!-- Filled mobile cards, primary CTAs, chips, option tiles (instant crisp feedback, zero scale/transition jitter) -->
   <Style Selector="Button.mobile-surface">
     <Setter Property="Theme" Value="{StaticResource MobileSurfaceButtonTheme}" />
-    <Setter Property="RenderTransform" Value="none" />
-    <Setter Property="RenderTransformOrigin" Value="50%,50%" />
-    <Setter Property="Transitions">
-      <Transitions>
-        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.08" Easing="{StaticResource AppleEaseOut}" />
-        <DoubleTransition Property="Opacity" Duration="0:0:0.08" Easing="{StaticResource AppleEaseOut}" />
-      </Transitions>
-    </Setter>
+    <Setter Property="Transitions" Value="{x:Null}" />
   </Style>
   <Style Selector="Button.mobile-surface:pointerover">
-    <Setter Property="Opacity" Value="0.94" />
+    <Setter Property="Opacity" Value="0.95" />
   </Style>
   <Style Selector="Button.mobile-surface:pressed">
-    <Setter Property="RenderTransform" Value="scale(0.97)" />
-    <Setter Property="Opacity" Value="0.78" />
+    <Setter Property="Opacity" Value="0.82" />
   </Style>
   <Style Selector="Button.mobile-surface:disabled">
-    <Setter Property="Opacity" Value="0.40" />
+    <Setter Property="Opacity" Value="0.38" />
   </Style>
 
-  <!-- Inset-grouped list rows: iOS tap highlight with zero scale jitter -->
+  <!-- Grouped list rows: instant tap highlight with zero jitter -->
   <Style Selector="Button.mobile-row">
     <Setter Property="Theme" Value="{StaticResource MobileSurfaceButtonTheme}" />
     <Setter Property="Background" Value="Transparent" />
-    <Setter Property="Transitions">
-      <Transitions>
-        <BrushTransition Property="Background" Duration="0:0:0.10" Easing="{StaticResource AppleEaseOut}" />
-        <DoubleTransition Property="Opacity" Duration="0:0:0.10" Easing="{StaticResource AppleEaseOut}" />
-      </Transitions>
-    </Setter>
+    <Setter Property="Transitions" Value="{x:Null}" />
   </Style>
   <Style Selector="Button.mobile-row:pointerover">
     <Setter Property="Background" Value="{DynamicResource InteractionHoverBrush}" />
@@ -300,60 +293,44 @@
     <Setter Property="Background" Value="{DynamicResource MobileFillStrongBrush}" />
   </Style>
   <Style Selector="Button.mobile-row:disabled">
-    <Setter Property="Opacity" Value="0.40" />
+    <Setter Property="Opacity" Value="0.38" />
   </Style>
 
   <!-- Transparent icon/chrome buttons -->
   <Style Selector="Button.mobile-chrome">
     <Setter Property="Theme" Value="{StaticResource MobileSurfaceButtonTheme}" />
     <Setter Property="Background" Value="Transparent" />
-    <Setter Property="RenderTransform" Value="none" />
-    <Setter Property="RenderTransformOrigin" Value="50%,50%" />
-    <Setter Property="Transitions">
-      <Transitions>
-        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.08" Easing="{StaticResource AppleEaseOut}" />
-        <DoubleTransition Property="Opacity" Duration="0:0:0.08" Easing="{StaticResource AppleEaseOut}" />
-      </Transitions>
-    </Setter>
+    <Setter Property="Transitions" Value="{x:Null}" />
   </Style>
   <Style Selector="Button.mobile-chrome:pointerover">
     <Setter Property="Background" Value="{DynamicResource InteractionHoverBrush}" />
   </Style>
   <Style Selector="Button.mobile-chrome:pressed">
     <Setter Property="Background" Value="{DynamicResource MobileFillStrongBrush}" />
-    <Setter Property="RenderTransform" Value="scale(0.94)" />
-    <Setter Property="Opacity" Value="0.78" />
+    <Setter Property="Opacity" Value="0.82" />
   </Style>
   <Style Selector="Button.mobile-chrome:disabled">
     <Setter Property="Background" Value="Transparent" />
-    <Setter Property="Opacity" Value="0.36" />
+    <Setter Property="Opacity" Value="0.34" />
   </Style>
 
-  <!-- Touch-target wrappers holding an inner pill/circle/icon-label -->
+  <!-- Touch-target wrappers holding an inner floating pill/circle/icon-label -->
   <Style Selector="Button.mobile-capsule">
     <Setter Property="Theme" Value="{StaticResource MobileSurfaceButtonTheme}" />
     <Setter Property="Background" Value="Transparent" />
-    <Setter Property="RenderTransform" Value="none" />
-    <Setter Property="RenderTransformOrigin" Value="50%,50%" />
-    <Setter Property="Transitions">
-      <Transitions>
-        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.08" Easing="{StaticResource AppleEaseOut}" />
-        <DoubleTransition Property="Opacity" Duration="0:0:0.08" Easing="{StaticResource AppleEaseOut}" />
-      </Transitions>
-    </Setter>
+    <Setter Property="Transitions" Value="{x:Null}" />
   </Style>
   <Style Selector="Button.mobile-capsule:pointerover">
     <Setter Property="Background" Value="Transparent" />
-    <Setter Property="Opacity" Value="0.92" />
+    <Setter Property="Opacity" Value="0.94" />
   </Style>
   <Style Selector="Button.mobile-capsule:pressed">
     <Setter Property="Background" Value="Transparent" />
-    <Setter Property="RenderTransform" Value="scale(0.95)" />
-    <Setter Property="Opacity" Value="0.76" />
+    <Setter Property="Opacity" Value="0.82" />
   </Style>
   <Style Selector="Button.mobile-capsule:disabled">
     <Setter Property="Background" Value="Transparent" />
-    <Setter Property="Opacity" Value="0.38" />
+    <Setter Property="Opacity" Value="0.34" />
   </Style>
 
   <!-- Virtualized gallery tile buttons: zero hover box and zero transitions during 120Hz scroll recycling -->
@@ -371,21 +348,13 @@
 
   <!-- Legacy tactile helper alias -->
   <Style Selector="Button.mobile-press">
-    <Setter Property="RenderTransform" Value="none" />
-    <Setter Property="RenderTransformOrigin" Value="50%,50%" />
-    <Setter Property="Transitions">
-      <Transitions>
-        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.08" Easing="{StaticResource AppleEaseOut}" />
-        <DoubleTransition Property="Opacity" Duration="0:0:0.08" Easing="{StaticResource AppleEaseOut}" />
-      </Transitions>
-    </Setter>
+    <Setter Property="Transitions" Value="{x:Null}" />
   </Style>
   <Style Selector="Button.mobile-press:pressed">
-    <Setter Property="RenderTransform" Value="scale(0.965)" />
-    <Setter Property="Opacity" Value="0.80" />
+    <Setter Property="Opacity" Value="0.82" />
   </Style>
 
-  <!-- Borderless search TextBox nested inside Apple SearchBar frame -->
+  <!-- Borderless search TextBox nested inside SearchBar frame -->
   <Style Selector="TextBox.mobile-search">
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderThickness" Value="0" />

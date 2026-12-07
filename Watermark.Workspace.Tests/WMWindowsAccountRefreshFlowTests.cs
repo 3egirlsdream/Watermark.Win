@@ -21,7 +21,7 @@ public sealed class WMWindowsAccountRefreshFlowTests
     public async Task WindowsRefresh_UpdatesOnlyTheAccountThatStillOwnsTheRequest(string action)
     {
         const string oldEmail = "old-account@example.test";
-        const string newEmail = "new-account@example.test";
+        const string newUserName = "legacy-user";
         const string oldId = "OLD-ACCOUNT";
         const string newId = "NEW-ACCOUNT";
         const string password = "synthetic test password";
@@ -40,16 +40,16 @@ public sealed class WMWindowsAccountRefreshFlowTests
         app.MapPost("/api/Watermark/Login", async (HttpContext context) =>
         {
             using var body = await JsonDocument.ParseAsync(context.Request.Body);
-            var email = body.RootElement.GetProperty("user").GetString();
-            if (email == oldEmail)
+            var userName = body.RootElement.GetProperty("user").GetString();
+            if (userName == oldEmail)
             {
                 context.Response.OnCompleted(() => { replySent.TrySetResult(); return Task.CompletedTask; });
                 began.TrySetResult();
                 await release.Task;
                 return LoginReply(oldId, oldEmail, DateTime.Now.AddYears(1));
             }
-            Assert.Equal(newEmail, email);
-            return LoginReply(newId, newEmail, null);
+            Assert.Equal(newUserName, userName);
+            return LoginReply(newId, newUserName, null);
         });
 
         try
@@ -76,7 +76,7 @@ public sealed class WMWindowsAccountRefreshFlowTests
                     Assert.False(service.State.IsAuthenticated);
                     break;
                 case "switch":
-                    Assert.True((await service.LoginAsync(new WMLoginRequest(newEmail, password), CancellationToken.None).WaitAsync(timeout)).Succeeded);
+                    Assert.True((await service.LoginAsync(new WMLoginRequest($" {newUserName} ", password), CancellationToken.None).WaitAsync(timeout)).Succeeded);
                     Assert.Equal(newId, service.State.UserId);
                     break;
                 case "cancel":
@@ -94,7 +94,7 @@ public sealed class WMWindowsAccountRefreshFlowTests
             Assert.Equal(action == "switch" ? newId : action == "sign-out" ? null : oldId, state.UserId);
             Assert.Equal(action != "sign-out", state.IsAuthenticated);
             Assert.Equal(action is "normal" or "startup", state.IsVip);
-            Assert.Equal(action == "switch" ? newEmail : action == "sign-out" ? string.Empty : oldEmail, stored.Item1);
+            Assert.Equal(action == "switch" ? newUserName : action == "sign-out" ? string.Empty : oldEmail, stored.Item1);
             Assert.Equal(action == "cancel" ? 0 : 1, Volatile.Read(ref notifications));
         }
         finally
@@ -109,12 +109,12 @@ public sealed class WMWindowsAccountRefreshFlowTests
         }
     }
 
-    private static IResult LoginReply(string id, string email, DateTime? expiry) => Results.Json(new API<WMLoginModel>
+    private static IResult LoginReply(string id, string userName, DateTime? expiry) => Results.Json(new API<WMLoginModel>
     {
         success = true,
         data = new WMLoginModel
         {
-            data = new WMLoginChildModel { ID = id, USER_NAME = email, DISPLAY_NAME = id, EXPIRE_DATE = expiry }
+            data = new WMLoginChildModel { ID = id, USER_NAME = userName, DISPLAY_NAME = id, EXPIRE_DATE = expiry }
         }
     });
 }

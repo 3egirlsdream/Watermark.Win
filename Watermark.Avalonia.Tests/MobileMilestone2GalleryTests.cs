@@ -210,14 +210,24 @@ public sealed class MobileMilestone2GalleryTests : IDisposable
             Assert.True(FindButton(shell, "我的图库").IsVisible);
             Assert.True(FindButton(shell, "旅途").IsVisible);
             Assert.True(FindButton(shell, "我的收藏").IsVisible);
-            Assert.Contains(Labels(shell), label => label == "CR3");
-            Assert.Contains(Labels(shell), label => label == "TIFF");
+            var fastList = Assert.Single(shell.GetVisualDescendants().OfType<FastFileList>());
+            var badges = fastList.GetVisualDescendants().OfType<FastFileList.Tile>()
+                .Select(AutomationProperties.GetHelpText).ToArray();
+            Assert.Contains("CR3", badges);
+            Assert.Contains("TIFF", badges);
             var opened = 0;
             shell.ActionDrawerOpenRequested += () => opened++;
             Click(shell, "切换图库");
             Assert.True(shell.IsLeftDrawerOpen);
+            Pump(window);
+            var switcher = Assert.Single(shell.GetVisualDescendants().OfType<MobileGallerySwitcherDrawer>());
+            var travelRow = FindButton(switcher, "旅途");
             Assert.True(shell.TryHandleBack());
             Assert.False(shell.IsLeftDrawerOpen);
+            Click(shell, "切换图库");
+            Pump(window);
+            Assert.Same(travelRow, FindButton(switcher, "旅途"));
+            Assert.True(shell.TryHandleBack());
             Click(shell, "勾选 A.CR3");
             Assert.Equal(1, shell.SelectedCount);
             Assert.Equal(1, opened);
@@ -228,8 +238,16 @@ public sealed class MobileMilestone2GalleryTests : IDisposable
             Pump(window);
             Assert.Contains("已选 1 张照片", Labels(shell));
             Assert.True(shell.IsRightDrawerOpen);
+            var actionDrawer = Assert.Single(shell.GetVisualDescendants().OfType<MobileActionDrawer>());
+            var export = FindButton(actionDrawer, "直接导出");
             Assert.True(shell.TryHandleBack());
             Assert.False(shell.IsRightDrawerOpen);
+            await shell.ToggleSelectionAsync(shell.VisibleEntries.Single(entry => entry.DisplayName == "Z.jpg"));
+            shell.OpenActionDrawer();
+            Pump(window);
+            Assert.Same(export, FindButton(actionDrawer, "直接导出"));
+            Assert.True(FindButton(actionDrawer, "双图拉幕对比").IsEffectivelyVisible);
+            Assert.True(shell.TryHandleBack());
             Assert.True(shell.TryHandleBack());
             Assert.Equal(0, shell.SelectedCount);
             Assert.False(shell.TryHandleBack());
@@ -248,10 +266,9 @@ public sealed class MobileMilestone2GalleryTests : IDisposable
             await shell.ApplyFilterAsync(new(), new(PhotoSort.Name, true));
             Assert.Equal(new[] { "Z.jpg", "C.tiff", "A.CR3" }, shell.VisibleEntries.Select(entry => entry.DisplayName));
             Click(shell, "视图切换");
-            await WaitAsync(() => shell.GetVisualDescendants().OfType<ItemsRepeater>().Single().Layout
-                is global::Avalonia.Layout.UniformGridLayout { MaximumRowsOrColumns: 4 });
+            await WaitAsync(() => !fastList.IsListView && fastList.EffectiveGridColumns == 4);
             Click(shell, "视图切换");
-            await WaitAsync(() => shell.GetVisualDescendants().OfType<ItemsRepeater>().Single().Layout is global::Avalonia.Layout.StackLayout);
+            await WaitAsync(() => fastList.IsListView);
             Pump(window);
         }
         finally { await CloseAsync(window, shell); }
@@ -275,10 +292,11 @@ public sealed class MobileMilestone2GalleryTests : IDisposable
             await shell.PendingLoad;
             Pump(window);
             Assert.Equal(1024, shell.VisibleEntries.Count);
-            var repeater = Assert.Single(shell.GetVisualDescendants().OfType<ItemsRepeater>());
-            var realized = repeater.GetVisualDescendants().OfType<Button>().Count(button =>
+            var fastList = Assert.Single(shell.GetVisualDescendants().OfType<FastFileList>());
+            var realized = fastList.GetVisualDescendants().OfType<Button>().Count(button =>
                 AutomationProperties.GetName(button)?.StartsWith("查看 ", StringComparison.Ordinal) == true);
             Assert.InRange(realized, 1, 120);
+            Assert.Empty(fastList.GetVisualDescendants().OfType<Image>());
             Assert.Equal(1, shell.SelectionIndex(shell.VisibleEntries[10]));
             Assert.Equal(2, shell.SelectionIndex(shell.VisibleEntries[3]));
             Assert.Contains(Labels(shell), text => text.Contains("1024 张（离线）", StringComparison.Ordinal));
@@ -308,7 +326,7 @@ public sealed class MobileMilestone2GalleryTests : IDisposable
             Assert.False(viewer.Move(1));
             await viewer.PendingImage;
             Pump(window);
-            Assert.Contains("2 / 2", Labels(viewer));
+            Assert.Contains(Labels(viewer), label => label.Contains("2 / 2", StringComparison.Ordinal));
             Click(viewer, "收藏");
             await WaitAsync(() => shell.GetNote(viewer.CurrentEntry).Favorite);
             var open = viewer.OpenInfoAsync();

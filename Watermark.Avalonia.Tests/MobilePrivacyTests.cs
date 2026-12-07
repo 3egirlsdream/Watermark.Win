@@ -56,7 +56,8 @@ public sealed partial class MobileProfileAccountTests
         var paragraphs = page.GetVisualDescendants().OfType<SelectableTextBlock>().ToArray(); Assert.NotEmpty(paragraphs);
         var actual = Normal(string.Join(" ", paragraphs.Select(AutomationProperties.GetName))); var cursor = 0;
         foreach (var text in segments) { var index = actual.IndexOf(text, cursor, StringComparison.Ordinal); Assert.True(index >= 0, "Missing or reordered policy text: " + text); cursor = index + text.Length; }
-        Assert.Equal(19, paragraphs.Count(x => x.GetVisualAncestors().OfType<Grid>().Any(g => g.RowDefinitions.Count is 3 or 5)));
+        var tableCells = Regex.Matches(body, "<(?:th|td)>").Count;
+        Assert.Equal(tableCells, paragraphs.Count(x => x.Parent is Border { Parent: Grid table } && table.RowDefinitions.Count >= 3));
         Assert.Equal(3, page.GetVisualDescendants().OfType<Button>().Count(x => AutomationProperties.GetHelpText(x) == "mailto:1002033394@qq.com"));
         Assert.Equal(40, Button(page, "返回").Bounds.Height); Assert.Equal(22, Button(page, "返回").GetVisualDescendants().OfType<PhosphorIcon>().Single().Bounds.Width);
         foreach (var paragraph in paragraphs)
@@ -133,7 +134,7 @@ public sealed partial class MobileProfileAccountTests
     {
         await using var f = await PrivacyFixture.CreateAsync(width, height); f.Gate.ApplySafeArea(new(0, 24, 0, 20)); f.Window.UpdateLayout();
         var view = Assert.Single(f.Gate.GetVisualDescendants().OfType<MobilePrivacyOnboardingView>());
-        var accept = Button(view, "同意并开始使用"); var decline = Button(view, "暂不同意，先浏览应用"); Assert.Equal(48, accept.Bounds.Height); Assert.Equal(38, decline.Bounds.Height);
+        var accept = Button(view, "同意并开始使用"); var decline = Button(view, "暂不同意"); Assert.Equal(48, accept.Bounds.Height); Assert.Equal(38, decline.Bounds.Height);
         Assert.All(view.GetVisualDescendants().OfType<Button>(), button => { Assert.Equal(HorizontalAlignment.Center, button.HorizontalContentAlignment); Assert.Equal(VerticalAlignment.Center, button.VerticalContentAlignment); });
         foreach (var label in view.GetVisualDescendants().OfType<TextBlock>()) { var point = label.TranslatePoint(default, f.Window)!.Value; Assert.True(point.X >= 0 && point.X + label.Bounds.Width <= width, label.Text); }
         foreach (var label in view.GetVisualDescendants().OfType<TextBlock>())
@@ -168,7 +169,7 @@ public sealed partial class MobileProfileAccountTests
         await using var f = await PrivacyFixture.CreateAsync(393, 851);
         f.Gate.ApplySafeArea(new(0, top, 0, bottom)); f.Window.UpdateLayout();
         var view = Assert.Single(f.Gate.GetVisualDescendants().OfType<MobilePrivacyOnboardingView>());
-        var decline = Button(view, "暂不同意，先浏览应用");
+        var decline = Button(view, "暂不同意");
         Assert.Equal(851 - bottom, decline.TranslatePoint(new(0, decline.Bounds.Height), f.Window)!.Value.Y);
         var logo = Assert.Single(view.GetVisualDescendants().OfType<Image>());
         var logoSurface = Assert.IsType<Border>(logo.Parent);
@@ -209,7 +210,7 @@ public sealed partial class MobileProfileAccountTests
         var saved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await using var f = await PrivacyFixture.CreateAsync(configure: f => f.Settings.Consent = (_, _) => saved.Task);
         var first = f.Gate.ChooseAsync(true); Assert.Same(first, f.Gate.ChooseAsync(false)); Assert.Equal([true], f.Settings.Consents); Assert.Equal(0, f.Creates); Assert.Equal(0, f.Startup.Calls);
-        Assert.True(f.Back.TryDispatch()); Assert.True(f.Gate.IsBusy); Assert.False(Button(f.Gate, "暂不同意，先浏览应用").IsEnabled);
+        Assert.True(f.Back.TryDispatch()); Assert.True(f.Gate.IsBusy); Assert.False(Button(f.Gate, "暂不同意").IsEnabled);
         saved.SetResult(); await first; await f.Gate.PendingStartup; Assert.Equal(1, f.Creates); Assert.Equal(1, f.Startup.Calls);
     }
 

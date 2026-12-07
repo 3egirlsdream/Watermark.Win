@@ -1,9 +1,14 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Watermark.Avalonia.Controls;
 using Watermark.Editor;
 using Watermark.MobileUI.Export;
@@ -33,11 +38,21 @@ public sealed class MobileCollageStudioPage : MobileStudioPage
     private Task linePreview = Task.CompletedTask;
     private NativePreviewBitmapCache.Lease? lineBitmap;
     private WMTemplateEditorState? fieldTransaction;
-    private string? swapSource, lineMediaId, lineFingerprint;
+    private string? swapSource, lineMediaId, lineFingerprint, selectedLayoutKey;
     private WMCollageDirection lineDirection = WMCollageDirection.Vertical;
     private string lineBackground = "#FFFFFF";
     private bool linear, syncing;
-    private int lineGap;
+    private int lineGap, lineTab;
+    private sealed record LinearCardItem(string Id, Border Card, TranslateTransform Transform, TextBlock IndexLabel, Button RemoveButton);
+    private readonly List<LinearCardItem> linearCards = [];
+    private DispatcherTimer? reorderHold;
+    private IPointer? reorderPointer;
+    private Panel? reorderStrip;
+    private LinearCardItem? reorderItem;
+    private int reorderStartIndex, reorderCurrentIndex;
+    private Point reorderOrigin;
+    private double reorderStride;
+    private bool reorderDragging;
 
     public MobileCollageStudioPage(MobileApplicationServices services, MobileGalleryShell gallery,
         MobileExportPreferencesStore preferences, string cacheDir, MobileStudioLaunchContext context, CancellationToken ct = default)
@@ -45,35 +60,50 @@ public sealed class MobileCollageStudioPage : MobileStudioPage
     {
         initialTemplate = context.Template?.Canvas;
         launchCount = context.PhotoCount;
-        posterMode = ActionButton("海报拼图", () => SetLinearModeAsync(false), height: 32);
-        lineMode = ActionButton("长图拼接", () => SetLinearModeAsync(true), height: 32);
-        foreach (var button in new[] { posterMode, lineMode })
-        {
-            button.Padding = new(12, 0);
-            button.MinHeight = 32;
-            button.CornerRadius = new(8);
-            if (button.Content is TextBlock label) label.FontSize = 13;
-        }
+        posterMode = CreateModeSwitchButton("拼图", "海报拼图", () => SetLinearModeAsync(false));
+        lineMode = CreateModeSwitchButton("长图", "长图拼接", () => SetLinearModeAsync(true));
         var segGrid = new Grid { ColumnDefinitions = new("*,*"), ColumnSpacing = 2 };
         segGrid.Children.Add(posterMode);
         Grid.SetColumn(lineMode, 1);
         segGrid.Children.Add(lineMode);
-        var segTrack = MobileGalleryUi.SegmentedTrack(segGrid, radius: 10);
-        segTrack.MinHeight = 36;
-        segTrack.HorizontalAlignment = HorizontalAlignment.Left;
+        var segTrack = new Border
+        {
+            Child = segGrid,
+            Height = 40,
+            CornerRadius = new(20),
+            Padding = new(3),
+            BorderThickness = new(0.75),
+            BoxShadow = MobileGalleryUi.FloatingCircleShadow,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        MobileGalleryUi.Surface(segTrack, "MobileFloatingPillBrush");
+        MobileGalleryUi.BorderLine(segTrack, "MobileFloatingRimBrush");
         Heading.Child = segTrack;
-        lineStage = Vertical(lineImage);
+        var lineFrame = new Border
+        {
+            CornerRadius = new(10),
+            ClipToBounds = true,
+            BoxShadow = MobileGalleryUi.AppleCardShadow,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new(16, 8, 16, 16),
+            Child = lineImage
+        };
+        lineStage = Vertical(lineFrame);
         lineStage.IsVisible = false;
         lineStage.SizeChanged += (_, _) => ArrangeLinearImage();
         Stage.Children.Insert(0, lineStage);
         swapPrompt = new Border
         {
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top,
-            Background = StudioTheme.Accent, CornerRadius = new(18), Margin = new(12, 10, 12, 0), Padding = new(12, 4, 6, 4),
+            CornerRadius = new(20), Margin = new(12, 10, 12, 0), Padding = new(14, 4, 6, 4),
+            BoxShadow = MobileGalleryUi.FloatingCircleShadow,
             Child = Row(8, MobileVisuals.Text("轻点另一个照片框完成互换", 12, Brushes.White),
                 ActionButton("取消", () => { SetSwapSource(null); return Task.CompletedTask; }, primary: true, height: 34)),
             IsVisible = false
         };
+        MobileGalleryUi.Surface(swapPrompt, "MobilePrimaryCtaBgBrush");
         Stage.Children.Add(swapPrompt);
         Canvas.CollagePhotoPreview = true;
         Canvas.MobileCollageFrameTapped += TapFrame;
@@ -120,6 +150,7 @@ public sealed class MobileCollageStudioPage : MobileStudioPage
         }
         var canvas = initialTemplate is null ? MobileCollageGridPresets.ForPhotoCount(launchCount)[0].Create()
             : WMTemplateEditorState.Create(initialTemplate).Draft;
+        selectedLayoutKey = initialTemplate is null ? $"preset:{canvas.Name}" : $"template:{canvas.ID}";
         foreach (var (frame, media) in WMCollageTemplate.Frames(canvas).Zip(materials.Values))
             Assign(canvas, frame, media);
         if (materials.Count > 0) await AcquireProxyAsync(ct);
@@ -192,6 +223,21 @@ public sealed class MobileCollageStudioPage : MobileStudioPage
             row.Children.Add(b);
         }
         return Horizontal(row);
+    }
+
+    protected override bool ShouldShowSelectionActions
+    {
+        get
+        {
+            if (Selected is null || Editor is not { } editor) return false;
+            var isFrame = Selected is WMContainer slot && WMCollageTemplate.IsFrame(editor.Draft, slot);
+            return isFrame ? ActiveTab == 0 : ActiveTab == 2;
+        }
+    }
+
+    protected override void OnTabSelected(int index)
+    {
+        if (index != 0 && swapSource is not null) SetSwapSource(null);
     }
 
     protected override string? ActionState(IWMControl control) => control is WMContainer frame
@@ -362,15 +408,39 @@ public sealed class MobileCollageStudioPage : MobileStudioPage
     private Control LayoutPanel()
     {
         const WMTemplateMarketCategory category = WMTemplateMarketCategory.Collage;
-        var presets = Row(4);
         var count = Math.Max(launchCount, Editor is { } editor ? WMCollageTemplate.Frames(editor.Draft).Count(f => !string.IsNullOrEmpty(f.Path)) : 0);
-        foreach (var preset in MobileCollageGridPresets.ForPhotoCount(count))
-            presets.Children.Add(ActionButton(preset.Name, () => { ApplyGrid(preset); return Task.CompletedTask; }, icon: "squares-four"));
-        var tabs = Row(4, LocalTemplateButton(), MarketTemplateButton(category), ActionButton("另存为拼图模板", SaveTemplateAsync));
-        var templates = ShowingTemplateMarket
-            ? MarketTemplates(category, UseCollageTemplateAsync)
-            : LocalTemplates(WMTemplateKind.Collage, item => Run(() => UseCollageTemplateAsync(item), exclusive: true), count);
-        return PanelContent(Horizontal(presets), Horizontal(tabs), templates);
+        var localTab = MobileGalleryUi.SubTabButton("本地模板", !ShowingTemplateMarket, () =>
+        {
+            LocalTemplateButton().RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        });
+        var marketTab = MobileGalleryUi.SubTabButton("模板市场", ShowingTemplateMarket, () =>
+        {
+            MarketTemplateButton(category).RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        });
+        var saveTab = MobileGalleryUi.SubTabButton("另存模板", false, () => _ = SaveTemplateAsync());
+        AutomationProperties.SetName(saveTab, "另存为拼图模板");
+        var tabs = Row(4, localTab, marketTab, saveTab);
+
+        if (ShowingTemplateMarket)
+        {
+            var selectedId = selectedLayoutKey?.StartsWith("template:", StringComparison.Ordinal) == true
+                ? selectedLayoutKey["template:".Length..] : null;
+            return PanelContent(Horizontal(tabs), MarketTemplates(category, UseCollageTemplateAsync, selectedTemplateId: selectedId));
+        }
+
+        // Unified horizontal preview strip: local collage templates (original preview images) + built-in grid presets (live layout previews)
+        var presetCards = MobileCollageGridPresets.ForPhotoCount(count).Select(preset =>
+        {
+            var isSelected = selectedLayoutKey == $"preset:{preset.Name}";
+            return MobileGalleryUi.StudioToolCard(preset.Name, preset.Name,
+                new CollagePresetPreview(preset.Cells, isSelected), isSelected,
+                () => ApplyGrid(preset), width: 86, height: 96);
+        }).ToArray();
+        var selectedLocalId = selectedLayoutKey?.StartsWith("template:", StringComparison.Ordinal) == true
+            ? selectedLayoutKey["template:".Length..] : null;
+        var strip = LocalTemplates(WMTemplateKind.Collage, item => Run(() => UseCollageTemplateAsync(item), exclusive: true),
+            count, selectedTemplateId: selectedLocalId, trailingCards: presetCards);
+        return PanelContent(Horizontal(tabs), strip);
     }
 
     private Task UseCollageTemplateAsync(WMTemplateList item)
@@ -379,11 +449,18 @@ public sealed class MobileCollageStudioPage : MobileStudioPage
             throw new InvalidDataException("此模板缺少拼图照片框。");
         var draft = WMTemplateEditorState.Create(item.Canvas).Draft;
         WMTemplateDocument.ResolveResourcePaths(draft, Path.GetDirectoryName(item.Path)!);
+        selectedLayoutKey = $"template:{item.ID}";
         ApplyLayout(draft, true);
+        if (ActiveTab == 0) RefreshPanel();
         return Task.CompletedTask;
     }
 
-    public void ApplyGrid(MobileCollageGridPreset preset) => ApplyLayout(preset.Create(), false);
+    public void ApplyGrid(MobileCollageGridPreset preset)
+    {
+        selectedLayoutKey = $"preset:{preset.Name}";
+        ApplyLayout(preset.Create(), false);
+        if (ActiveTab == 0) RefreshPanel();
+    }
 
     private void ApplyLayout(WMCanvas layout, bool localTemplate)
     {
@@ -585,29 +662,90 @@ public sealed class MobileCollageStudioPage : MobileStudioPage
 
     private Control ColorPicker(bool line)
     {
-        var row = Row(4);
+        var activeHex = line ? lineBackground : Editor?.Draft.BackgroundColor;
+        var row = Row(10);
         foreach (var (name, hex) in Colors)
         {
-            var swatch = new Border { Background = MobileVisuals.Brush(hex), Width = 26, Height = 26,
-                CornerRadius = new(13), BorderThickness = new(1), BorderBrush = StudioTheme.Border };
-            var button = MobileMotion.CapsuleButton(MobileVisuals.Button(name, swatch));
-            button.Width = button.Height = button.MinHeight = 36;
-            button.CornerRadius = new(18);
+            var isSelected = string.Equals(activeHex, hex, StringComparison.OrdinalIgnoreCase);
+            var swatch = new Border
+            {
+                Background = MobileVisuals.Brush(hex),
+                Width = 28,
+                Height = 28,
+                CornerRadius = new(14),
+                BorderThickness = new(1),
+                BorderBrush = StudioTheme.Border,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            var ring = new Border
+            {
+                Width = 36,
+                Height = 36,
+                CornerRadius = new(18),
+                BorderThickness = new(isSelected ? 2.2 : 0),
+                BorderBrush = isSelected ? MobileGalleryUi.Amber : Brushes.Transparent,
+                Child = swatch
+            };
+            var button = MobileMotion.CapsuleButton(MobileVisuals.Button(name, ring));
+            button.Width = button.Height = button.MinHeight = 40;
+            button.CornerRadius = new(20);
             button.HorizontalContentAlignment = HorizontalAlignment.Center;
             button.Click += (_, _) =>
             {
-                if (line) { lineBackground = hex; QueueLinePreview(); }
+                if (line) { lineBackground = hex; RebuildLinePanel(); QueueLinePreview(); }
                 else if (Editor is { IsTransactionActive: false } editor)
+                {
                     editor.Mutate("修改背景色", () => editor.Draft.BackgroundColor = hex, WMTemplateChangeKind.Canvas | WMTemplateChangeKind.Paint);
+                    if (ActiveTab == 1) RefreshPanel();
+                }
             };
             row.Children.Add(button);
         }
-        return Column(MobileVisuals.Text("背景色", 12, CurrentInk, FontWeight.SemiBold), row);
+        return Column(MobileVisuals.Text("背景色", 12.5, MobileVisuals.Muted, FontWeight.Medium), row);
+    }
+
+    private Button CreateModeSwitchButton(string label, string automation, Func<Task> action)
+    {
+        var text = MobileVisuals.Text(label, 13, weight: FontWeight.Medium);
+        text.HorizontalAlignment = HorizontalAlignment.Center;
+        var button = MobileMotion.SurfaceButton(MobileVisuals.Button(automation, text));
+        button.Height = button.MinHeight = 34;
+        button.MinWidth = 60;
+        button.Padding = new(14, 0);
+        button.CornerRadius = new(17);
+        button.BorderThickness = new(0);
+        button.HorizontalContentAlignment = HorizontalAlignment.Center;
+        button.Click += async (_, _) => await action();
+        return button;
+    }
+
+    private static void StyleModeSwitchButton(Button button, bool active)
+    {
+        if (active)
+        {
+            MobileGalleryUi.Token(button, TemplatedControl.BackgroundProperty, "MobilePrimaryCtaBgBrush");
+            if (button.Content is TextBlock label)
+            {
+                label.FontWeight = FontWeight.SemiBold;
+                MobileGalleryUi.Token(label, TextBlock.ForegroundProperty, "MobilePrimaryCtaFgBrush");
+            }
+        }
+        else
+        {
+            button.Background = Brushes.Transparent;
+            if (button.Content is TextBlock label)
+            {
+                label.FontWeight = FontWeight.Medium;
+                MobileGalleryUi.Token(label, TextBlock.ForegroundProperty, "TextSecondaryBrush");
+            }
+        }
     }
 
     public Task SetLinearModeAsync(bool enabled)
     {
         if (!Ready || IsBusy || linear == enabled || !CloseInputs()) return Task.CompletedTask;
+        CancelReorderDrag();
         linear = enabled;
         SetSwapSource(null);
         SetDesignMode(!enabled);
@@ -624,8 +762,8 @@ public sealed class MobileCollageStudioPage : MobileStudioPage
 
     private void PresentModes()
     {
-        MobileGalleryUi.StyleSegment(posterMode, !linear);
-        MobileGalleryUi.StyleSegment(lineMode, linear);
+        StyleModeSwitchButton(posterMode, !linear);
+        StyleModeSwitchButton(lineMode, linear);
         lineStage.IsVisible = linear;
         ArrangeLinearImage();
     }
@@ -633,13 +771,11 @@ public sealed class MobileCollageStudioPage : MobileStudioPage
     private void ArrangeLinearImage()
     {
         var horizontal = lineDirection == WMCollageDirection.Horizontal;
-        lineStage.HorizontalScrollBarVisibility = horizontal ? global::Avalonia.Controls.Primitives.ScrollBarVisibility.Auto
-            : global::Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled;
-        lineStage.VerticalScrollBarVisibility = horizontal ? global::Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled
-            : global::Avalonia.Controls.Primitives.ScrollBarVisibility.Auto;
+        lineStage.HorizontalScrollBarVisibility = horizontal ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
+        lineStage.VerticalScrollBarVisibility = horizontal ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
         if (lineImage.Source is not { } image || image.Size.Width <= 0 || image.Size.Height <= 0) return;
-        var scale = horizontal ? (lineStage.Bounds.Height - 14) / image.Size.Height
-            : (lineStage.Bounds.Width - 14) / image.Size.Width;
+        var scale = horizontal ? Math.Max(1, lineStage.Bounds.Height - 36) / image.Size.Height
+            : Math.Max(1, lineStage.Bounds.Width - 36) / image.Size.Width;
         scale = Math.Clamp(scale, .01, 4);
         lineImage.Width = image.Size.Width * scale;
         lineImage.Height = image.Size.Height * scale;
@@ -653,34 +789,464 @@ public sealed class MobileCollageStudioPage : MobileStudioPage
 
     private void RebuildLinePanel()
     {
-        var directions = Row(5, ActionButton("纵向长图", () => ChangeDirection(WMCollageDirection.Vertical), primary: lineDirection == WMCollageDirection.Vertical),
-            ActionButton("横向长图", () => ChangeDirection(WMCollageDirection.Horizontal), primary: lineDirection == WMCollageDirection.Horizontal));
-        var order = Row(6);
-        foreach (var id in lineOrder)
+        CancelReorderDrag();
+        var body = new Grid { RowDefinitions = new("*,Auto") };
+
+        Control tabContent = lineTab == 0 ? BuildLinearOrderTab() : BuildLinearStyleTab();
+        body.Children.Add(tabContent);
+
+        // Bottom 2-tab mobile rail matching Poster/Watermark/Color studios
+        var railRow = Row(8,
+            LinearRailTab("排序", "arrows-left-right", 0),
+            LinearRailTab("样式", "palette", 1));
+        railRow.HorizontalAlignment = HorizontalAlignment.Center;
+        railRow.VerticalAlignment = VerticalAlignment.Center;
+        var railHost = new Border { Height = 68, Padding = new(14, 8, 14, 10), Child = railRow };
+        Grid.SetRow(railHost, 1);
+        body.Children.Add(railHost);
+
+        linePanel.Content = body;
+    }
+
+    private Button LinearRailTab(string label, string icon, int index)
+    {
+        var selected = lineTab == index;
+        var ink = selected ? CurrentInk : MobileVisuals.Muted;
+        var stack = new StackPanel
         {
-            var thumbnail = new Image { Width = 60, Height = 52, Source = MediaThumbnail(materials[id]), Stretch = Stretch.UniformToFill };
-            var actions = Row();
-            foreach (var (label, icon, offset) in new[] { ("前移", "caret-left", -1), ("后移", "caret-right", 1), ("移除", "x", 0) })
+            Spacing = 2.5,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children =
             {
-                var button = IconButton(label + materials[id].DisplayName, icon, () => { ChangeOrder(id, offset); return Task.CompletedTask; });
-                button.Width = 20;
-                button.Height = button.MinHeight = 24;
-                button.Content = MobileVisuals.Icon(icon, 14, CurrentInk);
-                actions.Children.Add(button);
+                MobileVisuals.Icon(icon, 20, ink),
+                new TextBlock
+                {
+                    Text = label,
+                    FontSize = 10.5,
+                    FontWeight = selected ? FontWeight.SemiBold : FontWeight.Medium,
+                    Foreground = ink,
+                    TextAlignment = TextAlignment.Center
+                }
             }
-            var card = new StackPanel { Children = { thumbnail, actions } };
-            order.Children.Add(new Border { Width = 64, Height = 80, Padding = new(2), CornerRadius = new(8),
-                ClipToBounds = true, Background = StudioTheme.AccentSoft, Child = card });
+        };
+        var pill = new Border
+        {
+            Height = 48,
+            MinWidth = 88,
+            CornerRadius = new(24),
+            Padding = new(16, 4),
+            Child = stack
+        };
+        if (selected)
+        {
+            MobileGalleryUi.Surface(pill, "SurfaceBrush");
+            pill.BoxShadow = MobileGalleryUi.ActiveTabPillShadow;
         }
-        order.Children.Add(ActionButton("添加", () => Run(async () =>
+        else pill.Background = Brushes.Transparent;
+        var button = MobileMotion.CapsuleButton(MobileVisuals.Button(label, pill));
+        button.MinWidth = 88;
+        button.Height = button.MinHeight = 50;
+        button.Padding = new(0);
+        button.Click += (_, _) =>
+        {
+            if (lineTab == index) return;
+            lineTab = index;
+            RebuildLinePanel();
+        };
+        return button;
+    }
+
+    private Control BuildLinearOrderTab()
+    {
+        var hint = MobileVisuals.Text($"{lineOrder.Count} 张照片 · 长按拖动排序", 12.5, MobileVisuals.Muted, FontWeight.Medium);
+        hint.VerticalAlignment = VerticalAlignment.Center;
+
+        var dirToggle = BuildDirectionSegmented();
+        var topRow = new Grid { ColumnDefinitions = new("*,Auto"), Margin = new(14, 8, 14, 10) };
+        topRow.Children.Add(hint);
+        Grid.SetColumn(dirToggle, 1);
+        topRow.Children.Add(dirToggle);
+
+        const double cardWidth = 76;
+        const double cardHeight = 98;
+        const double cardSpacing = 10;
+        const double stride = cardWidth + cardSpacing;
+        CancelReorderDrag();
+        linearCards.Clear();
+        var strip = new StackPanel { Orientation = Orientation.Horizontal, Spacing = cardSpacing, Margin = new(14, 6, 14, 8), ClipToBounds = false };
+        reorderStrip = strip;
+        reorderStride = stride;
+
+        for (var i = 0; i < lineOrder.Count; i++)
+        {
+            var id = lineOrder[i];
+            var media = materials[id];
+            var item = CreateDraggablePhotoCard(id, media, i, cardWidth, cardHeight);
+            linearCards.Add(item);
+            strip.Children.Add(item.Card);
+        }
+
+        // Trailing add-photo card
+        var addContent = new StackPanel
+        {
+            Spacing = 5,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children =
+            {
+                MobileVisuals.Icon("plus", 22, CurrentInk),
+                MobileVisuals.Text("添加", 11.5, CurrentInk, FontWeight.Medium)
+            }
+        };
+        var addTile = new Border
+        {
+            Width = cardWidth,
+            Height = cardHeight,
+            CornerRadius = new(14),
+            Child = addContent
+        };
+        MobileGalleryUi.Surface(addTile, "MobileToolTileBrush");
+        var addButton = MobileMotion.CapsuleButton(MobileVisuals.Button("添加", addTile));
+        addButton.MinWidth = cardWidth;
+        addButton.MinHeight = cardHeight;
+        addButton.Padding = new(0);
+        addButton.Click += async (_, _) => await Run(async () =>
         {
             var added = await ImportPhotosAsync(true);
             if (added.Count == 0) return;
             lineOrder.AddRange(added.Select(media => media.Id));
             RebuildLinePanel();
             QueueLinePreview();
-        }, exclusive: true), icon: "plus-circle", height: 80));
-        linePanel.Content = Vertical(PanelContent(Horizontal(directions), lineGapField, ColorPicker(true), Horizontal(order)));
+        }, exclusive: true);
+        strip.Children.Add(addButton);
+
+        var stripScroll = Horizontal(strip);
+        stripScroll.ClipToBounds = false;
+        AttachLinearReorderHandlers(strip);
+
+        var stack = new Grid { RowDefinitions = new("Auto,*") };
+        stack.Children.Add(topRow);
+        Grid.SetRow(stripScroll, 1);
+        stack.Children.Add(stripScroll);
+        return stack;
+    }
+
+    private Border BuildDirectionSegmented()
+    {
+        var vert = DirectionChip("纵向", "纵向长图", "rows", lineDirection == WMCollageDirection.Vertical, WMCollageDirection.Vertical);
+        var horiz = DirectionChip("横向", "横向长图", "columns", lineDirection == WMCollageDirection.Horizontal, WMCollageDirection.Horizontal);
+        var grid = new Grid { ColumnDefinitions = new("*,*"), ColumnSpacing = 2 };
+        grid.Children.Add(vert);
+        Grid.SetColumn(horiz, 1);
+        grid.Children.Add(horiz);
+        var track = new Border { Child = grid, CornerRadius = new(16), Padding = new(2.5), Height = 32 };
+        MobileGalleryUi.Surface(track, "MobileSegmentedTrackBrush");
+        return track;
+    }
+
+    private Button DirectionChip(string label, string automation, string icon, bool selected, WMCollageDirection direction)
+    {
+        var glyph = MobileVisuals.Icon(icon, 13.5, selected ? CurrentInk : MobileVisuals.Muted);
+        var text = MobileVisuals.Text(label, 12, selected ? CurrentInk : MobileVisuals.Muted, selected ? FontWeight.SemiBold : FontWeight.Medium);
+        var content = Row(4, glyph, text);
+        content.HorizontalAlignment = HorizontalAlignment.Center;
+        content.VerticalAlignment = VerticalAlignment.Center;
+        var button = MobileMotion.SurfaceButton(MobileVisuals.Button(automation, content));
+        button.Height = button.MinHeight = 27;
+        button.MinWidth = 58;
+        button.Padding = new(10, 0);
+        button.CornerRadius = new(13.5);
+        button.BorderThickness = new(0);
+        if (selected)
+        {
+            MobileGalleryUi.Token(button, TemplatedControl.BackgroundProperty, "MobileSegmentedThumbBrush");
+        }
+        else button.Background = Brushes.Transparent;
+        button.Click += async (_, _) => await ChangeDirection(direction);
+        return button;
+    }
+
+    private LinearCardItem CreateDraggablePhotoCard(string id, WMWorkspaceMedia media, int index, double width, double height)
+    {
+        var photo = new Image { Source = MediaThumbnail(media), Stretch = Stretch.UniformToFill };
+        var indexLabel = new TextBlock
+        {
+            Text = (index + 1).ToString(),
+            FontSize = 10.5,
+            FontWeight = FontWeight.SemiBold,
+            Foreground = Brushes.White,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        var indexPill = new Border
+        {
+            MinWidth = 20,
+            Height = 18,
+            Padding = new(5, 0),
+            CornerRadius = new(9),
+            Background = MobileVisuals.Brush("#C418181C"),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Bottom,
+            Margin = new(5),
+            IsHitTestVisible = false,
+            Child = indexLabel
+        };
+        var grip = new Border
+        {
+            Width = 20,
+            Height = 18,
+            CornerRadius = new(9),
+            Background = MobileVisuals.Brush("#9618181C"),
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Bottom,
+            Margin = new(5),
+            IsHitTestVisible = false,
+            Child = MobileVisuals.Icon("dots-six", 11, Brushes.White)
+        };
+        var removeIcon = new Border
+        {
+            Width = 22,
+            Height = 22,
+            CornerRadius = new(11),
+            Background = MobileVisuals.Brush("#CC18181C"),
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Top,
+            Margin = new(0, 4, 4, 0),
+            Child = MobileVisuals.Icon("x", 11, Brushes.White)
+        };
+        var remove = MobileMotion.TileButton(MobileVisuals.Button("移除" + media.DisplayName, removeIcon));
+        remove.Width = remove.Height = 32;
+        remove.MinWidth = remove.MinHeight = 32;
+        remove.HorizontalAlignment = HorizontalAlignment.Right;
+        remove.VerticalAlignment = VerticalAlignment.Top;
+        remove.Padding = new(0);
+        remove.Click += (_, _) => ChangeOrder(id, 0);
+
+        var inner = new Grid { Children = { photo, indexPill, grip, remove } };
+        var clipped = new Border
+        {
+            CornerRadius = new(12),
+            ClipToBounds = true,
+            Child = inner
+        };
+        MobileGalleryUi.Surface(clipped, "SurfaceMutedBrush");
+
+        var transform = new TranslateTransform();
+        var card = new Border
+        {
+            Width = width,
+            Height = height,
+            CornerRadius = new(14),
+            Padding = new(2),
+            BorderThickness = new(2),
+            BorderBrush = Brushes.Transparent,
+            RenderTransform = transform,
+            Child = clipped
+        };
+        MobileGalleryUi.Surface(card, "SurfaceBrush");
+        AutomationProperties.SetAutomationId(card, $"linear-photo-{index}");
+        AutomationProperties.SetName(card, $"长图照片 {index + 1} {media.DisplayName}");
+        return new(id, card, transform, indexLabel, remove);
+    }
+
+    private void AttachLinearReorderHandlers(Panel strip)
+    {
+        strip.AddHandler(PointerPressedEvent, (_, e) =>
+        {
+            if (e.Pointer.Type != PointerType.Touch && !e.GetCurrentPoint(strip).Properties.IsLeftButtonPressed) return;
+            if (e.Source is Visual source && source.GetSelfAndVisualAncestors().OfType<Button>().Any()) return;
+            var hitCard = (e.Source as Visual)?.GetSelfAndVisualAncestors().OfType<Border>()
+                .FirstOrDefault(border => linearCards.Any(item => ReferenceEquals(item.Card, border)));
+            if (hitCard is null) return;
+            var startIndex = linearCards.FindIndex(item => ReferenceEquals(item.Card, hitCard));
+            if (startIndex < 0) return;
+
+            // Always clear any stale press before tracking a new finger.
+            if (reorderPointer is not null) CancelReorderDrag();
+            var item = linearCards[startIndex];
+            reorderPointer = e.Pointer;
+            reorderItem = item;
+            reorderStartIndex = startIndex;
+            reorderCurrentIndex = startIndex;
+            reorderOrigin = e.GetPosition(strip);
+            reorderDragging = false;
+            reorderHold?.Stop();
+            reorderHold = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(240) };
+            reorderHold.Tick += (_, _) =>
+            {
+                reorderHold.Stop();
+                if (reorderPointer is null || !ReferenceEquals(reorderItem, item) || !ReferenceEquals(reorderStrip, strip)) return;
+                reorderDragging = true;
+                reorderPointer.Capture(strip);
+                item.Card.ZIndex = 20;
+                item.Card.BorderBrush = MobileGalleryUi.Amber;
+                item.Card.Opacity = 0.94;
+                item.Transform.Y = -4;
+                Services.Haptic?.Perform();
+            };
+            reorderHold.Start();
+        }, RoutingStrategies.Tunnel);
+
+        strip.AddHandler(PointerMovedEvent, (_, e) =>
+        {
+            if (reorderPointer != e.Pointer || reorderItem is not { } item) return;
+            var pos = e.GetPosition(strip);
+            if (!reorderDragging)
+            {
+                if (((Vector)(pos - reorderOrigin)).Length > 8) CancelReorderDrag();
+                return;
+            }
+            e.PreventGestureRecognition();
+            e.Handled = true;
+
+            var stride = Math.Max(1, reorderStride);
+            var minDx = -reorderStartIndex * stride - 14;
+            var maxDx = (linearCards.Count - 1 - reorderStartIndex) * stride + 14;
+            var dx = Math.Clamp(pos.X - reorderOrigin.X, minDx, maxDx);
+            item.Transform.X = dx;
+
+            var targetIndex = Math.Clamp(reorderStartIndex + (int)Math.Round(dx / stride), 0, linearCards.Count - 1);
+            if (targetIndex != reorderCurrentIndex)
+            {
+                reorderCurrentIndex = targetIndex;
+                UpdateLinearDragPreviewOffsets();
+                Services.Haptic?.Perform();
+            }
+        }, RoutingStrategies.Tunnel, handledEventsToo: true);
+
+        strip.AddHandler(PointerReleasedEvent, (_, e) =>
+        {
+            if (reorderPointer != e.Pointer) return;
+            // Let PointerReleased bubble to ScrollContentPresenter so ScrollGestureRecognizer clears tracking cleanly.
+            if (reorderDragging) e.PreventGestureRecognition();
+            FinishReorderDrag(commit: true);
+        }, RoutingStrategies.Tunnel, handledEventsToo: true);
+
+        strip.PointerCaptureLost += (_, e) =>
+        {
+            if (reorderPointer != e.Pointer) return;
+            FinishReorderDrag(commit: true);
+        };
+
+        strip.DetachedFromVisualTree += (_, _) =>
+        {
+            if (ReferenceEquals(reorderStrip, strip)) CancelReorderDrag();
+        };
+    }
+
+    private void UpdateLinearDragPreviewOffsets()
+    {
+        var stride = reorderStride;
+        for (var i = 0; i < linearCards.Count; i++)
+        {
+            var card = linearCards[i];
+            if (i == reorderStartIndex)
+            {
+                card.IndexLabel.Text = (reorderCurrentIndex + 1).ToString();
+                continue;
+            }
+            if (reorderStartIndex < reorderCurrentIndex && i > reorderStartIndex && i <= reorderCurrentIndex)
+            {
+                card.Transform.X = -stride;
+                card.IndexLabel.Text = i.ToString();
+            }
+            else if (reorderStartIndex > reorderCurrentIndex && i >= reorderCurrentIndex && i < reorderStartIndex)
+            {
+                card.Transform.X = stride;
+                card.IndexLabel.Text = (i + 2).ToString();
+            }
+            else
+            {
+                card.Transform.X = 0;
+                card.IndexLabel.Text = (i + 1).ToString();
+            }
+        }
+    }
+
+    private void FinishReorderDrag(bool commit)
+    {
+        var shouldCommit = commit && reorderDragging && reorderStartIndex != reorderCurrentIndex
+            && reorderStartIndex >= 0 && reorderStartIndex < linearCards.Count
+            && reorderCurrentIndex >= 0 && reorderCurrentIndex < linearCards.Count;
+        var from = reorderStartIndex;
+        var to = reorderCurrentIndex;
+        var moved = shouldCommit ? linearCards[from] : null;
+        var strip = reorderStrip;
+
+        CancelReorderDrag();
+
+        if (!shouldCommit || moved is null) return;
+        lineOrder.RemoveAt(from);
+        lineOrder.Insert(to, moved.Id);
+        linearCards.RemoveAt(from);
+        linearCards.Insert(to, moved);
+        if (strip is not null && from < strip.Children.Count)
+        {
+            strip.Children.RemoveAt(from);
+            strip.Children.Insert(to, moved.Card);
+        }
+        RefreshLinearCardBadges();
+        QueueLinePreview();
+    }
+
+    private void RefreshLinearCardBadges()
+    {
+        for (var i = 0; i < linearCards.Count; i++)
+        {
+            var item = linearCards[i];
+            item.Transform.X = 0;
+            item.Transform.Y = 0;
+            item.IndexLabel.Text = (i + 1).ToString();
+            AutomationProperties.SetAutomationId(item.Card, $"linear-photo-{i}");
+        }
+    }
+
+    private void CancelReorderDrag()
+    {
+        reorderHold?.Stop();
+        var pointer = reorderPointer;
+        var strip = reorderStrip;
+        var item = reorderItem;
+        reorderPointer = null;
+        reorderItem = null;
+        reorderDragging = false;
+        if (strip is not null && pointer?.Captured == strip)
+            pointer.Capture(null);
+        if (item is not null)
+        {
+            item.Card.ZIndex = 0;
+            item.Card.BorderBrush = Brushes.Transparent;
+            item.Card.Opacity = 1;
+        }
+        RefreshLinearCardBadges();
+    }
+
+    private Control BuildLinearStyleTab()
+    {
+        var gapReadout = MobileVisuals.Text($"{lineGap} px", 13.5, CurrentInk, FontWeight.SemiBold);
+        gapReadout.FontFamily = StudioTheme.MonoFont;
+        var gapHeader = new Grid { ColumnDefinitions = new("*,Auto") };
+        gapHeader.Children.Add(MobileVisuals.Text("照片间距", 13, MobileVisuals.Muted, FontWeight.Medium));
+        Grid.SetColumn(gapReadout, 1);
+        gapHeader.Children.Add(gapReadout);
+
+        var gapSlider = new Slider { Minimum = 0, Maximum = 80, Value = lineGap };
+        AutomationProperties.SetName(gapSlider, "照片间距");
+        gapSlider.PropertyChanged += (_, e) =>
+        {
+            if (e.Property != Slider.ValueProperty || syncing || !Ready) return;
+            var next = (int)Math.Round(gapSlider.Value);
+            gapReadout.Text = $"{next} px";
+            if (lineGap == next) return;
+            lineGap = next;
+            QueueLinePreview();
+        };
+
+        var stack = Column(gapHeader, gapSlider, ColorPicker(true));
+        stack.Spacing = 10;
+        stack.Margin = new(16, 10, 16, 6);
+        return Vertical(stack);
     }
 
     public Task ChangeDirection(WMCollageDirection direction)
@@ -791,6 +1357,7 @@ public sealed class MobileCollageStudioPage : MobileStudioPage
 
     protected override void ReleaseFeatureControls()
     {
+        CancelReorderDrag();
         lineRequest?.Cancel();
         lineImage.Source = null;
         lineBitmap?.Dispose();

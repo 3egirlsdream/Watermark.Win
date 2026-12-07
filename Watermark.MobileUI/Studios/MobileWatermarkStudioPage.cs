@@ -46,8 +46,9 @@ public sealed class MobileWatermarkStudioPage : MobileStudioPage
         initialTemplate = context.Template is { IsBatchWatermark: true } selection ? selection.Canvas : null;
         Heading.Child = new TextBlock
         {
-            Text = context.PhotoCount > 1 ? $"水印 · {context.PhotoCount}张" : "水印",
-            FontWeight = FontWeight.SemiBold, FontSize = 16, VerticalAlignment = VerticalAlignment.Center,
+            Text = context.PhotoCount > 1 ? $"{context.PhotoCount}张" : "",
+            FontWeight = FontWeight.SemiBold, FontSize = 14, VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis
         };
         Stage.Children.Insert(1, original);
@@ -88,14 +89,8 @@ public sealed class MobileWatermarkStudioPage : MobileStudioPage
     public bool IsComparingOriginal => original.IsVisible;
     public string? CurrentMediaId => currentId;
 
-    private static Button CompareButton()
-    {
-        var button = MobileMotion.ChromeButton(MobileVisuals.Button("按住对比原图", MobileVisuals.Icon("eye", 20)));
-        button.Width = button.Height = 44;
-        button.CornerRadius = new(22);
-        button.HorizontalContentAlignment = HorizontalAlignment.Center;
-        return button;
-    }
+    private static Button CompareButton() =>
+        MobileGalleryUi.FloatingCircleButton("按住对比原图", "eye", () => { }, circleSize: 40, iconSize: 19);
 
     protected override async Task InitializeEditorAsync(CancellationToken ct)
     {
@@ -198,7 +193,7 @@ public sealed class MobileWatermarkStudioPage : MobileStudioPage
     private void UpdateFilmstrip()
     {
         foreach (var (id, border) in filmBorders)
-            border.BorderBrush = id == currentId ? MobileVisuals.Primary : Brushes.Transparent;
+            border.BorderBrush = id == currentId ? MobileGalleryUi.Amber : Brushes.Transparent;
     }
 
     public bool SetCompareOriginal(bool show)
@@ -214,6 +209,7 @@ public sealed class MobileWatermarkStudioPage : MobileStudioPage
         return true;
     }
 
+    protected override bool ShouldShowSelectionActions => ActiveTab is 2 or 3;
     protected override void SelectionChanged() { if (Ready && ActiveTab == 2) RefreshPanel(); }
     protected override void OnElementAdded() => SelectTab(2);
 
@@ -258,31 +254,48 @@ public sealed class MobileWatermarkStudioPage : MobileStudioPage
 
     private Control TemplatePanel()
     {
-        var localBtn = ActionButton("本地模板", () => { marketSelected = false; RefreshPanel(); return Task.CompletedTask; }, primary: !marketSelected, height: 38);
-        var marketBtn = ActionButton("模板市场", () => Run(async () =>
+        var localBtn = MobileGalleryUi.SubTabButton("本地模板", !marketSelected, () => { marketSelected = false; RefreshPanel(); });
+        var marketBtn = MobileGalleryUi.SubTabButton("模板市场", marketSelected, () => _ = Run(async () =>
         {
             marketSelected = true;
             RefreshPanel();
             if (market.Count == 0 && marketMore) await LoadMarketAsync();
-        }), primary: marketSelected, height: 38);
-        var importBtn = ActionButton("导入 config.json", ImportTemplateAsync, icon: "file-arrow-down", height: 38);
-        var saveBtn = ActionButton("另存为新模板", SaveNewTemplateAsync, icon: "floppy-disk", height: 38);
-        foreach (var b in new[] { localBtn, marketBtn, importBtn, saveBtn })
+        }));
+        var importBtn = MobileGalleryUi.SubTabButton("导入配置", false, () => _ = ImportTemplateAsync(), pillWhenSelected: false);
+        global::Avalonia.Automation.AutomationProperties.SetName(importBtn, "导入 config.json");
+        var saveBtn = MobileGalleryUi.SubTabButton("另存模板", false, () => _ = SaveNewTemplateAsync(), pillWhenSelected: false);
+        global::Avalonia.Automation.AutomationProperties.SetName(saveBtn, "另存为新模板");
+        var row = Row(4, localBtn, marketBtn, importBtn, saveBtn);
+        var currentTemplateId = Editor?.Draft.ID;
+        var isNone = Editor is null || Editor.Draft.Children.Count == 0;
+        if (!marketSelected)
         {
-            b.CornerRadius = new(19);
-            if (!Equals(b.Background, MobileVisuals.Primary))
-                b.Bind(global::Avalonia.Controls.Primitives.TemplatedControl.BackgroundProperty,
-                    new global::Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("SurfaceMutedBrush"));
+            var noneCard = MobileGalleryUi.StudioToolCard("无水印", "无",
+                MobileVisuals.Icon("prohibit", 24, MobileVisuals.Muted), isNone,
+                () => _ = UseTemplateAsync(NewCanvas()), width: 80, height: 96);
+            return PanelContent(Horizontal(row), LocalTemplates(WMTemplateKind.Watermark,
+                item => UseTemplateAsync(item.Canvas, Path.GetDirectoryName(item.Path)),
+                selectedTemplateId: isNone ? null : currentTemplateId,
+                leadingCards: [noneCard]));
         }
-        var row = Row(6, localBtn, marketBtn, importBtn, saveBtn);
-        if (!marketSelected) return PanelContent(Horizontal(row), LocalTemplates(WMTemplateKind.Watermark,
-            item => UseTemplateAsync(item.Canvas, Path.GetDirectoryName(item.Path))));
-        var cards = new global::Avalonia.Controls.Primitives.UniformGrid { Columns = 2, ColumnSpacing = 8, RowSpacing = 8 };
+        var marketRow = Row(8);
         foreach (var item in market)
-            cards.Children.Add(TemplateCard(item.Name ?? "未命名模板", item.Src, () => DownloadAsync(item), remotePreviews));
-        var more = ActionButton(market.Count == 0 ? "加载模板" : "加载更多", () => Run(LoadMarketAsync));
-        more.IsVisible = marketMore;
-        return PanelContent(Horizontal(row), cards, more);
+        {
+            var downloaded = Services.Templates.Library.FindPackage(item.WatermarkId, null) is not null;
+            marketRow.Children.Add(TemplateCard(item.Name ?? "未命名模板", item.Src, () => DownloadAsync(item), remotePreviews,
+                selected: !isNone && currentTemplateId == item.WatermarkId, showDownloadBadge: !downloaded));
+        }
+        if (marketMore)
+        {
+            var moreLabel = market.Count == 0 ? "加载模板" : "加载更多";
+            marketRow.Children.Add(MobileGalleryUi.StudioToolCard(moreLabel, moreLabel,
+                MobileVisuals.Icon("cloud-arrow-down", 22, CurrentInk), false,
+                () => _ = Run(LoadMarketAsync), width: 84, height: 96));
+        }
+        Control marketStrip = marketRow.Children.Count == 0
+            ? new TextBlock { Text = "暂无市场模板", Foreground = MobileVisuals.Muted, FontSize = 12.5, Margin = new(6, 12) }
+            : Horizontal(marketRow);
+        return PanelContent(Horizontal(row), marketStrip);
     }
 
     private async Task LoadMarketAsync()
@@ -349,6 +362,7 @@ public sealed class MobileWatermarkStudioPage : MobileStudioPage
             applied[id] = edit;
         }
         Services.Haptic?.Perform();
+        if (ActiveTab == 0) RefreshPanel();
     }
 
     private async Task FlushAsync()

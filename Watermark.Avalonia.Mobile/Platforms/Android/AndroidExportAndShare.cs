@@ -3,7 +3,6 @@ using Avalonia.Threading;
 using Watermark.MobileUI.Platform;
 using AndroidUri = global::Android.Net.Uri;
 using Android.Provider;
-using System.Runtime.Versioning;
 using Watermark.Razor.Workspace;
 using Watermark.Shared.Models;
 
@@ -61,28 +60,10 @@ internal sealed class AndroidBatchExportSink : IMobileBatchExportSink
                 : await SaveToTreeAsync(selected, renderedPath, fileName, mimeType, cancellationToken).ConfigureAwait(false);
         }
 
-        if (IsAtLeastAndroid29)
-            return await SaveToMediaStoreAsync(
-                activity, renderedPath, fileName, mimeType, cancellationToken).ConfigureAwait(false);
-
-        if (!await activity.RequestLegacyStorageWriteAsync(cancellationToken).ConfigureAwait(false))
-            throw new UnauthorizedAccessException("需要照片存储权限才能保存到系统相册。");
-
-#pragma warning disable CA1422
-        var pictures = Android.OS.Environment.GetExternalStoragePublicDirectory(
-            Android.OS.Environment.DirectoryPictures)?.AbsolutePath
-            ?? throw new IOException("系统图片目录不可用。");
-#pragma warning restore CA1422
-        var directory = Path.Combine(pictures, "Litograph");
-        Directory.CreateDirectory(directory);
-        var target = WMLocalExportSink.UniquePath(directory, fileName);
-        await MobileFileTransfers.CopyFileAtomicallyAsync(renderedPath, directory, Path.GetFileName(target), cancellationToken).ConfigureAwait(false);
-        Android.Media.MediaScannerConnection.ScanFile(
-            activity, [target], [mimeType], null);
-        return target;
+        return await SaveToMediaStoreAsync(
+            activity, renderedPath, fileName, mimeType, cancellationToken).ConfigureAwait(false);
     }
 
-    [SupportedOSPlatform("android29.0")]
     private static async Task<string> SaveToMediaStoreAsync(
         MainActivity activity,
         string renderedPath,
@@ -115,9 +96,6 @@ internal sealed class AndroidBatchExportSink : IMobileBatchExportSink
             throw;
         }
     }
-
-    [SupportedOSPlatformGuard("android29.0")]
-    private static bool IsAtLeastAndroid29 => OperatingSystem.IsAndroidVersionAtLeast(29);
 
     private static async Task<string> SaveWithDocumentPickerAsync(
         MainActivity activity,

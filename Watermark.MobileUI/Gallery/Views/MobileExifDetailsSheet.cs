@@ -114,7 +114,7 @@ public sealed class MobileExifDetailsSheet : UserControl, IDisposable
             var matching = fields.Where(field => query.Length == 0 ||
                 $"{title} {field.Item1} {field.Item2} {field.Item3}".Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
             if (matching.Length == 0) continue;
-            var content = Column(8, Text(title, 12.5, true, AppleBlue));
+            var content = Column(8, Text(title, 12.5, true, AmberText));
             foreach (var (label, _, value) in matching)
             {
                 var text = Text(value ?? "—", 13.5, bold: true);

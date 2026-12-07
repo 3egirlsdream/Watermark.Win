@@ -12,7 +12,7 @@ namespace Watermark.MobileUI;
 /// <summary>The mobile crop panel; all geometry is normalized by the existing crop planner.</summary>
 public sealed class MobileCropControls : UserControl, IDisposable
 {
-    private static readonly IBrush Ink = MobileVisuals.Brush("#D4D8DF"), Active = MobileVisuals.Brush("#FFD400");
+    private static readonly IBrush Ink = MobileVisuals.Ink, Active = MobileVisuals.Primary, ActiveText = MobileVisuals.PrimaryText;
     private readonly Border surface;
     private readonly StackPanel rows = new() { Spacing = 14, VerticalAlignment = VerticalAlignment.Center };
     private readonly Grid geometry = new() { ColumnDefinitions = new ColumnDefinitions("*,*,*,*"), MaxWidth = 520 };
@@ -75,7 +75,7 @@ public sealed class MobileCropControls : UserControl, IDisposable
             ratios[preset] = button; Grid.SetColumn(button, index); aspects.Children.Add(button);
         }
         rows.Children.Add(aspects);
-        surface = new Border { Child = rows, Background = MobileVisuals.Brush("#0A1018"), Padding = new Thickness(12, 12, 12, 10) }; Content = surface;
+        surface = new Border { Child = rows, Background = Brushes.Transparent, Padding = new Thickness(12, 8, 12, 10) }; Content = surface;
         Refresh();
     }
     private void Execute(string key)
@@ -105,41 +105,63 @@ public sealed class MobileCropControls : UserControl, IDisposable
     private void Refresh()
     {
         Straighten.Value = settings.StraightenDegrees; angleCaption.Text = settings.StraightenDegrees.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "°";
-        rows.Spacing = posterStyle ? 7 : wide ? 10 : IsStraightenOpen ? 8 : 14;
+        rows.Spacing = posterStyle ? 8 : wide ? 10 : IsStraightenOpen ? 8 : 12;
         rows.VerticalAlignment = wide || posterStyle ? VerticalAlignment.Top : VerticalAlignment.Center;
-        surface.Background = wide || posterStyle ? Brushes.Transparent : MobileVisuals.Brush("#0A1018");
-        surface.Padding = wide || posterStyle ? new Thickness(0, 0, 0, bottomInset) : new Thickness(12, IsStraightenOpen ? 0 : 2, 12, 10 + bottomInset);
-        geometry.ColumnDefinitions = new ColumnDefinitions(wide ? "*,*,*" : "*,*,*,*"); geometry.RowDefinitions = new RowDefinitions(wide ? "Auto,Auto" : posterStyle ? "14,56" : "14,64"); geometry.ColumnSpacing = wide ? 7 : 0; geometry.RowSpacing = wide ? 7 : 0;
+        surface.Background = Brushes.Transparent;
+        surface.Padding = wide || posterStyle ? new Thickness(0, 0, 0, bottomInset) : new Thickness(12, IsStraightenOpen ? 0 : 4, 12, 10 + bottomInset);
+        geometry.ColumnDefinitions = new ColumnDefinitions(wide ? "*,*,*" : "*,*,*,*"); geometry.RowDefinitions = new RowDefinitions(wide ? "Auto,Auto" : posterStyle ? "14,62" : "14,68"); geometry.ColumnSpacing = 8; geometry.RowSpacing = wide ? 8 : 0;
         var index = 0;
         foreach (var (key, button) in commands)
         {
             Grid.SetColumn(button, index % (wide ? 3 : 4)); Grid.SetRow(button, wide ? index / 3 : 1); index++;
             var active = key switch { "horizontal" => settings.FlipHorizontal, "vertical" => settings.FlipVertical,
                 "straighten" => IsStraightenOpen || Math.Abs(settings.StraightenDegrees) > .001, _ => false };
-            SetColors(button, active, false); button.MinHeight = wide ? 66 : posterStyle ? 56 : 64;
-            button.VerticalContentAlignment = wide ? VerticalAlignment.Center : VerticalAlignment.Bottom;
+            SetColors(button, active, false); button.MinHeight = wide ? 66 : posterStyle ? 60 : 66;
+            button.CornerRadius = new CornerRadius(15);
+            button.VerticalContentAlignment = VerticalAlignment.Center;
         }
-        foreach (var divider in geometry.Children.OfType<Border>()) { divider.IsVisible = !wide; divider.Background = MobileVisuals.Brush(posterStyle ? "#E4E6EA" : "#2EFFFFFF"); Grid.SetRow(divider, 1); }
+        foreach (var divider in geometry.Children.OfType<Border>()) { divider.IsVisible = false; Grid.SetRow(divider, 1); }
         Grid.SetColumn(angleCaption, wide ? 0 : 3); Grid.SetRow(angleCaption, wide ? 1 : 0);
-        angleCaption.FontSize = wide || posterStyle ? 9 : 12; angleCaption.Margin = new Thickness(0, wide ? 2 : 0, 0, 0);
-        aspects.ColumnDefinitions = new ColumnDefinitions(wide ? "*,*,*" : "*,*,*,*,*,*"); aspects.RowDefinitions = new RowDefinitions(wide ? "Auto,Auto" : "Auto"); aspects.ColumnSpacing = aspects.RowSpacing = wide ? 7 : 2;
+        angleCaption.FontSize = wide || posterStyle ? 9.5 : 11.5; angleCaption.Margin = new Thickness(0, wide ? 2 : 0, 0, 0);
+        aspects.ColumnDefinitions = new ColumnDefinitions(wide ? "*,*,*" : "*,*,*,*,*,*"); aspects.RowDefinitions = new RowDefinitions(wide ? "Auto,Auto" : "Auto"); aspects.ColumnSpacing = aspects.RowSpacing = wide ? 7 : 4;
         index = 0;
         foreach (var (preset, button) in ratios)
         { Grid.SetColumn(button, index % (wide ? 3 : 6)); Grid.SetRow(button, index / (wide ? 3 : 6)); index++; SetColors(button, settings.AspectPreset == preset, true); }
-        angleCaption.Foreground = wide || posterStyle ? MobileVisuals.Brush("#8A6800") : Active;
-        foreach (var label in angleRow.Children.OfType<TextBlock>()) label.Foreground = MobileVisuals.Brush(posterStyle ? "#7A818C" : "#9FA8B5");
+        angleCaption.Foreground = ActiveText;
+        foreach (var label in angleRow.Children.OfType<TextBlock>()) MobileVisuals.BindToken(label, TextBlock.ForegroundProperty, "TextMutedBrush");
     }
     private void SetColors(Button button, bool active, bool aspect)
     {
-        var color = posterStyle ? MobileVisuals.Brush(active ? "#715900" : aspect ? "#747A84" : "#666C76")
-            : wide ? active ? aspect ? Brushes.White : MobileVisuals.Brush("#8A6800") : MobileVisuals.Brush("#59677A") : active ? Active : Ink;
-        button.Background = posterStyle ? active ? MobileVisuals.Brush("#FFF8D9") : Brushes.Transparent
-            : wide ? MobileVisuals.Brush(active ? aspect ? "#2F81FF" : "#FFF6CF" : "#F3F5F8") : Brushes.Transparent;
+        if (aspect)
+        {
+            button.CornerRadius = new CornerRadius(14);
+            button.BorderThickness = new Thickness(0);
+            if (active) MobileVisuals.BindToken(button, global::Avalonia.Controls.Primitives.TemplatedControl.BackgroundProperty, "MobileToolTileBrush");
+            else button.Background = Brushes.Transparent;
+        }
+        else
+        {
+            button.CornerRadius = new CornerRadius(15);
+            button.BorderThickness = new Thickness(active ? 2.2 : 0);
+            button.BorderBrush = active ? Active : Brushes.Transparent;
+            MobileVisuals.BindToken(button, global::Avalonia.Controls.Primitives.TemplatedControl.BackgroundProperty, active ? "MobileToolTileSelectedBrush" : "MobileToolTileBrush");
+        }
+        var color = active ? Ink : MobileVisuals.Muted;
+        if (!aspect) color = Ink;
         TextElement.SetForeground(button, color);
-        foreach (var text in ((StackPanel)button.Content!).Children.OfType<TextBlock>()) { text.Foreground = color; text.FontSize = wide || posterStyle ? 10 : 12; }
+        foreach (var text in ((StackPanel)button.Content!).Children.OfType<TextBlock>())
+        {
+            if (active || !aspect) MobileVisuals.BindToken(text, TextBlock.ForegroundProperty, "TextPrimaryBrush");
+            else MobileVisuals.BindToken(text, TextBlock.ForegroundProperty, "TextMutedBrush");
+            text.FontWeight = active ? FontWeight.SemiBold : FontWeight.Normal;
+            text.FontSize = wide || posterStyle ? 10.5 : 11.5;
+        }
         foreach (var icon in ((StackPanel)button.Content!).Children.OfType<Grid>().SelectMany(grid => grid.Children).OfType<Watermark.Avalonia.Controls.PhosphorIcon>())
-        { TextElement.SetForeground(icon, color); icon.Width = icon.Height = wide ? 24 : 27; }
-        foreach (var symbol in ((StackPanel)button.Content!).Children.OfType<AspectSymbol>()) symbol.Stroke = color;
+        {
+            MobileVisuals.BindToken(icon, TextElement.ForegroundProperty, "TextPrimaryBrush");
+            icon.Width = icon.Height = wide ? 22 : 24;
+        }
+        foreach (var symbol in ((StackPanel)button.Content!).Children.OfType<AspectSymbol>()) symbol.Stroke = active ? Ink : MobileVisuals.Muted;
         AutomationProperties.SetHelpText(button, active ? "当前设置" : "调整裁切");
     }
     public void Dispose() { if (disposed) return; disposed = true; Straighten.Dispose(); }

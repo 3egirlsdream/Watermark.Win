@@ -17,8 +17,20 @@ public sealed partial class MobileGalleryShell
 
     public int SelectionIndex(MobilePhotoEntry entry) => selectionRanks.GetValueOrDefault(entry.EntryId);
     public MobilePhotoNoteRecord GetNote(MobilePhotoEntry entry) => MobilePhotoBrowserStateStore.GetNote(state, entry);
-    internal Task<NativePreviewBitmapCache.Lease?> LoadThumbnailAsync(MobilePhotoEntry entry, bool list, CancellationToken ct) =>
-        imaging.GetThumbnailAsync(entry, list || cellEdge * (TopLevel.GetTopLevel(this)?.RenderScaling ?? 1) <= 160 ? 160 : 320, ct);
+
+    private MobileTileBadges GetTileBadges(string entryId)
+    {
+        if (!visibleById.TryGetValue(entryId, out var entry)) return default;
+        var note = GetNote(entry);
+        var label = MobilePhotoExtensions.GetFormatBadge(entry.DisplayName);
+        var showFormat = MobilePhotoExtensions.IsRawExtension(entry.Extension) || label is "TIFF" or "HEIC";
+        return new MobileTileBadges(
+            SelectionIndex: selectionRanks.GetValueOrDefault(entryId),
+            Favorite: note.Favorite,
+            Rating: note.Rating,
+            HasColorRecipe: !string.IsNullOrEmpty(note.ColorRecipeJson),
+            FormatBadge: showFormat ? label : null);
+    }
 
     internal void ActivatePhoto(MobilePhotoEntry entry)
     {
@@ -46,14 +58,6 @@ public sealed partial class MobileGalleryShell
         if (SelectionIndex(keep) == 0) selection.Add(keep);
     }, openDrawerOnFirstSelection: false);
 
-    internal MobileGalleryTile? FindSweepTile(Point position)
-    {
-        if (photoScroll.TranslatePoint(default, this) is not { } viewport ||
-            !new Rect(viewport, photoScroll.Bounds.Size).Contains(position)) return null;
-        return tiles.FirstOrDefault(tile => this.TranslatePoint(position, tile) is { } local &&
-            new Rect(tile.Bounds.Size).Contains(local));
-    }
-
     internal Task AddSweptPhotosAsync(IReadOnlyList<MobilePhotoEntry> entries) => ChangeSelectionAsync(() =>
     {
         selection.AddRange(entries.Where(entry => SelectionIndex(entry) == 0));
@@ -63,15 +67,15 @@ public sealed partial class MobileGalleryShell
 
     private Task ToggleAllAsync() => ChangeSelectionAsync(() =>
     {
-        if (cells.Length == 0) return;
-        if (cells.All(cell => SelectionIndex(cell.Entry) > 0))
+        if (visibleEntries.Length == 0) return;
+        if (visibleEntries.All(entry => SelectionIndex(entry) > 0))
         {
-            var visible = cells.Select(cell => cell.Entry.EntryId).ToHashSet(StringComparer.Ordinal);
+            var visible = visibleEntries.Select(entry => entry.EntryId).ToHashSet(StringComparer.Ordinal);
             selection.RemoveAll(entry => visible.Contains(entry.EntryId));
         }
         else
         {
-            selection.AddRange(cells.Where(cell => SelectionIndex(cell.Entry) == 0).Select(cell => cell.Entry));
+            selection.AddRange(visibleEntries.Where(entry => SelectionIndex(entry) == 0));
         }
     });
 
@@ -118,8 +122,10 @@ public sealed partial class MobileGalleryShell
     private void RefreshSelection()
     {
         if (SelectedCount == 0 && viewerDrawerEntry is null) CloseRightDrawer();
+        photos.IsMobileSelectionMode = IsSelectionMode;
+        photos.MobileSelectedCount = SelectedCount;
         RenderToolbar();
-        foreach (var tile in tiles) tile.RefreshNotes();
+        photos.RefreshMobileVisuals();
         if (CurrentPage is MobilePhotoViewerPage viewer) viewer.RefreshNotes();
         if (drawerOpen) RefreshDrawerActions();
     }
@@ -142,7 +148,7 @@ public sealed partial class MobileGalleryShell
     public void OpenSwitcher()
     {
         if (disposed) return;
-        leftDrawer.Open(galleries, MobilePhotoBrowserStateStore.GetAllTags(state), active);
+        leftDrawer.Open(galleries, switcherTags, active);
         RefreshInteraction();
     }
 

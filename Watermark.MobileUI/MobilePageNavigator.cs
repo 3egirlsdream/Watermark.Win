@@ -36,7 +36,7 @@ public sealed class MobilePageNavigator : UserControl, IMobileAsyncPage, IAsyncD
     private readonly IDisposable backRegistration;
     private readonly Control menu;
     private readonly List<Page> pages = [];
-    private readonly Border pageHost = new();
+    private readonly MobilePageStage pageHost = new();
     private readonly NativeToast toast = new();
     private Thickness safeArea;
     private bool navigating, disposed;
@@ -80,7 +80,10 @@ public sealed class MobilePageNavigator : UserControl, IMobileAsyncPage, IAsyncD
         {
             var page = pages[^1];
             if (!await CanLeaveAsync(page) || disposed) return false;
-            pageHost.Child = null; pages.RemoveAt(pages.Count - 1); DisposePage(page.Content); Refresh(direction: -1); QueuePageFocus(page.PreviousFocus); return true;
+            pages.RemoveAt(pages.Count - 1);
+            Refresh(direction: -1, onOutgoingFinished: DisposePage);
+            QueuePageFocus(page.PreviousFocus);
+            return true;
         }
         catch (Exception ex) { if (!disposed) ShowToast(ex.Message, true); return false; }
         finally { navigating = false; if (!disposed) RefreshInteraction(); }
@@ -99,31 +102,30 @@ public sealed class MobilePageNavigator : UserControl, IMobileAsyncPage, IAsyncD
     {
         if (disposed) return;
         safeArea = MobileSafeArea.Normalize(padding);
-        if (CurrentPage is IMobileSafeAreaAware aware)
-        {
-            pageHost.Padding = default;
-            aware.ApplySafeArea(safeArea);
-        }
-        else
-        {
-            pageHost.Padding = new(safeArea.Left, safeArea.Top, safeArea.Right,
-                pages.Count > 0 && pages[^1].HandlesBottomSafeArea ? 0 : safeArea.Bottom);
-        }
+        pageHost.SetActivePadding(ComputePagePadding(CurrentPage));
         Dialogs.Margin = new Thickness(safeArea.Left, safeArea.Top, safeArea.Right, 0); Dialogs.BottomSafeArea = safeArea.Bottom;
         toast.Margin = new Thickness(16 + safeArea.Left, 0, 16 + safeArea.Right, 18 + safeArea.Bottom);
     }
 
-    private void Refresh(int direction = 0)
+    private Thickness ComputePagePadding(Control page)
     {
-        var changed = !ReferenceEquals(pageHost.Child,CurrentPage);
-        pageHost.Child = CurrentPage;
-        if (changed && direction != 0)
-            MobileMotion.AnimateEnter(CurrentPage,
-                offsetX: direction > 0 ? 72 : -32,
-                startOpacity: direction > 0 ? 0.25 : 0.72,
-                duration: direction > 0 ? MobileMotion.PageEnter : MobileMotion.PagePop);
-        if(changed) QueuePageFocus();
-        ApplySafeArea(safeArea);
+        if (page is IMobileSafeAreaAware aware)
+        {
+            aware.ApplySafeArea(safeArea);
+            return default;
+        }
+        return new Thickness(safeArea.Left, safeArea.Top, safeArea.Right,
+            pages.Count > 0 && pages[^1].HandlesBottomSafeArea ? 0 : safeArea.Bottom);
+    }
+
+    private void Refresh(int direction = 0, Action<Control>? onOutgoingFinished = null)
+    {
+        var changed = !ReferenceEquals(pageHost.ActiveChild, CurrentPage);
+        var padding = ComputePagePadding(CurrentPage);
+        pageHost.Show(CurrentPage, direction, padding, onOutgoingFinished);
+        if (changed) QueuePageFocus();
+        Dialogs.Margin = new Thickness(safeArea.Left, safeArea.Top, safeArea.Right, 0); Dialogs.BottomSafeArea = safeArea.Bottom;
+        toast.Margin = new Thickness(16 + safeArea.Left, 0, 16 + safeArea.Right, 18 + safeArea.Bottom);
         RefreshInteraction();
         Changed?.Invoke();
     }
@@ -163,7 +165,7 @@ public sealed class MobilePageNavigator : UserControl, IMobileAsyncPage, IAsyncD
     public void Dispose()
     {
         if (disposed) return; disposed = true; backRegistration.Dispose();
-        Dialogs.Dispose(); toast.Dispose(); pageHost.Child = null;
+        Dialogs.Dispose(); toast.Dispose(); pageHost.Clear();
         foreach (var page in pages) DisposePage(page.Content); pages.Clear();
         ReleasePage(menu);
         PendingDisposal = DrainAsync();

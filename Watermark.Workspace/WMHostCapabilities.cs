@@ -6,6 +6,7 @@ namespace Watermark.Razor.Workspace;
 public interface IWMHostCapabilities
 {
     bool IsMacAppStore { get; }
+    bool AllowsExternalMembershipPurchase => !IsMacAppStore;
 }
 
 public sealed class WMHostCapabilities(IClientInstance client) : IWMHostCapabilities

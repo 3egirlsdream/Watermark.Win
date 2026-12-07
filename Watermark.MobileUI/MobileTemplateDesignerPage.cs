@@ -350,8 +350,8 @@ public sealed class MobileTemplateDesignerPage : UserControl, IMobileNavigationG
             var width = Math.Max(200, Bounds.Width - safeArea.Left - safeArea.Right - 30 - 2 * Math.Max(0, railButtons.Count - 1)); foreach (var button in railButtons.Values) button.Width = Math.Max(48, width / Math.Max(1, railButtons.Count));
             panel.IsVisible = presentation.HasOpenPanel;
             var workHeight = Math.Max(0, height - safeArea.Top - rail.Height - (full ? 0 : 52));
-            panel.Height = !presentation.HasOpenPanel ? 0 : full ? workHeight : presentation.Panel == WMPosterMobilePanel.Properties
-                ? Math.Min(320, Math.Min(height * .4, Math.Max(120, workHeight - 160))) : Math.Min(presentation.Space == WMMobileEditorSpace.Small ? 232 : 340, height * (presentation.Space == WMMobileEditorSpace.Small ? .30 : .44));
+            var dockedHeight = Math.Min(300, Math.Min(height * .38, Math.Max(140, workHeight - 160)));
+            panel.Height = !presentation.HasOpenPanel ? 0 : full ? workHeight : dockedHeight;
             if (presentation.Panel == WMPosterMobilePanel.AssetCrop) AssetCropTools.SetLayout(Bounds.Width >= 768, 0);
             stage.IsVisible = !full; Canvas.IsVisible = presentation.Panel != WMPosterMobilePanel.AssetCrop; AssetCrop.IsVisible = presentation.Panel == WMPosterMobilePanel.AssetCrop;
         }

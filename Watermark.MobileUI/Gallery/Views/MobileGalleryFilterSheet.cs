@@ -48,7 +48,7 @@ public sealed class MobileGalleryFilterSheet : UserControl
         direction = Button("升序或降序", () => { descending = !descending; RenderDirection(); });
         RenderDirection();
         var close = CloseCircleButton("关闭筛选", () => Cancelled?.Invoke());
-        var reset = MobileMotion.ChromeButton(Button("重置筛选", Reset, text: "重置", ink: AppleBlue));
+        var reset = MobileMotion.ChromeButton(Button("重置筛选", Reset, text: "重置", ink: AmberText));
         reset.Padding = new Thickness(8, 0);
         reset.CornerRadius = new(10);
         var title = Text("筛选与排序", 17, true);
@@ -86,8 +86,8 @@ public sealed class MobileGalleryFilterSheet : UserControl
                 PhotoListOrdering.Groups[Math.Max(0, group.SelectedIndex)].Key, seed))), primary: true));
         apply.HorizontalAlignment = HorizontalAlignment.Stretch;
         apply.MinHeight = 50;
-        apply.CornerRadius = new(14);
-        var footer = new Border { Child = apply, CornerRadius = new(14), BoxShadow = ApplePrimaryShadow, Margin = new Thickness(0, 6, 0, 0) };
+        apply.CornerRadius = new(25);
+        var footer = new Border { Child = apply, CornerRadius = new(25), BoxShadow = ApplePrimaryShadow, Margin = new Thickness(0, 6, 0, 0) };
 
         var layout = new Grid { RowDefinitions = new("Auto,*,Auto"), RowSpacing = 10, Margin = new Thickness(16, 2, 16, 16) };
         layout.Children.Add(header);

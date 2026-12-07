@@ -22,7 +22,7 @@ public sealed class MobileCropEditor : UserControl, IMobileNavigationGuard, IMob
     private readonly WMNativeWorkspaceHost host;
     private readonly Func<MobileCropOutcome, Task> finished;
     private readonly IWMHapticFeedback? haptic;
-    private readonly Grid root = new() { RowDefinitions = new RowDefinitions("Auto,*,Auto"), Background = MobileVisuals.Brush("#10151E") };
+    private readonly Grid root = new() { RowDefinitions = new RowDefinitions("Auto,*,Auto") };
     private readonly Border toolbar;
     private readonly Border toolPanel;
     private readonly TextBlock empty = MobileVisuals.Text("正在准备裁切…", 12, MobileVisuals.Muted);
@@ -44,20 +44,25 @@ public sealed class MobileCropEditor : UserControl, IMobileNavigationGuard, IMob
     {
         this.host = host; this.finished = finished; this.haptic = haptic;
         TopLevel.SetAutoSafeAreaPadding(this, false);
-        var commands = new Grid { ColumnDefinitions = new ColumnDefinitions("44,*,44,74"), Height = 43 };
-        cancel = Button("取消裁切", MobileVisuals.Icon("caret-left", 30), 44, 40); commands.Children.Add(cancel);
-        var title = MobileVisuals.Text("裁切", 16, weight: FontWeight.Bold); title.HorizontalAlignment = HorizontalAlignment.Center; title.IsHitTestVisible = false;
-        Grid.SetColumnSpan(title, 4); commands.Children.Add(title);
-        reset = Button("重置裁切", MobileVisuals.Icon("arrow-counter-clockwise", 25), 44, 40); Grid.SetColumn(reset, 2); commands.Children.Add(reset);
-        var applyText = MobileVisuals.Text("应用", 11.52, MobileVisuals.Brush("#1C222C"), FontWeight.Bold);
-        apply = Button("应用裁切", applyText, 64, 34); apply.Background = MobileVisuals.Brush("#FFD400"); apply.CornerRadius = new CornerRadius(999); apply.Margin = new Thickness(0, 0, 4, 0);
-        Grid.SetColumn(apply, 3); commands.Children.Add(apply);
-        toolbar = new Border { Child = commands, Background = MobileVisuals.Brush("#FAFFFFFF"), BorderBrush = MobileVisuals.Brush("#171E293B"), BorderThickness = new Thickness(0, 0, 0, 1) };
+        MobileVisuals.BindToken(root, Panel.BackgroundProperty, "WindowBackgroundBrush");
+        var commands = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Height = 60, Margin = new Thickness(14, 6, 14, 8), ClipToBounds = false };
+        cancel = Gallery.MobileGalleryUi.FloatingCircleButton("取消裁切", "x", () => { }, circleSize: 40, iconSize: 19);
+        reset = Gallery.MobileGalleryUi.FloatingCircleButton("重置裁切", "arrow-counter-clockwise", () => { }, circleSize: 40, iconSize: 19);
+        var leftGroup = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, ClipToBounds = false, Children = { cancel, reset } };
+        commands.Children.Add(leftGroup);
+        var title = MobileVisuals.Text("裁切", 16, weight: FontWeight.SemiBold); title.HorizontalAlignment = HorizontalAlignment.Center; title.IsHitTestVisible = false;
+        Grid.SetColumn(title, 1); commands.Children.Add(title);
+        apply = Gallery.MobileGalleryUi.FloatingPillButton("应用裁切", "应用", () => { }, height: 40, highlight: true);
+        Grid.SetColumn(apply, 2); commands.Children.Add(apply);
+        toolbar = new Border { Child = commands, BorderThickness = new Thickness(0), ClipToBounds = false, ZIndex = 2 };
+        MobileVisuals.BindToken(toolbar, Border.BackgroundProperty, "WindowBackgroundBrush");
         root.Children.Add(toolbar);
         var stage = new Grid { ClipToBounds = true }; stage.Children.Add(Canvas); empty.HorizontalAlignment = HorizontalAlignment.Center; stage.Children.Add(empty);
         Grid.SetRow(stage, 1); root.Children.Add(stage);
         Tools = new MobileCropControls(haptic, systemBack); Tools.LayoutChanged += Resize;
-        toolPanel = new Border { Child = Tools, Background = MobileVisuals.Brush("#0A1018") }; Grid.SetRow(toolPanel, 2); root.Children.Add(toolPanel);
+        toolPanel = new Border { Child = Tools };
+        MobileVisuals.BindToken(toolPanel, Border.BackgroundProperty, "WindowBackgroundBrush");
+        Grid.SetRow(toolPanel, 2); root.Children.Add(toolPanel);
         Content = root;
         Canvas.SettingsChanged += UpdateDraft; Tools.SettingsChanged += UpdateDraft;
         Canvas.ApplyRequested += OnApply; Canvas.CancelRequested += OnCancel;
@@ -177,13 +182,14 @@ public sealed class MobileCropEditor : UserControl, IMobileNavigationGuard, IMob
     {
         if (disposed) return;
         var sidebar = Bounds.Width >= 1024 || Bounds.Width >= 720 && Bounds.Height >= 561;
-        toolbar.Height = 44 + safeArea.Top;
-        toolbar.Padding = new Thickness(Math.Max(6, safeArea.Left), safeArea.Top, Math.Max(6, safeArea.Right), 0);
+        toolbar.Height = 74 + safeArea.Top;
+        toolbar.Padding = new Thickness(safeArea.Left, safeArea.Top, safeArea.Right, 0);
         if (sidebar)
         {
             root.ColumnDefinitions = new ColumnDefinitions("*,320"); root.RowDefinitions = new RowDefinitions("Auto,*");
             Grid.SetColumnSpan(toolbar, 2); Grid.SetColumn(toolPanel, 1); Grid.SetRow(toolPanel, 1);
-            toolPanel.Height = double.NaN; toolPanel.Background = Brushes.White;
+            toolPanel.Height = double.NaN;
+            MobileVisuals.BindToken(toolPanel, Border.BackgroundProperty, "WindowBackgroundBrush");
             toolPanel.Padding = new Thickness(14, 18, Math.Max(14, safeArea.Right), safeArea.Bottom);
             Tools.SetLayout(Bounds.Width >= 768, 0);
         }
@@ -191,8 +197,9 @@ public sealed class MobileCropEditor : UserControl, IMobileNavigationGuard, IMob
         {
             root.ColumnDefinitions = new ColumnDefinitions("*"); root.RowDefinitions = new RowDefinitions("Auto,*,Auto");
             Grid.SetColumnSpan(toolbar, 1); Grid.SetColumn(toolPanel, 0); Grid.SetRow(toolPanel, 2);
-            toolPanel.Background = MobileVisuals.Brush("#0A1018"); toolPanel.Padding = new Thickness(safeArea.Left, 0, safeArea.Right, 0);
-            toolPanel.Height = Math.Clamp(Bounds.Height * .22, 168, 184) + (Tools.IsStraightenOpen ? 44 : 0) + safeArea.Bottom;
+            MobileVisuals.BindToken(toolPanel, Border.BackgroundProperty, "WindowBackgroundBrush");
+            toolPanel.Padding = new Thickness(safeArea.Left, 0, safeArea.Right, 0);
+            toolPanel.Height = Math.Clamp(Bounds.Height * .24, 176, 198) + (Tools.IsStraightenOpen ? 48 : 0) + safeArea.Bottom;
             Tools.SetLayout(false, safeArea.Bottom);
         }
     }

@@ -1,12 +1,12 @@
 # Avalonia Android 迁移与 16KB 验证
 
-`Watermark.Avalonia.Mobile` 是 .NET 10 / Avalonia 11.3.23 原生移动宿主，最低 API 24。桌面和移动界面仍分别组装；业务、模板、解码、预览、操作重放与导出继续复用现有共享入口。
+Android 保留原包名 `com.top.thankful.watermark.andorid`，系统显示名为「水印相框软件」。发布版最低支持 Android 11（API 30），符合小米应用商店的最低 SDK 要求，目标 Android 16（API 36）。
 
 ## 移动图库与工坊
 
-首次同意隐私政策后进入图库。通过系统选择器导入照片，勾选后可在右侧菜单选择水印、拼图、调色、星轨或直接导出。水印、拼图、调色和星轨各自使用临时会话，退出时释放。导出完成后可以留在工坊继续编辑。模板库、账户、外置照片暂存清理和设备诊断位于图库右上角的「管理与设置」。
+首次启动沿用隐私确认页和原本地同意记录。同意后进入图库并启动账号恢复及默认资源下载。照片和文件通过系统选择器访问，导出到相册使用 MediaStore。安装权限用于用户手动确认的站内更新。
 
-Release APK 默认使用 Mono Full AOT 并启用裁剪。下列发布命令包含 ARM64 与 x64。如只需 ARM64，可追加 `-r android-arm64`，并在校验脚本中指定 `--abi arm64-v8a`。
+Release APK 使用 Mono Full AOT 和裁剪，发布流水线产出一个 ARM64 APK。调试版仍可构建 x64 供模拟器使用。
 
 ## 原生库和打包所有权
 
@@ -24,17 +24,14 @@ Release APK 默认使用 Mono Full AOT 并启用裁剪。下列发布命令包�
 ```powershell
 ./native/scripts/build-native-android.ps1
 python native/scripts/build-skia-android.py
-dotnet publish Watermark.Avalonia.Mobile/Watermark.Avalonia.Mobile.csproj -f net10.0-android -p:WatermarkMobilePlatform=android -c Release -m:1 -o artifacts/android
-python -m unittest discover -s native/tests -p test_android_page_sizes.py -v
-python native/scripts/verify-android-page-sizes.py `
-  --apk artifacts/android/com.top.thankful.watermark.andorid-Signed.apk `
-  --report artifacts/test-results/android-16kb-apk.json
 ./scripts/test-avalonia.ps1
 ```
 
 Windows 构建器新增 LibRaw CMake 包装，读取上游完整 reentrant 库源码列表，不维护另一份解码器清单。旧 Unix 构建脚本也使用同样的 16KB 链接参数。Skia 来源锁为 `native/skia-android.lock.json`，产物哈希为 `native/artifacts/android/skia-manifest.json`；影像库继续更新原 `native/artifacts/manifest.json`。
 
-Android Avalonia 工作流可手动触发，使用 SDK/workload set 10.0.401、Java 21 和 Python 3.12 检查 Release APK 的 16KB 对齐。
+在装有 Android 工作负载及 SDK 平台 36、Build-Tools 36.0.0 的 Mac 上运行 `python3 scripts/release/build-android.py`。脚本读取本机旧版 `Watermark.Andorid/Signing/AndroidSigning.props` 和正式密钥库，核对官方旧 APK 的签名证书、版本号、包名、显示名、权限及 16KB 对齐。
+
+Android 宿主及相关依赖的修改推送到 `master` 后，会触发 `Avalonia Android Release APK`，也可在 `master` 手动运行。签名使用 `android-release` 环境中的 `WATERMARK_ANDROID_KEYSTORE_BASE64`、`WATERMARK_ANDROID_KEY_ALIAS`、`WATERMARK_ANDROID_STORE_PASS`、`WATERMARK_ANDROID_KEY_PASS`，产物 `avalonia-android-arm64-release` 包含一个 APK 和 16KB 校验报告。
 
 ## 设备运行检查
 

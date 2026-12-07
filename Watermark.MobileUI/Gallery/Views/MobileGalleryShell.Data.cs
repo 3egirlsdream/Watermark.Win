@@ -88,7 +88,6 @@ public sealed partial class MobileGalleryShell
             }
             online = gallery is not null && IsOnline(gallery);
             RenderToolbar(); RenderTabs(); RenderBanner();
-            if (leftDrawer.IsVisible) leftDrawer.UpdateContents(galleries, MobilePhotoBrowserStateStore.GetAllTags(state), active);
             var scanned = new Dictionary<string, MobilePhotoEntry>(StringComparer.Ordinal);
             if (gallery is not null)
             {
@@ -248,20 +247,28 @@ public sealed partial class MobileGalleryShell
     private void ApplyVisibleEntries()
     {
         var tag = active.StartsWith(TagPrefix, StringComparison.Ordinal) ? active[TagPrefix.Length..] : null;
-        var ordered = MobileGalleryOrdering.Apply(inventory, state, metadata, filter, ordering, active == Favorites, tag);
-        string? previous = null;
-        var next = ordered.Select(item =>
-        {
-            var heading = item.Group != previous ? item.Group : null;
-            previous = item.Group;
-            return new GalleryCell(item.Entry, heading);
-        }).ToArray();
-        if (!cells.SequenceEqual(next))
-        {
-            cells = next;
-            photos.ItemsSource = cells;
-        }
-        foreach (var tile in tiles) tile.RefreshNotes();
+        var (rows, byId) = MobileGalleryOrdering.BuildRows(inventory, state, metadata, filter, active == Favorites, tag);
+        var snapshot = new PhotoListSnapshot(rows, ordering, PhotoFilter.All);
+        visibleById = byId;
+        visibleEntries = snapshot.VisibleRows.Select(row => byId[row.Id]).ToArray();
+        photos.IsMobileSelectionMode = IsSelectionMode;
+        photos.MobileSelectedCount = SelectedCount;
+        if (photos.Options != ordering) photos.SetOptions(ordering);
+        photos.Present(
+            rows,
+            currentMediaId: null,
+            getThumbnail: _ => null,
+            getHasWatermark: null,
+            getThumbnailLease: row => byId.TryGetValue(row.Id, out var entry)
+                ? imaging.TryAcquireCachedThumbnail(entry, photos.ThumbnailPixels) : null,
+            load: (row, ct) => byId.TryGetValue(row.Id, out var entry)
+                ? imaging.GetThumbnailAsync(entry, photos.ThumbnailPixels, ct)
+                : Task.FromResult<NativePreviewBitmapCache.Lease?>(null),
+            selection: id => selectionRanks.GetValueOrDefault(id) > 0,
+            loadCached: (row, pixels, ct) => byId.TryGetValue(row.Id, out var entry)
+                ? imaging.GetDiskCachedThumbnailAsync(entry, pixels, ct)
+                : Task.FromResult<NativePreviewBitmapCache.Lease?>(null),
+            snapshot: snapshot);
         RenderEmpty();
     }
 

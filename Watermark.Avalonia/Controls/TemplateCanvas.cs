@@ -581,12 +581,22 @@ public sealed partial class TemplateCanvas : Control, IDisposable
             e.Pointer.Capture(this);
             if (touches.Count == 2)
             {
+                var pressedFrameId = mobileFrame;
                 if (MobileStyle) ResetMobilePress();
                 var contactPoints = touches.Values.Select(item => item.Position).ToArray();
-                if (photoPan is not null && gestureBounds is { } photoBounds && HitLayer(point, false)?.NodeId == photoBounds.ControlId)
+                var midpoint = Midpoint(contactPoints[0], contactPoints[1]);
+                if (photoPan is not null && gestureBounds is { } photoBounds
+                    && (MobileStyle || HitLayer(point, false)?.NodeId == photoBounds.ControlId))
                 {
                     RebasePhotoPan();
-                    pinch = new(zoom, pan, Midpoint(contactPoints[0], contactPoints[1]),
+                    pinch = new(zoom, pan, midpoint,
+                        Math.Max(1, ((Vector)(contactPoints[1] - contactPoints[0])).Length));
+                    activePointer = null;
+                    return;
+                }
+                if (MobileStyle && TryBeginSelectedCollagePhotoPinch(contactPoints[0], contactPoints[1], midpoint, pressedFrameId))
+                {
+                    pinch = new(zoom, pan, midpoint,
                         Math.Max(1, ((Vector)(contactPoints[1] - contactPoints[0])).Length));
                     activePointer = null;
                     return;
@@ -1293,6 +1303,10 @@ public sealed partial class TemplateCanvas : Control, IDisposable
                 var remaining = touches.Values.Single();
                 activePointer = remaining.Pointer; origin = remaining.Position; panning = photoPan is null;
                 if (photoPan is not null) { RebasePhotoPan(); lastDragMove = null; }
+            }
+            else if (touches.Count == 0 && photoPan is not null)
+            {
+                FinishLayerGesture(true);
             }
         }
         else if (ReferenceEquals(activePointer, e.Pointer))

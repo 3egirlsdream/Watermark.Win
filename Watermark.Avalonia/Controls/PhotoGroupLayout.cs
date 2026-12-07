@@ -32,14 +32,16 @@ internal sealed class PhotoGroupLayout
     internal readonly List<Section> Sections = [];
     private readonly List<Row> rows = [];
     private double[] widths = [];
-    private double width, gap, cellHeight, edge, uniformRatio;
-    private int columns, rowCount;
+    private double width, gap, cellHeight, edge, uniformRatio, horizontalPadding, topPadding;
+    private int columns, rowCount, fixedColumns;
     private bool variableRows;
     private PhotoGridAppearance? appearance;
     private bool list, grouped;
     internal bool HasHeaders => grouped && Sections.Count > 0;
     internal double Height { get; private set; }
     internal double Stride => cellHeight + gap;
+    internal double HorizontalPadding => horizontalPadding;
+    internal int Columns => columns;
 
     internal void Reset(IReadOnlyList<(int Start, int Count, string Label)> sections, PhotoGroup group)
     {
@@ -86,29 +88,56 @@ internal sealed class PhotoGroupLayout
         appearance = null;
     }
 
-    internal void Arrange(double availableWidth, PhotoGridAppearance style, bool listView)
+    internal void Arrange(double availableWidth, PhotoGridAppearance style, bool listView,
+        int fixedColumnCount = 0, double? customListRowHeight = null, double? customGap = null,
+        double sidePadding = 0, double startPadding = 0)
     {
         var nextWidth = Math.Max(1, availableWidth);
-        if (width == nextWidth && appearance == style && list == listView) return;
-        width = nextWidth;
-        appearance = style;
-        list = listView;
-        var compact = !list && style.Compact;
-        gap = list ? 2 : style.Density switch
+        var nextFixed = Math.Max(0, fixedColumnCount);
+        var nextListHeight = customListRowHeight ?? FastFileList.ListRowHeight;
+        var nextSide = Math.Max(0, sidePadding);
+        var nextTop = Math.Max(0, startPadding);
+        var nextGap = customGap ?? (listView ? 2 : style.Density switch
         {
             PhotoGridDensity.Compact => 4,
             PhotoGridDensity.Comfortable => 8,
             _ => 0 // Each tile also has a one-pixel inset for its selection outline.
-        };
-        edge = Math.Min(width, style.Size);
-        cellHeight = list ? FastFileList.ListRowHeight : edge + (style.NameOutside ? 22 : 0);
+        });
+        if (width == nextWidth && appearance == style && list == listView && fixedColumns == nextFixed
+            && Math.Abs(gap - nextGap) < 0.001 && Math.Abs(horizontalPadding - nextSide) < 0.001
+            && Math.Abs(topPadding - nextTop) < 0.001 && (!listView || Math.Abs(cellHeight - nextListHeight) < 0.001))
+            return;
+        width = nextWidth;
+        appearance = style;
+        list = listView;
+        fixedColumns = nextFixed;
+        gap = nextGap;
+        horizontalPadding = nextSide;
+        topPadding = nextTop;
+        var innerWidth = Math.Max(1, width - horizontalPadding * 2);
+        var compact = !list && style.Compact && fixedColumns == 0;
+        if (list)
+        {
+            columns = 1;
+            edge = innerWidth;
+        }
+        else if (fixedColumns > 0)
+        {
+            columns = fixedColumns;
+            edge = Math.Max(44, (innerWidth - gap * (columns - 1)) / columns);
+        }
+        else
+        {
+            edge = Math.Min(innerWidth, style.Size);
+            columns = compact && uniformRatio != 0
+                ? Math.Max(1, (int)Math.Floor((innerWidth + gap) / (edge * uniformRatio + gap) + .5))
+                : Math.Max(1, (int)((innerWidth + gap) / (edge + gap)));
+        }
+        cellHeight = list ? nextListHeight : edge + (style.NameOutside ? 22 : 0);
         variableRows = compact && uniformRatio == 0;
-        columns = compact && !variableRows
-            ? Math.Max(1, (int)Math.Floor((width + gap) / (edge * uniformRatio + gap) + .5))
-            : list ? 1 : Math.Max(1, (int)((width + gap) / (edge + gap)));
         rows.Clear();
         rowCount = 0;
-        Height = 0;
+        Height = topPadding;
         foreach (var section in Sections)
         {
             section.Top = Height;
@@ -128,14 +157,14 @@ internal sealed class PhotoGroupLayout
                 // Choose the row break closest to the requested image height.
                 var count = 1;
                 var used = edge * (widths[i + 1] - widths[i]);
-                while (i + count < end && used < width)
+                while (i + count < end && used < innerWidth)
                 {
                     var next = used + gap + edge * (widths[i + count + 1] - widths[i + count]);
-                    if (next > width && next - width > width - used) break;
+                    if (next > innerWidth && next - innerWidth > innerWidth - used) break;
                     used = next;
                     count++;
                 }
-                var fitted = (width - (count - 1) * gap) / (widths[i + count] - widths[i]);
+                var fitted = (innerWidth - (count - 1) * gap) / (widths[i + count] - widths[i]);
                 rows.Add(new(i, count, Height, i + count == end ? Math.Min(edge, fitted) : fitted));
                 rowCount++;
                 Height += Stride;
@@ -143,6 +172,7 @@ internal sealed class PhotoGroupLayout
             }
         }
         if (rowCount > 0) Height -= gap;
+        else Height = 0;
     }
 
     private Row GetRow(int number)
@@ -153,10 +183,11 @@ internal sealed class PhotoGroupLayout
         var start = section.Start + local * columns;
         var remaining = section.Count - local * columns;
         var count = Math.Min(columns, remaining);
-        var unit = list ? width : edge;
-        if (!list && appearance!.Compact)
+        var innerWidth = Math.Max(1, width - horizontalPadding * 2);
+        var unit = list ? innerWidth : edge;
+        if (!list && fixedColumns == 0 && appearance!.Compact)
         {
-            unit = (width - (count - 1) * gap) / (count * uniformRatio);
+            unit = (innerWidth - (count - 1) * gap) / (count * uniformRatio);
             if (remaining == count) unit = Math.Min(edge, unit);
         }
         return new(start, count, section.Top + (grouped ? HeaderHeight : 0) + local * Stride, unit);
@@ -166,10 +197,19 @@ internal sealed class PhotoGroupLayout
     {
         var row = GetRow(RowFor(index));
         var col = index - row.Start;
-        if (!list && appearance!.Compact)
-            return new((widths[index] - widths[row.Start]) * row.UnitWidth + col * gap, row.Y,
+        if (!list && fixedColumns == 0 && appearance!.Compact)
+            return new(horizontalPadding + (widths[index] - widths[row.Start]) * row.UnitWidth + col * gap, row.Y,
                 (widths[index + 1] - widths[index]) * row.UnitWidth, cellHeight);
-        return new(col * (row.UnitWidth + gap), row.Y, row.UnitWidth, cellHeight);
+        return new(horizontalPadding + col * (row.UnitWidth + gap), row.Y, row.UnitWidth, cellHeight);
+    }
+
+    internal int IndexAt(Point point)
+    {
+        if (rowCount == 0 || point.Y < 0 || point.Y > Height) return -1;
+        var row = GetRow(RowAt(point.Y));
+        for (var i = row.Start; i < row.Start + row.Count; i++)
+            if (Bounds(i).Contains(point)) return i;
+        return -1;
     }
 
     internal int RowStart(int index) => GetRow(RowFor(index)).Start;

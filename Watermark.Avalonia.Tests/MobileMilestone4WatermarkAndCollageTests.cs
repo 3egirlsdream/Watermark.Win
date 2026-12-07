@@ -356,6 +356,193 @@ public sealed partial class MobileMilestone4WatermarkAndCollageTests : IDisposab
         }
     }
 
+    [AvaloniaFact]
+    public async Task CollageAndWatermark_AutoHideQuickToolbarOnTabSwitch_SupportPhotoPanPinch_AndLongPressLinearReorder()
+    {
+        var photos = Photos(3, 480, 340);
+        var sink = new Sink(root);
+        await using var fixture = await OpenGalleryAsync(photos, sink);
+        await SelectAsync(fixture, photos);
+        Click(fixture.Shell, "拼图");
+        var window = fixture.Window;
+        await UntilAsync(window, () => fixture.Shell.CurrentPage is MobileCollageStudioPage);
+        var page = Assert.IsType<MobileCollageStudioPage>(fixture.Shell.CurrentPage);
+        await page.Initialization;
+        await page.WaitForCanvasAsync();
+        Pump(window);
+
+        var editor = Assert.IsType<WMTemplateEditorState>(page.Editor);
+        var slots = WMCollageTemplate.Frames(editor.Draft);
+        var frameA = slots[0];
+        var slotA = WMPosterAssetSlots.Find(editor.Draft, frameA)!;
+
+        // 1. Select frame on 版式 tab -> quick toolbar visible; switch to 比例与间距 -> auto-hides cleanly
+        page.TapFrame(frameA.ID);
+        Pump(window);
+        Assert.True(page.IsSelectionToolbarVisible);
+        var canvasHeightBefore = page.Canvas.Bounds.Height;
+        Click(page, "比例与间距");
+        Pump(window);
+        Assert.False(page.IsSelectionToolbarVisible);
+        Assert.Equal(canvasHeightBefore, page.Canvas.Bounds.Height, 1);
+        Click(page, "装饰");
+        Pump(window);
+        Assert.False(page.IsSelectionToolbarVisible);
+        Assert.Equal(canvasHeightBefore, page.Canvas.Bounds.Height, 1);
+        Click(page, "版式");
+        Pump(window);
+        Assert.True(page.IsSelectionToolbarVisible);
+
+        // 2. Two-finger pinch zoom inside selected collage frame + single-finger drag pan inside frame
+        var boundsA = page.Canvas.CurrentFrame!.Layers.Single(layer => layer.NodeId == frameA.ID).Bounds;
+        var centerA = new Point(boundsA.X + boundsA.Width / 2, boundsA.Y + boundsA.Height / 2).Transform(page.Canvas.ViewTransform);
+        var centerWin = page.Canvas.TranslatePoint(centerA, window)!.Value;
+        using (var f1 = new Pointer(Pointer.GetNextFreeId(), PointerType.Touch, true))
+        using (var f2 = new Pointer(Pointer.GetNextFreeId(), PointerType.Touch, false))
+        {
+            var p1Start = new Point(centerWin.X - 14, centerWin.Y);
+            var p2Start = new Point(centerWin.X + 14, centerWin.Y);
+            var p1End = new Point(centerWin.X - 34, centerWin.Y);
+            var p2End = new Point(centerWin.X + 34, centerWin.Y);
+            Touch(window, page.Canvas, f1, p1Start, InputElement.PointerPressedEvent);
+            Touch(window, page.Canvas, f2, p2Start, InputElement.PointerPressedEvent);
+            Touch(window, page.Canvas, f1, p1End, InputElement.PointerMovedEvent);
+            Touch(window, page.Canvas, f2, p2End, InputElement.PointerMovedEvent);
+            Touch(window, page.Canvas, f2, p2End, InputElement.PointerReleasedEvent);
+            Touch(window, page.Canvas, f1, p1End, InputElement.PointerReleasedEvent);
+        }
+        Pump(window);
+        var zoomed = slotA.Crop.Settings;
+        Assert.NotNull(zoomed);
+        Assert.True(zoomed!.VisibleWidth < 0.95 && zoomed.VisibleHeight < 0.95, $"Expected pinch zoom to crop in, got {zoomed}");
+
+        var centerBeforePan = zoomed.CenterX;
+        using (var finger = new Pointer(Pointer.GetNextFreeId(), PointerType.Touch, true))
+        {
+            Touch(window, page.Canvas, finger, centerWin, InputElement.PointerPressedEvent);
+            Touch(window, page.Canvas, finger, new Point(centerWin.X + 26, centerWin.Y + 12), InputElement.PointerMovedEvent);
+            Touch(window, page.Canvas, finger, new Point(centerWin.X + 26, centerWin.Y + 12), InputElement.PointerReleasedEvent);
+        }
+        Pump(window);
+        var panned = slotA.Crop.Settings;
+        Assert.NotNull(panned);
+        Assert.NotEqual(centerBeforePan, panned!.CenterX);
+
+        // 3. Switch to Long-image stitching and long-press drag card 0 to slot 2, then drag card 2 back to slot 0
+        Click(page, "长图拼接");
+        await page.PendingLinearPreview;
+        Pump(window);
+        var beforeOrder = page.LinearOrder.ToArray();
+        var props = new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.Other);
+        Border LinearCard(int index) => page.GetVisualDescendants().OfType<Border>()
+            .Single(b => AutomationProperties.GetAutomationId(b) == $"linear-photo-{index}");
+
+        var firstCard = LinearCard(0);
+        var thirdCard = LinearCard(2);
+        var startPt = firstCard.TranslatePoint(new Point(firstCard.Bounds.Width / 2, firstCard.Bounds.Height / 2), window)!.Value;
+        var endPt = thirdCard.TranslatePoint(new Point(thirdCard.Bounds.Width / 2, thirdCard.Bounds.Height / 2), window)!.Value;
+        using (var finger = new Pointer(Pointer.GetNextFreeId(), PointerType.Touch, true))
+        {
+            firstCard.RaiseEvent(new PointerPressedEventArgs(firstCard, finger, window, startPt, 0, props, KeyModifiers.None));
+            await Task.Delay(290);
+            Pump(window);
+            firstCard.RaiseEvent(new PointerEventArgs(InputElement.PointerMovedEvent, firstCard, finger, window, endPt, 1, props, KeyModifiers.None));
+            firstCard.RaiseEvent(new PointerReleasedEventArgs(firstCard, finger, window, endPt, 2, props, KeyModifiers.None, MouseButton.Left));
+            Assert.Null(finger.Captured);
+        }
+        Pump(window);
+        Assert.Equal(new[] { beforeOrder[1], beforeOrder[2], beforeOrder[0] }, page.LinearOrder);
+        for (var i = 0; i < 3; i++)
+        {
+            var card = LinearCard(i);
+            var transform = Assert.IsType<global::Avalonia.Media.TranslateTransform>(card.RenderTransform);
+            Assert.Equal(0, transform.X);
+            Assert.Equal(0, transform.Y);
+            Assert.Equal(0, card.ZIndex);
+        }
+
+        // Second consecutive drag verifies the strip never gets stuck after drop
+        var movedCard = LinearCard(2);
+        var slot0Card = LinearCard(0);
+        var start2 = movedCard.TranslatePoint(new Point(movedCard.Bounds.Width / 2, movedCard.Bounds.Height / 2), window)!.Value;
+        var end2 = slot0Card.TranslatePoint(new Point(slot0Card.Bounds.Width / 2, slot0Card.Bounds.Height / 2), window)!.Value;
+        using (var finger2 = new Pointer(Pointer.GetNextFreeId(), PointerType.Touch, true))
+        {
+            movedCard.RaiseEvent(new PointerPressedEventArgs(movedCard, finger2, window, start2, 0, props, KeyModifiers.None));
+            await Task.Delay(290);
+            Pump(window);
+            movedCard.RaiseEvent(new PointerEventArgs(InputElement.PointerMovedEvent, movedCard, finger2, window, end2, 1, props, KeyModifiers.None));
+            movedCard.RaiseEvent(new PointerReleasedEventArgs(movedCard, finger2, window, end2, 2, props, KeyModifiers.None, MouseButton.Left));
+            Assert.Null(finger2.Captured);
+        }
+        Pump(window);
+        Assert.Equal(beforeOrder, page.LinearOrder);
+    }
+
+    [AvaloniaFact]
+    public async Task WatermarkStudio_BottomTabSwitch_KeepsStableCanvasHeight_AndAutoHidesSelectionToolbar()
+    {
+        var photos = Photos(1, 320, 240);
+        var template = new WMCanvas
+        {
+            Name = "测试水印", LayoutSchemaVersion = 2, BackgroundColor = "#FFFFFFFF",
+            ImageProperties = new WMImage { Show = true },
+            CanvasSizing = new() { Mode = WMCanvasSizingMode.FollowPrimary },
+            Children =
+            [
+                new WMText
+                {
+                    ID = "WM_TEXT", Name = "签名", FontFamily = Global.DefaultFont, FontSize = 3,
+                    Exifs = [new() { Prefix = "Litograph" }],
+                    Style = new() { Position = WMPosition.Absolute, Left = WMStyleLength.Percent(20), Top = WMStyleLength.Percent(20), Width = WMStyleLength.Percent(40), Height = WMStyleLength.Auto() }
+                }
+            ]
+        };
+        WMPosterAssetSlots.EnsurePrimary(template);
+        var package = Path.Combine(root, "library", "Templates", template.ID);
+        Directory.CreateDirectory(package);
+        await File.WriteAllTextAsync(Path.Combine(package, "config.json"), Global.CanvasSerialize(template));
+
+        await using var fixture = await OpenGalleryAsync(photos, new Sink(root));
+        await SelectAsync(fixture, photos);
+        Click(fixture.Shell, "加水印");
+        var window = fixture.Window;
+        await UntilAsync(window, () => fixture.Shell.CurrentPage is MobileWatermarkStudioPage);
+        var page = Assert.IsType<MobileWatermarkStudioPage>(fixture.Shell.CurrentPage);
+        await page.Initialization;
+        await UntilAsync(window, () => Find(page, template.Name) is not null);
+        Click(page, template.Name);
+        await UntilAsync(window, () => !page.IsBusy && page.Editor?.Draft.ID == template.ID);
+        await page.WaitForCanvasAsync();
+        Pump(window);
+
+        var baseCanvasHeight = page.Canvas.Bounds.Height;
+        Assert.True(baseCanvasHeight > 120);
+        page.Editor!.Select("WM_TEXT");
+        Pump(window);
+        Assert.False(page.IsSelectionToolbarVisible);
+
+        Click(page, "元素");
+        Pump(window);
+        Assert.True(page.IsSelectionToolbarVisible);
+        Assert.Equal(baseCanvasHeight, page.Canvas.Bounds.Height, 1);
+
+        Click(page, "画布");
+        Pump(window);
+        Assert.False(page.IsSelectionToolbarVisible);
+        Assert.Equal(baseCanvasHeight, page.Canvas.Bounds.Height, 1);
+
+        Click(page, "图层");
+        Pump(window);
+        Assert.True(page.IsSelectionToolbarVisible);
+        Assert.Equal(baseCanvasHeight, page.Canvas.Bounds.Height, 1);
+
+        Click(page, "模板");
+        Pump(window);
+        Assert.False(page.IsSelectionToolbarVisible);
+        Assert.Equal(baseCanvasHeight, page.Canvas.Bounds.Height, 1);
+    }
+
     private static void Touch(Window window, TemplateCanvas canvas, IPointer pointer, Point point, RoutedEvent routed)
     {
         var properties = new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.Other);
@@ -366,14 +553,14 @@ public sealed partial class MobileMilestone4WatermarkAndCollageTests : IDisposab
                 : new PointerEventArgs(routed, canvas, pointer, window, point, 1, properties, KeyModifiers.None));
     }
 
-    private IReadOnlyList<MobilePhotoEntry> Photos(int count)
+    private IReadOnlyList<MobilePhotoEntry> Photos(int count, int width = 96, int height = 68)
     {
         Directory.CreateDirectory(root);
         return Enumerable.Range(0, count).Select(i =>
         {
             var file = $"{(char)('a' + i)}.jpg";
             var path = Path.Combine(root, file);
-            using var bitmap = new SKBitmap(96, 68);
+            using var bitmap = new SKBitmap(width, height);
             bitmap.Erase(new SKColor((byte)(30 + i * 80), 50, 140));
             using var encoded = bitmap.Encode(SKEncodedImageFormat.Jpeg, 94);
             var bytes = JpegMetadataHelper.AddExifMetadata(encoded.ToArray(),

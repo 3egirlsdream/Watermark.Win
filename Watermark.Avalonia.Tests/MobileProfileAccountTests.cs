@@ -49,8 +49,43 @@ public sealed partial class MobileProfileAccountTests
         var submitting=page.SubmitAsync();if(mode==NativeAccountMode.Delete){Assert.Equal(0,f.Accounts.Calls);Assert.Equal(1,f.Shell.Dialogs.Count);Click(f.Shell.Dialogs,"永久删除");}await submitting;
         object expected=mode switch{NativeAccountMode.Register=>new WMRegisterRequest("person@example.com","摄影师","long password","123456"),NativeAccountMode.Recover=>new WMRecoverPasswordRequest("person@example.com","long password","123456"),NativeAccountMode.ChangePassword=>new WMChangePasswordRequest("person@example.com","old password","long password"),NativeAccountMode.Delete=>new WMDeleteAccountRequest("person@example.com","long password","123456"),_=>new WMLoginRequest("person@example.com","long password")};
         Assert.Equal(expected,f.Accounts.LastRequest);Assert.Equal(1,f.Accounts.Calls);Assert.Equal("",Field(page,"密码").Text);
-        if(mode==NativeAccountMode.Recover){Assert.Same(page,f.Shell.CurrentPage);Assert.Equal(NativeAccountMode.Login,page.Mode);Assert.Equal("person@example.com",Field(page,"邮箱").Text);}
+        if(mode==NativeAccountMode.Recover){Assert.Same(page,f.Shell.CurrentPage);Assert.Equal(NativeAccountMode.Login,page.Mode);Assert.Equal("person@example.com",Field(page,"账号或邮箱").Text);}
         else{await page.PendingDisposal;Assert.Same(f.Menu,f.Shell.CurrentPage);}
+    }
+
+    [Trait("Category", "MobileAccountLogic")]
+    [AvaloniaFact]
+    public async Task AccountLogin_AcceptsLegacyUsernameAndPassword_WhileRecoveryRequiresEmail()
+    {
+        await using var f = await Fixture.CreateAsync();
+        f.Hub.OpenAccount(NativeAccountMode.Login);
+        var page = Assert.IsType<MobileAccountPage>(f.Shell.CurrentPage);
+        var login = Field(page, "账号或邮箱");
+        Assert.Equal("请输入账号或邮箱", login.Watermark);
+        await page.SubmitAsync();
+        Assert.Contains("请输入账号或邮箱，并填写密码。", Texts(page));
+
+        Click(page, "忘记密码");
+        var email = Field(page, "邮箱");
+        Assert.Equal("name@example.com", email.Watermark);
+        email.Text = "legacy-user";
+        await page.SendCodeAsync();
+        Assert.Contains("邮箱格式不正确。", Texts(page));
+        Field(page, "密码").Text = "long password";
+        await page.SubmitAsync();
+        Assert.Contains("邮箱格式不正确。", Texts(page));
+        Assert.Equal(0, f.Accounts.CodeCalls);
+        Assert.Equal(0, f.Accounts.Calls);
+
+        page.SetMode(NativeAccountMode.Login);
+        Field(page, "账号或邮箱").Text = "legacy-user";
+        Field(page, "密码").Text = "oldpass";
+        Click(page, "登录");
+        await page.PendingAction;
+        await page.PendingDisposal;
+        Assert.Equal(new WMLoginRequest("legacy-user", "oldpass"), f.Accounts.LastRequest);
+        Assert.Equal(1, f.Accounts.Calls);
+        Assert.Same(f.Menu, f.Shell.CurrentPage);
     }
 
     [Trait("Category", "MobileAccountLogic")]
@@ -199,7 +234,7 @@ public sealed partial class MobileProfileAccountTests
 
     private static void Fill(MobileAccountPage page,NativeAccountMode mode)
     {
-        Field(page,"邮箱").Text="person@example.com";Field(page,"密码").Text="long password";
+        Field(page,mode==NativeAccountMode.Login?"账号或邮箱":"邮箱").Text="person@example.com";Field(page,"密码").Text="long password";
         if(mode is NativeAccountMode.Register or NativeAccountMode.Recover or NativeAccountMode.ChangePassword)Field(page,"确认密码").Text="long password";
         if(mode==NativeAccountMode.ChangePassword)Field(page,"当前密码").Text="old password";if(mode==NativeAccountMode.Register)Field(page,"展示名称").Text="摄影师";
         if(mode is NativeAccountMode.Register or NativeAccountMode.Recover or NativeAccountMode.Delete)Field(page,"验证码").Text="123456";

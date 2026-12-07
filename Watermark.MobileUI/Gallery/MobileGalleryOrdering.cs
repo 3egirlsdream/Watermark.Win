@@ -15,9 +15,9 @@ public sealed record MobileGalleryFilter(string Search = "", MobileGalleryFileFi
 
 internal static class MobileGalleryOrdering
 {
-    internal static (MobilePhotoEntry Entry, string? Group)[] Apply(IEnumerable<MobilePhotoEntry> entries,
+    internal static (DesktopAssetRow[] Rows, Dictionary<string, MobilePhotoEntry> ById) BuildRows(IEnumerable<MobilePhotoEntry> entries,
         MobilePhotoBrowserStateRecord state, IReadOnlyDictionary<string, WMPhotoMetadata> metadata,
-        MobileGalleryFilter filter, PhotoListOptions options, bool favorites, string? tag)
+        MobileGalleryFilter filter, bool favorites, string? tag)
     {
         var desktopFilter = new PhotoFilter(Query: filter.Search, Favorite: filter.FavoriteOnly || favorites ? true : null,
             Tags: tag is null ? null : [tag], Cameras: filter.Camera is null ? null : [filter.Camera], Shape: filter.Shape);
@@ -32,15 +32,28 @@ internal static class MobileGalleryOrdering
             var folder = Path.GetDirectoryName(path);
             var notes = new PhotoNotes(note.Favorite, note.Rating, Description: $"{photo?.Make} {photo?.Model} {photo?.LensMake} {photo?.LensModel}")
                 { Tags = note.Tags };
-            var row = new DesktopAssetRow(entry.EntryId, entry.DisplayName, false, Facts: new(
-                Bytes: entry.FileSize >= 0 ? entry.FileSize : null,
-                Created: entry.CreatedUnixMs > 0 ? entry.CreatedUnixMs : null,
-                Modified: entry.ModifiedUnixMs > 0 ? entry.ModifiedUnixMs : null,
-                Photo: photo, Notes: notes, Folder: folder,
-                Place: photo?.Latitude is { } latitude && photo.Longitude is { } longitude ? $"{latitude:0.###}, {longitude:0.###}" : null));
+            var thumbnailKey = FormattableString.Invariant($"{entry.EntryId}|{entry.FileSize}|{entry.ModifiedUnixMs}");
+            var row = new DesktopAssetRow(entry.EntryId, entry.DisplayName, false,
+                ThumbnailKey: thumbnailKey,
+                Facts: new(
+                    Bytes: entry.FileSize >= 0 ? entry.FileSize : null,
+                    Created: entry.CreatedUnixMs > 0 ? entry.CreatedUnixMs : null,
+                    Modified: entry.ModifiedUnixMs > 0 ? entry.ModifiedUnixMs : null,
+                    Photo: photo, Notes: notes, Folder: folder,
+                    Place: photo?.Latitude is { } latitude && photo.Longitude is { } longitude ? $"{latitude:0.###}, {longitude:0.###}" : null),
+                External: entry.IsExternal,
+                Offline: entry.IsExternal && string.IsNullOrEmpty(entry.SourceUriOrPath));
             if (!desktopFilter.Matches(row) || !byId.TryAdd(entry.EntryId, entry)) continue;
             rows.Add(row);
         }
+        return (rows.ToArray(), byId);
+    }
+
+    internal static (MobilePhotoEntry Entry, string? Group)[] Apply(IEnumerable<MobilePhotoEntry> entries,
+        MobilePhotoBrowserStateRecord state, IReadOnlyDictionary<string, WMPhotoMetadata> metadata,
+        MobileGalleryFilter filter, PhotoListOptions options, bool favorites, string? tag)
+    {
+        var (rows, byId) = BuildRows(entries, state, metadata, filter, favorites, tag);
         return PhotoListOrdering.Order(rows, options).Select(row =>
             (byId[row.Id], options.Group == PhotoGroup.None ? null : PhotoListOrdering.GroupKey(row, options.Group) ?? "未知")).ToArray();
     }

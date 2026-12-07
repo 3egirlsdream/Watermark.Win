@@ -182,6 +182,46 @@ public sealed partial class MobileTemplatesPageTests
     }
 
     [AvaloniaFact]
+    public void TemplateImages_ReuseTheSameScrollWindowAndCancelRemovedRequests()
+    {
+        var list = new MobileTemplateFastList();
+        var requests = new List<CancellationToken>();
+        var visibleUpdates = 0;
+        list.VisibleRemoteUrlsChanged = _ => visibleUpdates++;
+        list.LoadRemoteBitmap = async (_, token) =>
+        {
+            requests.Add(token);
+            await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            return null;
+        };
+        var cards = Enumerable.Range(0, 40).Select(index => new MobileTemplateCardModel(
+            index.ToString(), "Template", "", $"https://example.test/{index}.png", false, false, false, false, null, null)).ToArray();
+        var window = new Window { Content = list, Width = 393, Height = 700 };
+        try
+        {
+            list.Present(null, null, cards);
+            window.Show();
+            window.UpdateLayout();
+            Assert.InRange(requests.Count, 1, cards.Length - 1);
+
+            var firstWindow = requests.ToArray();
+            var before = visibleUpdates;
+            list.Offset = new Vector(0, 1);
+            Assert.Equal(before, visibleUpdates);
+            Assert.Equal(firstWindow.Length, requests.Count);
+
+            list.Offset = new Vector(0, 3000);
+            Assert.True(visibleUpdates > before);
+            Assert.All(firstWindow, request => Assert.True(request.IsCancellationRequested));
+        }
+        finally
+        {
+            list.ReleaseAllBitmaps();
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
     public async Task OldDetailButtons_CannotActOnAReplacedDetailOrDownloadTwice()
     {
         await using var f=await Fixture.CreateAsync();var a=Item("A");var b=Item("B");f.Page.OpenCloudDetails(a);
@@ -241,7 +281,7 @@ public sealed partial class MobileTemplatesPageTests
         var addCenter = new Point(add.Bounds.Width / 2, add.Bounds.Height / 2);
         fixture.Window.MouseMove(add.TranslatePoint(addCenter, fixture.Window)!.Value);
         fixture.Window.UpdateLayout();
-        Assert.Equal(global::Avalonia.Media.Color.Parse("#007AFF"), Background(Presenter(add)));
+        Assert.Equal(global::Avalonia.Media.Color.Parse("#1A1A1A"), Background(Presenter(add)));
 
         var creating = fixture.Page.CreateTemplateAsync();
         try
@@ -275,6 +315,22 @@ public sealed partial class MobileTemplatesPageTests
         await using var f=await Fixture.CreateAsync();f.Page.OpenCloudDetails(Item("FOCUS"));f.Window.UpdateLayout();var favorite=Button(f.Shell.Dialogs,"收藏模板");favorite.Focus();Assert.True(favorite.IsFocused);
         Click(f.Shell.Dialogs,"收藏模板");await f.Page.PendingAction;await Until(()=>Button(f.Shell.Dialogs,"关闭模板详情").IsFocused);
         var close=Button(f.Shell.Dialogs,"关闭模板详情");close.RaiseEvent(new KeyEventArgs{RoutedEvent=InputElement.KeyDownEvent,Key=Key.Escape});Assert.Equal(0,f.Shell.Dialogs.Count);
+    }
+
+    [AvaloniaFact]
+    public async Task TemplateFastList_UsesSingleDrawingSurfaceWithRecycledHitTargets()
+    {
+        await using var f = await Fixture.CreateAsync(width: 393, height: 780);
+        f.Market.Search = (_, _) => Task.FromResult(new WMTemplateMarketplacePageResult(
+            WMTemplateMarketplaceStatus.Succeeded,
+            Enumerable.Range(0, 40).Select(i => Item("FAST" + i)).ToArray()));
+        await f.Page.SelectTabAsync(MobileTemplateTab.Market);
+        f.Window.UpdateLayout();
+
+        var fastList = Assert.Single(f.Page.GetVisualDescendants().OfType<MobileTemplateFastList>());
+        Assert.InRange(fastList.RealizedTargetCount, 1, 16);
+        Assert.Empty(fastList.GetVisualDescendants().OfType<Image>());
+        Assert.Empty(fastList.GetVisualDescendants().OfType<Border>());
     }
     private static WMCanvas Canvas(string name)=>new(){ID=Guid.NewGuid().ToString("N").ToUpperInvariant(),Name=name,LayoutSchemaVersion=2,ImageProperties=new(){Show=false},CanvasSizing=new(){Mode=WMCanvasSizingMode.Fixed,ReferenceWidth=400,ReferenceHeight=300},BackgroundColor="#F0F0F0FF"};
     private static string PhotoPath(string root){var path=Path.Combine(root,"photo.png");File.WriteAllBytes(path,Png());return path;}

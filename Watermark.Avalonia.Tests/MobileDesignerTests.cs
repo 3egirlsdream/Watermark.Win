@@ -321,6 +321,24 @@ public sealed class MobileDesignerTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task SwitchingDockedConfigTabs_KeepsStageAndPanelHeightStable()
+    {
+        await using var fixture = await CreateAsync(width: 393, height: 844);
+        var page = fixture.Page;
+        Assert.True(await page.OpenToolAsync("canvas"));
+        fixture.Window.UpdateLayout();
+        var canvasHeight = page.Canvas.Bounds.Height;
+        Assert.True(canvasHeight > 150);
+
+        foreach (var tool in new[] { "canvas-size", "canvas-insets", "canvas-frame", "canvas-image", "add", "canvas" })
+        {
+            Assert.True(await page.OpenToolAsync(tool));
+            fixture.Window.UpdateLayout();
+            Assert.Equal(canvasHeight, page.Canvas.Bounds.Height, 1);
+        }
+    }
+
+    [AvaloniaFact]
     public async Task AssetLibraryCropAndBack_ReusePreviewDecode_AndConfirmOnlyOneHistoryItem()
     {
         await using var fixture = await CreateAsync(); var page = fixture.Page; page.Editor.Select("LOGO"); var history = page.Editor.HistoryCount;

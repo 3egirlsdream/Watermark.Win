@@ -53,7 +53,10 @@ public sealed class MobileWorkspacePreview : UserControl, IDisposable
             Center = new RelativePoint(.5, .5, RelativeUnit.Relative), GradientOrigin = new RelativePoint(.5, .5, RelativeUnit.Relative),
             GradientStops = [new(Color.Parse("#40435369"), 0), new(Color.Parse("#0010151E"), .58)]
         } };
-        Background = MobileVisuals.Brush(studio ? "#181A1F" : "#10151E");
+        if (studio)
+            MobileVisuals.BindToken(this, BackgroundProperty, "WindowBackgroundBrush");
+        else
+            Background = MobileVisuals.Brush("#10151E");
         var pixels = studio ? new Grid() : surface;
         if (studio)
         {

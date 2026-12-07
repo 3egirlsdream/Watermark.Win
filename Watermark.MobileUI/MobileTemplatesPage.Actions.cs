@@ -25,42 +25,72 @@ public sealed partial class MobileTemplatesPage
     }
     private void ShowDetails()
     {
-        detailPanel=new(){RowDefinitions=new("Auto,*,Auto,Auto"),RowSpacing=12,Margin=new(16,8,16,16)};
+        detailPanel=new(){RowDefinitions=new("*,Auto,Auto"),RowSpacing=12,Margin=new(16,4,16,16)};
         var session=shell.Dialogs.Show<bool>(detailPanel,Bounds.Width<720,()=>disposed||!acting,DetailAppearance());detail=session;
         RefreshDetails();Track(ObserveDetailsAsync());
         async Task ObserveDetailsAsync(){await session.Result;if(ReferenceEquals(detail,session)){ClearDetailImages();detail=null;detailPanel=null;selectedLocal=null;selectedCloud=null;detailCommands.Clear();QueueVisibleImages();}}
     }
-    private MobileOverlayAppearance DetailAppearance()=>new(Bounds.Width<720?new(22,22,0,0):new(22),Brushes.White,560);
+    private MobileOverlayAppearance DetailAppearance() => new(
+        Bounds.Width < 720 ? new(26, 26, 0, 0) : new(22),
+        Gallery.MobileGalleryUi.ResolveResource(this, "SurfaceElevatedBrush", MobileVisuals.Surface),
+        560);
     private void RefreshDetails()
     {
-        if(detailPanel is null)return;detailVersion++;ClearDetailImages();detailPanel.Children.Clear();detailCommands.Clear();
-        var handle=new Border{Width=38,Height=4,CornerRadius=new(2),Background=MobileVisuals.Brush("#DDE1E8"),HorizontalAlignment=HorizontalAlignment.Center};detailPanel.Children.Add(handle);
-        var image=new Image{Stretch=Stretch.Uniform};var preview=new Border{Child=image,CornerRadius=new(16),ClipToBounds=true,Background=MobileVisuals.Brush("#F4F5F7")};Grid.SetRow(preview,1);detailPanel.Children.Add(preview);
-        var title=new Grid{ColumnDefinitions=new("*,42"),ColumnSpacing=10};var texts=new StackPanel{Spacing=4,VerticalAlignment=VerticalAlignment.Center};texts.Children.Add(MobileVisuals.Text(selectedLocal?.Canvas.Name??(selectedCloud is{} selected?CloudName(selected):"未命名模板"),16,weight:FontWeight.Bold));
-        texts.Children.Add(MobileVisuals.Text(selectedLocal is not null?"本地模板":$"{Creator(selectedCloud!)} · {Downloads(selectedCloud!.DownloadTimes)} 次下载",10.72,MobileVisuals.Muted));title.Children.Add(texts);
-        var close=IconButton("关闭模板详情","x",42);close.CornerRadius=new(21);close.Background=MobileVisuals.Brush("#F1F3F6");close.Click+=(_,_)=>{if(!acting)CloseDetails();};detailCommands.Add(close);Grid.SetColumn(close,1);title.Children.Add(close);Grid.SetRow(title,2);detailPanel.Children.Add(title);
-        var actions=new Grid{ColumnDefinitions=new(selectedLocal is not null?"1.5*,*,*":"1.45*,*"),ColumnSpacing=8};
-        if(selectedLocal is {} local)
+        if (detailPanel is null) return;
+        detailVersion++; ClearDetailImages(); detailPanel.Children.Clear(); detailCommands.Clear();
+        var image = new Image { Stretch = Stretch.Uniform, Margin = new(8) };
+        var preview = new Border { Child = image, CornerRadius = new(16), ClipToBounds = true };
+        MobileVisuals.BindToken(preview, Border.BackgroundProperty, "SurfaceMutedBrush");
+        detailPanel.Children.Add(preview);
+        var title = new Grid { ColumnDefinitions = new("*,42"), ColumnSpacing = 10 };
+        var texts = new StackPanel { Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
+        texts.Children.Add(MobileVisuals.Text(selectedLocal?.Canvas.Name ?? (selectedCloud is { } selected ? CloudName(selected) : "未命名模板"), 16.5, weight: FontWeight.Bold));
+        texts.Children.Add(MobileVisuals.Text(selectedLocal is not null ? "本地模板" : $"{Creator(selectedCloud!)} · {Downloads(selectedCloud!.DownloadTimes)} 次下载", 12, MobileVisuals.Muted));
+        title.Children.Add(texts);
+        var close = IconButton("关闭模板详情", "x", 42);
+        close.CornerRadius = new(21);
+        MobileVisuals.BindToken(close, global::Avalonia.Controls.Primitives.TemplatedControl.BackgroundProperty, "SurfaceMutedBrush");
+        close.Click += (_, _) => { if (!acting) CloseDetails(); };
+        detailCommands.Add(close); Grid.SetColumn(close, 1); title.Children.Add(close);
+        Grid.SetRow(title, 1); detailPanel.Children.Add(title);
+        var actions = new Grid { ColumnDefinitions = new(selectedLocal is not null ? "1.5*,*,*" : "1.45*,*"), ColumnSpacing = 8 };
+        if (selectedLocal is { } local)
         {
-            actions.Children.Add(DetailButton("使用模板","使用模板","image",()=>UseLocalAsync(local.ID),true));
-            var edit=DetailButton("编辑模板","编辑","pencil",()=>EditLocalAsync(local.ID));Grid.SetColumn(edit,1);actions.Children.Add(edit);
-            var delete=DetailButton("删除模板","删除","trash",()=>DeleteLocalAsync(local.ID),danger:true);Grid.SetColumn(delete,2);actions.Children.Add(delete);
-            detailImages.Add(new(preview,image,local.Src??"",true,local.ID));
+            actions.Children.Add(DetailButton("使用模板", "使用模板", "image", () => UseLocalAsync(local.ID), true));
+            var edit = DetailButton("编辑模板", "编辑", "pencil", () => EditLocalAsync(local.ID)); Grid.SetColumn(edit, 1); actions.Children.Add(edit);
+            var delete = DetailButton("删除模板", "删除", "trash", () => DeleteLocalAsync(local.ID), danger: true); Grid.SetColumn(delete, 2); actions.Children.Add(delete);
+            detailImages.Add(new(preview, image, local.Src ?? "", true, local.ID));
         }
-        else if(selectedCloud is {} cloud)
+        else if (selectedCloud is { } cloud)
         {
-            actions.Children.Add(DetailButton(Downloaded(cloud)?"立即使用模板":"下载到本地",Downloaded(cloud)?"立即使用":"下载到本地",Downloaded(cloud)?"image":"download-simple",()=>DownloadOrUseAsync(cloud),true));
-            var favorite=favoriteIds.Contains(cloud.WatermarkId);var button=DetailButton(favorite?"取消收藏模板":"收藏模板",favorite?"取消收藏":"收藏","heart",()=>ToggleFavoriteAsync(cloud));Grid.SetColumn(button,1);actions.Children.Add(button);
-            detailImages.Add(new(preview,image,cloud.Src??"",false,cloud.WatermarkId));
+            actions.Children.Add(DetailButton(Downloaded(cloud) ? "立即使用模板" : "下载到本地", Downloaded(cloud) ? "立即使用" : "下载到本地", Downloaded(cloud) ? "image" : "download-simple", () => DownloadOrUseAsync(cloud), true));
+            var favorite = favoriteIds.Contains(cloud.WatermarkId);
+            var button = DetailButton(favorite ? "取消收藏模板" : "收藏模板", favorite ? "取消收藏" : "收藏", "heart", () => ToggleFavoriteAsync(cloud));
+            Grid.SetColumn(button, 1); actions.Children.Add(button);
+            detailImages.Add(new(preview, image, cloud.Src ?? "", false, cloud.WatermarkId));
         }
-        Grid.SetRow(actions,3);detailPanel.Children.Add(actions);ResizeDetails();UpdateBusy();QueueVisibleImages();
+        Grid.SetRow(actions, 2); detailPanel.Children.Add(actions); ResizeDetails(); UpdateBusy(); QueueVisibleImages();
     }
-    private Button DetailButton(string name,string label,string icon,Func<Task> action,bool primary=false,bool danger=false)
+    private Button DetailButton(string name, string label, string icon, Func<Task> action, bool primary = false, bool danger = false)
     {
-        var color=primary?Brushes.White:danger?MobileVisuals.Brush("#C43A4D"):MobileVisuals.Ink;
-        var body=new StackPanel{Spacing=4,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};body.Children.Add(MobileVisuals.Icon(icon,19,color));body.Children.Add(MobileVisuals.Text(label,11,color,FontWeight.SemiBold));
-        var button=MobileVisuals.Button(name,body);button.Classes.Remove("tool");button.Classes.Add("color-action");button.MinHeight=58;button.CornerRadius=new(13);button.HorizontalContentAlignment=HorizontalAlignment.Center;button.Background=primary?MobileVisuals.Primary:MobileVisuals.Brush("#F0F3F8");
-        var version=detailVersion;button.Click+=(_,_)=>{if(IsCurrent&&!acting&&detail is not null&&version==detailVersion)PendingAction=action();};detailCommands.Add(button);return button;
+        var iconControl = MobileVisuals.Icon(icon, 19, danger ? MobileVisuals.Red : null);
+        var labelControl = MobileVisuals.Text(label, 12, danger ? MobileVisuals.Red : null, FontWeight.SemiBold);
+        if (primary)
+        {
+            MobileVisuals.BindToken(iconControl, global::Avalonia.Controls.Documents.TextElement.ForegroundProperty, "MobilePrimaryCtaFgBrush");
+            MobileVisuals.BindToken(labelControl, TextBlock.ForegroundProperty, "MobilePrimaryCtaFgBrush");
+        }
+        var body = new StackPanel { Spacing = 4, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        body.Children.Add(iconControl); body.Children.Add(labelControl);
+        var button = MobileMotion.SurfaceButton(MobileVisuals.Button(name, body));
+        button.MinHeight = 58; button.CornerRadius = new(14); button.HorizontalContentAlignment = HorizontalAlignment.Center;
+        if (primary) MobileVisuals.BindToken(button, global::Avalonia.Controls.Primitives.TemplatedControl.BackgroundProperty, "MobilePrimaryCtaBgBrush");
+        else if (danger) button.Background = MobileVisuals.RedSoft;
+        else MobileVisuals.BindToken(button, global::Avalonia.Controls.Primitives.TemplatedControl.BackgroundProperty, "SurfaceMutedBrush");
+        var version = detailVersion;
+        button.Click += (_, _) => { if (IsCurrent && !acting && detail is not null && version == detailVersion) PendingAction = action(); };
+        detailCommands.Add(button);
+        return button;
     }
     private void ResizeDetails()
     {
