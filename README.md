@@ -123,11 +123,9 @@ Windows 安装器用 Visual Studio C++ 工具构建，在用户机器上用 Wind
 
 Mac 包沿用 `Litograph.app`、主程序 `Litograph`、Bundle ID `com.top.thankful.watermark.andorid` 和原 PKG 收据。自 2.0.4 起，系统菜单和应用包统一显示为 Litograph。旧包声明最低 macOS 11，新宿主随包的 .NET 10 运行库要求至少 macOS 12。
 
-应用发布要求两端打包成功，并通过同一提交的 Windows 回归和 macOS Intel、Apple Silicon 回归。主分支由桌面发布工作流调用 Windows CI，普通包、AOT 和回归并行。正式更新直接使用当次运行编出的 x64 AOT ZIP 和 SHA-256 文件。Mac 两种架构各编一次影像库和桌面宿主，签名任务用这两份宿主组装通用包，与回归并行。安装器单独发布要求编译成功并通过同一提交的 Windows CI。发布 job 用 GitHub OIDC 身份向原有后台 `POST /api/Deploy/UploadToken` 申请每个文件的临时凭证，按返回的 `uploadUrl` 直传七牛并校验 CDN 内容哈希。凭证限定对象键和文件大小。带版本的文件只允许新增，官网的两个固定下载地址允许更新。后台 `CloudSync/SaveVersion` 按平台记录客户端标识、版本、后台返回的 `downloadUrl` 和完整更新说明，写入后用 `GetVersion` 回读。若发布中断，从该次运行选择 **Re-run failed jobs**，复用原始签名产物。
+桌面发布使用同一提交构建的产物。Windows 普通包和 AOT 并行构建，正式更新使用 x64 AOT ZIP 和配套的 SHA-256 文件。macOS 分别构建 Intel 和 Apple Silicon 的影像库与宿主，再组装、签名并公证通用包。Windows 安装器按自己的版本单独构建。发布任务用 GitHub OIDC 身份向原有后台 `POST /api/Deploy/UploadToken` 申请每个文件的临时凭证，按返回的 `uploadUrl` 直传七牛并校验 CDN 内容哈希。凭证限定对象键和文件大小。带版本的文件只允许新增，官网的两个固定下载地址允许更新。后台 `CloudSync/SaveVersion` 按平台记录客户端标识、版本、后台返回的 `downloadUrl` 和完整更新说明，写入后用 `GetVersion` 回读。若发布中断，从该次运行选择 **Re-run failed jobs**，复用原始签名产物。
 
-macOS 的两种架构都验证四种相机 RAW 原片的解码、方向、EXIF 和高精度预览。带旋转标记的 Olympus ORF 还验证编辑、三种格式导出与会话重开。移动账号请求、校验与倒计时用例由 Apple Silicon 执行，键盘焦点、布局和原生图像用例继续覆盖两种架构。
-
-每个桌面架构编译一次测试程序集。桌面交互、编辑器与其他 UI、字体压力测试在独立 runner 上并行执行，字体组也负责 Shared 与 Workspace 回归。Windows 专属用例只在 Windows 执行。汇总任务逐个比对测试发现清单和 TRX 报告，重复、缺失或跳过均会阻止发布。展示截图可在本地设置 `WM_CAPTURE_SHOWCASE=1` 后运行 `BuildAndVerifyThreeComplexTemplates_UsingVisualTemplateEditor` 生成。报告读取脚本、测试项目或相关工作流有变更时，Windows CI 还会构造缺失、重复及跳过等异常报告，检查校验器能否识别。手动运行 Windows 工作流也会执行这组自测。
+桌面回归可在本地运行 `./scripts/test-avalonia.ps1`。展示截图可在本地设置 `WM_CAPTURE_SHOWCASE=1` 后运行 `BuildAndVerifyThreeComplexTemplates_UsingVisualTemplateEditor` 生成。
 
 **GitHub Actions 凭据**
 

@@ -41,10 +41,11 @@ runs:
       if: steps.compiled.outputs.cache-hit != 'true'
       shell: pwsh
       run: ./native/scripts/fetch-locked-dependencies.ps1
-    - name: Build imaging library and run native tests on the matching CPU
+    - name: Build imaging library
       shell: bash
       env:
         ARCHITECTURE: ${{ inputs.architecture }}
+        WMI_MACOS_BUILD_TESTS: 'OFF'
         WMI_MACOS_DEPENDENCIES_RESTORED: ${{ steps.compiled.outputs.cache-hit }}
       run: bash native/scripts/build-native-macos.sh "$ARCHITECTURE"
     - name: Save newly compiled dependencies

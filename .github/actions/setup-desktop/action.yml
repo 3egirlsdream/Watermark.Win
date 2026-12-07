@@ -10,10 +10,6 @@ inputs:
   sdk:
     description: Requested .NET SDK
     default: 10.0.x
-outputs:
-  sdk:
-    description: Installed SDK version
-    value: ${{ steps.dotnet.outputs.dotnet-version }}
 runs:
   using: composite
   steps:

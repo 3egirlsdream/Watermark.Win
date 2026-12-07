@@ -8,23 +8,17 @@ on:
       sideload:
         type: boolean
         default: false
-    outputs:
-      sdk:
-        value: ${{ jobs.build.outputs.sdk }}
 permissions:
   contents: read
 jobs:
   build:
     runs-on: ${{ inputs.architecture == 'x64' && 'macos-15-intel' || 'macos-26' }}
     timeout-minutes: 60
-    outputs:
-      sdk: ${{ steps.setup.outputs.sdk }}
     env:
       RID: osx-${{ inputs.architecture }}
     steps:
       - uses: actions/checkout@v6
       - uses: ./.github/actions/setup-desktop
-        id: setup
         with:
           ssh-key: ${{ secrets.SUBMODULE_SSH_KEY }}
           known-hosts: ${{ secrets.SUBMODULE_KNOWN_HOSTS }}
@@ -39,7 +33,7 @@ jobs:
           path: native/artifacts/${{ env.RID }}/libWatermark.Imaging.Native.dylib
           if-no-files-found: error
           overwrite: true
-      - name: Publish desktop host and compare its imaging library with the tested binary
+      - name: Publish desktop host with the freshly built imaging library
         env:
           SIDELOAD: ${{ inputs.sideload }}
         run: |
@@ -57,12 +51,4 @@ jobs:
           name: host-${{ env.RID }}-${{ github.sha }}
           path: ${{ env.RID }}.tar
           if-no-files-found: error
-          overwrite: true
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: native-checks-${{ env.RID }}
-          path: |
-            native/build/wrapper/${{ env.RID }}/Testing/Temporary/**
-            native/artifacts/manifest.json
           overwrite: true

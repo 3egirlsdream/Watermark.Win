@@ -98,7 +98,8 @@ system libraries/frameworks may remain dynamic dependencies. Each slice is
 checked with `lipo`, `otool` and all public `wmi_*` header exports. CTest runs
 the backend smoke, star alignment, preview, OCIO and TIFF tests for the current
 process architecture. A cross-compiled slice still needs execution tests on
-the matching process architecture; compilation alone is not runtime validation.
+the matching process architecture. The GitHub Actions build sets
+`WMI_MACOS_BUILD_TESTS=OFF` to compile only the library.
 
 The Avalonia host copies the dylib under `runtimes/<rid>/native` and the shared
 loader chooses the process architecture, including x64 under Rosetta. The

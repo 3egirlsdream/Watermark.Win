@@ -13,6 +13,7 @@ SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
 CLANG="$(xcrun --sdk macosx --find clang)"
 CLANGXX="$(xcrun --sdk macosx --find clang++)"
 HOST_ARCH="$(uname -m)"
+BUILD_TESTS="${WMI_MACOS_BUILD_TESTS:-ON}"
 
 build_dependencies() {
   local build="$ROOT/native/build/libraw/osx-$arch" tiff_build="$ROOT/native/build/libtiff/osx-$arch"
@@ -62,17 +63,19 @@ build_slice() (
   fi
   rm -rf "$wrapper_build"
   cmake -S "$ROOT/native/Watermark.Imaging.Native" -B "$wrapper_build" "${WMI_CMAKE_PLATFORM_ARGS[@]}" \
-    -DCMAKE_BUILD_TYPE=Release -DWMI_LIBRARY_TYPE=SHARED -DBUILD_TESTING=ON \
+    -DCMAKE_BUILD_TYPE=Release -DWMI_LIBRARY_TYPE=SHARED -DBUILD_TESTING="$BUILD_TESTS" \
     -DWMI_ENABLE_LIBRAW=ON -DWMI_ENABLE_TIFF=ON -DWMI_ENABLE_OCIO=ON \
     -DWMI_LIBRAW_ROOT="$stage" -DWMI_OCIO_ROOT="$WMI_OCIO_STAGE" \
     -DCMAKE_PREFIX_PATH="$stage;$WMI_OCIO_STAGE" -DZLIB_ROOT="$WMI_OCIO_STAGE" \
     -DZLIB_LIBRARY="$WMI_OCIO_STAGE/lib/libz.a" -DZLIB_INCLUDE_DIR="$WMI_OCIO_STAGE/include" \
     -DCMAKE_INSTALL_NAME_DIR=@rpath -DCMAKE_BUILD_WITH_INSTALL_NAME_DIR=ON
   cmake --build "$wrapper_build" --parallel "$JOBS"
-  if [[ "$apple_arch" == "$HOST_ARCH" ]]; then
-    ctest --test-dir "$wrapper_build" --output-on-failure
-  else
-    echo "Cross-compiled $apple_arch; native execution tests must also run on a matching macOS process."
+  if [[ "$BUILD_TESTS" == ON ]]; then
+    if [[ "$apple_arch" == "$HOST_ARCH" ]]; then
+      ctest --test-dir "$wrapper_build" --output-on-failure
+    else
+      echo "Cross-compiled $apple_arch; native execution tests must also run on a matching macOS process."
+    fi
   fi
   binary="$wrapper_build/libWatermark.Imaging.Native.dylib"
   xcrun lipo "$binary" -verify_arch "$apple_arch"

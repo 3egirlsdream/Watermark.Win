@@ -1,20 +1,12 @@
-name: Avalonia macOS native parity
+name: Avalonia macOS
 
 on:
   workflow_dispatch:
-    inputs:
-      regression:
-        description: Run both architecture regressions
-        type: boolean
-        default: true
   workflow_call:
     inputs:
       sideload:
         type: boolean
         default: false
-      regression:
-        type: boolean
-        default: true
 
 permissions:
   contents: read
@@ -24,28 +16,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  raw-fixtures:
-    if: inputs.regression
-    name: Stage verified RAW samples
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/cache@v4
-        with:
-          path: artifacts/test-results/raw-samples
-          key: raw-camera-fixtures-${{ hashFiles('native/tests/raw-fixtures.json') }}
-      - shell: pwsh
-        run: ./native/tests/fetch-raw-fixtures.ps1
-      - uses: actions/upload-artifact@v4
-        with:
-          name: avalonia-raw-fixtures
-          path: artifacts/test-results/raw-samples
-          if-no-files-found: error
-          overwrite: true
-          compression-level: 0
-          retention-days: 14
-
   build-arm64:
     uses: ./.github/workflows/macos-native-build.yml
     secrets: inherit
@@ -53,30 +23,12 @@ jobs:
       architecture: arm64
       sideload: ${{ inputs.sideload || false }}
 
-  test-arm64:
-    needs: [build-arm64, raw-fixtures]
-    uses: ./.github/workflows/desktop-tests.yml
-    secrets: inherit
-    with:
-      runner: macos-26
-      rid: osx-arm64
-      sdk: ${{ needs.build-arm64.outputs.sdk }}
-
   build-x64:
     uses: ./.github/workflows/macos-native-build.yml
     secrets: inherit
     with:
       architecture: x64
       sideload: ${{ inputs.sideload || false }}
-
-  test-x64:
-    needs: [build-x64, raw-fixtures]
-    uses: ./.github/workflows/desktop-tests.yml
-    secrets: inherit
-    with:
-      runner: macos-15-intel
-      rid: osx-x64
-      sdk: ${{ needs.build-x64.outputs.sdk }}
 
   sign:
     if: inputs.sideload

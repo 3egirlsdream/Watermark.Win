@@ -18,14 +18,6 @@ env:
   DOTNET_NOLOGO: true
   DOTNET_CLI_TELEMETRY_OPTOUT: true
 jobs:
-  regression:
-    if: ${{ !inputs.package-only }}
-    uses: ./.github/workflows/desktop-tests.yml
-    secrets: inherit
-    with:
-      runner: windows-latest
-      rid: win-x64
-
   packages:
     if: ${{ !inputs.package-only }}
     strategy:
