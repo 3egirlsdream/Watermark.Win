@@ -1,15 +1,11 @@
 name: Deploy Watermark.Web
 
 on:
-  push:
-    branches:
-      - master
-    paths:
-      - "Watermark.Web/**"
-      - "Watermark.Workspace/**"
-      - "Watermark.Shared/**"
-      - ".github/workflows/deploy-markweb.yml"
-  workflow_dispatch:
+  workflow_call:
+    inputs:
+      deploy:
+        required: true
+        type: boolean
 
 concurrency:
   group: deploy-markweb-production
@@ -90,6 +86,7 @@ jobs:
           /p:UseAppHost=false
 
       - name: Configure SSH
+        if: inputs.deploy
         env:
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
@@ -107,6 +104,7 @@ jobs:
           chmod 600 "$HOME/.ssh/markweb_deploy_key" "$HOME/.ssh/known_hosts"
 
       - name: Upload published files
+        if: inputs.deploy
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
@@ -148,6 +146,7 @@ jobs:
             "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH/.dockerignore"
 
       - name: Build image and replace container
+        if: inputs.deploy
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}

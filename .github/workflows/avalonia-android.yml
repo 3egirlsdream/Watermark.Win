@@ -1,109 +1,60 @@
-name: Avalonia Android Release APK
+name: Build signed Android APK
 
 on:
-  workflow_dispatch:
-  push:
-    branches: [master]
-    paths:
-      - '.github/workflows/avalonia-android.yml'
-      - 'Watermark.Avalonia.Mobile/**'
-      - 'Watermark.MobileUI/**'
-      - 'Watermark.Editor/**'
-      - 'Watermark.NativeUI/**'
-      - 'Watermark.Workspace/**'
-      - 'Watermark.Shared'
-      - 'native/Avalonia.Skia.Source.props'
-      - 'native/artifacts/android/**'
-      - 'native/artifacts/manifest.json'
-      - 'native/scripts/verify-android-page-sizes.py'
-      - 'native/tests/test_android_page_sizes.py'
-      - 'scripts/release/build-android.py'
-
-concurrency:
-  group: avalonia-android-${{ github.ref }}
-  cancel-in-progress: true
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
 
 permissions:
   contents: read
 
-env:
-  DOTNET_NOLOGO: true
-  DOTNET_CLI_TELEMETRY_OPTOUT: true
-  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
-
 jobs:
-  android:
-    name: Android Avalonia .NET 10
+  build:
+    runs-on: ubuntu-latest
     environment: android-release
-    runs-on: macos-15
-    timeout-minutes: 60
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Configure SSH for private submodule
-        env:
-          SUBMODULE_SSH_KEY: ${{ secrets.SUBMODULE_SSH_KEY }}
-          SUBMODULE_KNOWN_HOSTS: ${{ secrets.SUBMODULE_KNOWN_HOSTS }}
-        run: |
-          set -euo pipefail
-
-          if [[ -z "$SUBMODULE_SSH_KEY" || -z "$SUBMODULE_KNOWN_HOSTS" ]]; then
-            echo "::error::SUBMODULE_SSH_KEY and SUBMODULE_KNOWN_HOSTS must be configured."
-            exit 1
-          fi
-
-          install -m 700 -d "$HOME/.ssh"
-          printf '%s\n' "$SUBMODULE_SSH_KEY" > "$HOME/.ssh/watermark_submodule_key"
-          printf '%s\n' "$SUBMODULE_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
-          chmod 600 "$HOME/.ssh/watermark_submodule_key" "$HOME/.ssh/known_hosts"
-
-      - name: Check out Watermark.Shared submodule
-        run: |
-          set -euo pipefail
-          git config --global url."git@github.com:".insteadOf "https://github.com/"
-          GIT_SSH_COMMAND="ssh -i $HOME/.ssh/watermark_submodule_key -o BatchMode=yes -o IdentitiesOnly=yes" \
-            git submodule update --init --recursive
-
-      - name: Remove private submodule credential
-        if: always()
-        run: |
-          rm -f "$HOME/.ssh/watermark_submodule_key"
-          git config --global --unset-all url."git@github.com:".insteadOf || true
-      - name: Set up .NET
-        uses: actions/setup-dotnet@v5
+      - uses: ./.github/actions/setup-desktop
         with:
-          dotnet-version: 10.0.401
-      - name: Use Java 21 for the native host
-        uses: actions/setup-java@v4
+          sdk: '10.0.401'
+          ssh-key: ${{ secrets.SUBMODULE_SSH_KEY }}
+          known-hosts: ${{ secrets.SUBMODULE_KNOWN_HOSTS }}
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
-      - name: Use Python for native artifact checks
-        uses: actions/setup-python@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - name: Install the Android workload and SDK components
+      - name: Install Android workload and SDK components
         run: |
-          dotnet new globaljson --sdk-version 10.0.401 --roll-forward latestPatch --force
           dotnet workload install android --version 10.0.401
-          sdkmanager "platforms;android-36" "build-tools;36.0.0"
+          if [[ ! -x "$ANDROID_HOME/build-tools/36.0.0/aapt" || ! -f "$ANDROID_HOME/platforms/android-36/android.jar" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"
+          fi
       - name: Test the native packaging verifier
         run: python -m unittest discover -s native/tests -p test_android_page_sizes.py -v
       - name: Build and verify the signed ARM64 APK
         env:
+          RELEASE_VERSION: ${{ inputs.version }}
           WATERMARK_ANDROID_KEYSTORE_BASE64: ${{ secrets.WATERMARK_ANDROID_KEYSTORE_BASE64 }}
           WATERMARK_ANDROID_KEY_ALIAS: ${{ secrets.WATERMARK_ANDROID_KEY_ALIAS }}
           WATERMARK_ANDROID_STORE_PASS: ${{ secrets.WATERMARK_ANDROID_STORE_PASS }}
           WATERMARK_ANDROID_KEY_PASS: ${{ secrets.WATERMARK_ANDROID_KEY_PASS }}
         run: |
           python scripts/release/build-android.py --output artifacts/android
-      - name: Upload the signed APK
-        uses: actions/upload-artifact@v4
+          mv artifacts/android/com.top.thankful.watermark.andorid-Signed.apk "artifacts/android/Litograph-Android-$RELEASE_VERSION.apk"
+      - uses: actions/upload-artifact@v4
         with:
-          name: avalonia-android-arm64-release
+          name: android-release-${{ github.sha }}
           path: |
+            artifacts/android/Litograph-Android-${{ inputs.version }}.apk
             artifacts/android/android-16kb-apk.json
-            artifacts/android/com.top.thankful.watermark.andorid-Signed.apk
           if-no-files-found: error
-          retention-days: 14
+          compression-level: 0
+          overwrite: true

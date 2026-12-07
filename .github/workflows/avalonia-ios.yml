@@ -1,75 +1,46 @@
-name: Avalonia iOS native host
+name: Build signed iOS IPA
 
 on:
-  workflow_dispatch:
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
 
 permissions:
   contents: read
 
-concurrency:
-  group: avalonia-ios-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  native-ios:
+  build:
     runs-on: macos-26
-    timeout-minutes: 60
+    environment: ios-release
+    timeout-minutes: 70
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
-      DOTNET_NOLOGO: true
-      DOTNET_CLI_TELEMETRY_OPTOUT: true
-      DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Prepare private submodule access
-        env:
-          SUBMODULE_SSH_KEY: ${{ secrets.SUBMODULE_SSH_KEY }}
-          SUBMODULE_KNOWN_HOSTS: ${{ secrets.SUBMODULE_KNOWN_HOSTS }}
-        run: |
-          set -euo pipefail
-          test -n "$SUBMODULE_SSH_KEY" && test -n "$SUBMODULE_KNOWN_HOSTS"
-          install -m 700 -d "$HOME/.ssh"
-          printf '%s\n' "$SUBMODULE_SSH_KEY" > "$HOME/.ssh/watermark_ios_submodule_key"
-          printf '%s\n' "$SUBMODULE_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
-          chmod 600 "$HOME/.ssh/watermark_ios_submodule_key"
-      - name: Check out the existing shared library
-        run: |
-          GIT_SSH_COMMAND="ssh -i $HOME/.ssh/watermark_ios_submodule_key -o BatchMode=yes -o IdentitiesOnly=yes" \
-            git -c url."git@github.com:".insteadOf="https://github.com/" submodule update --init --recursive
-      - name: Remove private submodule credential
-        if: always()
-        run: rm -f "$HOME/.ssh/watermark_ios_submodule_key"
-      - uses: actions/setup-dotnet@v5
+      - uses: ./.github/actions/setup-desktop
         with:
-          dotnet-version: 10.0.401
-      - name: Select the matching SDK, workload and Xcode
+          sdk: '10.0.401'
+          ssh-key: ${{ secrets.SUBMODULE_SSH_KEY }}
+          known-hosts: ${{ secrets.SUBMODULE_KNOWN_HOSTS }}
+      - name: Install the matching iOS workload
         run: |
-          set -euo pipefail
-          dotnet new globaljson --sdk-version 10.0.401 --roll-forward latestPatch --force
-          dotnet workload install ios --version 10.0.401
           xcodebuild -version
-      - name: Build and archive the device and simulator apps
-        run: |
-          mkdir -p artifacts/ios
-          for rid in ios-arm64 iossimulator-arm64 iossimulator-x64; do
-            dotnet build Watermark.Avalonia.Mobile/Watermark.Avalonia.Mobile.csproj \
-              -f net10.0-ios -p:WatermarkMobilePlatform=ios -c Release -r "$rid" -m:1 \
-              -p:EnableCodeSigning=false -p:BuildIpa=false
-            output="Watermark.Avalonia.Mobile/bin/Release/net10.0-ios/$rid"
-            app="$output/Watermark.Avalonia.Mobile.app"
-            test "$(plutil -extract CFBundleIdentifier raw -o - "$app/Info.plist")" = com.top.thankful.watermark.ios
-            test "$(plutil -extract CFBundleDisplayName raw -o - "$app/Info.plist")" = Litograph
-            plutil -lint "$app/PrivacyInfo.xcprivacy"
-            COPYFILE_DISABLE=1 tar -czf "artifacts/ios/$rid.tar.gz" \
-              -C "$output" Watermark.Avalonia.Mobile.app
-          done
-      - name: Upload iOS app archives
-        uses: actions/upload-artifact@v4
+          dotnet workload install ios --version 10.0.401
+      - name: Build and verify the signed IPA
+        env:
+          WATERMARK_IOS_DISTRIBUTION_P12_BASE64: ${{ secrets.WATERMARK_IOS_DISTRIBUTION_P12_BASE64 }}
+          WATERMARK_IOS_DISTRIBUTION_P12_PASSWORD: ${{ secrets.WATERMARK_IOS_DISTRIBUTION_P12_PASSWORD }}
+          WATERMARK_IOS_PROFILE_BASE64: ${{ secrets.WATERMARK_IOS_PROFILE_BASE64 }}
+          WATERMARK_IOS_WWDR_G3_BASE64: ${{ vars.WATERMARK_IOS_WWDR_G3_BASE64 }}
+        run: bash scripts/release/build-ios.sh artifacts/ios
+      - uses: actions/upload-artifact@v4
         with:
-          name: avalonia-ios-apps
-          path: artifacts/ios/*.tar.gz
+          name: ios-release-${{ github.sha }}
+          path: artifacts/ios/Litograph-iOS-${{ inputs.version }}.ipa
           if-no-files-found: error
+          compression-level: 0
           overwrite: true
-          retention-days: 7

@@ -4,7 +4,7 @@
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
-version=$(xmllint --xpath 'normalize-space(/Project/PropertyGroup/Version)' Watermark.Avalonia/DesktopVersion.props)
+version=$(xmllint --xpath 'normalize-space(/Project/PropertyGroup/Version)' ReleaseVersion.props)
 payload_root=${2:-}
 out=${1:-"$root/deliverables/litograph-$version"}
 mkdir -p "$out"

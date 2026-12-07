@@ -33,7 +33,7 @@ Windows x64 实拍验收重跑 DNG、NEF、CR3、ORF，各只打开/解码原片
 
 ## Mac 构建与本地首屏检查
 
-[iOS 工作流](../.github/workflows/avalonia-ios.yml)可手动触发，在 macOS 26 runner 上使用 SDK/workload set 10.0.401 和 Xcode 26.6。产物 `avalonia-ios-apps` 含真机 arm64 和模拟器 arm64、x64 各自的 `.app` 压缩包，可用于后续签名或验证。
+[统一发布工作流](../.github/workflows/desktop-release.yml)在 macOS 26 runner 上以 SDK/workload set 10.0.401 和 Xcode 26.6 签出真机 ARM64 IPA。流水线验证编号、Bundle ID、隐私清单、原生影像符号和 App Store 签名后，将 IPA 放入同版 GitHub Release。
 
 ```powershell
 ./scripts/test-avalonia-ios.ps1 -LaunchSimulator
@@ -47,6 +47,8 @@ Windows x64 实拍验收重跑 DNG、NEF、CR3、ORF，各只打开/解码原片
 
 真机 Release 沿用 Apple Distribution，并匹配 `com.top.thankful.watermark.ios` 的 App Store 描述文件。安装与本机发行证书匹配且有效的描述文件后，可显式指定其 UUID 生成签名 IPA。
 
+流水线从 `ios-release` 环境读取 `WATERMARK_IOS_DISTRIBUTION_P12_BASE64`、`WATERMARK_IOS_DISTRIBUTION_P12_PASSWORD` 和 `WATERMARK_IOS_PROFILE_BASE64`。环境变量 `WATERMARK_IOS_WWDR_G3_BASE64` 提供 Apple 公开中间证书。
+
 ```sh
 dotnet publish Watermark.Avalonia.Mobile/Watermark.Avalonia.Mobile.csproj \
   -f net10.0-ios -p:WatermarkMobilePlatform=ios -c Release -r ios-arm64 \
@@ -55,4 +57,4 @@ dotnet publish Watermark.Avalonia.Mobile/Watermark.Avalonia.Mobile.csproj \
 
 ## 未完成验收
 
-真机交互仍需验证 Photos/Files/iCloud 的多选、原始 RAW、取消与后台恢复，16 位照片和文件导出的字节/ICC/EXIF，系统权限拒绝与重试，以及长期内存和安全区。发布签名和商店发行配置也未在本阶段验证。
+真机交互仍需验证 Photos/Files/iCloud 的多选、原始 RAW、取消与后台恢复，16 位照片和文件导出的字节/ICC/EXIF，系统权限拒绝与重试，以及长期内存和安全区。App Store 上传审核由商店渠道单独处理。

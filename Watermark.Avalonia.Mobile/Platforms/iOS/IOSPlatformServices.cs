@@ -212,7 +212,8 @@ internal sealed class IOSUpdateHost(IWMExternalActionService external) : IWMAppU
 {
     public bool IsMacAppStore => false;
     public bool UsesAppStore => true;
-    public Version GetVersion() => Version.TryParse(NSBundle.MainBundle.InfoDictionary?["CFBundleShortVersionString"]?.ToString(), out var version) ? version : new(2, 0, 1);
+    public Version GetVersion() => Version.TryParse(NSBundle.MainBundle.InfoDictionary?["CFBundleShortVersionString"]?.ToString(), out var version)
+        ? version : typeof(IOSUpdateHost).Assembly.GetName().Version ?? new Version();
     public string UpdateVersion => "";
     public string UpdateMessage => "请在 App Store 查看更新。";
     public string LinkPath => "https://apps.apple.com/app/id6541761957";

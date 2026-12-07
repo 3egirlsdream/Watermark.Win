@@ -50,9 +50,12 @@ def output(*command):
 
 def verify(apk, tools, report):
     badging = output(tools / "aapt", "dump", "badging", apk)
-    package = re.match(r"package: name='([^']+)' versionCode='(\d+)'", badging)
-    if not package or package[1] != PACKAGE_ID or int(package[2]) <= 10:
-        raise RuntimeError("APK 的包名必须与旧版一致，versionCode 必须大于旧版。")
+    release = ET.parse(ROOT / "ReleaseVersion.props").getroot()
+    version = release.findtext("PropertyGroup/Version")
+    build_number = release.findtext("PropertyGroup/MobileBuildNumber")
+    package = re.match(r"package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'", badging)
+    if not package or package.groups() != (PACKAGE_ID, build_number, version):
+        raise RuntimeError("APK 的包名、版本号或构建号与发布配置不一致。")
     for expected in ("application-label:'水印相框软件'", "sdkVersion:'30'", "targetSdkVersion:'36'", "native-code: 'arm64-v8a'"):
         if expected not in badging.splitlines():
             raise RuntimeError(f"APK 标识或平台配置不符合预期：{expected}")

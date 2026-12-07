@@ -67,7 +67,7 @@ jobs:
         shell: pwsh
         run: |
           ./scripts/New-AvaloniaWindowsUpdateArchive.ps1 -PackageDirectory artifacts/windows-aot/win-x64 -BuildOnly
-          $version = ([xml](Get-Content Watermark.Avalonia/DesktopVersion.props -Raw)).Project.PropertyGroup.Version
+          $version = ([xml](Get-Content ReleaseVersion.props -Raw)).Project.PropertyGroup.Version
           if (!(Test-Path "artifacts/windows-release/Litograph-Windows-$version.zip")) { throw 'Windows version mismatch' }
       - uses: actions/upload-artifact@v4
         if: matrix.rid == 'win-x64'

@@ -1,4 +1,4 @@
-"""Publish verified desktop packages from a single build to GitHub Releases."""
+"""Publish verified desktop and mobile packages from a single build to GitHub Releases."""
 
 import argparse
 import hashlib
@@ -106,7 +106,10 @@ def main():
         numbers(version)
         win_zip = f"Litograph-Windows-{version}.zip"
         checksum = win_zip + ".sha256"
-        files = [args.directory / name for name in (win_zip, checksum, f"Litograph-{version}.pkg", f"Litograph-{version}.zip")]
+        files = [args.directory / name for name in (
+            win_zip, checksum, f"Litograph-{version}.pkg", f"Litograph-{version}.zip",
+            f"Litograph-Android-{version}.apk", f"Litograph-iOS-{version}.ipa",
+        )]
         digests = asset_digests(files)
         expected = (args.directory / checksum).read_text(encoding="ascii").strip()
         if digests[win_zip] != "sha256:" + expected:

@@ -1,11 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk" TreatAsLocalProperty="RuntimeIdentifier;RuntimeIdentifiers">
+  <Import Project="../ReleaseVersion.props" />
   <PropertyGroup>
     <TargetFrameworks>net10.0-android;net10.0-ios</TargetFrameworks>
     <TargetFrameworks Condition="'$(WatermarkMobilePlatform)' == 'android'">net10.0-android</TargetFrameworks>
     <TargetFrameworks Condition="'$(WatermarkMobilePlatform)' == 'ios'">net10.0-ios</TargetFrameworks>
     <OutputType>Exe</OutputType>
-    <ApplicationDisplayVersion>2.0.1</ApplicationDisplayVersion>
-    <ApplicationVersion>21</ApplicationVersion>
+    <ApplicationDisplayVersion>$(Version)</ApplicationDisplayVersion>
+    <ApplicationVersion>$(MobileBuildNumber)</ApplicationVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>

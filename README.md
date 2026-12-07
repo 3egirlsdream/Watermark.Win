@@ -108,11 +108,11 @@ Windows Native AOT 使用 .NET 10 SDK、Visual Studio 的「使用 C++ 的桌面
 
 在同架构 Windows 桌面上可为校验命令追加 `-Launch`，用独立临时配置验证工作台启动、创建会话和正常关闭。可用 `-ReportPath` 保存检查结果。升级旧版时，可用模板设计器的打开或导入入口读取原安装目录 `Templates` 下的配置。
 
-### 桌面侧载发布
+### 跨平台发布
 
-提高 [DesktopVersion.props](Watermark.Avalonia/DesktopVersion.props) 的三段版本号，在 [CHANGELOG.md](CHANGELOG.md) 增加对应的 `## [版本号]` 和更新说明，再推送到 `master`，即可通过[桌面发布工作流](.github/workflows/desktop-release.yml)发布两端应用。Windows 安装器改动时，单独提高 [WindowsInstallerVersion.props](scripts/release/WindowsInstallerVersion.props) 的版本号即可构建并发布安装器，打包仅编译安装器。
+Windows、macOS、Android、iOS 和网页从 [ReleaseVersion.props](ReleaseVersion.props) 读取同一应用版本。发布时提高 `Version` 和移动端构建号 `MobileBuildNumber`，在 [CHANGELOG.md](CHANGELOG.md) 增加对应版本说明，然后推送到 `master`。由[统一发布工作流](.github/workflows/desktop-release.yml)并行构建并核验四端安装包，再部署网页并发布产物。
 
-在 Actions 手动运行该工作流可构建 Windows 包并验证 macOS 签名和公证。正式发布由 `master` 推送触发。需要发布已经写入清单的版本时，在修改发布流程或变更日志的提交说明末尾添加 Git trailer `Desktop-Release: app`、`Desktop-Release: installer` 或 `Desktop-Release: full`。2.0.1 首次用 `full` 发布应用和新版安装器。直接从 2.0.0 升级时，应用会寻找与目标应用同版本的安装器。升级至 2.0.1 后，后续更新共用官网下载地址。
+在 Actions 手动运行 **Build and publish Litograph** 可以验证全部平台。勾选 `publish` 会发布当前清单里的版本。Windows 安装器使用独立的 [WindowsInstallerVersion.props](scripts/release/WindowsInstallerVersion.props)，更新这个版本会单独发布安装器。也可通过 Git trailer `Desktop-Release: app`、`Desktop-Release: installer` 或 `Desktop-Release: full` 指定推送的发布范围。网页和共享代码的常规修改继续通过统一工作流触发部署。
 
 | 平台 | 用户下载 | 应用内升级 |
 | --- | --- | --- |
@@ -123,11 +123,11 @@ Windows 安装器用 Visual Studio C++ 工具构建，在用户机器上用 Wind
 
 Mac 包沿用 `Litograph.app`、主程序 `Litograph`、Bundle ID `com.top.thankful.watermark.andorid` 和原 PKG 收据。自 2.0.4 起，系统菜单和应用包统一显示为 Litograph。旧包声明最低 macOS 11，新宿主随包的 .NET 10 运行库要求至少 macOS 12。
 
-桌面应用发布时，Windows x64 AOT、macOS Intel 和 Apple Silicon 并行构建。macOS 两份宿主汇合后组装、签名并公证通用包。Windows 普通包和 ARM64 AOT 在常规 Windows 构建中提供。安装器按自己的版本单独构建，可与应用构建并行。
+发布时，Windows x64 AOT、macOS Intel 和 Apple Silicon、Android ARM64、iOS ARM64 并行构建。macOS 两份宿主汇合后组装、签名并公证通用包。Android 和 iOS 在受限于 `master` 的各自环境中使用现有发行身份签名。Windows 普通包和 ARM64 AOT 在常规 Windows 检查中提供。
 
 发布任务使用同一提交构建的产物，通过 GitHub OIDC 向后台 `POST /api/Deploy/UploadToken` 申请每个文件的临时凭证，按返回的 `uploadUrl` 上传七牛并校验 CDN 哈希。官网的固定安装包地址可更新，带版本的对象只允许新增。后台 `CloudSync/SaveVersion` 写入两端更新信息，再用 `GetVersion` 回读。
 
-更新渠道同步后，同一批文件会发布到 [GitHub Releases](https://github.com/3egirlsdream/Watermark.Win/releases)。桌面应用使用 `v<版本>` 标签，包含 Windows x64 ZIP 与校验文件、macOS 通用 PKG 与 ZIP，说明取自 [CHANGELOG.md](CHANGELOG.md)。单独构建的 Windows 安装器使用 `windows-installer-v<版本>` 标签。若发布中断，可从该次运行选择 **Re-run failed jobs** 复用原始构建产物。
+同一个 [GitHub Release](https://github.com/3egirlsdream/Watermark.Win/releases) 的 `v<版本>` 标签包含 Windows x64 ZIP 和校验文件、macOS 通用 PKG 和 ZIP、Android 签名 APK 及 iOS App Store 签名 IPA。小米应用市场和 App Store 的审核仍由各商店提交入口处理。单独构建的 Windows 安装器使用 `windows-installer-v<版本>` 标签。若发布中断，可从该次运行选择 **Re-run failed jobs** 复用成功的构建产物。
 
 桌面回归可在本地运行 `./scripts/test-avalonia.ps1`。展示截图可在本地设置 `WM_CAPTURE_SHOWCASE=1` 后运行 `BuildAndVerifyThreeComplexTemplates_UsingVisualTemplateEditor` 生成。
 

@@ -16,7 +16,7 @@ internal static class AndroidHostIdentity
 #pragma warning disable CA1422
             var name = context.PackageManager?.GetPackageInfo(context.PackageName!, 0)?.VersionName;
 #pragma warning restore CA1422
-            return System.Version.TryParse(name, out var version) ? version : new Version(2, 0, 1);
+            return System.Version.TryParse(name, out var version) ? version : typeof(AndroidHostIdentity).Assembly.GetName().Version ?? new Version();
         }
     }
     public static string Key()

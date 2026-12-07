@@ -1,6 +1,8 @@
 import base64
+import hashlib
 import json
 import os
+import sys
 import time
 import subprocess
 import tempfile
@@ -10,10 +12,23 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 import publish
+import publish_github
 import version
 
 
 class VersionTriggerTests(unittest.TestCase):
+    def test_first_shared_version_compares_to_the_previous_desktop_manifest(self):
+        with tempfile.TemporaryDirectory() as work, chdir(work):
+            subprocess.run(["git", "init", "-q"], check=True)
+            previous = Path(version.PREVIOUS_MANIFEST)
+            previous.parent.mkdir()
+            previous.write_text("<Project><PropertyGroup><Version>2.0.8</Version></PropertyGroup></Project>")
+            subprocess.run(["git", "add", str(previous)], check=True)
+            subprocess.run(["git", "-c", "user.name=Release test", "-c", "user.email=test@example.invalid",
+                            "commit", "-qm", "desktop baseline"], check=True)
+            Path(version.MANIFEST).write_text("<Project><PropertyGroup><Version>2.0.9</Version></PropertyGroup></Project>")
+            self.assertEqual(version.detect("HEAD"), ("2.0.9", True))
+
     def test_compares_entire_push_against_shared_manifest(self):
         with tempfile.TemporaryDirectory() as work, chdir(work):
             def git(*args):
@@ -25,7 +40,7 @@ class VersionTriggerTests(unittest.TestCase):
             git("commit", "-qm", "base", "--allow-empty")
             base = git("rev-parse", "HEAD")
             manifest = Path(version.MANIFEST)
-            manifest.parent.mkdir()
+            manifest.parent.mkdir(exist_ok=True)
 
             def set_version(value):
                 manifest.write_text(f"<Project><PropertyGroup><Version>{value}</Version></PropertyGroup></Project>")
@@ -225,6 +240,29 @@ class BackendUploadTests(unittest.TestCase):
                 head.return_value.headers = {"ETag": '"different"'}
                 with self.assertRaisesRegex(ValueError, "CDN content"):
                     upload()
+
+
+class GitHubPublicationTests(unittest.TestCase):
+    def test_release_requires_both_mobile_packages_before_publishing(self):
+        with tempfile.TemporaryDirectory() as directory, chdir(directory):
+            release = "2.0.9"
+            Path("CHANGELOG.md").write_text(f"## [{release}]\n更新说明\n", encoding="utf-8")
+            zip_name = f"Litograph-Windows-{release}.zip"
+            android = f"Litograph-Android-{release}.apk"
+            ios = f"Litograph-iOS-{release}.ipa"
+            files = [zip_name, f"Litograph-{release}.pkg", f"Litograph-{release}.zip", android]
+            for name in files:
+                Path(name).write_bytes(name.encode())
+            checksum = zip_name + ".sha256"
+            Path(checksum).write_text(hashlib.sha256(Path(zip_name).read_bytes()).hexdigest(), encoding="ascii")
+            args = ["publish_github.py", "--repo", "owner/repo", "--target", "a" * 40, "--app-version", release, "."]
+            with patch.object(sys, "argv", args), patch.object(publish_github, "publish") as publish_release:
+                with self.assertRaisesRegex(FileNotFoundError, ios):
+                    publish_github.main()
+                publish_release.assert_not_called()
+                Path(ios).write_bytes(b"ipa")
+                publish_github.main()
+                self.assertEqual({path.name for path in publish_release.call_args.args[5]}, set([*files, checksum, ios]))
 
 
 if __name__ == "__main__":

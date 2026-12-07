@@ -1,4 +1,4 @@
-"""Select desktop artifacts using each version manifest and the master push."""
+"""Select app packages, the Windows installer, and web deployment for a release run."""
 import os
 import re
 import subprocess
@@ -6,13 +6,14 @@ import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-MANIFEST = "Watermark.Avalonia/DesktopVersion.props"
+MANIFEST = "ReleaseVersion.props"
+PREVIOUS_MANIFEST = "Watermark.Avalonia/DesktopVersion.props"
 INSTALLER_MANIFEST = "scripts/release/WindowsInstallerVersion.props"
 
 
 def numbers(value):
     if not re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}", value):
-        raise ValueError(f"Expected a three-part desktop version, got {value!r}")
+        raise ValueError(f"Expected a three-part release version, got {value!r}")
     return tuple(map(int, value.split(".")))
 
 
@@ -37,10 +38,14 @@ def detect(before, manifest=MANIFEST):
     version = read_version(Path(manifest).read_bytes())
     if before == "0" * 40:
         return version, False
-    listing = subprocess.check_output(["git", "ls-tree", before, "--", manifest])
+    previous_path = manifest
+    listing = subprocess.check_output(["git", "ls-tree", before, "--", previous_path])
+    if not listing and manifest == MANIFEST:
+        previous_path = PREVIOUS_MANIFEST
+        listing = subprocess.check_output(["git", "ls-tree", before, "--", previous_path])
     if not listing:
         return version, False
-    previous = read_version(subprocess.check_output(["git", "show", f"{before}:{manifest}"]))
+    previous = read_version(subprocess.check_output(["git", "show", f"{before}:{previous_path}"]))
     if numbers(version) < numbers(previous):
         raise ValueError(f"{manifest} decreased from {previous} to {version}")
     return version, numbers(version) > numbers(previous)
@@ -60,8 +65,14 @@ if __name__ == "__main__":
     installer_version, installer_release = detect(sys.argv[1], INSTALLER_MANIFEST)
     validate = sys.argv[2] == "workflow_dispatch"
     scope = "" if validate else requested_scope()
-    publish_app = not validate and (release or scope in ("app", "full"))
+    publish_app = os.environ.get("PUBLISH_REQUESTED") == "true" if validate else release or scope in ("app", "full")
     publish_installer = not validate and (installer_release or scope in ("installer", "full"))
+    web_changed = False
+    if not validate and sys.argv[1] != "0" * 40:
+        web_changed = bool(subprocess.check_output([
+            "git", "diff", "--name-only", sys.argv[1], "HEAD", "--", "Watermark.Web", "Watermark.Workspace",
+            "Watermark.Shared", ".github/workflows/deploy-markweb.yml",
+        ]))
     if publish_app:
         release_notes(version)
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
@@ -71,5 +82,7 @@ if __name__ == "__main__":
             "installer": publish_installer or validate,
             "publish_app": publish_app,
             "publish_installer": publish_installer,
+            "web": publish_app or web_changed or validate,
+            "deploy_web": publish_app or web_changed,
         }.items():
             print(f"{key}={str(value).lower()}", file=output)

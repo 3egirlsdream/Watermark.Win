@@ -31,7 +31,7 @@ Windows 构建器新增 LibRaw CMake 包装，读取上游完整 reentrant 库�
 
 在装有 Android 工作负载及 SDK 平台 36、Build-Tools 36.0.0 的 Mac 上运行 `python3 scripts/release/build-android.py`。脚本读取本机旧版 `Watermark.Andorid/Signing/AndroidSigning.props` 和正式密钥库，核对官方旧 APK 的签名证书、版本号、包名、显示名、权限及 16KB 对齐。
 
-Android 宿主及相关依赖的修改推送到 `master` 后，会触发 `Avalonia Android Release APK`，也可在 `master` 手动运行。签名使用 `android-release` 环境中的 `WATERMARK_ANDROID_KEYSTORE_BASE64`、`WATERMARK_ANDROID_KEY_ALIAS`、`WATERMARK_ANDROID_STORE_PASS`、`WATERMARK_ANDROID_KEY_PASS`，产物 `avalonia-android-arm64-release` 包含一个 APK 和 16KB 校验报告。
+Android 构建由[统一发布工作流](../.github/workflows/desktop-release.yml)调用，版本和构建号与 [ReleaseVersion.props](../ReleaseVersion.props) 一致。签名使用 `android-release` 环境中的 `WATERMARK_ANDROID_KEYSTORE_BASE64`、`WATERMARK_ANDROID_KEY_ALIAS`、`WATERMARK_ANDROID_STORE_PASS`、`WATERMARK_ANDROID_KEY_PASS`。构建产物包含一个 ARM64 APK 和 16KB 校验报告，APK 与其他平台安装包在同一 GitHub Release 发布。
 
 ## 设备运行检查
 

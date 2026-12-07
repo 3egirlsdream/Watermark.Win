@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <Import Project="DesktopVersion.props" />
+  <Import Project="../ReleaseVersion.props" />
   <Import Project="Platforms/MacOS/StoreBuild.targets" />
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
