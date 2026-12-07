@@ -74,7 +74,7 @@ public sealed class MobileManagementHubPage : UserControl, IMobileSafeAreaAware,
                 HubRow("模板库", "管理本地模板、模板市场与收藏", "squares-four", AmberSoft, AmberText, OpenTemplates),
                 HubRow("个人图标与字体", "自定义相机 Logo 图标与字体库", "text-aa", AppleGreenSoft, AppleGreen, OpenResources)),
             SectionLabel("账号与权益", new Thickness(8, 12, 0, 4)),
-            !services.Capabilities.AllowsExternalMembershipPurchase
+            !OffersMembership
                 ? GroupCard(HubRow("账户", "登录状态、密码与账号安全", "user", AppleIndigoSoft, AppleIndigo, OpenAccount))
                 : GroupCard(
                     HubRow("账户", "登录状态、密码与账号安全", "user", AppleIndigoSoft, AppleIndigo, OpenAccount),
@@ -157,13 +157,14 @@ public sealed class MobileManagementHubPage : UserControl, IMobileSafeAreaAware,
     private void OpenAccount() => OpenAccount(NativeAccountMode.Login);
     public void OpenAccount(NativeAccountMode mode) => Open(new MobileAccountPage(services.Accounts, services.External, navigation, mode));
     public void OpenSettings() => Open(new MobileSettingsPage(services.Accounts, services.Settings, maintenance, navigation, NavigateSettings, services.Haptic, back,
-        showMembershipPurchase: services.Capabilities.AllowsExternalMembershipPurchase));
+        showMembershipPurchase: OffersMembership));
     private void OpenResources()
     {
         var page = new MobileResourcesPage(services.Resources, navigation);
         page.AssetsChanged += () => work.Run(() => services.Templates.Library.ForceReloadAsync(lifetime.Token));
         Open(page);
     }
+    private bool OffersMembership => services.Membership is IWMStoreMembership || services.Capabilities.AllowsExternalMembershipPurchase;
     private void OpenMembership() => Open(new MobileMembershipPage(services.Membership, services.Accounts,
         services.External, services.Capabilities, navigation));
     private void OpenDiagnostics() => Open(new MobileDiagnosticsPage(services.Diagnostics, navigation));
@@ -172,7 +173,7 @@ public sealed class MobileManagementHubPage : UserControl, IMobileSafeAreaAware,
         switch (destination)
         {
             case MobileProfileDestination.Membership:
-                if (services.Capabilities.AllowsExternalMembershipPurchase) OpenMembership(); else OpenSettings();
+                if (OffersMembership) OpenMembership(); else OpenSettings();
                 break;
             case MobileProfileDestination.Resources: OpenResources(); break;
             case MobileProfileDestination.Diagnostics: OpenDiagnostics(); break;

@@ -18,7 +18,7 @@ public static class MobileApplicationFactory
         IMobileGalleryStorageService? storage = null, IMobileShareService? share = null,
         IMobileMemoryPressureService? memoryPressure = null, IWMSystemAppearance? systemAppearance = null, string? cacheDir = null,
         IReadOnlyDictionary<MobileStudioFeature, Func<MobileStudioLaunchContext, CancellationToken, Task<Control>>>? studioFactories = null,
-        MobileStagingCache? stagingCache = null, MobileLongOperation? longOperation = null)
+        MobileStagingCache? stagingCache = null, MobileLongOperation? longOperation = null, WMAppleStoreMembership? storeMembership = null)
     {
         ArgumentNullException.ThrowIfNull(storage);
         if (!Global.IsMobile) throw new InvalidOperationException("请先初始化 Android 或 iOS 移动宿主。");
@@ -30,9 +30,10 @@ public static class MobileApplicationFactory
             workspace = new(Path.Combine(root, "workspaces"), exports, traceStore: new WMWorkspaceTraceStore(Path.Combine(root, "Cache", "diagnostics")));
             templates = new(root); assets = new(photos);
             var api = new APIHelper(); var accounts = new WMAccountService(api, deviceKey, workspace.Traces);
-            var membership = new WMMembershipService(new WMMembershipPaymentGateway(api), alipay, new WMPendingMembershipStore(),
+            IWMMembershipService membership = storeMembership as IWMMembershipService ?? new WMMembershipService(new WMMembershipPaymentGateway(api), alipay, new WMPendingMembershipStore(),
                 new WMSystemMembershipPaymentClock(), accounts, external,
                 allowsExternalPurchase: capabilities.AllowsExternalMembershipPurchase);
+            storeMembership?.BindAccount(accounts);
             Task<bool> Confirm(string title, string message) => Dispatcher.UIThread.InvokeAsync(async () =>
                 view?.ConfirmationHost is { } host && await host.ConfirmAsync(title, message));
             var marketplace = new WMTemplateMarketplaceService(api, templates.Store, templates.Library, accounts, Confirm, () => accounts.RefreshAsync());

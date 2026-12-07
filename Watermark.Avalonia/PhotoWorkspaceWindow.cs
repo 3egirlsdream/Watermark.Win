@@ -213,11 +213,10 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         adminMenu = MoreCommand("运营看板", "squares-four", ShowAdminAsync);
         application = applicationServices ?? NativeApplicationServices.Create(this, this.accounts, host.Sessions,
             () => exportDialog is { IsVisible: true } dialog ? dialog : this);
-        if (application.Membership is Platforms.MacOS.StoreMembership store && this.accounts is WMAccountService storeAccount)
+        if (application.Membership is WMAppleStoreMembership store && this.accounts is WMAccountService storeAccount)
         {
-            store.Changed += storeAccount.NotifyMembershipChanged;
+            store.BindAccount(storeAccount);
             Activated += (_, _) => store.ScheduleRefresh();
-            Closed += (_, _) => store.Changed -= storeAccount.NotifyMembershipChanged;
             store.ScheduleRefresh();
         }
         preferencesPage = new PreferencesControls(this.accounts, application.Settings, application.Cache, application.Updates, application.External, ConfirmWarningOnUiAsync);

@@ -59,7 +59,7 @@ try {
             $Identity = & /usr/bin/plutil -extract CFBundleIdentifier raw -o - $Info
             if ($LASTEXITCODE -ne 0 -or $Identity -ne $BundleId) { throw "iOS bundle identity mismatch: $Rid" }
             $DisplayName = & /usr/bin/plutil -extract CFBundleDisplayName raw -o - $Info
-            if ($LASTEXITCODE -ne 0 -or $DisplayName -ne 'Litograph') { throw "iOS display name mismatch: $Rid" }
+            if ($LASTEXITCODE -ne 0 -or $DisplayName -ne '水印相框大师') { throw "iOS display name mismatch: $Rid" }
             & /usr/bin/plutil -lint (Join-Path $BuildBundle 'PrivacyInfo.xcprivacy')
             if ($LASTEXITCODE -ne 0) { throw "Invalid or missing iOS privacy manifest: $Rid" }
             $ExecutableName = & /usr/bin/plutil -extract CFBundleExecutable raw -o - $Info

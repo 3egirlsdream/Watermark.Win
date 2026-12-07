@@ -3,8 +3,10 @@ set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$root"
-version=$(xmllint --xpath 'normalize-space(/Project/PropertyGroup/Version)' ReleaseVersion.props)
-build=$(xmllint --xpath 'normalize-space(/Project/PropertyGroup/MobileBuildNumber)' ReleaseVersion.props)
+version=${2:-$(xmllint --xpath 'normalize-space(/Project/PropertyGroup/Version)' ReleaseVersion.props)}
+build=${3:-$(xmllint --xpath 'normalize-space(/Project/PropertyGroup/MobileBuildNumber)' ReleaseVersion.props)}
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+[[ "$build" =~ ^[0-9]+$ ]]
 bundle_id=com.top.thankful.watermark.ios
 team=AXBYDPHN88
 out=${1:-artifacts/ios}
@@ -65,14 +67,14 @@ umask 022
 
 dotnet publish Watermark.Avalonia.Mobile/Watermark.Avalonia.Mobile.csproj \
     -f net10.0-ios -p:WatermarkMobilePlatform=ios -c Release -r ios-arm64 -m:1 \
-    -p:BuildIpa=true -p:EnableCodeSigning=true -p:IpaPackagePath="$ipa" \
+    -p:Version="$version" -p:ApplicationVersion="$build" -p:BuildIpa=true -p:EnableCodeSigning=true -p:IpaPackagePath="$ipa" \
     -p:CodesignKey="$identity" -p:CodesignProvision="$profile_uuid" -p:CodesignKeychain="$keychain"
 
 ditto -x -k "$ipa" "$work/export"
 app="$work/export/Payload/Watermark.Avalonia.Mobile.app"
 info="$app/Info.plist"
 test "$(plutil -extract CFBundleIdentifier raw -o - "$info")" = "$bundle_id"
-test "$(plutil -extract CFBundleDisplayName raw -o - "$info")" = Litograph
+test "$(plutil -extract CFBundleDisplayName raw -o - "$info")" = "水印相框大师"
 test "$(plutil -extract CFBundleShortVersionString raw -o - "$info")" = "$version"
 test "$(plutil -extract CFBundleVersion raw -o - "$info")" = "$build"
 test -s "$app/Assets.car"
@@ -81,7 +83,7 @@ cmp "$app/embedded.mobileprovision" "$work/distribution.mobileprovision"
 binary="$app/$(plutil -extract CFBundleExecutable raw -o - "$info")"
 xcrun lipo "$binary" -verify_arch arm64
 xcrun nm -gU "$binary" > "$work/symbols"
-for symbol in wmi_get_abi_version wmi_probe_raw wmi_decode_raw_rgb16 wmi_tiff16_open wmi_color_processor_create; do
+for symbol in wmi_get_abi_version wmi_probe_raw wmi_decode_raw_rgb16 wmi_tiff16_open wmi_color_processor_create litograph_store_start litograph_store_request; do
     grep -q " _${symbol}$" "$work/symbols"
 done
 codesign --verify --deep --strict "$app"

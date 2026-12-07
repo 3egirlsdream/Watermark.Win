@@ -59,6 +59,12 @@ public sealed partial class DesktopMembershipForm
                 HorizontalContentAlignment = HorizontalAlignment.Left, Padding = new Thickness(14, 8), Classes = { "secondary" } };
             button.Click += (_, _) => Track(Run(async token =>
             {
+                if (store is WMAppleStoreMembership && !accounts.State.IsAuthenticated)
+                {
+                    LoginRequested?.Invoke();
+                    RequestClose();
+                    return;
+                }
                 var result = await store.PurchaseAsync(plan.Id, token);
                 if (disposed) return;
                 status.Text = result.Message;
@@ -69,7 +75,7 @@ public sealed partial class DesktopMembershipForm
             focus.Add(button);
         }
         panel.Children.Add(status);
-        panel.Children.Add(new TextBlock { Text = "订阅将自动续期。你可以在 Apple 账户的订阅设置中管理或取消。", FontSize = 12, TextWrapping = TextWrapping.Wrap });
+        panel.Children.Add(new TextBlock { Text = "订阅将自动续期。登录同一个轻影账号后，iPhone、iPad 和 Mac 可共享会员。你可以在 Apple 账户的订阅设置中管理或取消。", FontSize = 12, TextWrapping = TextWrapping.Wrap });
         var links = new WrapPanel();
         void Add(Button button, Action action)
         {
@@ -81,7 +87,9 @@ public sealed partial class DesktopMembershipForm
         Add(restore, () => Track(Run(async token =>
         {
             await store.RestoreAsync(token);
-            if (!disposed) status.Text = store.Expiry > DateTimeOffset.UtcNow ? "已恢复会员权益。" : "此 Apple 账户没有有效订阅。";
+            if (!disposed) status.Text = store.Expiry > DateTimeOffset.UtcNow
+                ? accounts.State.IsAuthenticated ? "已同步会员权益。" : "已恢复购买。登录轻影账号后再次恢复购买，即可同步到其他设备。"
+                : "没有可恢复的 App Store 订阅。";
         })));
         Add(retry, () => Track(Run(Load)));
         void Link(string label, string url) => Add(ActionButton(label, "arrow-square-out"), () => Track(OpenLink(url)));

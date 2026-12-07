@@ -89,7 +89,8 @@ public sealed partial class MobileApp : global::Avalonia.Application
                 return await MobileApplicationFactory.CreateV2Async(services.Storage, services, external,
                     new IOSUpdateHost(external), new IOSAlipayLauncher(), IOSIdentity.Key, new Capabilities(), services, Back,
                     new IOSHapticFeedback(), services.Storage, services, memoryPressure, new IOSSystemAppearance(),
-                    stagingCache: staging, longOperation: AppDelegate.LongOperation);
+                    stagingCache: staging, longOperation: AppDelegate.LongOperation,
+                    storeMembership: OperatingSystem.IsIOSVersionAtLeast(15) ? IOSStoreMembership.Instance : null);
             }
             catch
             {
@@ -195,6 +196,12 @@ public sealed partial class MobileApp : global::Avalonia.Application
     internal static void NotifyVolumesChanged()
     {
         if (Current is MobileApp app) app.platform?.Storage.NotifyVolumesChanged();
+    }
+
+    internal static void RefreshStoreMembership()
+    {
+        if (Current is MobileApp { host.ApplicationRoot: { } } && OperatingSystem.IsIOSVersionAtLeast(15))
+            IOSStoreMembership.Instance.RefreshOnActivation();
     }
 #endif
 

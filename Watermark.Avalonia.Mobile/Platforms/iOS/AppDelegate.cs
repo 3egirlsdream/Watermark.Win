@@ -37,6 +37,7 @@ public sealed class AppDelegate : AvaloniaAppDelegate<MobileApp>
     public void OnActivated(UIApplication application)
     {
         MobileApp.NotifyVolumesChanged();
+        MobileApp.RefreshStoreMembership();
     }
 
     [Export("applicationDidEnterBackground:")]
