@@ -25,10 +25,8 @@ public sealed partial class DesktopPreviewWorkspaceTests
             BackgroundColor = "#FFFFFFFF", ImageProperties = new() { Show = false },
             CanvasSizing = new() { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = 400, ReferenceHeight = 300 } };
         await library.Store.SaveAsync(document, library.TemplatesRoot); await library.Library.RefreshChangedAsync();
-        var sidebar = Field<TemplateLibraryControls>(window, "templateSidebar");
-        await Until(() => sidebar.GetVisualDescendants().OfType<Button>().Any(b => AutomationProperties.GetName(b) == "编辑模板 工作台内完整编辑"));
+        var page = Field<TemplateLibraryControls>(window, "templatePage");
         await library.Library.EnsurePreviewAsync(document.ID); window.UpdateLayout();
-        var trigger = Button(sidebar, "编辑模板 工作台内完整编辑"); trigger.Focus();
         var before = host.Metrics.Snapshot(); var preview = host.Controller.State.PreviewUrl;
         var pixels = Read(host); var history = host.Controller.State.History.ToArray();
         var bitmapCache = Field<NativePreviewBitmapCache>(window, "previewPixels"); var decodes = bitmapCache.DecodeCount;
@@ -37,6 +35,9 @@ public sealed partial class DesktopPreviewWorkspaceTests
 
         for (var iteration = 0; iteration < 2; iteration++)
         {
+            DesktopMenuTestAccess.Invoke(window, "desktop-titlebar-menu-templates", "我的模板");
+            await Until(() => page.GetVisualDescendants().OfType<Button>().Any(b => AutomationProperties.GetName(b) == "编辑模板 工作台内完整编辑"));
+            var trigger = Button(page, "编辑模板 工作台内完整编辑");
             trigger.RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));
             // A duplicate event while loading must not create a second editor/session.
             trigger.RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));

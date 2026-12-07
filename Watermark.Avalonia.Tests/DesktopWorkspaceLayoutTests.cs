@@ -84,9 +84,11 @@ public sealed class DesktopWorkspaceLayoutTests
         var inspectorSplitter = Assert.IsType<GridSplitter>(Find("workspace-inspector-splitter"));
         var inspector = Assert.Single(workspace.Children.OfType<Grid>(), child => Grid.GetColumn(child) == 2 && Grid.GetColumnSpan(child) == 1);
         Assert.True(stage.Bounds.Width > 0);
-        Assert.True(inspectorSplitter.Bounds.Width > 0);
-        Assert.True(inspector.Bounds.Width > 0);
-        Assert.InRange(Math.Abs(stage.Bounds.Right + 1 - inspector.Bounds.Left), 0, 0.5);
+        Assert.False(inspectorSplitter.IsVisible);
+        Assert.False(inspector.IsVisible);
+        Assert.Equal(0, workspace.ColumnDefinitions[1].ActualWidth);
+        Assert.Equal(0, workspace.ColumnDefinitions[2].ActualWidth);
+        Assert.InRange(Math.Abs(stage.Bounds.Right - workspace.Bounds.Width), 0, 0.5);
         Assert.True(stage.ClipToBounds);
     }
 

@@ -28,7 +28,6 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
     private readonly WMNativeWorkspaceHost host;
     private readonly Func<WMCanvas>? getTemplate;
     private readonly WMNativeTemplateLibraryHost templateLibrary;
-    private readonly TemplateLibraryControls templateSidebar = new(sidebar: true, showSidebarActions: false);
     private readonly TemplateLibraryControls templatePage = new();
     private readonly IWMAccountService accounts;
     private readonly IWMTemplateMarketplaceService marketplace;
@@ -69,7 +68,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
     private long mediaPaneAnimationGeneration;
     private bool mediaPaneAnimating;
     private bool userResizedMediaColumn;
-    private bool userResizedInspectorColumn;
+    private double? resizedInspectorWidth;
     private readonly Grid applicationContent;
     private readonly Grid overlayRoot;
     private DesktopPosterPhotoAssignmentDialog? posterAssignmentDialog;
@@ -114,16 +113,12 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
     private string? appliedProxyKey;
     public WMComponentDesignEngine AppliedDesignEngine => appliedDesignHost.Engine;
     private readonly Border appliedSettings;
-    private readonly Button replaceTemplate;
     private readonly Border directTemplateHeader;
     private readonly TextBlock directTemplateTitle;
     private readonly DesktopAppliedTemplateFooter appliedFooter;
-    private readonly Button returnToWatermarkInspector;
     private bool appliedLayoutActive;
-    private bool browsingWatermarkTemplates;
     private bool syncingWorkspaceScope;
     private bool editingApplied;
-    private readonly Grid watermarkPanel;
     private readonly Border watermarkActions;
     private readonly Border exportFrame;
     private DesktopExportDialog? exportDialog;
@@ -302,9 +297,8 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         blockedWhileApplying.AddRange(titleBarMenuButtons);
         blockedWhileApplying.Add(accountButton);
 
-        workspacePage = new Grid { ColumnDefinitions = new ColumnDefinitions("*,1,320"), ClipToBounds = true };
+        workspacePage = new Grid { ColumnDefinitions = new ColumnDefinitions("*,0,0"), ClipToBounds = true };
         workspacePage.ColumnDefinitions[0].MinWidth = 300;
-        workspacePage.ColumnDefinitions[2].MinWidth = 240;
         workspacePage.ColumnDefinitions[2].MaxWidth = 520;
         AutomationProperties.SetAutomationId(workspacePage, "desktop-workspace");
 
@@ -362,7 +356,8 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         stage.Children.Add(recoveryControls);
         recoveryControls.RecoveryRequested += async request => await RunAsync(() => RecoverWorkspaceAsync(request));
         workspacePage.Children.Add(stage);
-        inspectorSplitter = CreateLayoutSplitter("workspace-inspector-splitter", () => userResizedInspectorColumn = true);
+        inspectorSplitter = CreateLayoutSplitter("workspace-inspector-splitter",
+            () => resizedInspectorWidth = workspacePage.ColumnDefinitions[2].Width.Value);
         workspacePage.Children.Add(At(inspectorSplitter, 1));
         var work = workspaceInspector = new Grid { Background = StudioTheme.CardSurface }; workspacePage.Children.Add(At(work, 2));
         root.Children.Add(At(workspacePage, 2));
@@ -384,35 +379,24 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         assetHoverPanel = CreateAssetHoverPanel();
         root.Children.Add(At(assetHoverLayer, 2));
         RefreshAccount();
-        ConfigureLibrary(templateSidebar); ConfigureLibrary(templatePage);
+        ConfigureLibrary(templatePage);
         ConfigureTemplateDrop();
         var templateOptions = new StackPanel { Spacing = 8 };
         scope.ItemsSource = new[] { new Option<WMApplyScope>(WMApplyScope.Selected, "选中图片"), new Option<WMApplyScope>(WMApplyScope.Current, "当前图片") };
         scope.SelectedIndex = 0; AutomationProperties.SetName(scope, "应用范围"); templateOptions.Children.Add(scope);
         scope.SelectionChanged += (_, _) => { if (!syncingWorkspaceScope) host.Controller.SetApplyScope(ApplyScope); };
         var templateCommands = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 6 };
-        templateCommands.Children.Add(Command("pencil", getTemplate is null ? "编辑模板" : "应用编辑器模板", ApplyTemplateAsync));
+        templateCommands.Children.Add(Command("pencil", "应用编辑器模板", ApplyTemplateAsync));
         templateCommands.Children.Add(At(Command("x", "移除水印", () => host.Controller.CommitTemplateAsync(new(null, null), ApplyScope)), 1));
         templateOptions.Children.Add(templateCommands);
         watermarkActions = new Border
         {
             Padding = new Thickness(12), Background = StudioTheme.PanelSurface, BorderBrush = StudioTheme.Border,
-            BorderThickness = new Thickness(0, 1, 0, 0), Child = templateOptions, IsVisible = false
+            BorderThickness = new Thickness(0, 1, 0, 0), Child = templateOptions,
+            VerticalAlignment = VerticalAlignment.Bottom, IsVisible = false
         };
-        returnToWatermarkInspector = Command("arrow-left", "返回模板设计", () => BrowseWatermarkTemplatesAsync(false));
-        returnToWatermarkInspector.Margin = new Thickness(12, 10, 12, 0);
-        returnToWatermarkInspector.IsVisible = false;
-        Grid.SetRow(templateSidebar, 1);
-        Grid.SetRow(watermarkActions, 2);
-        watermarkPanel = new Grid
-        {
-            RowDefinitions = new RowDefinitions("Auto,*,Auto"),
-            Children = { returnToWatermarkInspector, templateSidebar, watermarkActions }
-        };
-        work.Children.Add(watermarkPanel);
+        work.Children.Add(watermarkActions);
         appliedFooter = new DesktopAppliedTemplateFooter();
-        replaceTemplate = Command("frame-corners", "更换模板", () => BrowseWatermarkTemplatesAsync(true));
-        replaceTemplate.Margin = new Thickness(12, 10, 12, 6);
 
         var directIcon = new PhosphorIcon("pencil") { Width = 14, Height = 14, VerticalAlignment = VerticalAlignment.Center };
         TextElement.SetForeground(directIcon, StudioTheme.Accent);
@@ -458,14 +442,13 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         };
         AutomationProperties.SetAutomationId(directTemplateHeader, "direct-template-header");
 
-        var appliedTopHeader = new Grid { Children = { replaceTemplate, directTemplateHeader } };
         Grid.SetRow(appliedInspector, 1);
         Grid.SetRow(appliedFooter, 2);
         appliedSettings = new Border
         {
             Background = StudioTheme.CardSurface, BorderThickness = default,
             IsVisible = false, ClipToBounds = true,
-            Child = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto"), Children = { appliedTopHeader, appliedInspector, appliedFooter } }
+            Child = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto"), Children = { directTemplateHeader, appliedInspector, appliedFooter } }
         };
         AutomationProperties.SetAutomationId(appliedSettings, "applied-inspector");
         work.Children.Add(appliedSettings);
@@ -599,7 +582,6 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
                     foreach(var image in closingContent.GetVisualDescendants().OfType<Image>())image.Source=null;
                 CloseAppliedAssetEditor();
                 await appliedAssetDisposal;
-                templateSidebar.ClearCards();
                 templatePage.ClearCards();
                 enrichment?.Cancel(); detailsLoad?.Cancel();
                 details.Clear(); detailsPixels?.Dispose(); detailsPixels = null;
@@ -690,12 +672,9 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
             || !current.Media.Any(item => item.Id == id)) return;
 
         HideAssetHover();
-        var wasOutsideWatermarkEditor = browsingWatermarkTemplates;
-        browsingWatermarkTemplates = false;
         if (libraryPage.IsVisible) ShowLibrary(false);
         if (state.CurrentMediaId == id)
         {
-            if (wasOutsideWatermarkEditor) Refresh();
             NotifyTourPhotoSelected();
             return;
         }
@@ -1025,11 +1004,8 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
             installedTemplateIds.UnionWith(ids);
             marketPage.RefreshDownloads();
         }
-        var selectedPackage = FindTemplatePackage(host.Controller.State);
-        templateSidebar.Present(items, selectedPackage?.ID, _ => null, undoDeleteToken is not null,
-            selectedPackage?.Path, Thumbnail, templateLibrary.Library.RequestPreview);
         if (templatePage.IsVisible)
-            templatePage.Present(items, null, _ => null, thumbnailProvider: Thumbnail,
+            templatePage.Present(items, null, _ => null, canUndoDelete: undoDeleteToken is not null, thumbnailProvider: Thumbnail,
                 previewRequested: templateLibrary.Library.RequestPreview);
 
         var active = items.Select(item => item.Src).Where(url => !string.IsNullOrEmpty(url)).ToHashSet(StringComparer.Ordinal);
@@ -1086,7 +1062,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
     private void SetTemplateLibraryBusy()
     {
         var busy = deletingTemplate || restoringTemplates.Count > 0;
-        templateSidebar.SetMutationBusy(busy); templatePage.SetMutationBusy(busy);
+        templatePage.SetMutationBusy(busy);
     }
 
     private Task<bool> ConfirmAsync(string title, string text, bool warning = false) =>
@@ -1170,8 +1146,6 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
             EnterWatermarkWorkspace(refresh: false);
         if (state.Recovery is null && state.ErrorMessage is { Length: > 0 } error && error != lastError) ShowToast(error, true);
         lastError = state.ErrorMessage;
-        var selectedPackage = FindTemplatePackage(state);
-        templateSidebar.UpdateSidebarSelection(selectedPackage?.ID, selectedPackage?.Path);
         syncingWorkspaceScope = true;
         scope.SelectedItem = scope.Items.OfType<Option<WMApplyScope>>().First(item => item.Value == state.ApplyScope);
         syncingWorkspaceScope = false;
@@ -1273,7 +1247,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
     {
         var needsRecovery = state.Recovery is not null;
         recoveryControls.Present(state.Recovery, recovering);
-        workspaceInspector.IsEnabled = templateSidebar.IsEnabled = !needsRecovery && !recovering;
+        workspaceInspector.IsEnabled = !needsRecovery && !recovering;
         foreach (var control in blockedForRecovery) control.IsEnabled &= !needsRecovery && !recovering;
         if (!needsRecovery && !recovering) return;
         preview.IsVisible = appliedCanvas.IsVisible = appliedComponents.IsVisible = canvasPhotoActions.IsVisible = emptyPreview.IsVisible = false;
@@ -1467,25 +1441,11 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         ShowToast("模板已应用");
     }
 
-    private Task BrowseWatermarkTemplatesAsync(bool browse)
-    {
-        if (!CanEditApplied || IsEditingLibraryTemplate) return Task.CompletedTask;
-        browsingWatermarkTemplates = browse;
-        Refresh();
-        if (browse) returnToWatermarkInspector.Focus();
-        else appliedCanvas.Focus();
-        return Task.CompletedTask;
-    }
-
     private void RefreshAppliedTemplate(WMWorkspaceState state, bool replacedPreview)
     {
         var direct = directTemplateEditor;
         var active = direct is not null || appliedSession.Present(state);
-        if (appliedLayoutActive != active)
-        {
-            appliedLayoutActive = active;
-            UpdateWorkspaceColumns(Bounds.Width);
-        }
+        appliedLayoutActive = active;
         var editor = direct ?? appliedSession.Editor;
         if (!ReferenceEquals(appliedCanvas.Editor, editor))
         {
@@ -1504,14 +1464,10 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
             appliedLayers.Present(editor);
             if (editor is null) appliedInspector.Clear(); else appliedInspector.Display(editor);
         }
-        if (!active)
-        {
-            browsingWatermarkTemplates = false;
-            DetachAppliedDesignHost(clearCanvas: true);
-        }
+        if (!active) DetachAppliedDesignHost(clearCanvas: true);
         var isDirect = direct is not null;
         appliedCanvas.IsVisible = active && (isDirect || !state.IsComparingOriginal) && appliedAssetEditor?.CropView.IsVisible != true;
-        appliedComponents.IsVisible = appliedCanvas.IsVisible && appliedAssetEditor is null && (isDirect || !browsingWatermarkTemplates);
+        appliedComponents.IsVisible = appliedCanvas.IsVisible && appliedAssetEditor is null;
         canvasPhotoActions.IsVisible = appliedComponents.IsVisible && canvasPhotoActions.Children.Count > 0;
         canvasPhotoActions.IsEnabled = !editingApplied && !appliedLayers.IsBusy && !appliedSession.IsBusy;
         if (!appliedComponents.IsVisible) appliedComponents.Reset();
@@ -1520,12 +1476,10 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         appliedInspector.IsEnabled = !appliedSession.IsBusy && !appliedLayers.IsBusy;
         appliedLayers.IsEnabled = !appliedSession.IsBusy;
         if (appliedComponents.IsExpanded && editor is { IsTransactionActive: false }) appliedLayers.Present(editor);
-        appliedSettings.IsVisible = active && (isDirect || !browsingWatermarkTemplates) && appliedAssetEditor is null;
-        replaceTemplate.IsVisible = active && !isDirect;
+        appliedSettings.IsVisible = active && appliedAssetEditor is null;
         directTemplateHeader.IsVisible = active && isDirect;
-        watermarkPanel.IsVisible = isDirect ? false : (!active || browsingWatermarkTemplates);
-        watermarkActions.IsVisible = !active && (getTemplate is not null || state.TemplateId is not null);
-        returnToWatermarkInspector.IsVisible = !isDirect && browsingWatermarkTemplates;
+        watermarkActions.IsVisible = !active && getTemplate is not null;
+        UpdateWorkspaceInspectorColumns(Bounds.Width);
         preview.IsVisible = !active || !isDirect && state.IsComparingOriginal;
         if (active)
         {
@@ -1751,7 +1705,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         applicationContent.ColumnDefinitions[0].MinWidth = MinMediaPaneWidth;
         applicationContent.ColumnDefinitions[1].Width = new GridLength(1);
         userResizedMediaColumn = false;
-        userResizedInspectorColumn = false;
+        resizedInspectorWidth = null;
         UpdateWorkspaceColumns(Bounds.Width);
     }
 
@@ -1774,17 +1728,34 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
             }
         }
 
-        if (!userResizedInspectorColumn)
+        UpdateWorkspaceInspectorColumns(width);
+    }
+
+    private void UpdateWorkspaceInspectorColumns(double width)
+    {
+        var showDetails = imageTool is null && !galleryMode && browser.InfoOpen;
+        var showInspector = imageTool is not null || !galleryMode && !showDetails &&
+            (appliedSettings.IsVisible || watermarkActions.IsVisible || appliedAssetEditor is not null);
+        var showRightPane = showDetails || showInspector;
+        workspaceInspector.IsVisible = showInspector;
+        inspectorSplitter.IsVisible = showRightPane;
+        workspacePage.ColumnDefinitions[1].Width = new GridLength(showRightPane ? 1 : 0);
+
+        var inspectorColumn = workspacePage.ColumnDefinitions[2];
+        inspectorColumn.MinWidth = showRightPane ? 240 : 0;
+        if (!showRightPane)
         {
-            workspacePage.ColumnDefinitions[2].Width = new GridLength(compact ? 288 : 320);
+            inspectorColumn.Width = new GridLength(0);
+            return;
         }
-        else if (width > 0)
+
+        var inspectorWidth = resizedInspectorWidth ?? (width <= 1120 ? 288 : 320);
+        if (resizedInspectorWidth is not null && width > 0)
         {
             var leftWidth = mediaPaneVisible ? applicationContent.ColumnDefinitions[0].Width.Value + 1 : 0;
-            var maxRight = Math.Max(240, Math.Min(520, width - leftWidth - 310));
-            var currentRight = workspacePage.ColumnDefinitions[2].Width.Value;
-            if (currentRight > maxRight) workspacePage.ColumnDefinitions[2].Width = new GridLength(maxRight);
+            inspectorWidth = Math.Min(inspectorWidth, Math.Max(240, Math.Min(520, width - leftWidth - 310)));
         }
+        inspectorColumn.Width = new GridLength(inspectorWidth);
     }
 
     private async Task ImportAsync()

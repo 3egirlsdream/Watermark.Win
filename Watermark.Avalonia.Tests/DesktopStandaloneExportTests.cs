@@ -54,11 +54,8 @@ public sealed class DesktopStandaloneExportTests
             await window.EditGalleryPhotosAsync([Path.Combine(root, "sidebar.png")]);
             window.UpdateLayout();
 
-            // Right template sidebar keeps search & list clean without duplicating menu action buttons
-            var sidebar = Field<TemplateLibraryControls>(window, "templateSidebar");
-            Assert.False(ById<Control>(sidebar, "template-sidebar-create").IsVisible);
-            Assert.False(ById<Control>(sidebar, "template-sidebar-actions").IsVisible);
-            Assert.True(ById<Control>(sidebar, "template-sidebar-search").IsVisible);
+            Assert.DoesNotContain(window.GetVisualDescendants(),
+                control => AutomationProperties.GetAutomationId(control) == "template-sidebar");
 
             var viewBtn = ById<Button>(window, "desktop-titlebar-menu-view");
             var viewHeaders = viewBtn.ContextMenu!.Items.OfType<MenuItem>().Select(m => m.Header as string).ToArray();

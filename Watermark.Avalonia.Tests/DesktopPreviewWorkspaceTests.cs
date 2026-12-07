@@ -206,9 +206,14 @@ public sealed partial class DesktopPreviewWorkspaceTests
         Button(window, "查看 EXIF").RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));
         var panel = window.GetVisualDescendants().OfType<Galleries.PhotoDetailsPanel>().Single();
         await Until(() => panel.IsEffectivelyVisible && panel.GetVisualDescendants().OfType<TextBox>().Any(t => t.IsEffectivelyVisible));
+        window.UpdateLayout();
+        var workspace = Field<Grid>(window, "workspacePage");
+        Assert.True(workspace.ColumnDefinitions[2].ActualWidth > 0);
         Assert.Empty(window.OwnedWindows.OfType<PhotoMetadataWindow>());
         Button(panel, "收起详细信息").RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));
         await Until(() => !panel.IsVisible);
+        window.UpdateLayout();
+        Assert.Equal(0, workspace.ColumnDefinitions[2].ActualWidth);
         Assert.Equal(decodes, cache.DecodeCount); Assert.Equal(before.Calls.OrderBy(pair => pair.Key), fixture.Host.Metrics.Snapshot().Calls.OrderBy(pair => pair.Key));
     }
 
@@ -245,32 +250,47 @@ public sealed partial class DesktopPreviewWorkspaceTests
     }
 
     [AvaloniaFact]
-    public async Task RealWorkbench_TemplateSidebarMarketAndLibraryReturnPreserveSessionAndPreview_AndApplyOnce()
+    public async Task RealWorkbench_InstalledWatermarksStayOffTheWorkspaceAndApplyFromThePhotoMenu()
     {
-        var market = new SidebarMarket(); await using var fixture = await Fixture.Open(marketplace: market);
-        var window = fixture.Window; var host = fixture.Host; var sidebar = Field<TemplateLibraryControls>(window, "templateSidebar");
+        await using var fixture = await Fixture.Open();
+        var window = fixture.Window;
+        var host = fixture.Host;
         var library = Field<WMNativeTemplateLibraryHost>(window, "templateLibrary");
-        var canvas = new WMCanvas { ID = "SIDEBAR-APPLY", Name = "侧栏应用", LayoutSchemaVersion = 2, Path = Path.Combine(fixture.Root, "source-0.png"), BackgroundColor = "#FFFFFFFF", ImageProperties = new() { Show = true }, CanvasSizing = new() { Mode = WMCanvasSizingMode.FollowPrimary } }; WMPosterAssetSlots.EnsurePrimary(canvas);
-        await library.Store.SaveAsync(canvas, library.TemplatesRoot); await library.Library.RefreshChangedAsync(); await library.Library.EnsurePreviewAsync(canvas.ID);
-        await Until(() => sidebar.GetVisualDescendants().OfType<Button>().Any(button => AutomationProperties.GetName(button) == "应用模板 侧栏应用")); window.UpdateLayout();
-        await Until(() => sidebar.GetVisualDescendants().OfType<Image>().Count() == 1);
-        var session = host.Controller.State.SessionId; var generation = host.Controller.State.SessionGeneration; var preview = host.Controller.State.PreviewUrl; var history = host.Controller.State.History.Count; var metrics = host.Metrics.Snapshot();
-        var bitmap = sidebar.GetVisualDescendants().OfType<Image>().Single().Source; var libraryMetrics = library.Metrics.Snapshot(); var templateCache = Field<NativePreviewBitmapCache>(window, "templateBitmaps"); var templateDecodes = templateCache.DecodeCount;
-        void Click(Button button) { var point = Center(button, window); window.MouseDown(point, MouseButton.Left); window.MouseUp(point, MouseButton.Left); }
-        DesktopMenuTestAccess.Invoke(window, "desktop-titlebar-menu-templates", "模板市场"); await Until(() => Field<TemplateMarketControls>(window, "marketPage").IsEffectivelyVisible && market.Searches == 1);
-        window.UpdateLayout(); Click(window.GetVisualDescendants().OfType<Button>().Single(button=>button.IsEffectivelyVisible && AutomationProperties.GetName(button)=="返回主界面")); await Until(() => sidebar.IsEffectivelyVisible); window.UpdateLayout();
-        DesktopMenuTestAccess.Invoke(window, "desktop-titlebar-menu-templates", "我的模板"); await Until(() => Field<TemplateLibraryControls>(window, "templatePage").IsEffectivelyVisible);
-        window.UpdateLayout(); Click(window.GetVisualDescendants().OfType<Button>().Single(button=>button.IsEffectivelyVisible && AutomationProperties.GetName(button)=="返回主界面")); await Until(() => sidebar.IsEffectivelyVisible); window.UpdateLayout();
-        Assert.Equal(session, host.Controller.State.SessionId); Assert.Equal(generation, host.Controller.State.SessionGeneration); Assert.Equal(preview, host.Controller.State.PreviewUrl); Assert.Equal(history, host.Controller.State.History.Count);
-        Assert.Same(bitmap, sidebar.GetVisualDescendants().OfType<Image>().Single().Source); Assert.Equal(metrics.Calls.OrderBy(p=>p.Key),host.Metrics.Snapshot().Calls.OrderBy(p=>p.Key));
-        Assert.Equal(libraryMetrics.Calls.OrderBy(p=>p.Key),library.Metrics.Snapshot().Calls.OrderBy(p=>p.Key)); Assert.Equal(templateDecodes, templateCache.DecodeCount);
-        Click(Button(sidebar, "应用模板 侧栏应用")); await Until(() => host.Controller.State.TemplateId == canvas.ID && host.Controller.State.HasTransientEdits && host.Controller.State.Activity == WMWorkspaceActivity.PreviewReady);
-        var afterPreview = host.Metrics.Snapshot(); await host.Controller.CommitTemplateAsync(host.Controller.State.TemplateEdit!, WMApplyScope.Selected);
-        Assert.Empty(host.Controller.State.History); Assert.Equal(afterPreview.Calls.OrderBy(p=>p.Key),host.Metrics.Snapshot().Calls.OrderBy(p=>p.Key));
+        var canvas = new WMCanvas
+        {
+            ID = "MENU-APPLY", Name = "右键应用", LayoutSchemaVersion = 2,
+            Path = Path.Combine(fixture.Root, "source-0.png"), BackgroundColor = "#FFFFFFFF",
+            ImageProperties = new() { Show = true }, CanvasSizing = new() { Mode = WMCanvasSizingMode.FollowPrimary }
+        };
+        WMPosterAssetSlots.EnsurePrimary(canvas);
+        await library.Store.SaveAsync(canvas, library.TemplatesRoot);
+        await library.Library.RefreshChangedAsync();
+
+        Assert.DoesNotContain(window.GetVisualDescendants(), control => AutomationProperties.GetAutomationId(control) == "template-sidebar");
+        var splitter = window.GetVisualDescendants().OfType<GridSplitter>()
+            .Single(control => AutomationProperties.GetAutomationId(control) == "workspace-inspector-splitter");
+        Assert.False(splitter.IsEffectivelyVisible);
+
+        var photo = host.Controller.State.CurrentMedia!;
+        await host.Controller.SetAllMediaSelectionAsync(false, host.Controller.SessionGeneration);
+        DesktopMenuTestAccess.SetWatermark(window, photo.DisplayName, canvas.Name);
+        await Until(() => host.Controller.State.TemplateId == canvas.ID && !host.Controller.State.HasTransientEdits
+            && host.Controller.State.Activity == WMWorkspaceActivity.PreviewReady);
+        Assert.All(host.Controller.State.Media.Where(media => media.Id != photo.Id),
+            media => Assert.Null(host.Controller.GetMediaTemplateId(media.Id)));
+        Assert.Empty(host.Controller.State.History);
+        Assert.False(splitter.IsEffectivelyVisible);
+
+        host.Controller.SetApplyScope(WMApplyScope.Current);
+        Field<DesktopPreviewControls>(window, "previewPane").DesignTemplateButton.RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));
+        await Until(() => splitter.IsEffectivelyVisible && Field<TemplateCanvas>(window, "appliedCanvas").CurrentFrame is not null);
+        Assert.True(Field<TemplateInspector>(window, "appliedInspector").IsEffectivelyVisible);
+        Button(window, "退出").RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));
+        await Until(() => !splitter.IsEffectivelyVisible);
     }
 
     [AvaloniaFact]
-    public async Task RealWorkbench_PosterCardAppliesToTheCurrentPhotoWithoutAddingMedia()
+    public async Task RealWorkbench_RightClickAppliesPosterToTheCurrentPhotoWithoutAddingMedia()
     {
         await using var fixture = await Fixture.Open();
         var window = fixture.Window;
@@ -278,13 +298,12 @@ public sealed partial class DesktopPreviewWorkspaceTests
         var controller = host.Controller;
         var media = controller.State.Media.ToArray();
         await controller.SelectMediaAsync(media[1].Id);
-        if (controller.State.CurrentMedia!.IsSelected)
-            await controller.ToggleMediaSelectionAsync(media[1].Id);
-        controller.SetApplyScope(WMApplyScope.Selected);
+        await controller.SetAllMediaSelectionAsync(false, controller.SessionGeneration);
+        controller.SetApplyScope(WMApplyScope.Current);
 
         var canvas = new WMCanvas
         {
-            Name = "无主图侧栏模板",
+            Name = "无主图模板",
             LayoutSchemaVersion = 2,
             BackgroundColor = "#FFFFFFFF",
             ImageProperties = new() { Show = false },
@@ -305,30 +324,14 @@ public sealed partial class DesktopPreviewWorkspaceTests
         var library = Field<WMNativeTemplateLibraryHost>(window, "templateLibrary");
         await library.Store.SaveAsync(canvas, library.TemplatesRoot);
         await library.Library.RefreshChangedAsync();
-        var sidebar = Field<TemplateLibraryControls>(window, "templateSidebar");
-        await Until(() => sidebar.GetVisualDescendants().OfType<Button>()
-            .Any(button => AutomationProperties.GetName(button) == "应用模板 无主图侧栏模板"));
-        window.UpdateLayout();
-        var applyCard = Button(sidebar, "应用模板 无主图侧栏模板");
-        var historyCount = controller.State.History.Count;
-
-        Click(applyCard);
-        await Until(() => controller.State.HasTransientEdits && controller.State.TemplateId == canvas.ID
+        DesktopMenuTestAccess.SetWatermark(window, media[1].DisplayName, canvas.Name);
+        await Until(() => !controller.State.HasTransientEdits && controller.State.TemplateId == canvas.ID
             && controller.State.TemplateLayout is not null && controller.State.Activity == WMWorkspaceActivity.PreviewReady);
+        Assert.Empty(controller.State.History);
         AssertCurrentPhoto();
-        Assert.Equal(historyCount, controller.State.History.Count);
         Assert.Empty(window.OwnedWindows.OfType<DesktopExportDialog>());
         using (var preview = SKBitmap.Decode(Read(host)))
             AssertPhotoAndLine(preview);
-
-        var footer = Field<DesktopAppliedTemplateFooter>(window, "appliedFooter");
-        var commit = Button(footer, "应用模板");
-        await Until(() => commit.IsEffectivelyVisible && commit.IsEnabled);
-        window.UpdateLayout();
-        Click(commit);
-        await Until(() => !controller.State.HasTransientEdits);
-        Assert.Empty(controller.State.History);
-        AssertCurrentPhoto();
 
         var result = Assert.Single((await controller.ExportAsync(new WMExportRequest(
             [media[1].Id], WMExportFormat.Jpeg8, null, 100, WMExportDestinationKind.SystemPicker)
@@ -345,13 +348,6 @@ public sealed partial class DesktopPreviewWorkspaceTests
         await controller.SelectMediaAsync(media[0].Id);
         Assert.Null(controller.State.TemplateId);
 
-        void Click(Button button)
-        {
-            var point = Center(button, window);
-            window.MouseDown(point, MouseButton.Left);
-            window.MouseUp(point, MouseButton.Left);
-        }
-
         void AssertCurrentPhoto()
         {
             Assert.Equal(media.Select(item => item.Id), controller.State.Media.Select(item => item.Id));
@@ -367,83 +363,6 @@ public sealed partial class DesktopPreviewWorkspaceTests
             Assert.Contains(Enumerable.Range(bitmap.Height / 4, Math.Max(1, bitmap.Height / 40)),
                 y => bitmap.GetPixel(bitmap.Width / 2, y).Blue < 50);
         }
-    }
-
-    [AvaloniaFact]
-    public async Task RealWorkbench_TemplateCardsFollowTheCurrentPhotoAndCancelWithoutRefreshingTheirImages()
-    {
-        await using var fixture = await Fixture.Open();
-        var window = fixture.Window;
-        var host = fixture.Host;
-        var sidebar = Field<TemplateLibraryControls>(window, "templateSidebar");
-        var library = Field<WMNativeTemplateLibraryHost>(window, "templateLibrary");
-        var panel = Field<Grid>(window, "watermarkPanel");
-        var media = host.Controller.State.Media.ToArray();
-        var first = Document("SIDEBAR-FIRST", "第一套模板");
-        var second = Document("SIDEBAR-SECOND", "第二套模板");
-        await library.Store.SaveAsync(first, library.TemplatesRoot);
-        await library.Store.SaveAsync(second, library.TemplatesRoot);
-        await library.Library.RefreshChangedAsync();
-        await library.Library.EnsurePreviewAsync(first.ID);
-        await library.Library.EnsurePreviewAsync(second.ID);
-        await Until(() => sidebar.GetVisualDescendants().OfType<Image>().Count() == 2);
-        window.UpdateLayout();
-
-        var firstButton = Button(sidebar, "应用模板 第一套模板");
-        var secondButton = Button(sidebar, "应用模板 第二套模板");
-        var firstCard = Card(firstButton);
-        var secondCard = Card(secondButton);
-        var images = sidebar.GetVisualDescendants().OfType<Image>().ToArray();
-        var libraryMetrics = library.Metrics.Snapshot();
-        host.Controller.SetApplyScope(WMApplyScope.Current);
-        await host.Controller.SelectMediaAsync(media[0].Id);
-
-        Click(firstButton);
-        await Until(() => host.Controller.State.TemplateId == first.ID
-            && host.Controller.State.Activity == WMWorkspaceActivity.PreviewReady && Active(firstCard));
-        Assert.True(Active(firstCard));
-        var pendingHistory = host.Controller.State.History.Count;
-        Click(Button(window, "退出"));
-        await Until(() => !host.Controller.State.HasTransientEdits && panel.IsEffectivelyVisible && !Active(firstCard));
-        Assert.Null(host.Controller.State.TemplateId);
-        Assert.False(Active(firstCard));
-        Assert.Equal(pendingHistory, host.Controller.State.History.Count);
-        Assert.Null(Field<(string Id, string Path)?>(sidebar, "selectedSidebarKey"));
-
-        Click(firstButton);
-        await Until(() => host.Controller.State.TemplateId == first.ID && host.Controller.State.Activity == WMWorkspaceActivity.PreviewReady);
-        await host.Controller.CommitTemplateAsync(host.Controller.State.TemplateEdit!, WMApplyScope.Current);
-        Assert.True(Active(firstCard));
-        await host.Controller.SelectMediaAsync(media[1].Id);
-        await Until(() => host.Controller.State.CurrentMediaId == media[1].Id && !Active(firstCard));
-        Assert.Null(host.Controller.State.TemplateId);
-
-        // A preview may arrive through the controller instead of a sidebar click.
-        await host.Controller.PreviewTemplateAsync(WMWorkspaceTemplateEdit.FromCanvas(second), WMApplyScope.Current);
-        await Until(() => Active(secondCard));
-        Assert.False(Active(firstCard));
-        await host.Controller.SelectMediaAsync(media[0].Id);
-        await Until(() => Active(firstCard) && !Active(secondCard));
-        Assert.Equal(first.ID, host.Controller.State.TemplateId);
-        Assert.Same(firstButton, Button(sidebar, "应用模板 第一套模板"));
-        Assert.Same(secondButton, Button(sidebar, "应用模板 第二套模板"));
-        Assert.Equal(images, sidebar.GetVisualDescendants().OfType<Image>().ToArray());
-        Assert.Equal(libraryMetrics.Calls.OrderBy(pair => pair.Key), library.Metrics.Snapshot().Calls.OrderBy(pair => pair.Key));
-
-        WMCanvas Document(string id, string name)
-        {
-            var canvas = new WMCanvas
-            {
-                ID = id, Name = name, LayoutSchemaVersion = 2, Path = Path.Combine(fixture.Root, "source-0.png"),
-                BackgroundColor = "#FFFFFFFF", ImageProperties = new() { Show = true }, CanvasSizing = new() { Mode = WMCanvasSizingMode.FollowPrimary }
-            };
-            WMPosterAssetSlots.EnsurePrimary(canvas);
-            return canvas;
-        }
-        static Border Card(Control button) => button.GetVisualAncestors().OfType<Border>()
-            .First(border => AutomationProperties.GetAutomationId(border) == "template-sidebar-card");
-        static bool Active(Border card) => card.BorderBrush?.ToString() == "#ff3b82f6";
-        void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));
     }
 
     [AvaloniaTheory]
@@ -504,10 +423,7 @@ public sealed partial class DesktopPreviewWorkspaceTests
             AssertSettings(firstPublication);
             Assert.Equal(WMWorkspaceActivity.Previewing, firstPublication.Activity);
             Assert.Null(firstPublication.TemplateLayout);
-            var sidebar = Field<TemplateLibraryControls>(window, "templateSidebar");
             await Until(() => controller.State.Activity == WMWorkspaceActivity.PreviewReady && applied.Editor is null
-                && sidebar.IsEffectivelyVisible
-                && Field<(string Id, string Path)?>(sidebar, "selectedSidebarKey")?.Id == expected.TemplateId
                 && Field<string?>(window, "displayedUrl") == controller.State.PreviewUrl);
             AssertSettings(controller.State);
             Assert.Equal(expectedPixels, Read(host));

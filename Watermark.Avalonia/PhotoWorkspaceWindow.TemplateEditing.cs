@@ -34,8 +34,7 @@ public sealed partial class PhotoWorkspaceWindow
         if (libraryPage.IsVisible) ShowLibrary(false);
         if (appliedSession.Editor is not null)
         {
-            if (browsingWatermarkTemplates) await BrowseWatermarkTemplatesAsync(false);
-            else appliedCanvas.Focus();
+            appliedCanvas.Focus();
             return;
         }
         if (state.CurrentMediaId is null)
@@ -123,7 +122,6 @@ public sealed partial class PhotoWorkspaceWindow
             previewPane.EndComparison();
             CloseTitleBarMenus();
             accountButton.Close();
-            browsingWatermarkTemplates = false;
             var fromLibrary = libraryPage.IsVisible;
             if (fromLibrary) ShowLibrary(false);
 
@@ -335,7 +333,6 @@ public sealed partial class PhotoWorkspaceWindow
             requiredGeneration: initial.SessionGeneration, requiredMediaId: initial.CurrentMediaId);
         if (!isCurrent() || !ReferenceEquals(host.Controller.State.TemplateEdit, edit)) return;
         ThrowWorkspaceError();
-        browsingWatermarkTemplates = false;
         Refresh();
     }
 

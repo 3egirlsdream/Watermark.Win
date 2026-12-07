@@ -94,13 +94,13 @@ public sealed class FKFinderMacMigrationTests
             Assert.True(mediaStrip.IsVisible);
             Assert.Equal("收起素材库", AutomationProperties.GetName(sidebarToggle));
 
-            // 2. Draggable splitters exist between left media pane, center stage, and right inspector
+            // 2. The right splitter is hidden until a right pane opens.
             var mediaSplitter = Assert.Single(window.GetVisualDescendants().OfType<GridSplitter>(),
                 s => AutomationProperties.GetAutomationId(s) == "workspace-media-splitter");
             var inspectorSplitter = Assert.Single(window.GetVisualDescendants().OfType<GridSplitter>(),
                 s => AutomationProperties.GetAutomationId(s) == "workspace-inspector-splitter");
             Assert.True(mediaSplitter.IsVisible);
-            Assert.True(inspectorSplitter.IsVisible);
+            Assert.False(inspectorSplitter.IsVisible);
             Assert.Contains("fk-splitter", mediaSplitter.Classes);
             Assert.Contains("fk-splitter", inspectorSplitter.Classes);
 

@@ -57,7 +57,7 @@ public sealed partial class PhotoWorkspaceWindow
         Dispatcher.UIThread.Post(() =>
         {
             if (closed || closing || !appliedLayoutActive || IsEditingLibraryTemplate
-                || appliedComponents.IsExpanded || browsingWatermarkTemplates || libraryPage.IsVisible)
+                || appliedComponents.IsExpanded || libraryPage.IsVisible)
                 return;
             var hint = new DesktopTourStep(
                 Id: "coachmark-design",
@@ -227,7 +227,7 @@ public sealed partial class PhotoWorkspaceWindow
         var state = host.Controller.State;
         if (tourOverlay.Mode == DesktopTourMode.Coachmark)
         {
-            if (!appliedLayoutActive || browsingWatermarkTemplates || appliedComponents.IsExpanded
+            if (!appliedLayoutActive || appliedComponents.IsExpanded
                 || appliedSession.Editor is { Draft.Children.Count: > 0 })
             {
                 DismissTour();

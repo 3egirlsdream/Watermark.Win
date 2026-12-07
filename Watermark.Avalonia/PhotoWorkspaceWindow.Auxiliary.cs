@@ -95,7 +95,6 @@ public sealed partial class PhotoWorkspaceWindow
         workspacePage.IsVisible = !showFullScreenSystem && !galleryMode;
         libraryPage.IsVisible = showFullScreenSystem;
         if (!showFullScreenSystem) ApplyGalleryLayout();
-        templateSidebar.SetPresentationActive(!showFullScreenSystem);
         templatePage.SetPresentationActive(section == DesktopAuxiliarySection.Templates);
 
         if (section is { } target)

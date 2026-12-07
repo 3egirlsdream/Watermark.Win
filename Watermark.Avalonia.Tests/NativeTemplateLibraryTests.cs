@@ -242,7 +242,7 @@ public sealed class NativeTemplateLibraryTests : IDisposable
             await window.EditGalleryPhotosAsync([Photo("subject.png", SKColors.White)]);
             var library = (WMNativeTemplateLibraryHost)NativeDesignerTestAccess.Field(window, "templateLibrary");
             var workspace = (WMNativeWorkspaceHost)NativeDesignerTestAccess.Field(window, "host");
-            var sidebar = (TemplateLibraryControls)NativeDesignerTestAccess.Field(window, "templateSidebar");
+            DesktopMenuTestAccess.Invoke(window, "desktop-titlebar-menu-templates", "我的模板");
             await WaitForAsync(() => library.Library.Templates.Count == 2 && library.Library.Templates.All(item => item.Src.Length > 0));
             var original = Find(document.ID);
             var other = Find(unaffected.ID);
@@ -252,8 +252,10 @@ public sealed class NativeTemplateLibraryTests : IDisposable
             File.SetLastWriteTimeUtc(asset, stamp);
 
             var oldPreview = workspace.Controller.State.PreviewUrl;
-            Apply();
-            await WaitForAsync(() => workspace.Controller.State.TemplateId == document.ID && workspace.Controller.State.HasTransientEdits &&
+            window.GetVisualDescendants().OfType<Button>().Single(button => AutomationProperties.GetAutomationId(button) == "desktop-titlebar-back")
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            DesktopMenuTestAccess.SetWatermark(window, workspace.Controller.State.CurrentMedia!.DisplayName, document.Name);
+            await WaitForAsync(() => workspace.Controller.State.TemplateId == document.ID && !workspace.Controller.State.HasTransientEdits &&
                 workspace.Controller.State.Activity == WMWorkspaceActivity.PreviewReady && workspace.Controller.State.PreviewUrl != oldPreview);
             using (var bytes = workspace.Surfaces.OpenRead(workspace.Controller.State.PreviewUrl!))
             using (var result = SKBitmap.Decode(bytes))
@@ -279,9 +281,6 @@ public sealed class NativeTemplateLibraryTests : IDisposable
             Assert.Equal(after.Calls, library.Metrics.Snapshot().Calls);
 
             WMTemplateList Find(string id) => library.Library.Templates.Single(item => item.ID == id);
-            void Apply() => sidebar.GetVisualDescendants().OfType<Button>()
-                .Single(button => AutomationProperties.GetName(button) == "应用模板 同路径素材")
-                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         }
         finally { window.Close(); await WaitForAsync(() => !window.IsVisible); }
     }

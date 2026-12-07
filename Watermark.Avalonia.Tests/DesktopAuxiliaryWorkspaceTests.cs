@@ -16,7 +16,6 @@ public sealed partial class DesktopPreviewWorkspaceTests
         var service = new SidebarMarket();
         await using var fixture = await Fixture.Open(marketplace: service);
         var window = fixture.Window; var host = fixture.Host;
-        var sidebar = Field<TemplateLibraryControls>(window, "templateSidebar");
         var templateMenuBtn = window.GetVisualDescendants().OfType<Button>()
             .Single(b => global::Avalonia.Automation.AutomationProperties.GetAutomationId(b) == "desktop-titlebar-menu-templates");
         var launch = templateMenuBtn.ContextMenu!.Items.OfType<MenuItem>()
@@ -39,7 +38,6 @@ public sealed partial class DesktopPreviewWorkspaceTests
         var materials = Field<DesktopMediaStrip>(window, "mediaPane");
         Assert.False(materials.IsEffectivelyVisible);
         Assert.InRange(Math.Abs(shell.Bounds.Width - window.ClientSize.Width), 0, 1);
-        Assert.False(sidebar.IsEffectivelyVisible);
         Assert.True(Field<TemplateLibraryControls>(window, "templatePage").IsEffectivelyVisible);
 
         var market = Button(shell, "模板市场");

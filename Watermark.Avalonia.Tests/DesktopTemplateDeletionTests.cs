@@ -72,7 +72,7 @@ public sealed partial class DesktopTemplateDeletionTests
         await fixture.DeleteAsync("甲模板");
         Assert.False(File.Exists(fixture.Config("DELETE-A")));
         var action = fixture.ToastAction();
-        Assert.DoesNotContain(fixture.Page.GetVisualDescendants().OfType<Button>(), button => button.IsEffectivelyVisible && AutomationProperties.GetName(button) == "撤销删除");
+        Assert.True(Button(fixture.Page, "撤销删除").IsEnabled);
         Assert.False(fixture.Host.Surfaces.TryGet(old, out _));
         var before = fixture.Host.Metrics.Snapshot();
         Click(action); Click(action);
@@ -177,7 +177,7 @@ public sealed partial class DesktopTemplateDeletionTests
     }
 
     [AvaloniaFact]
-    public async Task RestoreConflict_PreservesTheReplacementAndKeepsTheSidebarRetryToken()
+    public async Task RestoreConflict_PreservesTheReplacementAndKeepsTheLibraryRetryToken()
     {
         await using var fixture = await Fixture.CreateAsync();
         var original = await File.ReadAllBytesAsync(fixture.Config("DELETE-A"));
@@ -187,8 +187,7 @@ public sealed partial class DesktopTemplateDeletionTests
         Click(action); await UntilAsync(() => fixture.Message.Contains("同 ID", StringComparison.Ordinal));
         Assert.Equal(replacement, await File.ReadAllBytesAsync(fixture.Config("DELETE-A")));
         await fixture.Host.Library.UpdateFilesAsync(_ => { Directory.Delete(Path.GetDirectoryName(fixture.Config("DELETE-A"))!, true); return Task.CompletedTask; });
-        await fixture.OpenTemplateSidebarAsync();
-        Click(Button(fixture.Sidebar, "撤销删除"));
+        Click(Button(fixture.Page, "撤销删除"));
         await UntilAsync(() => File.Exists(fixture.Config("DELETE-A")) && fixture.Message == "模板已恢复");
         Assert.Equal(original, await File.ReadAllBytesAsync(fixture.Config("DELETE-A")));
     }
@@ -222,8 +221,7 @@ public sealed partial class DesktopTemplateDeletionTests
         await File.WriteAllTextAsync(otherConfig, unrelated);
         Assert.Equal(otherConfig, fixture.Host.Library.FindPackage(original.ID, null)?.Path);
 
-        await fixture.OpenTemplateSidebarAsync();
-        Click(Button(fixture.Sidebar, "撤销删除"));
+        Click(Button(fixture.Page, "撤销删除"));
         await UntilAsync(() => File.Exists(original.Path) && fixture.Message == "模板已恢复");
         Assert.Equal(original.Path, fixture.Host.Library.FindPackage(original.ID, null)?.Path);
         Assert.Equal(originalBytes, await File.ReadAllBytesAsync(original.Path));
@@ -268,14 +266,13 @@ public sealed partial class DesktopTemplateDeletionTests
         public PhotoWorkspaceWindow Window { get; }
         public WMNativeTemplateLibraryHost Host { get; }
         public TemplateLibraryControls Page { get; }
-        public TemplateLibraryControls Sidebar { get; }
         public NativeToast Toast { get; }
         public string Message => Toast.GetVisualDescendants().OfType<NativeCssTextBlock>().Single().Text ?? "";
         private Fixture(string root, PhotoWorkspaceWindow window)
         {
             this.root = root; Window = window;
             T Field<T>(string name) => (T)typeof(PhotoWorkspaceWindow).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!;
-            Host = Field<WMNativeTemplateLibraryHost>("templateLibrary"); Page = Field<TemplateLibraryControls>("templatePage"); Sidebar = Field<TemplateLibraryControls>("templateSidebar"); Toast = Field<NativeToast>("toast");
+            Host = Field<WMNativeTemplateLibraryHost>("templateLibrary"); Page = Field<TemplateLibraryControls>("templatePage"); Toast = Field<NativeToast>("toast");
         }
         public string Config(string id) => Host.ConfigPath(id);
         public Button ToastAction() => Toast.GetVisualDescendants().OfType<Button>().Single(button => button.IsEffectivelyVisible && AutomationProperties.GetName(button) == "撤销删除");
@@ -311,18 +308,6 @@ public sealed partial class DesktopTemplateDeletionTests
             Click(templatesButton);
             var command = Assert.Single(templatesButton.ContextMenu!.Items.OfType<MenuItem>(), item => (string?)item.Header == "我的模板");
             command.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-        }
-        public async Task OpenTemplateSidebarAsync()
-        {
-            Click(Button(Page, "编辑模板 乙模板"));
-            await UntilAsync(() => Window.GetVisualDescendants().OfType<Button>()
-                .Any(button => button.IsEffectivelyVisible && AutomationProperties.GetName(button) == "退出模板编辑"));
-            Click(Button(Window, "退出模板编辑"));
-            await UntilAsync(() =>
-            {
-                Window.UpdateLayout();
-                return Sidebar.IsEffectivelyVisible && Sidebar.GetVisualRoot() == Window;
-            });
         }
         public DesktopConfirmDialog[] Confirmations()
         {

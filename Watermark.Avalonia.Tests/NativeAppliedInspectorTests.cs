@@ -317,10 +317,11 @@ public sealed class NativeAppliedInspectorTests : IDisposable
         }
         await library.Library.RefreshChangedAsync();
         Click(context.Window, "退出");
-        await Until(() => !context.Host.Controller.State.HasTransientEdits);
-        var sidebar = Field<TemplateLibraryControls>(context.Window, "templateSidebar");
-        await Until(() => sidebar.GetVisualDescendants().OfType<Button>().Any(button => AutomationProperties.GetName(button) == "应用模板 改名目录的套用模板"));
-        Click(sidebar, "应用模板 改名目录的套用模板");
+        var controller = context.Host.Controller;
+        await Until(() => !controller.State.HasTransientEdits && !context.Session.IsBusy && context.Session.Editor is null);
+        DesktopMenuTestAccess.SetWatermark(context.Window, controller.State.CurrentMedia!.DisplayName, document.Name);
+        await Until(() => controller.State.TemplateId == document.ID && controller.State.Activity == WMWorkspaceActivity.PreviewReady);
+        await controller.PreviewTemplateAsync(controller.State.TemplateEdit!, WMApplyScope.Current);
         await Until(() => context.Session.Editor?.Draft.ID == document.ID && context.Surface.CurrentFrame is not null
             && context.Host.Controller.State is { Activity: WMWorkspaceActivity.PreviewReady } state
             && state.TemplateId == document.ID);
@@ -379,7 +380,7 @@ public sealed class NativeAppliedInspectorTests : IDisposable
     public async Task InstanceEditor_UsesTheChosenPackageWhenLocalTemplatesShareAnId()
     {
         const string chosen = "chosen-folder";
-        const string chosenCommand = "应用模板 Z chosen package";
+        const string chosenName = "Z chosen package";
         string sessionId, selectedMediaId;
         byte[] committedPreview;
         await using (var context = await OpenAsync())
@@ -405,11 +406,15 @@ public sealed class NativeAppliedInspectorTests : IDisposable
             var controller = context.Host.Controller;
             await controller.ImportMediaAsync([new WMPhotoImportSource("second.png", _ => Task.FromResult<Stream>(File.OpenRead(bluePhoto)))]);
             controller.SetApplyScope(WMApplyScope.Current);
-            var sidebar = Field<TemplateLibraryControls>(context.Window, "templateSidebar");
-            Click(context.Window, "更换模板");
-            await Until(() => sidebar.GetVisualDescendants().OfType<Button>().Any(button => AutomationProperties.GetName(button) == chosenCommand));
-            Click(sidebar, chosenCommand);
-            await Until(() => context.Session.Editor?.Draft.Name == "Z chosen package" && context.Surface.CurrentFrame is not null);
+            Click(context.Window, "退出");
+            await Until(() => !controller.State.HasTransientEdits && !context.Session.IsBusy && context.Session.Editor is null);
+            await controller.SetAllMediaSelectionAsync(false, controller.SessionGeneration);
+            var strip = Field<DesktopMediaStrip>(context.Window, "mediaPane");
+            await Until(() => !strip.SelectedVisibleRows.Any());
+            DesktopMenuTestAccess.SetWatermark(context.Window, controller.State.CurrentMedia!.DisplayName, chosenName);
+            await Until(() => controller.State.TemplateEdit?.LibraryFolder == chosen && controller.State.Activity == WMWorkspaceActivity.PreviewReady);
+            await controller.PreviewTemplateAsync(controller.State.TemplateEdit!, WMApplyScope.Current);
+            await Until(() => context.Session.Editor?.Draft.Name == chosenName && context.Surface.CurrentFrame is not null);
             Assert.Equal(chosen, controller.State.TemplateEdit!.LibraryFolder);
             var editor = context.Editor;
             editor.Mutate("改名", () => editor.Draft.Name = "Edited instance", WMTemplateChangeKind.Selection);
@@ -441,6 +446,7 @@ public sealed class NativeAppliedInspectorTests : IDisposable
             Assert.Equal(selectedMediaId, host.Controller.State.CurrentMediaId);
             Assert.Equal(chosen, host.Controller.State.TemplateEdit!.LibraryFolder);
             Assert.Equal(committedPreview, Preview(host));
+            host.Controller.SetApplyScope(WMApplyScope.Current);
             if (Field<WMNativeAppliedTemplateSession>(reopened, "appliedSession").Editor is null)
                 Field<DesktopPreviewControls>(reopened, "previewPane").DesignTemplateButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             var session = Field<WMNativeAppliedTemplateSession>(reopened, "appliedSession");

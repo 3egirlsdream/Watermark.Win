@@ -300,7 +300,7 @@ public sealed partial class PhotoWorkspaceWindow
         if (imageTool is not null)
         {
             galleryDetailsHost.IsVisible = details.IsVisible = false;
-            workspaceInspector.IsVisible = true;
+            UpdateWorkspaceInspectorColumns(Bounds.Width);
             return;
         }
         var parent = galleryMode ? galleryDetailsHost : workspacePage;
@@ -312,7 +312,7 @@ public sealed partial class PhotoWorkspaceWindow
         }
         galleryDetailsHost.IsVisible = galleryMode && browser.InfoOpen;
         details.IsVisible = browser.InfoOpen && !libraryPage.IsVisible;
-        workspaceInspector.IsVisible = galleryMode || !browser.InfoOpen;
+        UpdateWorkspaceInspectorColumns(Bounds.Width);
         mediaPane.SetInfoVisible(browser.InfoOpen);
     }
 

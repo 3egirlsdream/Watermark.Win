@@ -49,7 +49,7 @@ public sealed partial class DesktopPreviewWorkspaceTests
         var layers = Field<DesignerLayerTree>(window, "appliedLayers");
         var tour = Field<DesktopTourOverlay>(window, "tourOverlay");
 
-        // Trigger new template from sidebar "+" while a photo is already selected -> enters inline design + non-blocking coachmark.
+        // Create a template while a photo is selected and enter inline design.
         DesktopMenuTestAccess.Invoke(window, "desktop-titlebar-menu-templates", "新建水印模板");
         await Until(() => canvas is { CurrentFrame: not null, IsEffectivelyVisible: true, IsHitTestVisible: true }
             && host.Controller.State.Activity == WMWorkspaceActivity.PreviewReady);
@@ -87,11 +87,11 @@ public sealed partial class DesktopPreviewWorkspaceTests
         Assert.Equal("退出", Assert.IsAssignableFrom<TextBlock>(exit.Content).Text);
         Click(exit);
         await Until(() => !canvas.IsEffectivelyVisible);
-        var sidebar = Field<TemplateLibraryControls>(window, "templateSidebar");
-        const string savedTemplateAction = "应用模板 从当前照片建立";
-        await Until(() => sidebar.GetVisualDescendants().OfType<Button>()
-            .Any(button => button.IsEffectivelyVisible && AutomationProperties.GetName(button) == savedTemplateAction));
-        Click(Button(sidebar, savedTemplateAction));
+        await host.Controller.SetAllMediaSelectionAsync(false, host.Controller.SessionGeneration);
+        DesktopMenuTestAccess.SetWatermark(window, photo.DisplayName, saved.Name);
+        await Until(() => host.Controller.State.TemplateId == saved.ID && !host.Controller.State.HasTransientEdits
+            && host.Controller.State.Activity == WMWorkspaceActivity.PreviewReady);
+        Click(preview.DesignTemplateButton);
         await Until(() => canvas.IsEffectivelyVisible && canvas.Editor?.Draft.ID == saved.ID && canvas.CurrentFrame is not null);
         Assert.Equal("Actual camera", Field<WMPreTemplateProxy>(window, "appliedProxy").Exif["Make"]);
         Assert.Single(canvas.Editor!.Draft.Children.OfType<WMLine>());
@@ -205,7 +205,6 @@ public sealed partial class DesktopPreviewWorkspaceTests
                 startEmpty: true);
             var window = fixture.Window;
             var host = fixture.Host;
-            var sidebar = Field<TemplateLibraryControls>(window, "templateSidebar");
             var tour = Field<DesktopTourOverlay>(window, "tourOverlay");
             var canvas = Field<TemplateCanvas>(window, "appliedCanvas");
             var palette = Assert.Single(window.GetVisualDescendants().OfType<TemplateComponentPalette>());
