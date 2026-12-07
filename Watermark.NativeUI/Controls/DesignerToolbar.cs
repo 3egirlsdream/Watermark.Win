@@ -104,15 +104,15 @@ public sealed class DesignerToolbar : Border
         // Center: Quick-Insert Tool Strip + Snap Toggle
         var centerTools = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         var insertBar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
-        addContainer = QuickAddButton("folder", "容器", StudioTheme.ContainerTint, typeof(WMContainer));
+        addContainer = QuickAddButton("bounding-box", "容器", StudioTheme.ContainerTint, typeof(WMContainer));
         addText = QuickAddButton("text-t", "文字", StudioTheme.TextTint, typeof(WMText));
-        addLogo = QuickAddButton("image", "图标", StudioTheme.LogoTint, typeof(WMLogo));
+        addLogo = QuickAddButton("shapes", "图标", StudioTheme.LogoTint, typeof(WMLogo));
         addLine = QuickAddButton("minus", "分割线", StudioTheme.LineTint, typeof(WMLine));
         insertBar.Children.Add(addContainer);
         insertBar.Children.Add(addText);
         insertBar.Children.Add(addLogo);
         insertBar.Children.Add(addLine);
-        addPhotoFrame = QuickAddButton("image-square", "图片占位", StudioTheme.Accent, typeof(WMCollageTemplate));
+        addPhotoFrame = QuickAddButton("frame-corners", "照片框", StudioTheme.Accent, typeof(WMCollageTemplate));
         addPhotoFrame.IsVisible = false;
         insertBar.Children.Add(addPhotoFrame);
         var insertGroup = new Border

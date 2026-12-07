@@ -64,6 +64,7 @@ public sealed partial class PhotoWorkspaceWindow
         };
         details.SectionsChanged += collapsed => UpdateBrowser(state => state with { CollapsedSections = collapsed });
         details.CloseRequested += () => SetDetailsOpen(false);
+        details.EditMetadataRequested += path => _ = RunAsync(() => EditPhotoMetadataAsync(path));
         details.RefreshRequested += () =>
         {
             workspaceFiles.Clear();
@@ -369,7 +370,8 @@ public sealed partial class PhotoWorkspaceWindow
         {
             var data = await Task.Run(() => ReadPhotoMetadata(file, media, load.Token, includeTags: true), load.Token);
             if (load.IsCancellationRequested || closing || closed) return;
-            details.Show(file, data, browser.Notes.GetValueOrDefault(NoteKey(file.Path)) ?? data.EmbeddedNotes, media?.DisplayName);
+            details.Show(file, data, browser.Notes.GetValueOrDefault(NoteKey(file.Path)) ?? data.EmbeddedNotes, media?.DisplayName,
+                media is null && CanEditPhotoMetadata(file.Path));
             if (media is not null && host.Controller.GetMediaPreviewUrl(media.Id) is { } url)
                 lease = await LoadWorkspaceThumbnailAsync(url, load.Token);
             else lease = await LoadGalleryThumbnailAsync(file.Row, load.Token);

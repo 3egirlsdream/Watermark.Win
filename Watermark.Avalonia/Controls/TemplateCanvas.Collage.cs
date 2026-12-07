@@ -26,6 +26,17 @@ public sealed partial class TemplateCanvas
     private bool IsCollage => Editor?.Draft.PosterManifest.Kind == WMTemplateKind.Collage;
 
     private static readonly Geometry moveIcon = StreamGeometry.Parse(WmPhosphorIconPaths.Get("arrows-out-cardinal"));
+    private static readonly Geometry emptyFrameIcon = StreamGeometry.Parse(WmPhosphorIconPaths.Get("frame-corners"));
+    private static readonly Pen rulerBorderPen = new(StudioTheme.Border, 1);
+    private static readonly Pen rulerMajorTickPen = new(new SolidColorBrush(global::Avalonia.Media.Color.Parse("#94A3B8")), 1);
+    private static readonly Pen rulerMinorTickPen = new(new SolidColorBrush(global::Avalonia.Media.Color.Parse("#CBD5E1")), 1);
+    private static readonly IBrush rulerLabelBrush = new SolidColorBrush(global::Avalonia.Media.Color.Parse("#64748B"));
+
+    private bool ShowsMoveGrip(WMDesignBounds bounds) =>
+        IsCollage && !CollagePhotoPreview && Editor is { } owner
+        && LiveControl(bounds.ControlId) is WMContainer frame
+        && WMCollageTemplate.IsFrame(owner.Draft, frame)
+        && !string.IsNullOrEmpty(frame.Path);
 
     private Rect MoveGrip(WMDesignBounds bounds)
     {
@@ -37,10 +48,10 @@ public sealed partial class TemplateCanvas
     private void DrawMoveGrip(DrawingContext context, WMDesignBounds bounds)
     {
         var rect = MoveGrip(bounds);
-        context.DrawRectangle(StudioTheme.CardSurface, new Pen(selectionBrush, 1), rect, 6, 6);
-        using var transform = context.PushTransform(Matrix.CreateScale(16d / 256, 16d / 256)
-            * Matrix.CreateTranslation(rect.X + 5, rect.Y + 5));
-        context.DrawGeometry(selectionBrush, null, moveIcon);
+        context.DrawRectangle(StudioTheme.CardSurface, new Pen(StudioTheme.AccentBorder, 1), rect, 7, 7, handleShadow);
+        using var transform = context.PushTransform(Matrix.CreateScale(15d / 256, 15d / 256)
+            * Matrix.CreateTranslation(rect.X + 5.5, rect.Y + 5.5));
+        context.DrawGeometry(StudioTheme.Accent, null, moveIcon);
     }
 
     private bool BeginPhotoPan(WMTemplateEditorState owner, WMContainer frame, WMDesignBounds bounds)
@@ -159,11 +170,19 @@ public sealed partial class TemplateCanvas
         const double band = 20;
         var layout = frame.ContentViewport;
         var origin = new Point(layout.X, layout.Y).Transform(view);
-        var pen = new Pen(StudioTheme.InkMuted, 1);
         context.FillRectangle(StudioTheme.PanelSurface, new Rect(0, 0, Bounds.Width, band));
         context.FillRectangle(StudioTheme.PanelSurface, new Rect(0, 0, band, Bounds.Height));
-        DrawAxis(true, origin.X, Bounds.Width, zoom * layout.Width / 100);
-        DrawAxis(false, origin.Y, Bounds.Height, zoom * layout.Height / 100);
+        using (context.PushClip(new Rect(band, 0, Math.Max(0, Bounds.Width - band), band)))
+            DrawAxis(true, origin.X, Bounds.Width, zoom * layout.Width / 100);
+        using (context.PushClip(new Rect(0, band, band, Math.Max(0, Bounds.Height - band))))
+            DrawAxis(false, origin.Y, Bounds.Height, zoom * layout.Height / 100);
+        context.DrawLine(rulerBorderPen, new Point(0, band - .5), new Point(Bounds.Width, band - .5));
+        context.DrawLine(rulerBorderPen, new Point(band - .5, 0), new Point(band - .5, Bounds.Height));
+        // Clean corner cap so ticks never bleed through the top-left intersection.
+        context.FillRectangle(StudioTheme.PanelSurface, new Rect(0, 0, band - 1, band - 1));
+        var unit = new FormattedText("%", CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+            new Typeface(StudioTheme.MonoFont), 9, rulerLabelBrush);
+        context.DrawText(unit, new Point((band - unit.Width) / 2, (band - unit.Height) / 2));
 
         void DrawAxis(bool horizontal, double offset, double extent, double scale)
         {
@@ -177,17 +196,18 @@ public sealed partial class TemplateCanvas
             {
                 var position = offset + i * minor * scale;
                 var large = i % 5 == 0;
-                var tick = large ? 7 : 3;
-                context.DrawLine(pen, horizontal ? new Point(position, band - tick) : new Point(band - tick, position),
-                    horizontal ? new Point(position, band) : new Point(band, position));
+                var tick = large ? 6 : 3;
+                var tickPen = large ? rulerMajorTickPen : rulerMinorTickPen;
+                context.DrawLine(tickPen, horizontal ? new Point(position, band - tick - 1) : new Point(band - tick - 1, position),
+                    horizontal ? new Point(position, band - 1) : new Point(band - 1, position));
                 if (!large) continue;
-                var label = new FormattedText((i * minor).ToString("0.##", CultureInfo.InvariantCulture) + "%",
+                var label = new FormattedText((i * minor).ToString("0.##", CultureInfo.InvariantCulture),
                     CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface(StudioTheme.MonoFont),
-                    9, StudioTheme.InkSecondary);
-                if (horizontal) context.DrawText(label, new Point(position + 2, 0));
+                    9, rulerLabelBrush);
+                if (horizontal) context.DrawText(label, new Point(position + 3, 2));
                 else
                 {
-                    using var transform = context.PushTransform(Matrix.CreateRotation(-Math.PI / 2) * Matrix.CreateTranslation(0, position - 2));
+                    using var transform = context.PushTransform(Matrix.CreateRotation(-Math.PI / 2) * Matrix.CreateTranslation(2, position - 3));
                     context.DrawText(label, new Point());
                 }
             }

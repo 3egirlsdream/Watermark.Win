@@ -9,12 +9,15 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Watermark.Razor.Workspace;
+using Watermark.Shared.Models;
 
 namespace Watermark.Avalonia.Controls;
 
 public sealed class TemplateComponentPalette : Grid
 {
     private readonly DesignerLayerTree layers;
+    private readonly Border layersHost;
     private readonly Button trigger;
     private readonly Border panel;
     private readonly UniformGrid tiles;
@@ -84,8 +87,9 @@ public sealed class TemplateComponentPalette : Grid
         };
         var divider = new Border { Height = 1, Background = StudioTheme.Border };
         Grid.SetRow(divider, 1);
-        Grid.SetRow(layers, 2);
-        var components = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*"), Children = { tools, divider, layers } };
+        layersHost = new Border { Child = layers };
+        Grid.SetRow(layersHost, 2);
+        var components = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*"), Children = { tools, divider, layersHost } };
         Control content = components;
         if (layout is not null)
         {
@@ -146,6 +150,20 @@ public sealed class TemplateComponentPalette : Grid
         else tiles.Children.Remove(photoFrame);
         componentHeading.Text = collage ? "组件" : "水印组件";
         InvalidateMeasure();
+    }
+
+    public void DetachLayers()
+    {
+        if (ReferenceEquals(layersHost.Child, layers))
+            layersHost.Child = null;
+        layers.UseCompactDesktopActions = false;
+    }
+
+    public void AttachLayers()
+    {
+        if (!ReferenceEquals(layersHost.Child, layers))
+            layersHost.Child = layers;
+        layers.UseCompactDesktopActions = layoutScroll is not null;
     }
 
     public bool TryClose()
@@ -240,13 +258,15 @@ public sealed class TemplateComponentPalette : Grid
         {
             this.palette = palette;
             type = component.Type;
+        var icon = new PhosphorIcon(component.Icon) { Width = 17, Height = 17, HorizontalAlignment = HorizontalAlignment.Center };
+            TextElement.SetForeground(icon, ComponentTint(component.Type));
             Content = new StackPanel
             {
                 Spacing = 3, HorizontalAlignment = HorizontalAlignment.Center,
                 Children =
                 {
-                    new PhosphorIcon(component.Icon) { Width = 17, Height = 17, HorizontalAlignment = HorizontalAlignment.Center },
-                    new TextBlock { Text = component.Name, FontSize = component == TemplateComponentDrag.PhotoFrame ? 10 : 11, TextAlignment = TextAlignment.Center }
+                    icon,
+                    new TextBlock { Text = component.Name, FontSize = 11, TextAlignment = TextAlignment.Center }
                 }
             };
             Height = 45; MinWidth = 0; MinHeight = 0; Padding = default;
@@ -309,5 +329,14 @@ public sealed class TemplateComponentPalette : Grid
         {
             if (!dragged) base.OnClick();
         }
+
+        private static IBrush ComponentTint(Type type) => type switch
+        {
+            var t when t == typeof(WMCollageTemplate) => StudioTheme.Accent,
+            var t when t == typeof(WMContainer) => StudioTheme.ContainerTint,
+            var t when t == typeof(WMText) => StudioTheme.TextTint,
+            var t when t == typeof(WMLogo) => StudioTheme.LogoTint,
+            _ => StudioTheme.LineTint
+        };
     }
 }

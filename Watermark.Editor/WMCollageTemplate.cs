@@ -126,6 +126,65 @@ public static class WMCollageTemplate
         return affected.Select(f => f.ID).ToArray();
     }
 
+    public sealed record LayoutSlot(double Left, double Top, double Width, double Height);
+    public sealed record LayoutPreset(string Id, string Name, IReadOnlyList<LayoutSlot> Slots);
+
+    public static IReadOnlyList<LayoutPreset> Presets { get; } =
+    [
+        new("split-h", "左右双图", [new(4, 6, 44, 88), new(52, 6, 44, 88)]),
+        new("split-v", "上下双图", [new(6, 4, 88, 44), new(6, 52, 88, 44)]),
+        new("left-focus", "左一右二", [new(4, 5, 44, 90), new(52, 5, 44, 43), new(52, 52, 44, 43)]),
+        new("top-focus", "上一下二", [new(4, 4, 92, 44), new(4, 52, 44, 44), new(52, 52, 44, 44)]),
+        new("trio-row", "三图并排", [new(4, 8, 28, 84), new(36, 8, 28, 84), new(68, 8, 28, 84)]),
+        new("grid-2x2", "四宫格", [new(4, 4, 44, 44), new(52, 4, 44, 44), new(4, 52, 44, 44), new(52, 52, 44, 44)])
+    ];
+
+    public static IReadOnlyList<WMContainer> ApplyPreset(WMCanvas canvas, LayoutPreset preset)
+    {
+        if (canvas.PosterManifest.Kind != WMTemplateKind.Collage)
+            throw new InvalidOperationException("仅拼图模板支持版式预设。");
+        var existing = Frames(canvas);
+        var preserved = existing
+            .Select(frame => (frame.Path, Metadata: canvas.Exif.GetValueOrDefault(frame.ID),
+                Slot: WMPosterAssetSlots.Find(canvas, frame)))
+            .ToArray();
+        foreach (var old in existing)
+            WMControlTree.Remove(canvas, old.ID);
+
+        var created = new List<WMContainer>(preset.Slots.Count);
+        for (var i = 0; i < preset.Slots.Count; i++)
+        {
+            var rect = preset.Slots[i];
+            var frame = AddFrame(canvas, i);
+            frame.Name = $"照片框 {i + 1}";
+            frame.Style.Left = WMStyleLength.Percent(rect.Left);
+            frame.Style.Top = WMStyleLength.Percent(rect.Top);
+            frame.Style.Right = null;
+            frame.Style.Bottom = null;
+            frame.Style.Width = WMStyleLength.Percent(rect.Width);
+            frame.Style.Height = WMStyleLength.Percent(rect.Height);
+            frame.Style.Transform = new WMTransform();
+            if (i < preserved.Length)
+            {
+                var prior = preserved[i];
+                if (!string.IsNullOrEmpty(prior.Path))
+                {
+                    frame.Path = prior.Path;
+                    frame.ContainerProperties.Show = true;
+                    var slot = WMPosterAssetSlots.Find(canvas, frame)!;
+                    slot.DefaultAssetId = $"template:{frame.ID}";
+                    if (prior.Slot is not null)
+                        slot.Fit = prior.Slot.Fit;
+                    if (prior.Metadata is not null)
+                        canvas.Exif[frame.ID] = prior.Metadata;
+                }
+            }
+            created.Add(frame);
+        }
+        SynchronizeFrameOrder(canvas);
+        return created;
+    }
+
     public static void ClearTemplatePhotos(WMCanvas canvas)
     {
         foreach (var frame in Frames(canvas))

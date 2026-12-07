@@ -64,6 +64,7 @@ internal sealed partial class PhotoDetailsPanel : Border
     };
     private readonly Dictionary<string, TextBlock> values = [];
     private readonly Button map;
+    private readonly Button editMetadata;
     private readonly TextBox search = new();
     private readonly ToggleButton exifSection;
     private readonly Dictionary<string, ToggleButton> sectionToggles = [];
@@ -78,6 +79,7 @@ internal sealed partial class PhotoDetailsPanel : Border
 
     internal event Action? CloseRequested;
     internal event Action? RefreshRequested;
+    internal event Action<string>? EditMetadataRequested;
     internal event Action<bool>? PreviewModeChanged;
     internal event Action<string, PhotoNotes>? NotesChanged;
     internal event Action<string>? CopyRequested;
@@ -91,7 +93,7 @@ internal sealed partial class PhotoDetailsPanel : Border
         ClipToBounds = true;
         AutomationProperties.SetAutomationId(this, "desktop-photo-details");
 
-        var headerGrid = new Grid { ColumnDefinitions = new("*,Auto,Auto"), ColumnSpacing = 2 };
+        var headerGrid = new Grid { ColumnDefinitions = new("*,Auto,Auto,Auto"), ColumnSpacing = 2 };
         headerGrid.Children.Add(new TextBlock
         {
             Text = "详细信息",
@@ -106,8 +108,15 @@ internal sealed partial class PhotoDetailsPanel : Border
             Grid.SetColumn(button, column);
             headerGrid.Children.Add(button);
         }
-        HeaderAction("刷新详细信息", "arrows-clockwise", () => RefreshRequested?.Invoke(), 1);
-        HeaderAction("收起详细信息", "x", () => CloseRequested?.Invoke(), 2);
+        editMetadata = Icon("编辑照片元数据", "pencil-simple", () =>
+        {
+            if (path is { } selected) EditMetadataRequested?.Invoke(selected);
+        });
+        AutomationProperties.SetAutomationId(editMetadata, "desktop-photo-metadata-edit");
+        Grid.SetColumn(editMetadata, 1);
+        headerGrid.Children.Add(editMetadata);
+        HeaderAction("刷新详细信息", "arrows-clockwise", () => RefreshRequested?.Invoke(), 2);
+        HeaderAction("收起详细信息", "x", () => CloseRequested?.Invoke(), 3);
         var header = new Border
         {
             Height = 40,
@@ -392,6 +401,7 @@ internal sealed partial class PhotoDetailsPanel : Border
     {
         CommitNotes();
         path = null;
+        editMetadata.IsVisible = false;
         focusTagWhenReady = false;
         tagInput.Text = "";
         SetPreview(null);
@@ -428,9 +438,10 @@ internal sealed partial class PhotoDetailsPanel : Border
         PresentPreviewMode();
     }
 
-    internal void Show(GalleryFile file, GalleryPhotoMetadata data, PhotoNotes saved, string? name)
+    internal void Show(GalleryFile file, GalleryPhotoMetadata data, PhotoNotes saved, string? name, bool canEditMetadata = false)
     {
         path = file.Path;
+        editMetadata.IsVisible = canEditMetadata;
         displayName = name ?? Path.GetFileName(path);
         emptyContainer.IsVisible = false;
         scroll.IsVisible = true;

@@ -89,11 +89,12 @@ public sealed partial class PhotoWorkspaceWindow
     }
 
     private async Task OpenLibraryTemplateEditorAsync(string? id, string? configPath = null,
-        bool collage = false, bool use = false, bool pickFirst = false)
+        bool collage = false, bool use = false, bool pickFirst = false,
+        IReadOnlyList<string>? initialPhotoPaths = null, bool fromGallery = false)
     {
         if (openingDesigner || closing || closed || editingApplied || appliedLayers.IsBusy || appliedAssetEditor is not null) return;
         var resolvedPath = configPath ?? (id is null ? null : templateLibrary.ConfigPath(id));
-        if (id is not null && directTemplateEditor is not null && previewCollage == use && string.Equals(directTemplateConfigPath, resolvedPath, StringComparison.OrdinalIgnoreCase))
+        if (initialPhotoPaths is null && id is not null && directTemplateEditor is not null && previewCollage == use && string.Equals(directTemplateConfigPath, resolvedPath, StringComparison.OrdinalIgnoreCase))
         {
             if (libraryPage.IsVisible) ShowLibrary(false);
             appliedCanvas.Focus();
@@ -127,20 +128,25 @@ public sealed partial class PhotoWorkspaceWindow
 
             var editor = WMTemplateEditorState.Create(document, trackDefaultPrimary: !use);
             collagePhotos.StageLegacyPhotos(editor, Path.GetDirectoryName(resolvedPath));
-            EnterWatermarkWorkspace();
+            var openedFromGallery = fromGallery || (collage && galleryMode && !fromLibrary);
+            EnterWatermarkWorkspace(refresh: false);
             previewCollage = use;
             returnCollageToLibrary = collage && fromLibrary;
+            returnCollageToGallery = collage && openedFromGallery && !fromLibrary;
             SetDirectTemplateEditor(editor, resolvedPath);
-            Refresh();
-            appliedCanvas.Focus();
+            if (collage && initialPhotoPaths is { Count: > 0 })
+                await collagePhotos.AssignFilesAsync(editor, initialPhotoPaths, markClean: use);
+            if (collage && use && WMCollageTemplate.Frames(editor.Draft).FirstOrDefault() is { } firstFrame)
+                editor.Select(firstFrame.ID);
             if (collage)
             {
                 mediaPaneBeforeCollage = mediaPaneVisible;
                 StopMediaPaneAnimation();
                 mediaPaneVisible = false;
                 ApplyGalleryLayout();
-                if (!use) appliedComponents.ExpandPinned();
             }
+            Refresh();
+            appliedCanvas.Focus();
             if (pickFirst) await collagePhotos.PickAsync();
         }
         finally { openingDesigner = false; }
@@ -165,12 +171,18 @@ public sealed partial class PhotoWorkspaceWindow
         directTemplateConfigPath = null;
         previewCollage = false;
         returnCollageToLibrary = false;
+        returnCollageToGallery = false;
         if (mediaPaneBeforeCollage is { } previous)
         {
             mediaPaneBeforeCollage = null;
             StopMediaPaneAnimation();
             mediaPaneVisible = previous;
             ApplyGalleryLayout();
+        }
+        else
+        {
+            UpdateSidebarToggleVisual();
+            UpdateTitleBarNavigation();
         }
         collagePhotos.ReleaseFiles();
     }
@@ -192,9 +204,10 @@ public sealed partial class PhotoWorkspaceWindow
         var name = string.IsNullOrWhiteSpace(direct.Draft.Name) ? "未命名模板" : direct.Draft.Name;
         if (direct.IsTransactionActive) return;
         var dirty = direct.IsDirty;
+        var isCollage = direct.Draft.PosterManifest.Kind == WMTemplateKind.Collage;
         directTemplateTitle.Text = previewCollage ? $"拼图预览 · {name}" : dirty ? $"{name} · 未保存" : name;
         appliedFooter.PresentLibraryTemplate(HasCurrentAppliedDesign, editingApplied || appliedLayers.IsBusy, dirty,
-            previewCollage, directTemplateConfigPath is null);
+            previewCollage, directTemplateConfigPath is null, hideExit: isCollage);
     }
 
     private async Task SaveActiveTemplateAsync()

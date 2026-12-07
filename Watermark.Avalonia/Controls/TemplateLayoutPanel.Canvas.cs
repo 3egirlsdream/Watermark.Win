@@ -26,14 +26,42 @@ public sealed partial class TemplateLayoutPanel
         if (canvas.CanvasSizing.Mode == WMCanvasSizingMode.Fixed)
         {
             AddDesktopCanvasSizing(canvas);
-            Select("比例预设", "", new[] { ("", "选择比例"), ("1:1", "1:1"), ("3:2", "3:2"), ("4:3", "4:3"),
-                ("16:9", "16:9"), ("2:3", "2:3"), ("9:16", "9:16") }, value =>
+            if (canvas.PosterManifest.Kind == WMTemplateKind.Collage)
+            {
+                var currentAspect = WMCollageTemplate.AspectLabel(canvas.CanvasSizing);
+                var pills = new global::Avalonia.Controls.WrapPanel { ItemSpacing = 4, LineSpacing = 4 };
+                foreach (var preset in new[] { "1:1", "4:3", "3:2", "16:9", "3:4", "2:3", "9:16" })
                 {
-                    if (WMAspectRatio.Parse(value) is not { } ratio) return;
-                    if (canvas.PosterManifest.Kind == WMTemplateKind.Collage) WMCollageTemplate.SetAspect(canvas.CanvasSizing, ratio);
-                    else canvas.CanvasSizing.SetRatio(ratio.Width, ratio.Height);
-                    WMPosterTemplateMigration.SynchronizeCompatibilityProperties(canvas);
-                }, CanvasLayout);
+                    var active = string.Equals(currentAspect, preset, StringComparison.Ordinal);
+                    var btn = Command(preset, null, () =>
+                    {
+                        if (WMAspectRatio.Parse(preset) is not { } ratio) return;
+                        Write("修改画布比例", () =>
+                        {
+                            WMCollageTemplate.SetAspect(canvas.CanvasSizing, ratio);
+                            WMPosterTemplateMigration.SynchronizeCompatibilityProperties(canvas);
+                        }, CanvasLayout, refresh: true);
+                    });
+                    if (active)
+                    {
+                        btn.Background = StudioTheme.AccentSoft;
+                        btn.BorderBrush = StudioTheme.AccentBorder;
+                        btn.Foreground = StudioTheme.Accent;
+                    }
+                    pills.Children.Add(btn);
+                }
+                AddField(pills, "比例预设");
+            }
+            else
+            {
+                Select("比例预设", "", new[] { ("", "选择比例"), ("1:1", "1:1"), ("3:2", "3:2"), ("4:3", "4:3"),
+                    ("16:9", "16:9"), ("2:3", "2:3"), ("9:16", "9:16") }, value =>
+                    {
+                        if (WMAspectRatio.Parse(value) is not { } ratio) return;
+                        canvas.CanvasSizing.SetRatio(ratio.Width, ratio.Height);
+                        WMPosterTemplateMigration.SynchronizeCompatibilityProperties(canvas);
+                    }, CanvasLayout);
+            }
         }
 
         if (canvas.PosterManifest.Kind == WMTemplateKind.Collage) return;

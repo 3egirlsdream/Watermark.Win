@@ -5,6 +5,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
+using Watermark.Razor.Workspace;
 using Watermark.Shared.Models;
 using Color = Avalonia.Media.Color;
 
@@ -97,19 +98,41 @@ public sealed partial class TemplateLibraryControls : UserControl
         var createCollage = CreateButton("新建拼图模板");
         createCollage.IsVisible = false;
         Button watermark = null!, collage = null!;
-        watermark = PageCommand("image", "水印模板", () => SelectCategory(WMTemplateKind.Watermark), true);
-        collage = PageCommand("squares-four", "拼图模板", () => SelectCategory(WMTemplateKind.Collage), true);
-        var leftBar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center, Children = { watermark, collage, pageSearch } };
+        watermark = SegmentCommand("image", "水印模板", () => SelectCategory(WMTemplateKind.Watermark));
+        collage = SegmentCommand("grid-four", "拼图模板", () => SelectCategory(WMTemplateKind.Collage));
+        var segmentTrack = new Border
+        {
+            Background = Brush("#E7ECF2"),
+            CornerRadius = new CornerRadius(9),
+            Padding = new Thickness(3),
+            Height = 34,
+            Child = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 2,
+                Children = { watermark, collage }
+            }
+        };
+        var leftBar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, VerticalAlignment = VerticalAlignment.Center, Children = { segmentTrack, pageSearch } };
+        void StyleSegment(Button button, bool active)
+        {
+            button.Background = active ? Brushes.White : Brushes.Transparent;
+            button.Foreground = active ? StudioTheme.InkPrimary : Brush("#5E6B7E");
+            button.FontWeight = active ? FontWeight.SemiBold : FontWeight.Medium;
+            button.BorderThickness = new Thickness(0);
+            button.Classes.Set("active", active);
+        }
         void SelectCategory(WMTemplateKind kind)
         {
             Category = kind;
             createWatermark.IsVisible = kind == WMTemplateKind.Watermark;
             createCollage.IsVisible = kind == WMTemplateKind.Collage;
-            watermark.Background = kind == WMTemplateKind.Watermark ? StudioTheme.SubtleSurface : Brushes.White;
-            collage.Background = kind == WMTemplateKind.Collage ? StudioTheme.SubtleSurface : Brushes.White;
+            StyleSegment(watermark, kind == WMTemplateKind.Watermark);
+            StyleSegment(collage, kind == WMTemplateKind.Collage);
             Rebuild();
         }
-        watermark.Background = StudioTheme.SubtleSurface;
+        StyleSegment(watermark, true);
+        StyleSegment(collage, false);
         pageActions = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,Auto"), ColumnSpacing = 8, VerticalAlignment = VerticalAlignment.Center };
         var refresh = PageCommand("arrows-clockwise", "刷新", () => RefreshRequested?.Invoke(), true);
         AddHeadingMutation(refresh);
@@ -272,21 +295,31 @@ public sealed partial class TemplateLibraryControls : UserControl
 
     private PageCard CreatePageCard((string Id, string Path) key)
     {
+        var isCollage = Category == WMTemplateKind.Collage;
         var preview = new Grid { Background = Brush("#EDF0F4"), ClipToBounds = true };
         AutomationProperties.SetAutomationId(preview, "template-library-preview");
         var photo = new Image { Stretch = Stretch.Uniform, IsVisible = false };
-        var placeholder = Icon("image", 34, "#98A2B3");
+        var placeholder = Icon(isCollage ? "grid-four" : "image", 34, "#98A2B3");
         preview.Children.Add(photo);
         preview.Children.Add(placeholder);
         var kind = new NativeCssTextBlock { FontSize = 9, LineHeight = 13.5, Foreground = Brushes.White };
-        preview.Children.Add(new Border { Child = kind, Background = Brush("#B81F2937"), CornerRadius = new CornerRadius(4), Padding = new Thickness(6, 3), Margin = new Thickness(7), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom });
+        preview.Children.Add(new Border
+        {
+            Child = kind,
+            Background = Brush(isCollage ? "#A818202C" : "#B81F2937"),
+            CornerRadius = new CornerRadius(isCollage ? 5 : 4),
+            Padding = new Thickness(6, 3),
+            Margin = new Thickness(isCollage ? 8 : 7),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = isCollage ? VerticalAlignment.Top : VerticalAlignment.Bottom
+        });
         preview.SizeChanged += (_, change) => preview.Height = change.NewSize.Width * 3 / 4;
         var copy = new StackPanel { Spacing = 3, Margin = new Thickness(11, 10, 11, 8) };
         var name = new NativeCssTextBlock { FontSize = 12, LineHeight = 18, FontWeight = FontWeight.Bold, TextTrimming = TextTrimming.CharacterEllipsis };
         var description = new NativeCssTextBlock { FontSize = 9, LineHeight = 13.5, Foreground = Brush("#8A95A5"), TextTrimming = TextTrimming.CharacterEllipsis };
         copy.Children.Add(name);
         copy.Children.Add(description);
-        var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,Auto") };
+        var layout = new Grid { RowDefinitions = new RowDefinitions(isCollage ? "Auto,Auto,Auto,Auto" : "Auto,Auto,Auto") };
         var card = new Border { Child = layout, Background = Brushes.White, BorderBrush = Brush("#DFE4EA"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(9), ClipToBounds = true, BoxShadow = new BoxShadows(new BoxShadow { OffsetY = 2, Blur = 7, Color = Color.FromArgb(10, 31, 41, 55) }) };
         void Dispatch(Action<WMTemplateList>? action, bool mutation = false)
         {
@@ -294,24 +327,30 @@ public sealed partial class TemplateLibraryControls : UserControl
                 && ReferenceEquals(card, current.Root) && current.Item is { } item)
                 action?.Invoke(item);
         }
-        if (Category == WMTemplateKind.Collage)
-        {
-            var choices = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4,
-                VerticalAlignment = VerticalAlignment.Bottom, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(4) };
-            choices.Children.Add(PageCommand("images", "选图使用", () => Dispatch(PickCollagePhotosRequested), true));
-            choices.Children.Add(PageCommand("squares-four", "直接进入", () => Dispatch(ApplyRequested), true));
-            preview.Children.Add(choices);
-        }
         var actions = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,34") };
         var upload = PageCommand("cloud-arrow-up", "上传", () => Dispatch(UploadRequested, mutation: true)); upload.Foreground = Brush("#477088");
-        var edit = PageCommand("pencil", "编辑", () => Dispatch(EditRequested)); edit.Background = Brush("#EDF4FD"); edit.Foreground = Brush("#1769D2");
+        var edit = PageCommand("pencil", "编辑", () => Dispatch(EditRequested));
+        edit.Background = isCollage ? Brushes.Transparent : Brush("#EDF4FD");
+        edit.Foreground = isCollage ? Brush("#4B5B70") : Brush("#1769D2");
+        if (isCollage) Hover(edit, "#F0F4F9", "#1769D2");
         var delete = PageCommand("trash", "", () => Dispatch(DeleteRequested, mutation: true));
         upload.IsEnabled = delete.IsEnabled = !mutationBusy;
         actions.Children.Add(upload); Grid.SetColumn(edit, 1); actions.Children.Add(edit); Grid.SetColumn(delete, 2); actions.Children.Add(delete);
         Hover(upload, "#EEF6F9", "#21617F"); Hover(delete, "#FFF0EE", "#B14435");
         layout.Children.Add(preview); Grid.SetRow(copy, 1); layout.Children.Add(copy);
+        if (isCollage)
+        {
+            var primaryActions = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = 6, Margin = new Thickness(10, 0, 10, 8) };
+            var pickUse = CollageCardCommand("images", "选图使用", primary: true, () => Dispatch(PickCollagePhotosRequested));
+            var directEnter = CollageCardCommand("frame-corners", "直接进入", primary: false, () => Dispatch(ApplyRequested));
+            primaryActions.Children.Add(pickUse);
+            Grid.SetColumn(directEnter, 1);
+            primaryActions.Children.Add(directEnter);
+            Grid.SetRow(primaryActions, 2);
+            layout.Children.Add(primaryActions);
+        }
         var actionBorder = new Border { Child = actions, Padding = new Thickness(6), BorderBrush = Brush("#EDF0F3"), BorderThickness = new Thickness(0, 1, 0, 0) };
-        Grid.SetRow(actionBorder, 2); layout.Children.Add(actionBorder);
+        Grid.SetRow(actionBorder, isCollage ? 3 : 2); layout.Children.Add(actionBorder);
         card.PointerEntered += (_, _) => { card.BorderBrush = Brush("#AECBF3"); card.BoxShadow = new BoxShadows(new BoxShadow { OffsetY = 8, Blur = 22, Color = Color.FromArgb(26, 46, 78, 118) }); card.RenderTransform = new TranslateTransform(0, -1); };
         card.PointerExited += (_, _) => { card.BorderBrush = Brush("#DFE4EA"); card.BoxShadow = new BoxShadows(new BoxShadow { OffsetY = 2, Blur = 7, Color = Color.FromArgb(10, 31, 41, 55) }); card.RenderTransform = null; };
         return new PageCard(card, new CardThumbnail(photo, placeholder), kind, name, description, upload, edit, delete);
@@ -323,9 +362,13 @@ public sealed partial class TemplateLibraryControls : UserControl
         {
             card.Name.Text = item.Canvas.Name;
             ToolTip.SetTip(card.Name, item.Canvas.Name);
-            card.Kind.Text = item.Canvas.PosterManifest.Kind == WMTemplateKind.Collage ? "拼图模板" : item.Canvas.CanvasSizing.Mode == WMCanvasSizingMode.FollowPrimary ? "跟随主图" : "固定画布";
+            var isCollage = item.Canvas.PosterManifest.Kind == WMTemplateKind.Collage;
+            var aspect = isCollage ? WMCollageTemplate.AspectLabel(item.Canvas.CanvasSizing) : null;
+            card.Kind.Text = isCollage ? $"拼图 · {aspect}" : item.Canvas.CanvasSizing.Mode == WMCanvasSizingMode.FollowPrimary ? "跟随主图" : "固定画布";
             var slots = WMPosterAssetSlots.OrderedPhotoSlots(item.Canvas).Count;
-            card.Description.Text = slots == 0 ? "纯文字 / 图形海报" : $"{slots} 个照片素材槽";
+            card.Description.Text = isCollage
+                ? (slots == 0 ? "空白拼图模板" : $"{slots} 个照片框 · {aspect}")
+                : (slots == 0 ? "纯文字 / 图形海报" : $"{slots} 个照片素材槽");
             AutomationProperties.SetName(card.Upload, "上传模板 " + item.Canvas.Name);
             AutomationProperties.SetName(card.Edit, "编辑模板 " + item.Canvas.Name);
             AutomationProperties.SetName(card.Delete, "删除模板 " + item.Canvas.Name);
@@ -356,8 +399,64 @@ public sealed partial class TemplateLibraryControls : UserControl
         if (cards.ColumnDefinitions.Count != columns) cards.ColumnDefinitions = new ColumnDefinitions(string.Join(',', Enumerable.Repeat("*", columns)));
         var gridWidth = cards.Bounds.Width > 0 ? cards.Bounds.Width : Math.Max(0, viewportWidth - 48);
         var previewWidth = Math.Max(0, (gridWidth - (columns - 1) * cards.ColumnSpacing) / columns - 2);
-        // Preview, single-line title and description, and the fixed action row.
-        UpdateCardRows(columns, previewWidth * 3 / 4 + 95.5);
+        // Preview, single-line title and description, optional collage primary action row, and the fixed action row.
+        UpdateCardRows(columns, previewWidth * 3 / 4 + (Category == WMTemplateKind.Collage ? 131.5 : 95.5));
+    }
+
+    private static Button SegmentCommand(string icon, string label, Action action)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, VerticalAlignment = VerticalAlignment.Center };
+        row.Children.Add(new PhosphorIcon(icon) { Width = 14, Height = 14, VerticalAlignment = VerticalAlignment.Center });
+        row.Children.Add(new NativeCssTextBlock { Text = label, LineHeight = 16, VerticalAlignment = VerticalAlignment.Center });
+        var button = new Button
+        {
+            Content = row,
+            Height = 28,
+            MinHeight = 0,
+            MinWidth = 0,
+            CornerRadius = new CornerRadius(7),
+            Padding = new Thickness(12, 0),
+            FontSize = 11,
+            BorderThickness = new Thickness(0),
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center,
+            Cursor = new global::Avalonia.Input.Cursor(global::Avalonia.Input.StandardCursorType.Hand),
+            Classes = { "template-library-command" }
+        };
+        AutomationProperties.SetName(button, label);
+        button.Click += (_, _) => action();
+        return button;
+    }
+
+    private static Button CollageCardCommand(string icon, string label, bool primary, Action action)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
+        row.Children.Add(new PhosphorIcon(icon) { Width = 13, Height = 13, VerticalAlignment = VerticalAlignment.Center });
+        row.Children.Add(new NativeCssTextBlock { Text = label, LineHeight = 15, VerticalAlignment = VerticalAlignment.Center });
+        var button = new Button
+        {
+            Content = row,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center,
+            Height = 28,
+            MinHeight = 0,
+            MinWidth = 0,
+            Padding = new Thickness(6, 0),
+            FontSize = 11,
+            FontWeight = primary ? FontWeight.SemiBold : FontWeight.Medium,
+            Background = primary ? StudioTheme.AccentSoft : StudioTheme.SubtleSurface,
+            Foreground = primary ? StudioTheme.Accent : StudioTheme.InkPrimary,
+            BorderBrush = primary ? StudioTheme.AccentBorder : StudioTheme.Border,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(6),
+            Cursor = new global::Avalonia.Input.Cursor(global::Avalonia.Input.StandardCursorType.Hand),
+            Classes = { "color-action" }
+        };
+        Hover(button, primary ? "#D8E6FA" : "#ECEEF2", primary ? "#1F56BA" : "#1D1D1F");
+        AutomationProperties.SetName(button, label);
+        button.Click += (_, _) => action();
+        return button;
     }
     private static Button PageCommand(string icon, string label, Action action, bool heading = false)
     {

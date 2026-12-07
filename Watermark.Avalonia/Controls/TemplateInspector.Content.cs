@@ -17,12 +17,47 @@ public sealed partial class TemplateInspector
     {
         if (WMCollageTemplate.IsFrame(editor.Draft, container))
         {
-            Section("图片占位框");
-            if (!CanvasImageActions) Resource("照片", container.Path, value => WMCollageTemplate.Assign(editor.Draft, container, value),
-                () => WMCollageTemplate.Assign(editor.Draft, container, null));
+            Section("照片框");
+            if (!MobileStyle && PickCollagePhotoRequested is not null)
+                BuildCollageFramePhotoCard(container);
+            else if (!CanvasImageActions)
+                Resource("照片", container.Path, value => WMCollageTemplate.Assign(editor.Draft, container, value),
+                    () => WMCollageTemplate.Assign(editor.Draft, container, null));
             var slot = WMPosterAssetSlots.Find(editor.Draft, container)!;
             Options("图片适配", slot.Fit, new[] { (WMPosterAssetFit.Cover, "裁切填满"), (WMPosterAssetFit.Contain, "全部显示") },
                 value => slot.Fit = value, WMTemplateChangeKind.Paint | WMTemplateChangeKind.Resource);
+            if (!MobileStyle && CollagePhotoPreview)
+            {
+                if (!string.IsNullOrEmpty(container.Path) && (slot.Crop.Settings is not null || slot.ContainedPhotoView is not null))
+                {
+                    Button("重置取景位置", "arrow-counter-clockwise", () =>
+                    {
+                        Write("重置取景", () =>
+                        {
+                            slot.Crop.Settings = null;
+                            slot.ContainedPhotoView = null;
+                        }, WMTemplateChangeKind.Paint, refresh: true);
+                        return Task.CompletedTask;
+                    });
+                }
+                return;
+            }
+            if (!MobileStyle)
+            {
+                Section("外观样式");
+                ColorField("底色", container.BackgroundColor, value => container.BackgroundColor = value);
+                var props = container.ContainerProperties;
+                var cards = Switches("照片框样式");
+                Toggle("圆角", props.EnableRadius, value => props.EnableRadius = value, cards: cards);
+                Toggle("阴影", props.EnableShadow, value => props.EnableShadow = value, cards: cards);
+                if (props.EnableRadius)
+                    Number("圆角半径", props.CornerRadius, 0, 200, 1, value => props.CornerRadius = (int)value, unit: "像素");
+                if (props.EnableShadow)
+                {
+                    Number("阴影范围", props.ShadowRange, 0, 100, 1, value => props.ShadowRange = (int)value, unit: "像素");
+                    ColorField("阴影颜色", props.ShadowColor, value => props.ShadowColor = value);
+                }
+            }
             return;
         }
         Section("容器");
@@ -44,6 +79,77 @@ public sealed partial class TemplateInspector
             BuildAssetSlot(container);
         }
         BuildContainerEffects(container);
+    }
+
+    private void BuildCollageFramePhotoCard(WMContainer container)
+    {
+        var filled = !string.IsNullOrEmpty(container.Path);
+        var current = CurrentContext();
+        var statusIcon = new PhosphorIcon(filled ? "image-square" : "frame-corners")
+        {
+            Width = 16, Height = 16, VerticalAlignment = VerticalAlignment.Center
+        };
+        global::Avalonia.Controls.Documents.TextElement.SetForeground(statusIcon, filled ? StudioTheme.Accent : StudioTheme.InkSubtle);
+        var title = new TextBlock
+        {
+            Text = filled ? System.IO.Path.GetFileName(container.Path) : "未选择照片",
+            FontSize = 12,
+            FontWeight = filled ? FontWeight.Medium : FontWeight.Normal,
+            Foreground = filled ? StudioTheme.InkPrimary : StudioTheme.InkSecondary,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        var subtitle = new TextBlock
+        {
+            Text = filled ? "拖动照片调整取景 · 滚轮缩放" : "双击画布框位或点击右侧选图",
+            FontSize = 10,
+            Foreground = StudioTheme.InkSubtle,
+            TextTrimming = TextTrimming.CharacterEllipsis
+        };
+        var info = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center, Children = { title, subtitle } };
+        var pickBtn = new Button
+        {
+            Content = new TextBlock
+            {
+                Text = filled ? "更换" : "选图",
+                FontSize = 11,
+                FontWeight = FontWeight.SemiBold,
+                Foreground = StudioTheme.Accent,
+                VerticalAlignment = VerticalAlignment.Center
+            },
+            Height = 26,
+            MinHeight = 0,
+            MinWidth = 44,
+            Padding = new Thickness(9, 0),
+            Background = StudioTheme.AccentSoft,
+            BorderBrush = StudioTheme.AccentBorder,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(6),
+            Cursor = new Cursor(StandardCursorType.Hand),
+            VerticalAlignment = VerticalAlignment.Center,
+            Classes = { "color-action" }
+        };
+        AutomationProperties.SetName(pickBtn, filled ? "更换槽位照片" : "选择槽位照片");
+        pickBtn.Click += async (_, _) =>
+        {
+            if (!current() || PickCollagePhotoRequested is not { } pick) return;
+            try { await pick(container.ID); }
+            catch (Exception ex) { if (current()) ReportError(ex.Message); }
+        };
+        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 8 };
+        row.Children.Add(statusIcon);
+        Grid.SetColumn(info, 1); row.Children.Add(info);
+        Grid.SetColumn(pickBtn, 2); row.Children.Add(pickBtn);
+        var card = new Border
+        {
+            Background = StudioTheme.SubtleSurface,
+            BorderBrush = StudioTheme.Border,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(10, 8),
+            Child = row
+        };
+        group.Children.Add(card);
     }
 
     private void BuildContainerEffects(WMContainer container)

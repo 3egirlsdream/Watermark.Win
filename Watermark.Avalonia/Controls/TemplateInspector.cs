@@ -89,12 +89,14 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
     }
     public Func<InspectorResourceKind, Task<string?>> PickResourceAsync { get; set; } = _ => Task.FromResult<string?>(null);
     public bool WatermarkToolsOnly { get; set; }
+    public bool CollagePhotoPreview { get; set; }
     public Action<string> ReportError { get; set; } = _ => { };
     public Func<WMDesignSceneFrame?> GetFrame { get; set; } = () => null;
     public Func<string, Task>? DeleteRequested { get; set; }
     public Action<string>? DuplicateRequested { get; set; }
     public Func<string, Task>? EditTextContentRequested { get; set; }
     public Action<IWMControl>? EditAssetRequested { get; set; }
+    public Func<string, Task>? PickCollagePhotoRequested { get; set; }
     private IWMControl? Selected => editor.SelectedControlId is { } id ? WMControlTree.Find(editor.Draft, id) : null;
     private const WMTemplateChangeKind LayoutPaint = WMTemplateChangeKind.Layout | WMTemplateChangeKind.Paint;
 
@@ -180,6 +182,11 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
                 {
                     BuildMobileLayout(node);
                     if (node.Style.Position == WMPosition.Absolute && !WMCollageTemplate.IsFrame(editor.Draft, node)) BuildMobileTransform(node);
+                }
+                else if (editor.Draft.PosterManifest.Kind == WMTemplateKind.Collage && !CollagePhotoPreview)
+                {
+                    BuildDesktopCollageNodeLayout(node);
+                    BuildDesktopCollageCanvasQuickSection();
                 }
             }
             foreach (var section in body.Children.OfType<Border>()) section.IsEnabled = !locked;
@@ -415,12 +422,12 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
         AddField(button, label);
     }
 
-    private void ColorField(string label, string? value, Action<string> set)
+    private void ColorField(string label, string? value, Action<string> set, WMTemplateChangeKind kind = LayoutPaint)
     {
         var current = CurrentContext();
         var validation = new TextBlock { IsVisible = false, FontSize = 10, Foreground = Brush("#BA3346"), TextWrapping = TextWrapping.Wrap }; inputErrors.Add(validation);
         var field = new InspectorColorField(label, value,
-            next => { if (current()) { Write(label, () => set(next)); validation.IsVisible = false; } }, () => { if (current()) BeginNumber(label, LayoutPaint); },
+            next => { if (current()) { Write(label, () => set(next), kind); validation.IsVisible = false; } }, () => { if (current()) BeginNumber(label, kind); },
             () => EndNumber(), () => EndNumber(true, restoreColorPalette: !MobileStyle), message => { validation.Text = message; validation.IsVisible = true; }, useOverlay: MobileStyle, desktopStyle: !MobileStyle);
         if (MobileStyle) { field.Hex.MinHeight = field.Hex.Height = 40; field.Hex.HorizontalContentAlignment = HorizontalAlignment.Center; field.Hex.VerticalContentAlignment = VerticalAlignment.Center; field.Hex.TextAlignment = TextAlignment.Center; }
         field.TextValidated += () => validation.IsVisible = false;

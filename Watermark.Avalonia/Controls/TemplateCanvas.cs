@@ -718,12 +718,21 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         gestureBounds = hit.Bounds;
         if (UsesDesktopSelectionShadow) InvalidateVisual();
         var control = LiveControl(hit.NodeId);
-        if (IsCollage && !movingFromGrip && handle is null
-            && (!MobileStyle || control is WMContainer collageContainer && WMCollageTemplate.IsFrame(owner.Draft, collageContainer)))
+        if (IsCollage && !movingFromGrip && handle is null)
         {
             if (control is WMContainer container && WMCollageTemplate.IsFrame(owner.Draft, container))
-                BeginPhotoPan(owner, container, hit.Bounds);
-            return;
+            {
+                if (!string.IsNullOrEmpty(container.Path))
+                {
+                    BeginPhotoPan(owner, container, hit.Bounds);
+                    return;
+                }
+                if (CollagePhotoPreview) return;
+            }
+            else if (CollagePhotoPreview)
+            {
+                return;
+            }
         }
         var text = control as WMText;
         if (DesktopDesignerViewport && !MobileStyle && activePointer is { Type: not PointerType.Touch } && handle?.Length == 1

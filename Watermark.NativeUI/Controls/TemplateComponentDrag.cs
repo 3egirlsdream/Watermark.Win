@@ -12,13 +12,13 @@ public static class TemplateComponentDrag
 
     internal sealed record Component(string Key, Type Type, string Name, string Icon);
 
-    internal static Component PhotoFrame { get; } = new("collage-frame", typeof(WMCollageTemplate), "图片占位", "image-square");
+    internal static Component PhotoFrame { get; } = new("collage-frame", typeof(WMCollageTemplate), "照片框", "frame-corners");
 
     internal static IReadOnlyList<Component> Components { get; } =
     [
-        new("container", typeof(WMContainer), "容器", "folder"),
+        new("container", typeof(WMContainer), "容器", "bounding-box"),
         new("text", typeof(WMText), "文字", "text-t"),
-        new("image", typeof(WMLogo), "图片", "image"),
+        new("image", typeof(WMLogo), "图标", "shapes"),
         new("line", typeof(WMLine), "分割线", "minus"),
         PhotoFrame
     ];

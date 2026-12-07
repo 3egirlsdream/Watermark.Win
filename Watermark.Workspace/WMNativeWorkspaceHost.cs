@@ -17,6 +17,7 @@ public sealed class WMNativeWorkspaceHost : IAsyncDisposable
     public WMWorkspaceSessionStore Sessions { get; }
     public WMWorkspaceController Controller { get; }
     public WMGalleryPhotoPreview GalleryPhotos { get; }
+    public IWMTemplateRenderer TemplateRenderer { get; }
     public IWMImagingCapabilityProvider Capabilities { get; }
     public IWMColorEngine ColorEngine { get; }
     public IWMImagingDiagnosticsService Diagnostics { get; }
@@ -35,6 +36,7 @@ public sealed class WMNativeWorkspaceHost : IAsyncDisposable
         var execution = new WMExecutionProfileProvider(nativeCapabilities);
         var helper = new WatermarkHelper();
         var renderer = templateRenderer ?? new WMTemplateRenderer(helper);
+        TemplateRenderer = renderer;
         var highPrecisionRenderer = new WMHighPrecisionTemplateRenderer(helper);
         ColorEngine = new WMOcioColorEngine();
         Diagnostics = new WMImagingDiagnosticsService(nativeCapabilities, ColorEngine, Capabilities);

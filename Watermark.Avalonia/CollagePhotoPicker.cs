@@ -38,6 +38,34 @@ internal sealed class CollagePhotoPicker(
         }
     }
 
+    public async Task AssignFilesAsync(WMTemplateEditorState editor, IReadOnlyList<string> sourcePaths, bool markClean)
+    {
+        if (editor.Draft.PosterManifest.Kind != WMTemplateKind.Collage || sourcePaths.Count == 0) return;
+        var frames = WMCollageTemplate.Frames(editor.Draft).Where(f => !f.IsLocked).ToArray();
+        if (frames.Length == 0) return;
+        var count = Math.Min(frames.Length, sourcePaths.Count);
+        var staged = new List<(WMContainer Frame, string Path)>(count);
+        for (var i = 0; i < count; i++)
+        {
+            var source = sourcePaths[i];
+            if (string.IsNullOrWhiteSpace(source) || !File.Exists(source)) continue;
+            pickedPhotoDirectory ??= Directory.CreateTempSubdirectory("Litograph-Collage-").FullName;
+            var directory = Directory.CreateDirectory(Path.Combine(pickedPhotoDirectory, Guid.NewGuid().ToString("N"))).FullName;
+            var copy = Path.Combine(directory, Path.GetFileName(source));
+            await Task.Run(() => File.Copy(source, copy, overwrite: true));
+            using var codec = WMImageBitmap.OpenCodec(copy);
+            if (codec is null) continue;
+            staged.Add((frames[staged.Count], copy));
+        }
+        if (staged.Count == 0 || !ReferenceEquals(editor, getEditor())) return;
+        editor.Mutate("填入拼图照片", () =>
+        {
+            foreach (var (frame, path) in staged)
+                WMCollageTemplate.Assign(editor.Draft, frame, path);
+        }, WMTemplateChangeKind.Resource | WMTemplateChangeKind.Paint, staged.Select(item => item.Frame.ID).ToArray());
+        if (markClean) editor.MarkSaved();
+    }
+
     public async Task PickAsync(string? target = null)
     {
         if (!canEdit() || getEditor() is not { IsTransactionActive: false } editor

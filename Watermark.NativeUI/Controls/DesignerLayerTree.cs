@@ -68,13 +68,21 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
         title.Children.Add(heading); title.Children.Add(count); header.Children.Add(title);
         pickPhotos = ActionButton("images", "批量选图", "批量选图", () => _ = PickPhotosAsync(null));
         pickPhotos.IsVisible = false;
+        pickPhotos.Height = pickPhotos.MinHeight = 26;
+        pickPhotos.Padding = new Thickness(8, 0);
+        pickPhotos.CornerRadius = new CornerRadius(6);
+        pickPhotos.Background = StudioTheme.AccentSoft;
+        pickPhotos.Foreground = StudioTheme.Accent;
+        pickPhotos.BorderBrush = StudioTheme.AccentBorder;
+        pickPhotos.BorderThickness = new Thickness(1);
+        pickPhotos.Cursor = new Cursor(StandardCursorType.Hand);
         Grid.SetColumn(pickPhotos, 1);
         header.Children.Add(pickPhotos);
         if (showAddMenu)
         {
             var add = ActionButton("plus", "添加", "添加图层", () => { }); add.Padding = new Thickness(7, 0); add.Height = add.MinHeight = 30;
-            var commands = new[] { ("folder", "容器", typeof(WMContainer)), ("text-t", "文字", typeof(WMText)),
-                ("image", "图标", typeof(WMLogo)), ("minus", "分割线", typeof(WMLine)) };
+            var commands = new[] { ("bounding-box", "容器", typeof(WMContainer)), ("text-t", "文字", typeof(WMText)),
+                ("shapes", "图标", typeof(WMLogo)), ("minus", "分割线", typeof(WMLine)) };
             if (MobileStyle) add.Click += (_, _) => OpenMobileMenu(add, commands.Select(item => (item.Item1, item.Item2, (Func<Task>)(() => AddAsync(item.Item3, null)))));
             else ConfigureDesktopAdd(add, commands.Select(item => Menu(item.Item1, item.Item2, () => AddAsync(item.Item3, null))));
             Grid.SetColumn(add, 2); header.Children.Add(add);
@@ -111,7 +119,7 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
                 count.Text = "0";
             }
         }
-        pickPhotos.IsVisible = state?.Draft.PosterManifest.Kind == WMTemplateKind.Collage && PickCollagePhotosRequested is not null;
+        pickPhotos.IsVisible = !ReorderPhotoAssignments && state?.Draft.PosterManifest.Kind == WMTemplateKind.Collage && PickCollagePhotosRequested is not null;
         pickPhotos.IsEnabled = pickPhotos.IsVisible && WMCollageTemplate.Frames(state!.Draft).Any(f => !f.IsLocked && string.IsNullOrEmpty(f.Path));
         Refresh(changedDocument, preserveRename: true);
     }
@@ -190,7 +198,7 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
         var id = node.ID; var selected = editor!.SelectedControlId == id;
         var displayName = DisplayName(node);
         var photo = node is WMContainer frame && IsPhotoFrame(node)
-            ? string.IsNullOrEmpty(frame.Path) ? "空框" : Path.GetFileName(frame.Path)
+            ? string.IsNullOrEmpty(frame.Path) ? "未选照片" : Path.GetFileName(frame.Path)
             : null;
         var row = new Border { Height = MobileStyle ? 44 : photo is null ? 32 : 40, Padding = new Thickness(3 + depth * 14, 0, 3, 0), CornerRadius = new CornerRadius(5),
             Background = Brush(selected ? "#DFEAFA" : "#00FFFFFF"), Focusable = true };
@@ -220,7 +228,7 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
         else drag.PointerPressed += (_, e) => StartDrag(id, drag, e);
         AutomationProperties.SetAutomationId(drag, "drag-" + id); AutomationProperties.SetName(drag, node.IsLocked ? "图层已锁定" : "拖动图层");
         Grid.SetColumn(drag, 1); grid.Children.Add(drag);
-        var symbol = new PhosphorIcon(photo is not null ? "image-square" : NodeIcon(node)) { Width = 15, Height = 15, VerticalAlignment = VerticalAlignment.Center, Opacity = node.Enabled ? 1 : .48 };
+        var symbol = new PhosphorIcon(photo is not null ? "frame-corners" : NodeIcon(node)) { Width = 15, Height = 15, VerticalAlignment = VerticalAlignment.Center, Opacity = node.Enabled ? 1 : .48 };
         if (!MobileStyle) symbol.HorizontalAlignment = HorizontalAlignment.Left;
         TextElement.SetForeground(symbol, selected ? StudioTheme.Accent : NodeTint(node));
         Grid.SetColumn(symbol, 2); grid.Children.Add(symbol);
@@ -456,12 +464,12 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
                 () => { ToggleLock(id); return Task.CompletedTask; }));
         }
         if (node is WMContainer { IsLocked: false } photo && IsPhotoFrame(node) && PickCollagePhotosRequested is not null)
-            items.Add(ContextCommand("image-square", string.IsNullOrEmpty(photo.Path) ? "选择照片" : "更换照片", () => PickPhotosAsync(id)));
+            items.Add(ContextCommand("frame-corners", string.IsNullOrEmpty(photo.Path) ? "选择照片" : "更换照片", () => PickPhotosAsync(id)));
         if (node is WMContainer { IsLocked: false } && !IsPhotoFrame(node))
         {
             if (WMControlTree.FindParent(editor!.Draft, id) is null)
-                items.Add(ContextCommand("folder", "添加子容器到此容器", () => AddAsync(typeof(WMContainer), id)));
-            foreach (var (type, label, icon) in new[] { (typeof(WMText), "添加文字到此容器", "text-t"), (typeof(WMLogo), "添加图片到此容器", "image"), (typeof(WMLine), "添加线条到此容器", "minus") })
+                items.Add(ContextCommand("bounding-box", "添加子容器到此容器", () => AddAsync(typeof(WMContainer), id)));
+            foreach (var (type, label, icon) in new[] { (typeof(WMText), "添加文字到此容器", "text-t"), (typeof(WMLogo), "添加图片到此容器", "shapes"), (typeof(WMLine), "添加线条到此容器", "minus") })
                 items.Add(ContextCommand(icon, label, () => AddAsync(type, id)));
         }
         if (WMControlTree.FindParent(editor!.Draft, id) is not null)
@@ -513,7 +521,7 @@ public sealed partial class DesignerLayerTree : Grid, IDisposable
     private static string DisplayName(IWMControl node) => TemplateLayerCommands.DisplayName(node);
     private bool IsPhotoFrame(IWMControl node) => editor is not null && WMCollageTemplate.IsFrame(editor.Draft, node);
 
-    private static string NodeIcon(IWMControl node) => node switch { WMContainer => "folder", WMText => "text-t", WMLogo => "image", _ => "minus" };
+    private static string NodeIcon(IWMControl node) => node switch { WMContainer => "bounding-box", WMText => "text-t", WMLogo => "shapes", _ => "minus" };
     private static IBrush NodeTint(IWMControl node) => node switch
     {
         WMContainer => StudioTheme.ContainerTint,

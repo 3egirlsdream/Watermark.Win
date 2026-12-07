@@ -8,6 +8,7 @@ using Avalonia.Media;
 using Avalonia.VisualTree;
 using Watermark.Avalonia.Controls;
 using Watermark.Avalonia.Galleries;
+using Watermark.Editor;
 using Watermark.Razor.Workspace;
 using Watermark.Shared.Models;
 
@@ -66,6 +67,17 @@ public sealed partial class PhotoWorkspaceWindow
         var removeWatermark = MoreCommand("移除水印", "x", () => SetAssetWatermarkAsync(expected, [id], null));
         removeWatermark.IsEnabled = CanStartAssetWatermarkChange(expected, id) && host.Controller.GetMediaWatermark(id) is not null;
 
+        var collagePaths = watermarkIds
+            .Select(mid => expected.Media.FirstOrDefault(m => m.Id == mid))
+            .Where(m => m is not null)
+            .Select(m => OriginalPath(m!) is { } original && File.Exists(original) ? original : m!.Artifact.FilePath)
+            .Where(File.Exists)
+            .ToArray();
+        var applyCollage = BuildCollageMenu(expected, watermarkIds[0], collagePaths, checkedCount,
+            template => IsWorkspaceContextCurrent(expected)
+                ? OpenCollageDesignerAsync(template, use: true, initialPhotoPaths: collagePaths)
+                : Task.CompletedTask);
+
         var removalIds = RemovalTargets(id);
         var removalSet = removalIds.ToHashSet(StringComparer.Ordinal);
         var members = expected.Media.Where(m => removalSet.Contains(m.Id)).ToArray();
@@ -87,7 +99,7 @@ public sealed partial class PhotoWorkspaceWindow
                     && originals[original].Any(m => PhotoGalleryCatalog.Paths.Equals(OriginalPath(m), original)), CanRemove(removalSet)));
             commands.Add(new Separator());
         }
-        commands.AddRange([comparePhotos, .. organize, new Separator(), open, setWatermark, removeWatermark]);
+        commands.AddRange([comparePhotos, .. organize, new Separator(), open, setWatermark, removeWatermark, applyCollage]);
         if (contextPaths.Length > 0)
             commands.AddRange([new Separator(), .. CreateFileCommands(contextPaths, () => IsWorkspaceContextCurrent(expected) && !ShowingGalleryFiles), new Separator()]);
         else
@@ -145,6 +157,50 @@ public sealed partial class PhotoWorkspaceWindow
         AutomationProperties.SetAutomationId(setWatermark, "desktop-media-set-watermark");
 
         return setWatermark;
+    }
+
+    private MenuItem BuildCollageMenu(WMWorkspaceState expected, string hoverTarget, string[] photoPaths,
+        int checkedCount, Func<WMTemplateList, Task> apply)
+    {
+        var title = checkedCount == 0 ? "应用拼图" : $"应用拼图（已选 {checkedCount} 张）";
+        var applyCollage = MoreCommand(title, "grid-four");
+        applyCollage.IsEnabled = CanUseAssetCommands(expected) && photoPaths.Length > 0;
+        applyCollage.PropertyChanged += (_, args) =>
+        {
+            if (args.Property == MenuItem.IsSubMenuOpenProperty && !applyCollage.IsSubMenuOpen) HideAssetHover();
+        };
+        var templates = templateLibrary.Library.Templates
+            .Where(item => item.Canvas.PosterManifest.Kind == WMTemplateKind.Collage)
+            .OrderBy(item => item.Canvas.Name, StringComparer.CurrentCulture)
+            .ToArray();
+        foreach (var template in templates)
+        {
+            var item = new MenuItem
+            {
+                Header = string.IsNullOrWhiteSpace(template.Canvas.Name) ? template.ID : template.Canvas.Name
+            };
+            AutomationProperties.SetAutomationId(item, "desktop-media-collage-option");
+            AttachCollageHover(item, expected.SessionGeneration, hoverTarget, photoPaths, template);
+            item.Click += async (_, _) =>
+            {
+                HideAssetHover();
+                await RunAsync(() => apply(template));
+            };
+            applyCollage.Items.Add(item);
+        }
+        if (templates.Length == 0)
+            applyCollage.Items.Add(new MenuItem { Header = "还没有拼图模板", IsEnabled = false });
+        AutomationProperties.SetAutomationId(applyCollage, "desktop-media-apply-collage");
+        return applyCollage;
+    }
+
+    private void AttachCollageHover(MenuItem item, long generation, string id, string[] photoPaths, WMTemplateList template)
+    {
+        item.PointerEntered += (_, args) => OnCollageItemHover(generation, id, photoPaths, template, item, args);
+        item.PointerMoved += (_, args) => OnCollageItemHover(generation, id, photoPaths, template, item, args);
+        item.PointerExited += (_, _) => HideAssetHover(item);
+        item.DetachedFromVisualTree += (_, _) => HideAssetHover(item);
+        item.AddHandler(InputElement.PointerPressedEvent, (_, _) => HideAssetHover(item), RoutingStrategies.Tunnel);
     }
 
     private void AttachAssetHover(MenuItem item, long generation, string id, WMTemplateList template)
@@ -279,6 +335,91 @@ public sealed partial class PhotoWorkspaceWindow
         return true;
     }
 
+    private void OnCollageItemHover(long generation, string mediaId, string[] photoPaths, WMTemplateList template, MenuItem anchor, PointerEventArgs args)
+    {
+        if (args.Pointer.Type != PointerType.Mouse
+            || args.GetCurrentPoint(anchor).Properties.IsLeftButtonPressed
+            || !anchor.IsEffectivelyEnabled
+            || ReferenceEquals(assetHoverSnapshot?.Anchor, anchor))
+            return;
+        _ = ShowCollageHoverAsync(generation, mediaId, photoPaths, template, anchor);
+    }
+
+    private async Task ShowCollageHoverAsync(long generation, string mediaId, string[] photoPaths, WMTemplateList template, Control anchor)
+    {
+        HideAssetHover();
+        var state = host.Controller.State;
+        if (state.SessionGeneration != generation || !CanUseAssetCommands(state))
+            return;
+        var media = state.Media.FirstOrDefault(item => item.Id == mediaId);
+        var file = media is null && ShowingGalleryFiles ? indexedGalleryFiles.GetValueOrDefault(mediaId) : null;
+        if (media is null && file is null) return;
+        var expected = new AssetHoverSnapshot(generation, mediaId, media, file, template, anchor);
+        using var cancellation = new CancellationTokenSource();
+        assetHoverCancellation = cancellation;
+        assetHoverSnapshot = expected;
+        var token = cancellation.Token;
+        NativePreviewBitmapCache.Lease? pixels = null;
+        try
+        {
+            await Task.Delay(150, token);
+            if (!IsAssetHoverCurrent(expected)) return;
+            using var timing = host.Metrics.Measure(WMWorkspaceMetricStage.MediaHoverPreview);
+            var refreshed = await templateLibrary.Library.RefreshTemplateAsync(template.Path, token);
+            if (refreshed is null || refreshed.ID != template.ID || !IsAssetHoverCurrent(expected)) return;
+            var templateTicks = File.Exists(refreshed.Path) ? File.GetLastWriteTimeUtc(refreshed.Path).Ticks : 0L;
+            var frameCount = WMCollageTemplate.Frames(refreshed.Canvas).Count;
+            var activePhotos = photoPaths.Where(File.Exists).Take(Math.Max(0, frameCount)).ToArray();
+            var photoKey = string.Join('|', activePhotos.Select(p =>
+            {
+                var info = new FileInfo(p);
+                return $"{p}:{info.Length}:{info.LastWriteTimeUtc.Ticks}";
+            }));
+            var cacheKey = $"collage-hover:{refreshed.Path}:{templateTicks}:{photoKey}";
+            pixels = await Task.Run(async () =>
+            {
+                if (token.IsCancellationRequested) return null;
+                byte[]? renderedBytes = null;
+                return previewPixels.Acquire(cacheKey, () =>
+                {
+                    if (token.IsCancellationRequested) return null;
+                    if (renderedBytes is null)
+                    {
+                        var clone = Global.ReadConfig(Global.CanvasSerialize(refreshed.Canvas));
+                        if (Path.GetDirectoryName(refreshed.Path) is { } dir)
+                            WMTemplateDocument.ResolveResourcePaths(clone, dir);
+                        var frames = WMCollageTemplate.Frames(clone);
+                        for (var i = 0; i < Math.Min(frames.Count, activePhotos.Length); i++)
+                            WMCollageTemplate.Assign(clone, frames[i], activePhotos[i]);
+                        renderedBytes = host.TemplateRenderer.RenderAsync(
+                            new WMTemplateRenderRequest(clone, Format: SkiaSharp.SKEncodedImageFormat.Jpeg, Quality: 78)
+                            { MaximumShortSide = 640, UseTemplateDefaultPrimary = false }, token).GetAwaiter().GetResult();
+                    }
+                    return renderedBytes is { Length: > 0 } ? new MemoryStream(renderedBytes) : null;
+                });
+            }, token);
+            if (pixels is null || token.IsCancellationRequested || !IsAssetHoverCurrent(expected) || !PositionAssetHover(expected)) return;
+            assetHoverPixels = pixels;
+            pixels = null;
+            assetHoverImage.Source = assetHoverPixels.Bitmap;
+            var templateName = string.IsNullOrWhiteSpace(refreshed.Canvas.Name) ? refreshed.ID : refreshed.Canvas.Name;
+            var aspect = WMCollageTemplate.AspectLabel(refreshed.Canvas.CanvasSizing);
+            assetHoverTitle.Text = templateName;
+            assetHoverWatermark.Text = $"{frameCount} 个照片框 · {aspect}" + (activePhotos.Length > 0 ? $" · 将填入 {activePhotos.Length} 张照片" : "");
+            assetHoverPanel.IsVisible = true;
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error) when (error is IOException or ArgumentException or InvalidOperationException)
+        {
+            // Unavailable source or template has no hover preview.
+        }
+        finally
+        {
+            pixels?.Dispose();
+            if (ReferenceEquals(assetHoverCancellation, cancellation)) assetHoverCancellation = null;
+        }
+    }
+
     private void OnWatermarkItemHover(long generation, string mediaId, WMTemplateList template, MenuItem anchor, PointerEventArgs args)
     {
         if (args.Pointer.Type != PointerType.Mouse
@@ -343,9 +484,9 @@ public sealed partial class PhotoWorkspaceWindow
     private bool IsAssetHoverCurrent(AssetHoverSnapshot expected)
     {
         var state = host.Controller.State;
+        var isCollage = expected.Template.Canvas.PosterManifest.Kind == WMTemplateKind.Collage;
         return ReferenceEquals(assetHoverSnapshot, expected)
-            && CanChangeAssetWatermark(state, expected.Id)
-            && !assetWatermarkChanges.Contains((expected.Generation, expected.Id))
+            && (isCollage ? CanUseAssetCommands(state) : CanChangeAssetWatermark(state, expected.Id) && !assetWatermarkChanges.Contains((expected.Generation, expected.Id)))
             && state.SessionGeneration == expected.Generation
             && (expected.Media is { } media ? state.Media.Any(item => item.Id == media.Id && ReferenceEquals(item.Artifact, media.Artifact))
                 : ShowingGalleryFiles && indexedGalleryFiles.GetValueOrDefault(expected.Id) == expected.File)

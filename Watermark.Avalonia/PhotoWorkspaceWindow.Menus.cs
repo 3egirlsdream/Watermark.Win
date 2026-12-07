@@ -23,6 +23,8 @@ public sealed partial class PhotoWorkspaceWindow
     private StackPanel? titleBarMenusPanel;
     private StackPanel? titleBarBackStrip;
     private Button? titleBarBackButton;
+    private Button? collageExitButton;
+    private TextBlock? collageExitLabel;
     private Button? sidebarToggleButton;
     private Border? sidebarTogglePaneFill;
     private Border? sidebarTogglePaneDivider;
@@ -151,9 +153,24 @@ public sealed partial class PhotoWorkspaceWindow
         };
 
         sidebarToggleButton = CreateSidebarToggleButton();
+        var collageExitIcon = new PhosphorIcon("arrow-left") { Width = 14, Height = 14, VerticalAlignment = VerticalAlignment.Center };
+        TextElement.SetForeground(collageExitIcon, StudioTheme.InkPrimary);
+        collageExitLabel = new TextBlock { Text = "退出编辑", FontSize = 12, FontWeight = FontWeight.Medium, VerticalAlignment = VerticalAlignment.Center };
+        collageExitButton = new Button
+        {
+            Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, VerticalAlignment = VerticalAlignment.Center, Children = { collageExitIcon, collageExitLabel } },
+            Classes = { "titlebar-back-button" },
+            VerticalAlignment = VerticalAlignment.Center,
+            IsVisible = false
+        };
+        AutomationProperties.SetAutomationId(collageExitButton, "desktop-collage-exit");
+        AutomationProperties.SetName(collageExitButton, "退出编辑");
+        ToolTip.SetTip(collageExitButton, "退出拼图");
+        collageExitButton.Click += async (_, _) => await RunAsync(ExitDirectTemplateAsync);
         var refresh = GalleryIconButton("arrows-clockwise", "刷新", "desktop-gallery-refresh", RefreshGalleryBrowserAsync, 28);
         refresh[!IsVisibleProperty] = galleryToolbar[!IsVisibleProperty];
         refresh[!IsEnabledProperty] = galleryToolbar[!IsEnabledProperty];
+        menusPanel.Children.Add(collageExitButton);
         menusPanel.Children.Add(refresh);
         menusPanel.Children.Add(sidebarToggleButton);
         menusPanel.Children.Add(new Border
@@ -338,17 +355,26 @@ public sealed partial class PhotoWorkspaceWindow
     private void UpdateTitleBarNavigation()
     {
         var fullScreenMode = libraryPage.IsVisible;
+        var editingCollage = IsEditingCollage;
         if (titleBarMenusPanel is not null) titleBarMenusPanel.IsVisible = !fullScreenMode;
         if (titleBarBackStrip is not null) titleBarBackStrip.IsVisible = fullScreenMode;
         if (titleBarPageTitle is not null) titleBarPageTitle.Text = libraryPage.CurrentTitle;
+        if (collageExitButton is not null && collageExitLabel is not null)
+        {
+            collageExitButton.IsVisible = editingCollage && !fullScreenMode;
+            var exitText = previewCollage ? "退出预览" : "退出编辑";
+            collageExitLabel.Text = exitText;
+            AutomationProperties.SetName(collageExitButton, editingCollage ? exitText : "退出拼图");
+            ToolTip.SetTip(collageExitButton, exitText);
+        }
         if (imageTool is not null)
         {
             accountButton.IsEnabled = false;
             foreach (var (button, _) in titleBarMenus)
                 button.IsEnabled = button == primaryMenuFocusTarget || AutomationProperties.GetAutomationId(button) == "desktop-titlebar-menu-view";
         }
-        galleryReturn.IsVisible = (!galleryMode || imageTool is not null) && !fullScreenMode;
-        exportFrame.IsVisible = galleryReturn.IsVisible || !fullScreenMode && activeTab is not null && galleryMode && galleryLutExportAvailable;
+        galleryReturn.IsVisible = !editingCollage && (!galleryMode || imageTool is not null) && !fullScreenMode;
+        exportFrame.IsVisible = editingCollage && !fullScreenMode || galleryReturn.IsVisible || !fullScreenMode && activeTab is not null && galleryMode && galleryLutExportAvailable;
         if (imageTool is { } tool) exportFrame.IsEnabled = tool.CanOpenExport;
         else if (galleryMode) exportFrame.IsEnabled = galleryLutExportAvailable;
         fileExportCommand.IsEnabled = imageTool?.CanOpenExport ?? true;
@@ -422,7 +448,7 @@ public sealed partial class PhotoWorkspaceWindow
         }
         if (sidebarToggleButton is not null)
         {
-            sidebarToggleButton.IsVisible = !galleryMode || imageTool is not null;
+            sidebarToggleButton.IsVisible = (!galleryMode || imageTool is not null) && !IsEditingCollage;
             AutomationProperties.SetName(sidebarToggleButton, label);
             ToolTip.SetTip(sidebarToggleButton, label);
         }

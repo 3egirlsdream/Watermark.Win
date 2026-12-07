@@ -10,8 +10,13 @@ public sealed partial class TemplateInspector
     private void BuildCanvas()
     {
         var canvas = editor.Draft;
-        Section("画布");
         var collage = canvas.PosterManifest.Kind == WMTemplateKind.Collage;
+        if (!MobileStyle && collage)
+        {
+            BuildDesktopCollageCanvas();
+            return;
+        }
+        Section("画布");
         if (MobileStyle && collage)
         {
             Text("画布比例", WMCollageTemplate.AspectLabel(canvas.CanvasSizing), value =>
@@ -277,5 +282,241 @@ public sealed partial class TemplateInspector
             Write("重置变换", () => node.Style.Transform = new WMTransform(), WMTemplateChangeKind.Geometry | WMTemplateChangeKind.Paint, true);
             return Task.CompletedTask;
         });
+    }
+
+    private static readonly string[] CollageAspectPresets = ["1:1", "4:3", "3:2", "16:9", "3:4", "2:3", "9:16"];
+
+    private void BuildDesktopCollageCanvas()
+    {
+        var canvas = editor.Draft;
+        if (CollagePhotoPreview)
+        {
+            var frames = WMCollageTemplate.Frames(canvas);
+            var filled = frames.Count(f => !string.IsNullOrEmpty(f.Path));
+            var aspect = WMCollageTemplate.AspectLabel(canvas.CanvasSizing);
+            Section("拼图预览");
+            group.Children.Add(new global::Avalonia.Controls.TextBlock
+            {
+                Text = $"当前版式 {aspect} · 已填入 {filled}/{frames.Count} 张照片",
+                FontSize = 12,
+                FontWeight = global::Avalonia.Media.FontWeight.Medium,
+                Foreground = StudioTheme.InkPrimary,
+                TextWrapping = global::Avalonia.Media.TextWrapping.Wrap
+            });
+            group.Children.Add(new global::Avalonia.Controls.TextBlock
+            {
+                Text = "点击任意照片框可更换图片，拖动照片可调整取景位置，滚轮可缩放照片，完成后点击右上角或底部按钮导出。",
+                FontSize = 11,
+                Foreground = StudioTheme.InkSecondary,
+                TextWrapping = global::Avalonia.Media.TextWrapping.Wrap
+            });
+            return;
+        }
+        Section("画布比例");
+        BuildDesktopCollageAspectControls(canvas);
+        Section("画布背景");
+        ColorField("背景颜色", canvas.BackgroundColor, value => canvas.BackgroundColor = value);
+    }
+
+    private void BuildDesktopCollageCanvasQuickSection()
+    {
+        var canvas = editor.Draft;
+        Section("画布设置");
+        BuildDesktopCollageAspectControls(canvas);
+        ColorField("画布背景", canvas.BackgroundColor, value => canvas.BackgroundColor = value, WMTemplateChangeKind.Canvas);
+    }
+
+    private void BuildDesktopCollageAspectControls(WMCanvas canvas)
+    {
+        var sizing = canvas.CanvasSizing;
+        var currentAspect = WMCollageTemplate.AspectLabel(sizing);
+        var pills = new global::Avalonia.Controls.WrapPanel { ItemSpacing = 5, LineSpacing = 5 };
+        var owner = editor;
+        bool IsDraftCurrent() => !disposed && ReferenceEquals(editor, owner) && ReferenceEquals(owner?.Draft, canvas);
+        foreach (var preset in CollageAspectPresets)
+        {
+            var active = string.Equals(currentAspect, preset, StringComparison.Ordinal);
+            var chip = new global::Avalonia.Controls.Button
+            {
+                Content = new global::Avalonia.Controls.TextBlock
+                {
+                    Text = preset,
+                    FontSize = 11,
+                    FontWeight = active ? global::Avalonia.Media.FontWeight.SemiBold : global::Avalonia.Media.FontWeight.Medium,
+                    Foreground = active ? StudioTheme.Accent : StudioTheme.InkPrimary,
+                    VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Center
+                },
+                Height = 26,
+                MinHeight = 0,
+                MinWidth = 42,
+                Padding = new global::Avalonia.Thickness(9, 0),
+                Background = active ? StudioTheme.AccentSoft : StudioTheme.SubtleSurface,
+                BorderBrush = active ? StudioTheme.AccentBorder : StudioTheme.Border,
+                BorderThickness = new global::Avalonia.Thickness(1),
+                CornerRadius = new global::Avalonia.CornerRadius(6),
+                HorizontalContentAlignment = global::Avalonia.Layout.HorizontalAlignment.Center,
+                VerticalContentAlignment = global::Avalonia.Layout.VerticalAlignment.Center,
+                Cursor = new global::Avalonia.Input.Cursor(global::Avalonia.Input.StandardCursorType.Hand),
+                Classes = { "color-action" }
+            };
+            global::Avalonia.Automation.AutomationProperties.SetName(chip, "比例预设 " + preset);
+            chip.Click += (_, _) =>
+            {
+                if (!IsDraftCurrent() || WMAspectRatio.Parse(preset) is not { } parsed) return;
+                Write("修改画布比例", () =>
+                {
+                    WMCollageTemplate.SetAspect(sizing, parsed);
+                    WMPosterTemplateMigration.SynchronizeCompatibilityProperties(canvas);
+                }, WMTemplateChangeKind.Canvas, refresh: true, allowLocked: true);
+            };
+            pills.Children.Add(chip);
+        }
+        group.Children.Add(pills);
+
+        var caption = DesktopColorTypography.Text("自定义比例", 10, 15, "#657284", 700);
+        caption.Height = 15;
+        var input = new global::Avalonia.Controls.TextBox
+        {
+            Text = currentAspect,
+            Watermark = "例如 4:3 或 2.35:1",
+            FontFamily = DesktopColorTypography.Family,
+            FontSize = 12,
+            LineHeight = 18,
+            Height = 28,
+            MinHeight = 0,
+            MinWidth = 0,
+            Padding = new global::Avalonia.Thickness(8, 0),
+            BorderThickness = default,
+            VerticalContentAlignment = global::Avalonia.Layout.VerticalAlignment.Center,
+            Classes = { "desktop-canvas-size-input" }
+        };
+        global::Avalonia.Automation.AutomationProperties.SetName(input, "画布比例");
+        var surface = new global::Avalonia.Controls.Border
+        {
+            Child = input,
+            Height = 30,
+            CornerRadius = new global::Avalonia.CornerRadius(6),
+            BorderThickness = new global::Avalonia.Thickness(1),
+            Classes = { "desktop-canvas-size-field" }
+        };
+        var errorText = new global::Avalonia.Controls.TextBlock
+        {
+            IsVisible = false,
+            FontSize = 10,
+            Foreground = Brush("#BA3346"),
+            TextWrapping = global::Avalonia.Media.TextWrapping.Wrap
+        };
+        inputErrors.Add(errorText);
+        var previous = currentAspect;
+        void CommitRatio()
+        {
+            if (!IsDraftCurrent()) return;
+            var raw = input.Text?.Trim() ?? "";
+            if (raw == previous)
+            {
+                errorText.IsVisible = false;
+                return;
+            }
+            var parsed = WMAspectRatio.Parse(raw);
+            if (parsed is null)
+            {
+                errorText.Text = "画布比例请使用正数，例如 4:3。";
+                errorText.IsVisible = true;
+                return;
+            }
+            errorText.IsVisible = false;
+            Write("修改画布比例", () =>
+            {
+                WMCollageTemplate.SetAspect(sizing, parsed);
+                WMPosterTemplateMigration.SynchronizeCompatibilityProperties(canvas);
+            }, WMTemplateChangeKind.Canvas, refresh: true, allowLocked: true);
+            previous = WMCollageTemplate.AspectLabel(sizing);
+            input.Text = previous;
+        }
+        inputCommits.Add(CommitRatio);
+        input.LostFocus += (_, _) => CommitRatio();
+        input.AddHandler(global::Avalonia.Input.InputElement.KeyDownEvent, (_, args) =>
+        {
+            if (!IsDraftCurrent()) return;
+            if (args.Key == global::Avalonia.Input.Key.Enter) { CommitRatio(); args.Handled = true; }
+            else if (args.Key == global::Avalonia.Input.Key.Escape) { input.Text = previous; errorText.IsVisible = false; args.Handled = true; }
+        }, global::Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        group.Children.Add(new global::Avalonia.Controls.StackPanel
+        {
+            UseLayoutRounding = false,
+            Spacing = 5,
+            Children = { caption, surface, errorText }
+        });
+    }
+
+    private void BuildDesktopCollageNodeLayout(IWMControl node)
+    {
+        var style = node.Style;
+        var isFrame = WMCollageTemplate.IsFrame(editor.Draft, node);
+        Section("尺寸与对齐");
+        if (node is not WMLine)
+        {
+            PercentDimension("宽度", style.Width, value => style.Width = value, horizontal: true);
+            if (isFrame || node is WMContainer)
+                PercentDimension("高度", style.Height, value => style.Height = value, horizontal: false);
+        }
+        if (style.Position == WMPosition.Absolute)
+        {
+            var alignCaption = DesktopColorTypography.Text("快捷对齐", 10, 15, "#657284", 700);
+            alignCaption.Height = 15;
+            var row = new global::Avalonia.Controls.Grid { ColumnDefinitions = new("*,*,*,*,*,*"), ColumnSpacing = 4 };
+            var actions = new (string Label, string Icon, global::Avalonia.Layout.HorizontalAlignment? H, global::Avalonia.Layout.VerticalAlignment? V)[]
+            {
+                ("左对齐", "align-left", global::Avalonia.Layout.HorizontalAlignment.Left, null),
+                ("水平居中", "align-center-horizontal", global::Avalonia.Layout.HorizontalAlignment.Center, null),
+                ("右对齐", "align-right", global::Avalonia.Layout.HorizontalAlignment.Right, null),
+                ("顶对齐", "align-top", null, global::Avalonia.Layout.VerticalAlignment.Top),
+                ("垂直居中", "align-center-vertical", null, global::Avalonia.Layout.VerticalAlignment.Center),
+                ("底对齐", "align-bottom", null, global::Avalonia.Layout.VerticalAlignment.Bottom)
+            };
+            var current = CurrentContext();
+            foreach (var (label, iconName, h, v) in actions)
+            {
+                var btn = new global::Avalonia.Controls.Button
+                {
+                    Content = new PhosphorIcon(iconName) { Width = 14, Height = 14 },
+                    Height = 28,
+                    MinHeight = 0,
+                    MinWidth = 0,
+                    Padding = default,
+                    HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Stretch,
+                    HorizontalContentAlignment = global::Avalonia.Layout.HorizontalAlignment.Center,
+                    VerticalContentAlignment = global::Avalonia.Layout.VerticalAlignment.Center,
+                    Background = StudioTheme.SubtleSurface,
+                    Foreground = StudioTheme.InkPrimary,
+                    BorderBrush = StudioTheme.Border,
+                    BorderThickness = new global::Avalonia.Thickness(1),
+                    CornerRadius = new global::Avalonia.CornerRadius(6),
+                    Cursor = new global::Avalonia.Input.Cursor(global::Avalonia.Input.StandardCursorType.Hand),
+                    Classes = { "color-action" }
+                };
+                global::Avalonia.Automation.AutomationProperties.SetName(btn, label);
+                global::Avalonia.Controls.ToolTip.SetTip(btn, label);
+                btn.Click += (_, _) =>
+                {
+                    if (!current()) return;
+                    var bounds = GetFrame()?.Layers.FirstOrDefault(layer => layer.NodeId == node.ID)?.Bounds;
+                    Write(label, () => TemplateLayoutPanel.AlignToParent(node, h, v, bounds), LayoutPaint, refresh: true);
+                };
+                global::Avalonia.Controls.Grid.SetColumn(btn, row.Children.Count);
+                row.Children.Add(btn);
+            }
+            group.Children.Add(new global::Avalonia.Controls.StackPanel { Spacing = 5, Children = { alignCaption, row } });
+            if (!isFrame)
+                Number("层叠顺序", style.ZIndex, -20, 20, 1, value => style.ZIndex = (int)value, LayoutPaint | WMTemplateChangeKind.Order, unit: "");
+        }
+
+        void PercentDimension(string label, WMStyleLength size, Action<WMStyleLength> set, bool horizontal)
+        {
+            var bounds = GetFrame()?.Layers.FirstOrDefault(layer => layer.NodeId == node.ID)?.Bounds;
+            var percent = size.IsAuto ? TemplateLayoutPanel.MeasurePercent(bounds, horizontal) : size.Value;
+            Number(label + "百分比", Math.Round(percent), 1, 100, 1,
+                value => set(WMStyleLength.Percent(Math.Round(value))), unit: "%");
+        }
     }
 }

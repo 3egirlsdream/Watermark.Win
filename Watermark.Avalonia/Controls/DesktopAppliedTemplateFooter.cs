@@ -91,6 +91,9 @@ public sealed class DesktopAppliedTemplateFooter : Border
     {
         scope.IsVisible = true;
         libraryStatus.IsVisible = false;
+        cancel.IsVisible = true;
+        Grid.SetColumn(saveTemplate, 1);
+        Grid.SetColumnSpan(saveTemplate, 1);
         presenting = true;
         scope.IsChecked = selection == WMApplyScope.Selected;
         presenting = false;
@@ -110,18 +113,21 @@ public sealed class DesktopAppliedTemplateFooter : Border
         saveTemplate.IsEnabled = apply.IsEnabled = ready && !busy;
     }
 
-    public void PresentLibraryTemplate(bool ready, bool busy, bool isDirty, bool collagePreview = false, bool newTemplate = false)
+    public void PresentLibraryTemplate(bool ready, bool busy, bool isDirty, bool collagePreview = false, bool newTemplate = false, bool hideExit = false)
     {
         scope.IsVisible = false;
         libraryStatus.IsVisible = true;
         libraryStatusDot.Background = isDirty ? StudioTheme.Warning : StudioTheme.Success;
         libraryStatusLabel.Text = collagePreview ? "拼图预览" : newTemplate ? "新模板 · 尚未保存" : isDirty ? "正在编辑模板源文件 · 有未保存修改" : "正在编辑模板源文件 · 已保存";
+        cancel.IsVisible = !hideExit;
         cancelLabel.Text = collagePreview ? "退出预览" : "退出编辑";
-        AutomationProperties.SetName(cancel, cancelLabel.Text);
+        AutomationProperties.SetName(cancel, hideExit ? "" : cancelLabel.Text);
+        Grid.SetColumn(saveTemplate, hideExit ? 0 : 1);
+        Grid.SetColumnSpan(saveTemplate, hideExit ? 2 : 1);
         saveTemplateLabel.Text = "另存为新模板";
         AutomationProperties.SetName(saveTemplate, "另存为新模板");
-        apply.IsVisible = !collagePreview;
-        applyLabel.Text = "保存模板";
+        apply.IsVisible = !collagePreview || hideExit;
+        applyLabel.Text = collagePreview ? "导出拼图" : "保存模板";
         AutomationProperties.SetName(apply, applyLabel.Text);
         cancel.IsEnabled = !busy;
         saveTemplate.IsEnabled = apply.IsEnabled = ready && !busy;

@@ -12,7 +12,9 @@ public sealed partial class TemplateCanvas
     private static readonly IBrush selectionBrush = new SolidColorBrush(global::Avalonia.Media.Color.Parse("#2563EB"));
     private static readonly IBrush lockedBrush = new SolidColorBrush(global::Avalonia.Media.Color.Parse("#F59E0B"));
     private static readonly Pen lockedSelectionPen = new(lockedBrush, 1.5, new DashStyle([4, 3], 0));
-    private static readonly Pen collageFramePen = new(StudioTheme.Accent, 1.5, new DashStyle([5, 3], 0));
+    private static readonly Pen collageFramePen = new(new SolidColorBrush(global::Avalonia.Media.Color.Parse("#6090E8")), 1.4, new DashStyle([5, 3], 0));
+    private static readonly IBrush collageFrameFill = new SolidColorBrush(global::Avalonia.Media.Color.Parse("#0B2463D4"));
+    private static readonly IBrush collageFrameIconBrush = new SolidColorBrush(global::Avalonia.Media.Color.Parse("#5B82C4"));
     private static readonly Pen emptyContainerPen = new(new SolidColorBrush(global::Avalonia.Media.Color.Parse("#7094A3B8")), 1, new DashStyle([4, 4], 0));
     private static readonly IBrush stageDotBrush = new SolidColorBrush(global::Avalonia.Media.Color.Parse("#1FFFFFFF"));
     private static readonly IBrush checkerLightBrush = new SolidColorBrush(global::Avalonia.Media.Color.Parse("#F8FAFC"));
@@ -41,7 +43,7 @@ public sealed partial class TemplateCanvas
 
     private string? HitHandle(WMDesignBounds bounds, Point point, bool touch)
     {
-        if (IsCollage && MoveGrip(DesktopOverlayBounds(bounds)).Contains(point)) return "move";
+        if (ShowsMoveGrip(bounds) && MoveGrip(DesktopOverlayBounds(bounds)).Contains(point)) return "move";
         if (CollagePhotoPreview && collageFrameNumbers.ContainsKey(bounds.ControlId)) return null;
         bounds = DesktopOverlayBounds(bounds);
         var matrix = SelectionMatrix(bounds);
@@ -163,7 +165,7 @@ public sealed partial class TemplateCanvas
             DrawLockedBadge(context, corners);
             return;
         }
-        if (IsCollage) DrawMoveGrip(context, bounds);
+        if (ShowsMoveGrip(bounds)) DrawMoveGrip(context, bounds);
         if (CollagePhotoPreview && collageFrameNumbers.ContainsKey(selected.NodeId)) return;
         Point? rotationCenter = null;
         var desktopGuides = HasDesktopAlignmentGuides;
@@ -273,15 +275,51 @@ public sealed partial class TemplateCanvas
             {
                 var width = bounds.Width * zoom;
                 var height = bounds.Height * zoom;
-                var hint = width >= 128 && height >= 46 ? (CollagePhotoPreview ? " · 点击选图" : " · 双击选图") : "";
-                var label = new FormattedText($"照片 {frameNumber + 1}{hint}", CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
-                    new Typeface(StudioTheme.UiFont), 12, StudioTheme.InkSecondary);
-                var center = new Point(corners.Average(c => c.X), corners.Average(c => c.Y));
-                if (width >= label.Width + 12 && height >= label.Height + 8)
+                var frameFillGeo = new StreamGeometry();
+                using (var geo = frameFillGeo.Open())
                 {
-                    var badge = new Rect(center.X - label.Width / 2 - 6, center.Y - label.Height / 2 - 4, label.Width + 12, label.Height + 8);
-                    context.DrawRectangle(StudioTheme.AccentSoft, null, badge, 5, 5);
-                    context.DrawText(label, badge.TopLeft + new Vector(6, 4));
+                    geo.BeginFigure(corners[0], true);
+                    geo.LineTo(corners[1]);
+                    geo.LineTo(corners[2]);
+                    geo.LineTo(corners[3]);
+                    geo.EndFigure(true);
+                }
+                context.DrawGeometry(collageFrameFill, null, frameFillGeo);
+
+                var center = new Point(corners.Average(c => c.X), corners.Average(c => c.Y));
+                if (width >= 56 && height >= 44)
+                {
+                    var indexText = new FormattedText((frameNumber + 1).ToString(CultureInfo.InvariantCulture),
+                        CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+                        new Typeface(StudioTheme.UiFont, FontStyle.Normal, FontWeight.SemiBold), 10, StudioTheme.Accent);
+                    var topLeft = new Point(corners.Min(c => c.X) + 8, corners.Min(c => c.Y) + 8);
+                    var numSize = Math.Max(20, indexText.Width + 10);
+                    var numRect = new Rect(topLeft.X, topLeft.Y, numSize, 20);
+                    context.DrawRectangle(StudioTheme.AccentSoft, null, numRect, 6, 6);
+                    context.DrawText(indexText, new Point(numRect.X + (numRect.Width - indexText.Width) / 2, numRect.Y + (numRect.Height - indexText.Height) / 2));
+                }
+
+                var title = new FormattedText($"照片框 {frameNumber + 1}", CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
+                    new Typeface(StudioTheme.UiFont, FontStyle.Normal, FontWeight.SemiBold), 12, StudioTheme.InkPrimary);
+                var subHint = new FormattedText(CollagePhotoPreview ? "点击选择照片" : "双击选图 · 拖动移位",
+                    CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
+                    new Typeface(StudioTheme.UiFont), 10, StudioTheme.InkSubtle);
+                if (width >= Math.Max(title.Width, subHint.Width) + 28 && height >= 78)
+                {
+                    const double iconSize = 22;
+                    var totalHeight = iconSize + 6 + title.Height + 2 + subHint.Height;
+                    var topY = center.Y - totalHeight / 2;
+                    using (context.PushTransform(Matrix.CreateScale(iconSize / 256d, iconSize / 256d)
+                        * Matrix.CreateTranslation(center.X - iconSize / 2, topY)))
+                        context.DrawGeometry(collageFrameIconBrush, null, emptyFrameIcon);
+                    context.DrawText(title, new Point(center.X - title.Width / 2, topY + iconSize + 6));
+                    context.DrawText(subHint, new Point(center.X - subHint.Width / 2, topY + iconSize + 6 + title.Height + 2));
+                }
+                else if (width >= title.Width + 14 && height >= title.Height + 10)
+                {
+                    var badge = new Rect(center.X - title.Width / 2 - 7, center.Y - title.Height / 2 - 4, title.Width + 14, title.Height + 8);
+                    context.DrawRectangle(StudioTheme.CardSurface, new Pen(StudioTheme.Border, 1), badge, 6, 6);
+                    context.DrawText(title, badge.TopLeft + new Vector(7, 4));
                 }
             }
             for (var i = 0; i < 4; i++)

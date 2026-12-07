@@ -79,6 +79,10 @@ public sealed partial class PhotoWorkspaceWindow
             ? SetAssetWatermarkAsync(expected, [media.Id], null) : Task.CompletedTask);
         removeWatermark.IsEnabled = media is not null && CanRemoveWatermark(media);
         menu.Add(removeWatermark);
+        menu.Add(BuildCollageMenu(expected, mediaIds[0] ?? watermarkPaths[0], watermarkPaths, checkedCount,
+            template => Current() && IsWorkspaceContextCurrent(expected)
+                ? OpenCollageDesignerAsync(template, use: true, initialPhotoPaths: watermarkPaths, fromGallery: galleryMode)
+                : Task.CompletedTask));
         menu.Add(new Separator());
         if (activeGallery is not null && galleryMode && paths.Length == 1 && indexedGalleryFiles.TryGetValue(path, out var file))
             menu.Add(MoreCommand("查看图库来源…", "folders", () => Current() ? ManageGalleriesAsync(file) : Task.CompletedTask));
@@ -102,6 +106,9 @@ public sealed partial class PhotoWorkspaceWindow
             yield return MoreCommand("打开方式…", "app-window", () =>
             { GalleryFileActions.OpenWith(path, TryGetPlatformHandle()?.Handle ?? 0); return Task.CompletedTask; });
         yield return MoreCommand("详细信息", "info", () => ShowFileMetadataAsync(path));
+        if (single && CanEditPhotoMetadata(path))
+            yield return MoreCommand("编辑照片元数据…", "pencil-simple",
+                () => current() ? EditPhotoMetadataAsync(path) : Task.CompletedTask);
         if (OperatingSystem.IsMacOS() && single)
             yield return MoreCommand("快速查看", "eye", () => { GalleryFileActions.Launch("/usr/bin/qlmanage", "-p", path); return Task.CompletedTask; });
         yield return MoreCommand(OperatingSystem.IsMacOS() ? "在访达中显示" : "在文件资源管理器中显示", "folder-open",

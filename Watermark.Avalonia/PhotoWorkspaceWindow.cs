@@ -104,6 +104,8 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
     private readonly TemplateInspector appliedInspector = new() { EditDefaultPrimary = false, WatermarkToolsOnly = true, CanvasImageActions = true };
     private readonly DesignerLayerTree appliedLayers = new(showAddMenu: false);
     private readonly TemplateComponentPalette appliedComponents;
+    private readonly DesktopCollageSidebar collageSidebar = new() { IsVisible = false };
+    private readonly Border collageSidebarHost = new();
     private readonly TemplateLayoutPanel appliedLayout;
     private readonly WMNativeAppliedTemplateSession appliedSession;
     private readonly ComponentDesignHost appliedDesignHost = new();
@@ -115,6 +117,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
     private readonly Border appliedSettings;
     private readonly Border directTemplateHeader;
     private readonly TextBlock directTemplateTitle;
+    private readonly Button directTemplateBack;
     private readonly DesktopAppliedTemplateFooter appliedFooter;
     private bool appliedLayoutActive;
     private bool syncingWorkspaceScope;
@@ -351,11 +354,19 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
             appliedLayout.Display(null);
         };
         appliedComponents.ReportError = message => ShowToast(message, true);
-        stage.Children.Add(canvasPhotoActions);
+        collageSidebar.AddRequested = type => RunAsync(() => AddAppliedLayerAsync(type, parent: null));
+        collageSidebar.PresetRequested = preset => RunAsync(() => ApplyCollagePresetAsync(preset));
+        collageSidebar.BatchPickRequested = () => RunAsync(() => collagePhotos.PickAsync());
+        collageSidebar.ReportError = message => ShowToast(message, true);
+        canvasPhotoActionsBar = CreateCanvasPhotoActionsBar(out canvasPhotoActions);
+        stage.Children.Add(canvasPhotoActionsBar);
         stage.Children.Add(appliedComponents);
         stage.Children.Add(recoveryControls);
         recoveryControls.RecoveryRequested += async request => await RunAsync(() => RecoverWorkspaceAsync(request));
-        workspacePage.Children.Add(stage);
+        var stageHost = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ClipToBounds = true };
+        stageHost.Children.Add(collageSidebarHost);
+        stageHost.Children.Add(At(stage, 1));
+        workspacePage.Children.Add(stageHost);
         inspectorSplitter = CreateLayoutSplitter("workspace-inspector-splitter",
             () => resizedInspectorWidth = workspacePage.ColumnDefinitions[2].Width.Value);
         workspacePage.Children.Add(At(inspectorSplitter, 1));
@@ -399,23 +410,33 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         appliedFooter = new DesktopAppliedTemplateFooter();
 
         var directIcon = new PhosphorIcon("pencil") { Width = 14, Height = 14, VerticalAlignment = VerticalAlignment.Center };
-        TextElement.SetForeground(directIcon, StudioTheme.Accent);
+        TextElement.SetForeground(directIcon, StudioTheme.InkSecondary);
         directTemplateTitle = new TextBlock
         {
             Text = "模板源文件编辑",
             FontSize = 12,
             FontWeight = FontWeight.SemiBold,
-            Foreground = StudioTheme.Accent,
+            Foreground = StudioTheme.InkPrimary,
             VerticalAlignment = VerticalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis
         };
-        var directBack = new Button
+        var directBack = directTemplateBack = new Button
         {
-            Content = new TextBlock { Text = "返回", FontSize = 11, FontWeight = FontWeight.Medium, VerticalAlignment = VerticalAlignment.Center },
+            Content = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 3,
+                VerticalAlignment = VerticalAlignment.Center,
+                Children =
+                {
+                    new PhosphorIcon("arrow-left") { Width = 12, Height = 12, VerticalAlignment = VerticalAlignment.Center },
+                    new TextBlock { Text = "返回", FontSize = 11, FontWeight = FontWeight.Medium, VerticalAlignment = VerticalAlignment.Center }
+                }
+            },
             Height = 24,
             MinHeight = 24,
-            MinWidth = 42,
-            Padding = new Thickness(8, 0),
+            MinWidth = 46,
+            Padding = new Thickness(7, 0),
             CornerRadius = StudioTheme.RadiusSm,
             Classes = { "ghost" },
             VerticalAlignment = VerticalAlignment.Center
@@ -423,7 +444,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         AutomationProperties.SetAutomationId(directBack, "direct-template-exit-top");
         AutomationProperties.SetName(directBack, "退出模板编辑");
         directBack.Click += async (_, _) => await RunAsync(ExitDirectTemplateAsync);
-        var directHeaderGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 6 };
+        var directHeaderGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 7 };
         directHeaderGrid.Children.Add(directIcon);
         Grid.SetColumn(directTemplateTitle, 1);
         directHeaderGrid.Children.Add(directTemplateTitle);
@@ -431,12 +452,11 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         directHeaderGrid.Children.Add(directBack);
         directTemplateHeader = new Border
         {
-            Margin = new Thickness(12, 10, 12, 6),
-            Padding = new Thickness(10, 6),
-            Background = StudioTheme.AccentSoft,
-            BorderBrush = StudioTheme.AccentBorder,
-            BorderThickness = new Thickness(1),
-            CornerRadius = StudioTheme.RadiusMd,
+            Margin = new Thickness(0),
+            Padding = new Thickness(12, 8),
+            Background = StudioTheme.SubtleSurface,
+            BorderBrush = StudioTheme.Border,
+            BorderThickness = new Thickness(0, 0, 0, 1),
             IsVisible = false,
             Child = directHeaderGrid
         };
@@ -464,6 +484,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         appliedInspector.DeleteRequested = id => RunAsync(() => DeleteAppliedLayerAsync(id));
         appliedInspector.EditTextContentRequested = id => RunAsync(() => EditAppliedTextAsync(id));
         appliedInspector.EditAssetRequested = OpenAppliedAssetEditor;
+        appliedInspector.PickCollagePhotoRequested = id => RunAsync(() => collagePhotos.PickAsync(id));
         appliedLayers.PickCollagePhotosRequested = collagePhotos.PickAsync;
         appliedLayers.AddRequested = (type, parent) => AddAppliedLayerAsync(type, parent);
         appliedLayers.ComponentDropRequested = (type, parent, index) => RunAsync(() => AddAppliedLayerAsync(type, parent, insertionIndex: index));
@@ -1178,7 +1199,8 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         previewPane.IsVisible = state.Recovery is null && !recovering;
         if (directTemplateEditor is { } direct)
         {
-            var mode = previewCollage ? "拼图预览" : "模板编辑";
+            var isCollageDoc = direct.Draft.PosterManifest.Kind == WMTemplateKind.Collage;
+            var mode = previewCollage ? "拼图预览" : isCollageDoc ? "拼图设计" : "模板编辑";
             var label = string.IsNullOrWhiteSpace(direct.Draft.Name) ? mode : $"{mode} · {direct.Draft.Name}";
             previewPane.Present($"library-template:{directTemplateConfigPath ?? direct.Draft.ID}",
                 hasPreview: true,
@@ -1190,7 +1212,8 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
                 appliedReady: HasCurrentAppliedDesign,
                 updatingApplied: false,
                 hasAppliedTemplate: false,
-                isLibraryTemplateMode: true);
+                isLibraryTemplateMode: true,
+                hasTopRuler: isCollageDoc);
         }
         else
         {
@@ -1250,7 +1273,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         workspaceInspector.IsEnabled = !needsRecovery && !recovering;
         foreach (var control in blockedForRecovery) control.IsEnabled &= !needsRecovery && !recovering;
         if (!needsRecovery && !recovering) return;
-        preview.IsVisible = appliedCanvas.IsVisible = appliedComponents.IsVisible = canvasPhotoActions.IsVisible = emptyPreview.IsVisible = false;
+        preview.IsVisible = appliedCanvas.IsVisible = appliedComponents.IsVisible = collageSidebar.IsVisible = canvasPhotoActionsBar.IsVisible = emptyPreview.IsVisible = false;
         appliedComponents.Reset();
         compare.IsEnabled = false;
     }
@@ -1314,7 +1337,9 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         var enabled = HasCurrentAppliedDesign && !editingApplied && !appliedSession.IsBusy && !appliedLayers.IsBusy && appliedAssetEditor is null;
         appliedCanvas.IsHitTestVisible = appliedLayout.IsEnabled = enabled;
         // Keep the tree enabled while its own confirmation dialog settles.
-        appliedComponents.IsEnabled = HasCurrentAppliedDesign && !editingApplied && !appliedSession.IsBusy && appliedAssetEditor is null;
+        var toolsEnabled = HasCurrentAppliedDesign && !editingApplied && !appliedSession.IsBusy && appliedAssetEditor is null;
+        appliedComponents.IsEnabled = toolsEnabled;
+        collageSidebar.IsEnabled = toolsEnabled;
         if (directTemplateEditor is not null) RefreshDirectTemplateChrome();
     }
 
@@ -1457,27 +1482,51 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
             if (editor is not null) editor.DetailedChanged += OnCanvasPhotoActionsChanged;
             appliedCanvas.ShowEmptyContainerWireframes = editor?.Draft.PosterManifest.Kind == WMTemplateKind.Collage;
             appliedCanvas.CollagePhotoPreview = previewCollage;
+            appliedInspector.CollagePhotoPreview = previewCollage;
             appliedCanvas.Editor = editor;
             RefreshCanvasPhotoActions();
-            appliedComponents.ShowCollageComponents(editor?.Draft.PosterManifest.Kind == WMTemplateKind.Collage);
             appliedLayers.ReorderPhotoAssignments = previewCollage;
             appliedLayers.Present(editor);
             if (editor is null) appliedInspector.Clear(); else appliedInspector.Display(editor);
         }
         if (!active) DetachAppliedDesignHost(clearCanvas: true);
         var isDirect = direct is not null;
+        var isCollage = editor?.Draft.PosterManifest.Kind == WMTemplateKind.Collage;
         appliedCanvas.IsVisible = active && (isDirect || !state.IsComparingOriginal) && appliedAssetEditor?.CropView.IsVisible != true;
-        appliedComponents.IsVisible = appliedCanvas.IsVisible && appliedAssetEditor is null;
-        canvasPhotoActions.IsVisible = appliedComponents.IsVisible && canvasPhotoActions.Children.Count > 0;
-        canvasPhotoActions.IsEnabled = !editingApplied && !appliedLayers.IsBusy && !appliedSession.IsBusy;
+        appliedCanvas.ViewportInset = isCollage ? 52 : 40;
+        if (isCollage)
+        {
+            appliedComponents.Reset();
+            appliedComponents.DetachLayers();
+            workspaceStage.Children.Remove(appliedComponents);
+            collageSidebar.AttachLayers(appliedLayers);
+            collageSidebarHost.Child = collageSidebar;
+        }
+        else
+        {
+            collageSidebarHost.Child = null;
+            collageSidebar.DetachLayers(appliedLayers);
+            appliedComponents.AttachLayers();
+            if (!workspaceStage.Children.Contains(appliedComponents))
+                workspaceStage.Children.Insert(workspaceStage.Children.IndexOf(recoveryControls), appliedComponents);
+        }
+        collageSidebar.IsVisible = isCollage && appliedCanvas.IsVisible && appliedAssetEditor is null;
+        appliedComponents.IsVisible = !isCollage && appliedCanvas.IsVisible && appliedAssetEditor is null;
+        canvasPhotoActionsBar.IsVisible = (appliedComponents.IsVisible || collageSidebar.IsVisible) && canvasPhotoActions.Children.Count > 0;
+        canvasPhotoActions.IsVisible = canvasPhotoActionsBar.IsVisible;
+        canvasPhotoActionsBar.IsEnabled = !editingApplied && !appliedLayers.IsBusy && !appliedSession.IsBusy;
         if (!appliedComponents.IsVisible) appliedComponents.Reset();
         UpdateAppliedGeometryAvailability();
         appliedSettings.IsEnabled = !editingApplied;
         appliedInspector.IsEnabled = !appliedSession.IsBusy && !appliedLayers.IsBusy;
         appliedLayers.IsEnabled = !appliedSession.IsBusy;
-        if (appliedComponents.IsExpanded && editor is { IsTransactionActive: false }) appliedLayers.Present(editor);
+        if (collageSidebar.IsVisible) collageSidebar.Present(editor, previewCollage);
+        if ((appliedComponents.IsExpanded || collageSidebar.IsVisible) && editor is { IsTransactionActive: false }) appliedLayers.Present(editor);
         appliedSettings.IsVisible = active && appliedAssetEditor is null;
         directTemplateHeader.IsVisible = active && isDirect;
+        directTemplateBack.IsVisible = !isCollage;
+        UpdateSidebarToggleVisual();
+        UpdateTitleBarNavigation();
         watermarkActions.IsVisible = !active && getTemplate is not null;
         UpdateWorkspaceInspectorColumns(Bounds.Width);
         preview.IsVisible = !active || !isDirect && state.IsComparingOriginal;

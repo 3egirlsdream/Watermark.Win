@@ -180,9 +180,10 @@ public sealed class DesktopPreviewControls : UserControl, IDisposable
 
     public void Present(string? identity, bool hasPreview, string label, bool busy, bool original, bool enableCompare,
         bool applyingTemplate = false, bool appliedReady = true, bool updatingApplied = false,
-        bool hasAppliedTemplate = false, bool isLibraryTemplateMode = false)
+        bool hasAppliedTemplate = false, bool isLibraryTemplateMode = false, bool hasTopRuler = false)
     {
         if (disposed) return;
+        toolbar.Margin = new Thickness(0, hasTopRuler ? 28 : 12, 0, 0);
         if (!string.Equals(mediaIdentity, identity, StringComparison.Ordinal) || !hasPreview || !enableCompare || isLibraryTemplateMode) EndComparison();
         mediaIdentity = identity; canCompare = hasPreview && enableCompare && !isLibraryTemplateMode;
         var showBusy = !isLibraryTemplateMode && hasPreview && busy && !applyingTemplate;

@@ -158,6 +158,7 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
         inspector.DuplicateRequested = layers.Duplicate;
         inspector.EditTextContentRequested = EditTextContentAsync;
         inspector.EditAssetRequested = OpenAssetEditor;
+        inspector.PickCollagePhotoRequested = collagePhotos.PickAsync;
         canvas.RenameRequested += _ => inspector.FocusName();
         canvas.DeleteRequested += id => _ = DeleteCanvasLayerAsync(id);
         canvas.SaveRequested += async () => await RunCommandAsync(SaveAsync);
@@ -259,7 +260,7 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
             if (node is WMText && !node.IsLocked)
                 menu.Items.Add(MenuCommand("pencil", "编辑文字内容 / EXIF", () => EditTextContentAsync(node.ID)));
             if (WMCollageTemplate.IsFrame(editor.Draft, node) && !node.IsLocked)
-                menu.Items.Add(MenuCommand("image-square", "选择照片", () => collagePhotos.PickAsync(node.ID)));
+                menu.Items.Add(MenuCommand("frame-corners", "选择照片", () => collagePhotos.PickAsync(node.ID)));
             else if (node is WMLogo or WMContainer && !node.IsLocked)
                 menu.Items.Add(MenuCommand("image", "替换素材图片", () => { OpenAssetEditor(node); return Task.CompletedTask; }));
             if (node is WMContainer { IsLocked: false } && !WMCollageTemplate.IsFrame(editor.Draft, node))
@@ -332,10 +333,10 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
         if (parent is null || WMControlTree.FindParent(editor.Draft, parent) is null)
         {
             var label = parent is not null ? "添加子容器到此容器" : "添加容器";
-            menu.Items.Add(MenuCommand("folder", label, () => AddAsync(typeof(WMContainer), parent)));
+            menu.Items.Add(MenuCommand("bounding-box", label, () => AddAsync(typeof(WMContainer), parent)));
         }
         menu.Items.Add(MenuCommand("text-t", "添加文字" + suffix, () => AddAsync(typeof(WMText), parent)));
-        menu.Items.Add(MenuCommand("image", "添加图标" + suffix, () => AddAsync(typeof(WMLogo), parent)));
+        menu.Items.Add(MenuCommand("shapes", "添加图标" + suffix, () => AddAsync(typeof(WMLogo), parent)));
         menu.Items.Add(MenuCommand("minus", "添加分割线" + suffix, () => AddAsync(typeof(WMLine), parent)));
     }
 
@@ -436,7 +437,7 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
             ? "跟随主图"
             : $"固定 {sizing.ReferenceWidth}×{sizing.ReferenceHeight}";
         var layerCount = WMControlTree.Flatten(editor.Draft).Count;
-        statusHints.Text = collage ? "拖动右上角移动组件 · 拖动照片调整取景 · 滚轮或双指缩放照片"
+        statusHints.Text = collage ? "拖动组件调整位置 · 拖动已有照片调整取景 · 滚轮缩放照片 · Alt关闭吸附"
             : "拖动图层编辑 · 拖动空白处平移 · 滚轮缩放 · 双击文字编辑 · Alt临时关闭吸附";
         statusCanvasInfo.Text = $"{modeText}  ·  {layerCount} 图层  ·  缩放 {Math.Round(canvas.Zoom * 100):0}%";
         if (editor.SelectedControlId is { } selectedId && WMControlTree.Find(editor.Draft, selectedId) is { } selected)

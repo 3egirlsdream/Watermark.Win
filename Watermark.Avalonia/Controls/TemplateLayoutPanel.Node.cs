@@ -333,7 +333,7 @@ public sealed partial class TemplateLayoutPanel
 
     internal static string DescribeLayout(WMCanvas canvas, IWMControl node)
     {
-        if (WMCollageTemplate.IsFrame(canvas, node)) return "图片占位";
+        if (WMCollageTemplate.IsFrame(canvas, node)) return "照片框";
         if (node is WMContainer)
         {
             var style = node.Style;
