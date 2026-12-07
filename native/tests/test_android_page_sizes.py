@@ -70,7 +70,7 @@ class AndroidPageSizeTests(unittest.TestCase):
             VERIFY.inspect_elf(sample_elf()[:80], 'truncated.so', 'x86_64')
 
     def test_rejects_unaligned_uncompressed_apk_library(self):
-        with tempfile.TemporaryDirectory(dir=ROOT / 'artifacts/test-results') as temporary:
+        with tempfile.TemporaryDirectory() as temporary:
             apk = Path(temporary) / 'unaligned.apk'
             with zipfile.ZipFile(apk, 'w') as archive:
                 archive.writestr('lib/x86_64/libtest.so', sample_elf())
@@ -78,7 +78,7 @@ class AndroidPageSizeTests(unittest.TestCase):
                 VERIFY.inspect_apk(apk)
 
     def test_apk_requires_the_pinned_native_bytes_and_both_abis(self):
-        with tempfile.TemporaryDirectory(dir=ROOT / 'artifacts/test-results') as temporary:
+        with tempfile.TemporaryDirectory() as temporary:
             apk = Path(temporary) / 'pinned.apk'
             with zipfile.ZipFile(apk, 'w', zipfile.ZIP_DEFLATED, compresslevel=1) as archive:
                 for name in VERIFY.expected_libraries():
@@ -96,7 +96,7 @@ class AndroidPageSizeTests(unittest.TestCase):
                 VERIFY.inspect_apk(wrong)
 
     def test_arm64_only_apk_requires_explicit_abi_selection(self):
-        with tempfile.TemporaryDirectory(dir=ROOT / 'artifacts/test-results') as temporary:
+        with tempfile.TemporaryDirectory() as temporary:
             apk = Path(temporary) / 'arm64.apk'
             with zipfile.ZipFile(apk, 'w', zipfile.ZIP_DEFLATED, compresslevel=1) as archive:
                 for name in VERIFY.expected_libraries():
