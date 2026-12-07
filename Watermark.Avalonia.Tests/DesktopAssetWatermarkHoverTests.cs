@@ -91,7 +91,28 @@ public sealed class DesktopAssetWatermarkHoverTests : IDisposable
             Assert.False(mixed.Items.OfType<MenuItem>().Single().IsChecked);
             strip.CloseMenus();
 
-            if (!gallery)
+            if (gallery)
+            {
+                var back = window.GetVisualDescendants().OfType<Button>()
+                    .Single(b => AutomationProperties.GetAutomationId(b) == "desktop-return-to-gallery");
+                back.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await WaitForAsync(() => Field<bool>(window, "galleryMode") && strip.VisibleRows.Count == paths.Length);
+
+                var current = controller.State.CurrentMediaId;
+                var background = controller.State.Media.Single(m => m.Id != current);
+                var remove = OpenPhotoMenu(background.DisplayName).ItemsView.OfType<MenuItem>()
+                    .Single(item => Equals(item.Header, "移除水印"));
+                Assert.True(remove.IsEnabled);
+                remove.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                strip.CloseMenus();
+                await WaitForAsync(() => controller.GetMediaTemplateId(background.Id) is null
+                    && Field<HashSet<(long, string)>>(window, "assetWatermarkChanges").Count == 0);
+                Assert.True(Field<bool>(window, "galleryMode"));
+                Assert.Equal(current, controller.State.CurrentMediaId);
+                Assert.Equal(template.ID, controller.GetMediaTemplateId(current!));
+                Assert.Equal(3, strip.SelectedVisibleRows.Count());
+            }
+            else
             {
                 await controller.SetAllMediaSelectionAsync(false, controller.SessionGeneration);
                 await WaitForAsync(() => !strip.SelectedVisibleRows.Any());
@@ -118,12 +139,15 @@ public sealed class DesktopAssetWatermarkHoverTests : IDisposable
                     .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             }
 
-            MenuItem OpenMenu()
+            MenuItem OpenMenu() => OpenPhotoMenu("lake-3.png").ItemsView.OfType<MenuItem>()
+                .Single(m => AutomationProperties.GetAutomationId(m) == "desktop-media-set-watermark");
+
+            ContextMenu OpenPhotoMenu(string name)
             {
                 window.UpdateLayout();
-                var button = strip.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetName(b) == "lake-3.png");
+                var button = strip.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetName(b) == name);
                 button.RaiseEvent(new ContextRequestedEventArgs { RoutedEvent = Control.ContextRequestedEvent });
-                return button.ContextMenu!.ItemsView.OfType<MenuItem>().Single(m => AutomationProperties.GetAutomationId(m) == "desktop-media-set-watermark");
+                return button.ContextMenu!;
             }
         }
         finally { window.Close(); await WaitForAsync(() => !window.IsVisible); }

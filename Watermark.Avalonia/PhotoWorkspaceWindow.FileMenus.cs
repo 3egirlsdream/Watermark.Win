@@ -7,6 +7,7 @@ using Watermark.Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Platform.Storage;
 using Watermark.Avalonia.Galleries;
+using Watermark.Razor.Workspace;
 
 namespace Watermark.Avalonia;
 
@@ -43,7 +44,7 @@ public sealed partial class PhotoWorkspaceWindow
             CreatePhotoComparisonCommand(checkedPaths.Contains(path))
         };
         if (IsExternal) menu.RemoveRange(0, 2);
-        var targets = paths.Where(indexedGalleryFiles.ContainsKey).Select(p => (indexedGalleryFiles[p], (Watermark.Razor.Workspace.WMWorkspaceMedia?)null)).ToArray();
+        var targets = paths.Where(indexedGalleryFiles.ContainsKey).Select(p => (indexedGalleryFiles[p], (WMWorkspaceMedia?)null)).ToArray();
         if (targets.Length > 0)
         {
             menu.AddRange(OrganizationCommands(targets, Current, path));
@@ -52,6 +53,12 @@ public sealed partial class PhotoWorkspaceWindow
         if (galleryMode)
         {
             menu.Add(GalleryLutMenu(path, Current));
+            var removeLut = MoreCommand("移除 LUT", "x", () => Current() && galleryMode && !ExternalOffline
+                && imageTool is null && !openingGalleryPhotos && CanUseAssetCommands(host.Controller.State)
+                ? RemoveGalleryLutAsync(path) : Task.CompletedTask);
+            removeLut.IsEnabled = GalleryRecipe(path) is not null;
+            ToolTip.SetTip(removeLut, "清除这张照片已保存的调色");
+            menu.Add(removeLut);
             menu.Add(MoreCommand("照片调色…", "sliders-horizontal", () => Current() ? OpenImageToolAsync(true, path) : Task.CompletedTask));
             var stack = MoreCommand("合成星轨…", "moon-stars", () => Current() ? OpenImageToolAsync(false, path) : Task.CompletedTask);
             stack.IsEnabled = ImageToolPaths(false, path).Length >= 2;
@@ -68,16 +75,20 @@ public sealed partial class PhotoWorkspaceWindow
                 ? EditGalleryPhotosAsync(watermarkPaths, ids => SetAssetWatermarkAsync(expected, ids, template), selection)
                 : Task.CompletedTask));
         var media = imported[path].FirstOrDefault();
-        var removeWatermark = MoreCommand("移除水印", "x", () => Current() && IsWorkspaceContextCurrent(expected)
-            ? EditGalleryPhotosAsync([path], ids => SetAssetWatermarkAsync(expected, ids, null)) : Task.CompletedTask);
-        removeWatermark.IsEnabled = media is not null && CanStartAssetWatermarkChange(expected, media.Id)
-            && host.Controller.GetMediaTemplateId(media.Id) is not null;
+        var removeWatermark = MoreCommand("移除水印", "x", () => media is not null && CanRemoveWatermark(media)
+            ? SetAssetWatermarkAsync(expected, [media.Id], null) : Task.CompletedTask);
+        removeWatermark.IsEnabled = media is not null && CanRemoveWatermark(media);
         menu.Add(removeWatermark);
         menu.Add(new Separator());
         if (activeGallery is not null && galleryMode && paths.Length == 1 && indexedGalleryFiles.TryGetValue(path, out var file))
             menu.Add(MoreCommand("查看图库来源…", "folders", () => Current() ? ManageGalleriesAsync(file) : Task.CompletedTask));
         menu.AddRange(CreateFileCommands(paths, Current));
         return menu;
+
+        bool CanRemoveWatermark(WMWorkspaceMedia target) =>
+            Current() && IsWorkspaceContextCurrent(expected) && !ExternalOffline && imageTool is null && !openingGalleryPhotos
+            && MatchesGalleryVersion(target) && CanStartAssetWatermarkChange(host.Controller.State, target.Id)
+            && host.Controller.GetMediaTemplateId(target.Id) is not null;
     }
 
     private IEnumerable<Control> CreateFileCommands(string[] paths, Func<bool> current)

@@ -117,6 +117,28 @@ public sealed class GalleryLutWorkflowTests
                 Assert.Equal(media.DisplayName == "one.png" ? 1f : .5f, restored.State.ColorGradeTool.Draft.Grade.Exposure);
             }
             export.Close();
+            await Back();
+
+            var removed = Tile("one.png");
+            removed.RaiseEvent(new ContextRequestedEventArgs { RoutedEvent = Control.ContextRequestedEvent });
+            var remove = removed.ContextMenu!.Items.OfType<MenuItem>().Single(m => Equals(m.Header, "移除 LUT"));
+            Assert.True(remove.IsEnabled);
+            remove.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            gallery.CloseMenus();
+
+            var store = new AtomicGalleryJson<PhotoBrowserState>(Path.Combine(root.FullName, "Galleries", "browser.json"),
+                PhotoBrowserJson.Default.PhotoBrowserState, PhotoBrowserState.Empty);
+            using var saveTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            while ((await store.ReadAsync()).ColorEdits.ContainsKey(paths[0])) await Task.Delay(15, saveTimeout.Token);
+            Assert.Equal(paths[1], Assert.Single((await store.ReadAsync()).ColorEdits).Key);
+            Assert.True(File.Exists(paths[0]));
+            Assert.Null(Tool());
+            Assert.Empty(Buttons(window, "返回图库"));
+
+            removed = Tile("one.png");
+            removed.RaiseEvent(new ContextRequestedEventArgs { RoutedEvent = Control.ContextRequestedEvent });
+            Assert.False(removed.ContextMenu!.Items.OfType<MenuItem>().Single(m => Equals(m.Header, "移除 LUT")).IsEnabled);
+            gallery.CloseMenus();
         }
         finally
         {

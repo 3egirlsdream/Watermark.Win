@@ -37,11 +37,24 @@ public sealed partial class PhotoWorkspaceWindow
         return menu;
     }
 
-    private string? GalleryRecipe(string path)
+    private string? GalleryRecipe(string path) => FindGalleryColorEdit(path)?.Edit.RecipeJson;
+
+    private (string Key, GalleryColorEdit Edit)? FindGalleryColorEdit(string path)
     {
         if (!indexedGalleryFiles.TryGetValue(path, out var file)) return null;
-        return browser.ColorEdits.TryGetValue(NoteKey(path), out var edit) &&
-            edit.Length == file.Length && edit.Modified == file.Modified ? edit.RecipeJson : null;
+        var key = NoteKey(path);
+        return browser.ColorEdits.TryGetValue(key, out var edit) &&
+            edit.Length == file.Length && edit.Modified == file.Modified ? (key, edit) : null;
+    }
+
+    private async Task RemoveGalleryLutAsync(string path)
+    {
+        if (FindGalleryColorEdit(path) is not { } assignment) return;
+        var (key, edit) = assignment;
+        var changes = new Dictionary<string, GalleryColorEdit?> { [key] = null };
+        UpdateBrowser(state => state.ColorEdits.GetValueOrDefault(key) == edit ? state.WithColorEdits(changes) : state);
+        PresentGalleryFiles();
+        await browserSave;
     }
 
     private Dictionary<string, string> BindGalleryColorEdits(DesktopGalleryImageTool tool, string[] paths)
