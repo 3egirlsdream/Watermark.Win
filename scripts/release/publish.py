@@ -1,4 +1,4 @@
-"""Upload sideload assets with file-scoped backend grants and upsert both update channels."""
+"""Upload sideload assets with file-scoped grants and synchronize official update records."""
 import argparse
 import base64
 import json
@@ -43,6 +43,15 @@ def latest(client, target):
 
 def matches(record, payload):
     return all(record.get(key.upper()) == value for key, value in payload.items())
+
+
+def sync_update_channel(client, version, url, memo):
+    record = dict(Client=client, Version=version, Path=url, Memo=memo)
+    if not matches(latest(client, version), record):
+        if not matches(backend("SaveVersion", record), record):
+            raise RuntimeError(f"Backend did not save the complete {client} release")
+    if not matches(latest(client, version), record):
+        raise RuntimeError(f"GetVersion readback failed for {client}")
 
 
 def object_keys(version, installer_version=None):
@@ -152,13 +161,7 @@ def publish(version, directory, installer_version=None):
             publish_file(platform, "website")
 
     for platform, client in channels.items():
-        record = dict(Client=client, Version=version, Path=urls[platform, "archive"], Memo=memo)
-        if not matches(latest(client, version), record):
-            saved = backend("SaveVersion", record)
-            if not matches(saved, record):
-                raise RuntimeError(f"Backend did not save the complete {client} release")
-        if not matches(latest(client, version), record):
-            raise RuntimeError(f"GetVersion readback failed for {client}")
+        sync_update_channel(client, version, urls[platform, "archive"], memo)
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
         if version:
             print(f"## Litograph {version}\n", file=summary)

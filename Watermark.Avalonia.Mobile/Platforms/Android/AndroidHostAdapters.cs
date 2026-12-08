@@ -52,6 +52,7 @@ internal sealed class AndroidAlipayLauncher : IWMAlipayAppLauncher
 }
 internal sealed class AndroidUpdateHost : IWMAppUpdateHost
 {
+    private const string UpdateChannel = "WatermarkAndroidArm64";
     private readonly Watermark.Avalonia.Mobile.UpgradeService installer = new();
     public bool IsMacAppStore => false;
     public Version GetVersion() => AndroidHostIdentity.Version;
@@ -60,10 +61,14 @@ internal sealed class AndroidUpdateHost : IWMAppUpdateHost
     public string LinkPath { get; private set; } = "";
     public async Task<bool> CheckUpdate()
     {
-        var result = await Connections.HttpGetAsync<WMClientVersion>(APIHelper.HOST + "/api/CloudSync/GetVersion?Client=WatermarkAndroid", Encoding.UTF8); LinkPath = "";
+        var result = await Connections.HttpGetAsync<WMClientVersion>(APIHelper.HOST + "/api/CloudSync/GetVersion?Client=" + UpdateChannel, Encoding.UTF8);
+        LinkPath = "";
+        UpdateVersion = "";
+        UpdateMessage = "";
         if (result?.success != true) throw new InvalidOperationException(result?.message?.content ?? "更新服务暂时不可用。");
-        if (!Version.TryParse(result.data?.VERSION, out var version)) throw new InvalidOperationException("更新服务返回了无效的版本信息。");
-        UpdateVersion = result.data!.VERSION; UpdateMessage = result.data.MEMO ?? "";
+        if (result.data is null) return false;
+        if (!Version.TryParse(result.data.VERSION, out var version)) throw new InvalidOperationException("更新服务返回了无效的版本信息。");
+        UpdateVersion = result.data.VERSION; UpdateMessage = result.data.MEMO ?? "";
         if (version <= GetVersion()) return false;
         if (!Uri.TryCreate(result.data.PATH, UriKind.Absolute, out var uri) || uri.Scheme is not ("https" or "http")) throw new InvalidOperationException("更新服务返回了无效的下载地址。");
         LinkPath = uri.AbsoluteUri; return true;

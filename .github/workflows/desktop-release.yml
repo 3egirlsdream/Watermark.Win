@@ -157,6 +157,8 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install qiniu==7.20.1 requests-toolbelt==1.0.0
+      - name: Verify release publishing contracts
+        run: python -m unittest discover -s scripts/release -v
       - name: Publish desktop packages and synchronize the official update channels
         env:
           VERSION: ${{ needs.version.outputs.version }}
@@ -181,7 +183,7 @@ jobs:
             args+=(--installer-version "$INSTALLER_VERSION")
           fi
           python scripts/release/publish.py "${args[@]}" packages
-      - name: Publish the same artifacts to GitHub Releases
+      - name: Publish GitHub Releases and synchronize the Android update channel
         env:
           GH_TOKEN: ${{ github.token }}
           APP_VERSION: ${{ needs.version.outputs.publish_app == 'true' && needs.version.outputs.version || '' }}
