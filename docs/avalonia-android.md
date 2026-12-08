@@ -81,3 +81,9 @@ python native/tests/verify-mobile-insets.py `
 ## 仍需验收
 
 ARM64 真机上的 SD 卡或 USB 拔插、SAF 提供方授权与撤回、系统分享、进程被系统回收后的恢复，以及账户与支付仍需实测。
+
+## 应用内更新
+
+Android 10–17 的 ARM64 发布包使用独立的 `WatermarkAndroidArm64` 更新渠道。
+正式流水线先发布 GitHub Release 并验证 APK 摘要，再写入并回读该渠道的版本和下载地址。
+旧 `WatermarkAndroid` 渠道不变。已经安装且仍使用旧渠道的客户端需从官网下载并覆盖安装一次包含新渠道的版本，之后才能收到新渠道的更新。不要先卸载旧版。

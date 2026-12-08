@@ -177,6 +177,16 @@ class PublicationTests(unittest.TestCase):
             self.run_release()
         self.upload.assert_not_called()
 
+    def test_android_channel_can_start_empty_and_does_not_change_the_legacy_feed(self):
+        self.records["WatermarkAndroid"] = {"VERSION": "1.2.24"}
+        channel = "WatermarkAndroidArm64"
+        url = f"https://github.com/owner/repo/releases/download/v{self.target}/Litograph-Android-{self.target}.apk"
+        publish.sync_update_channel(channel, self.target, url, self.memo)
+        publish.sync_update_channel(channel, self.target, url, self.memo)
+        self.assertEqual(self.writes, [channel])
+        self.assertEqual(self.records[channel]["PATH"], url)
+        self.assertEqual(self.records["WatermarkAndroid"], {"VERSION": "1.2.24"})
+
     def test_version_requires_its_own_changelog(self):
         with self.assertRaises(ValueError):
             version.release_notes("2.0.0")
@@ -256,12 +266,23 @@ class GitHubPublicationTests(unittest.TestCase):
             checksum = zip_name + ".sha256"
             Path(checksum).write_text(hashlib.sha256(Path(zip_name).read_bytes()).hexdigest(), encoding="ascii")
             args = ["publish_github.py", "--repo", "owner/repo", "--target", "a" * 40, "--app-version", release, "."]
-            with patch.object(sys, "argv", args), patch.object(publish_github, "publish") as publish_release:
+            with patch.object(sys, "argv", args), patch.object(publish_github, "publish") as publish_release, \
+                    patch.object(publish_github, "sync_update_channel") as sync:
                 with self.assertRaisesRegex(FileNotFoundError, ios):
                     publish_github.main()
                 publish_release.assert_not_called()
+                sync.assert_not_called()
                 Path(ios).write_bytes(b"ipa")
+                publish_release.side_effect = RuntimeError("draft not published")
+                with self.assertRaisesRegex(RuntimeError, "draft not published"):
+                    publish_github.main()
+                sync.assert_not_called()
+                publish_release.side_effect = None
+                sync.side_effect = lambda *args: self.assertEqual(publish_release.call_count, 2)
                 publish_github.main()
+                sync.assert_called_once_with("WatermarkAndroidArm64", release,
+                                             f"https://github.com/owner/repo/releases/download/v{release}/{android}",
+                                             "更新说明")
                 self.assertEqual({path.name for path in publish_release.call_args.args[5]}, set([*files, checksum, ios]))
 
 

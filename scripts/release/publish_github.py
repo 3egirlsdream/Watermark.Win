@@ -7,7 +7,10 @@ import re
 import subprocess
 from pathlib import Path
 
+from publish import sync_update_channel
 from version import numbers, release_notes
+
+ANDROID_CHANNEL = "WatermarkAndroidArm64"
 
 
 def gh(*args, notes=None, allow_missing=False):
@@ -114,8 +117,13 @@ def main():
         expected = (args.directory / checksum).read_text(encoding="ascii").strip()
         if digests[win_zip] != "sha256:" + expected:
             raise ValueError(f"Checksum mismatch for {win_zip}")
-        publish(args.repo, args.target, f"v{version}", f"Litograph {version}",
-                release_notes(version), files, digests, latest=True)
+        notes = release_notes(version)
+        tag = f"v{version}"
+        publish(args.repo, args.target, tag, f"Litograph {version}", notes, files, digests, latest=True)
+        # Only advertise the APK once its digest and public release have been verified.
+        # The old feed is shared with devices that cannot run this ARM64 APK.
+        apk_url = f"https://github.com/{args.repo}/releases/download/{tag}/Litograph-Android-{version}.apk"
+        sync_update_channel(ANDROID_CHANNEL, version, apk_url, notes)
 
     if args.installer_version:
         version = args.installer_version
