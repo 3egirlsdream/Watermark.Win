@@ -4,7 +4,7 @@
 <dict>
   <key>LSRequiresIPhoneOS</key><true/>
   <key>CFBundleName</key><string>Litograph</string>
-  <key>CFBundleDisplayName</key><string>水印相框大师</string>
+  <key>CFBundleDisplayName</key><string>Litograph</string>
   <key>CFBundleURLTypes</key>
   <array>
     <dict>

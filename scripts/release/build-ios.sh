@@ -16,6 +16,10 @@ ipa="$(cd "$out" && pwd)/Litograph-iOS-$version.ipa"
 umask 077
 work=$(mktemp -d)
 keychain="$work/ios-signing.keychain-db"
+project=Watermark.Avalonia.Mobile
+mkdir -p "$project/obj"
+build_work=$(mktemp -d "$project/obj/ios-store.XXXXXX")
+bundle_dir="${build_work#"$project/"}/bundle"
 original_keychains=()
 installed_profiles=()
 search_changed=false
@@ -23,7 +27,7 @@ cleanup() {
     if $search_changed; then security list-keychains -d user -s "${original_keychains[@]}" || true; fi
     security delete-keychain "$keychain" 2>/dev/null || true
     for profile in ${installed_profiles[@]+"${installed_profiles[@]}"}; do rm "$profile"; done
-    rm -rf "$work"
+    rm -rf "$work" "$build_work"
 }
 trap cleanup EXIT
 
@@ -65,8 +69,11 @@ unset WATERMARK_IOS_DISTRIBUTION_P12_BASE64 WATERMARK_IOS_DISTRIBUTION_P12_PASSW
 rm "$work/distribution.p12"
 umask 022
 
-dotnet publish Watermark.Avalonia.Mobile/Watermark.Avalonia.Mobile.csproj \
+# Keep native AOT objects and the trimmed assemblies in the same fresh build.
+dotnet publish "$project/Watermark.Avalonia.Mobile.csproj" \
     -f net10.0-ios -p:WatermarkMobilePlatform=ios -c Release -r ios-arm64 -m:1 \
+    --artifacts-path "$root/$build_work/artifacts" \
+    -p:AppBundleDir="$bundle_dir/Watermark.Avalonia.Mobile.app" -p:PublishDir="$bundle_dir/" \
     -p:Version="$version" -p:ApplicationVersion="$build" -p:BuildIpa=true -p:EnableCodeSigning=true -p:IpaPackagePath="$ipa" \
     -p:CodesignKey="$identity" -p:CodesignProvision="$profile_uuid" -p:CodesignKeychain="$keychain"
 
@@ -74,14 +81,18 @@ ditto -x -k "$ipa" "$work/export"
 app="$work/export/Payload/Watermark.Avalonia.Mobile.app"
 info="$app/Info.plist"
 test "$(plutil -extract CFBundleIdentifier raw -o - "$info")" = "$bundle_id"
-test "$(plutil -extract CFBundleDisplayName raw -o - "$info")" = "水印相框大师"
+test "$(plutil -extract CFBundleDisplayName raw -o - "$info")" = "Litograph"
 test "$(plutil -extract CFBundleShortVersionString raw -o - "$info")" = "$version"
 test "$(plutil -extract CFBundleVersion raw -o - "$info")" = "$build"
 test -s "$app/Assets.car"
 plutil -lint "$app/PrivacyInfo.xcprivacy"
 cmp "$app/embedded.mobileprovision" "$work/distribution.mobileprovision"
 binary="$app/$(plutil -extract CFBundleExecutable raw -o - "$info")"
-xcrun lipo "$binary" -verify_arch arm64
+test "$(xcrun lipo -archs "$binary")" = arm64
+for framework in "$app"/Frameworks/*.framework; do
+    framework_binary=$(plutil -extract CFBundleExecutable raw -o - "$framework/Info.plist")
+    test "$(xcrun lipo -archs "$framework/$framework_binary")" = arm64
+done
 otool -l "$binary" > "$work/load-commands"
 grep -q 'path /usr/lib/swift (offset' "$work/load-commands"
 xcrun nm -gU "$binary" > "$work/symbols"

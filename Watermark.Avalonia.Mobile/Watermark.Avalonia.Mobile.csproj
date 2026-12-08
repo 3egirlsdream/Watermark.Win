@@ -75,7 +75,7 @@
 
   <PropertyGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">
     <ApplicationId>com.top.thankful.watermark.ios</ApplicationId>
-    <ApplicationTitle>水印相框大师</ApplicationTitle>
+    <ApplicationTitle>Litograph</ApplicationTitle>
     <SupportedOSPlatformVersion>14.2</SupportedOSPlatformVersion>
     <!-- The CLI restores both target frameworks, even when -f selects one to publish. -->
     <RuntimeIdentifier Condition="$(RuntimeIdentifier.StartsWith('android-'))" />

@@ -1,6 +1,6 @@
 # Avalonia iOS 宿主与验收
 
-`Watermark.Avalonia.Mobile` 使用 .NET 10、Avalonia.iOS 11.3.23 和同一套 `Watermark.MobileUI`。iOS 保留已上架的 Bundle ID `com.top.thankful.watermark.ios`，系统显示名沿用商店条目的「水印相框大师」，更新入口指向原 iPhone/iPad 商店条目。保留首次隐私确认、本地记录、文档目录、账户文件、设备标识回退键及横竖屏配置。
+`Watermark.Avalonia.Mobile` 使用 .NET 10、Avalonia.iOS 11.3.23 和同一套 `Watermark.MobileUI`。iOS 安装包的系统显示名为 Litograph，沿用已上架的 Bundle ID `com.top.thankful.watermark.ios` 和原 iPhone/iPad 商店更新入口。保留首次隐私确认、本地记录、文档目录、账户文件、设备标识回退键及横竖屏配置。
 
 ## 平台能力
 
@@ -47,11 +47,19 @@ Windows x64 实拍验收重跑 DNG、NEF、CR3、ORF，各只打开/解码原片
 
 真机 Release 沿用 Apple Distribution，并匹配 `com.top.thankful.watermark.ios` 的 App Store 描述文件。安装与本机发行证书匹配且有效的描述文件后，可显式指定其 UUID 生成签名 IPA。
 
+每次发行构建使用独立的中间目录，避免从上一次构建复用与当前裁剪程序集不匹配的 Mono AOT 产物。
+
 流水线从 `ios-release` 环境读取 `WATERMARK_IOS_DISTRIBUTION_P12_BASE64`、`WATERMARK_IOS_DISTRIBUTION_P12_PASSWORD` 和 `WATERMARK_IOS_PROFILE_BASE64`。环境变量 `WATERMARK_IOS_WWDR_G3_BASE64` 提供 Apple 公开中间证书。
 
 ```sh
+mkdir -p Watermark.Avalonia.Mobile/obj
+ios_build_dir=$(mktemp -d Watermark.Avalonia.Mobile/obj/ios-store.XXXXXX)
+ios_bundle_dir="${ios_build_dir#Watermark.Avalonia.Mobile/}/bundle"
 dotnet publish Watermark.Avalonia.Mobile/Watermark.Avalonia.Mobile.csproj \
   -f net10.0-ios -p:WatermarkMobilePlatform=ios -c Release -r ios-arm64 \
+  --artifacts-path "$PWD/$ios_build_dir/artifacts" \
+  -p:AppBundleDir="$ios_bundle_dir/Watermark.Avalonia.Mobile.app" \
+  -p:PublishDir="$ios_bundle_dir/" \
   -p:BuildIpa=true -p:CodesignProvision='<iOS App Store 描述文件 UUID>'
 ```
 
