@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <uses-sdk android:targetSdkVersion="36" android:maxSdkVersion="37" />
   <application android:allowBackup="true" android:usesCleartextTraffic="true" android:hardwareAccelerated="true" android:icon="@drawable/wm_app_icon" android:supportsRtl="true" android:enableOnBackInvokedCallback="true">
     <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.updateFileProvider" android:exported="false" android:grantUriPermissions="true">
       <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_provider_paths" />

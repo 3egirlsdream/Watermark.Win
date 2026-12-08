@@ -1,6 +1,6 @@
 # Avalonia Android 迁移与 16KB 验证
 
-Android 保留原包名 `com.top.thankful.watermark.andorid`，系统显示名为「水印相框软件」。发布版最低支持 Android 11（API 30），符合小米应用商店的最低 SDK 要求，目标 Android 16（API 36）。
+Android 保留原包名 `com.top.thankful.watermark.andorid`，系统显示名为「水印相框软件」。发布包按小米应用商店要求声明 Android 10 至 17（API 29–37）的兼容范围，目标 SDK 仍为 Android 16（API 36）。
 
 ## 移动图库与工坊
 

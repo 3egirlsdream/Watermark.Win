@@ -56,8 +56,16 @@ def verify(apk, tools, report):
     package = re.match(r"package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'", badging)
     if not package or package.groups() != (PACKAGE_ID, build_number, version):
         raise RuntimeError("APK 的包名、版本号或构建号与发布配置不一致。")
-    for expected in ("application-label:'水印相框软件'", "sdkVersion:'30'", "targetSdkVersion:'36'", "native-code: 'arm64-v8a'"):
-        if expected not in badging.splitlines():
+    expected_badging = (
+        "application-label:'水印相框软件'",
+        "sdkVersion:'29'",
+        "targetSdkVersion:'36'",
+        "maxSdkVersion:'37'",
+        "native-code: 'arm64-v8a'",
+    )
+    badging_lines = badging.splitlines()
+    for expected in expected_badging:
+        if expected not in badging_lines:
             raise RuntimeError(f"APK 标识或平台配置不符合预期：{expected}")
     permissions = output(tools / "aapt", "dump", "permissions", apk)
     if re.search(r"android\.permission\.(READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE|MANAGE_EXTERNAL_STORAGE|READ_MEDIA_(IMAGES|VIDEO|VISUAL_USER_SELECTED))'", permissions):

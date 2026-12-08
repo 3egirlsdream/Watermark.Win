@@ -28,7 +28,7 @@
   <PropertyGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">
     <ApplicationId>com.top.thankful.watermark.andorid</ApplicationId>
     <ApplicationTitle>水印相框软件</ApplicationTitle>
-    <SupportedOSPlatformVersion>30</SupportedOSPlatformVersion>
+    <SupportedOSPlatformVersion>29</SupportedOSPlatformVersion>
     <RuntimeIdentifier Condition="$(RuntimeIdentifier.StartsWith('ios'))" />
     <RuntimeIdentifier Condition="'$(Configuration)' == 'Release' And '$(RuntimeIdentifier)' == ''">android-arm64</RuntimeIdentifier>
     <RuntimeIdentifiers Condition="'$(RuntimeIdentifier)' == ''">android-arm64;android-x64</RuntimeIdentifiers>
