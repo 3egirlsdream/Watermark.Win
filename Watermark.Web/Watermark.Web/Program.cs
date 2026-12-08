@@ -19,6 +19,9 @@ public class Program
 
         builder.Services.AddRazorComponents()
             .AddInteractiveServerComponents();
+        builder.Services.AddMemoryCache();
+        builder.Services.AddHttpClient<WMAndroidDownload>(client => client.Timeout = TimeSpan.FromSeconds(3))
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
         builder.Services.AddSingleton<APIHelper>();
         builder.Services.AddRateLimiter(options =>
         {
@@ -72,6 +75,9 @@ public class Program
         app.UseAuthentication();
         app.UseAntiforgery();
         app.MapWebsiteLogin();
+
+        app.MapMethods("/download/android", [HttpMethods.Get, HttpMethods.Head],
+            (WMAndroidDownload download, HttpContext context) => download.RedirectAsync(context));
 
         app.MapGet("/private", (IWebHostEnvironment environment) =>
         {
