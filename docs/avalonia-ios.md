@@ -1,6 +1,6 @@
 # Avalonia iOS 宿主与验收
 
-`Watermark.Avalonia.Mobile` 使用 .NET 10、Avalonia.iOS 11.3.23 和同一套 `Watermark.MobileUI`。iOS 保留已上架的 Bundle ID `com.top.thankful.watermark.ios`，系统显示名为 `Litograph`，更新入口指向原 iPhone/iPad 商店条目。保留首次隐私确认、本地记录、文档目录、账户文件、设备标识回退键及横竖屏配置。
+`Watermark.Avalonia.Mobile` 使用 .NET 10、Avalonia.iOS 11.3.23 和同一套 `Watermark.MobileUI`。iOS 安装包的系统显示名为「水印相框软件」，沿用已上架的 Bundle ID `com.top.thankful.watermark.ios` 和原 iPhone/iPad 商店更新入口。保留首次隐私确认、本地记录、文档目录、账户文件、设备标识回退键及横竖屏配置。
 
 ## 平台能力
 
@@ -9,7 +9,7 @@
 - JPEG/PNG 默认通过添加照片权限写入相册，直接提交共享管道已经编码的文件；TIFF 和“选择位置”通过系统文件导出。诊断报告也直接导出已有文件，不先创建空白目标。相册事务开始后等待真实完成，避免文件已保存却误报取消。
 - `PrivacyInfo.xcprivacy` 随应用打包，声明应用设置、文件时间、磁盘剩余空间及单调时钟的用途。保留已有账号及权益，iOS 隐藏外部数字会员购买入口。
 - 系统窗口串行呈现；取消只关闭本次窗口，排队请求不提前启动。关闭应用等待实际提供方回调、模态关闭和临时文件清理。管理中心的模板设计器在进入后台时保存正在编辑的草稿。导出和星轨计算使用 iOS 限时后台任务，系统收回时间时取消正在执行的操作。
-- 更新进入原 App Store 地址，独立于 Mac App Store 平台身份，不能调用 Android 更新或安装入口。支付保持原 iOS 的“不支持支付宝启动”结果，没有沿用旧代码中的演示 Apple Pay 商户配置，也没有模拟支付成功。
+- 更新进入原 App Store 地址，独立于 Mac App Store 平台身份，不能调用 Android 更新或安装入口。iOS 15 及以上通过 StoreKit 订阅和恢复 Apple 购买，价格由 App Store 提供。iOS 和 Mac App Store 版登录同一轻影账号后同步会员。
 - 原生影像 XCFramework 强制链接 ABI 4 的真机 arm64 与模拟器 arm64/x64 切片；许可证随包携带。应用图标从原 `appicon.svg` 通过既有 Resizetizer 9.0.12 的 SVG/Skia 渲染器生成 1024px RGB PNG，不带 Alpha 通道。主题使用编译后的 XAML。iOS 目标关闭解释器和动态代码生成，采用 Mono AOT 与静态 Objective-C 注册器。
 
 ## 原生影像回调
@@ -47,11 +47,19 @@ Windows x64 实拍验收重跑 DNG、NEF、CR3、ORF，各只打开/解码原片
 
 真机 Release 沿用 Apple Distribution，并匹配 `com.top.thankful.watermark.ios` 的 App Store 描述文件。安装与本机发行证书匹配且有效的描述文件后，可显式指定其 UUID 生成签名 IPA。
 
+每次发行构建使用独立的中间目录，避免从上一次构建复用与当前裁剪程序集不匹配的 Mono AOT 产物。
+
 流水线从 `ios-release` 环境读取 `WATERMARK_IOS_DISTRIBUTION_P12_BASE64`、`WATERMARK_IOS_DISTRIBUTION_P12_PASSWORD` 和 `WATERMARK_IOS_PROFILE_BASE64`。环境变量 `WATERMARK_IOS_WWDR_G3_BASE64` 提供 Apple 公开中间证书。
 
 ```sh
+mkdir -p Watermark.Avalonia.Mobile/obj
+ios_build_dir=$(mktemp -d Watermark.Avalonia.Mobile/obj/ios-store.XXXXXX)
+ios_bundle_dir="${ios_build_dir#Watermark.Avalonia.Mobile/}/bundle"
 dotnet publish Watermark.Avalonia.Mobile/Watermark.Avalonia.Mobile.csproj \
   -f net10.0-ios -p:WatermarkMobilePlatform=ios -c Release -r ios-arm64 \
+  --artifacts-path "$PWD/$ios_build_dir/artifacts" \
+  -p:AppBundleDir="$ios_bundle_dir/Watermark.Avalonia.Mobile.app" \
+  -p:PublishDir="$ios_bundle_dir/" \
   -p:BuildIpa=true -p:CodesignProvision='<iOS App Store 描述文件 UUID>'
 ```
 

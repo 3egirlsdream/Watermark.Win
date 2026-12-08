@@ -23,6 +23,52 @@ public sealed partial class MobileProfileAccountTests
     private static WMMembershipResult Result(WMMembershipPaymentState state,string? order="ORDER")=>new(state,state==WMMembershipPaymentState.Pending?"等待支付宝支付。":"支付结果已更新。",order,"https://checkout.example.test");
     private static TaskCompletionSource<T> Pending<T>()=>new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+    [AvaloniaFact]
+    public async Task Membership_AppStoreOnlyShowsApplePricesAndRestoresWithoutOpeningAnExternalCheckout()
+    {
+        var store = new MobileAppleStore();
+        await using var f = await Fixture.CreateAsync(store: store);
+        var page = await OpenMember(f);
+        var choices = page.GetVisualDescendants().OfType<Button>()
+            .Where(b => AutomationProperties.GetName(b)?.StartsWith("会员套餐 ") == true).ToArray();
+        Assert.False(page.IsRestricted);
+        Assert.Single(choices, b => b.IsEnabled);
+        Assert.Contains(page.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "HK$8 / 月");
+
+        await page.PurchaseAsync("year");
+        await page.PurchaseAsync("month");
+        Assert.Equal("month", store.Purchased);
+        var restore = page.GetVisualDescendants().OfType<Button>()
+            .Single(b => AutomationProperties.GetName(b) == "恢复购买");
+        restore.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));
+        await page.PendingAction;
+        Assert.True(store.Restored);
+        Assert.Empty(f.External.Opened);
+        Assert.Empty(f.Members.Purchases);
+    }
+
+    private sealed class MobileAppleStore : IWMStoreMembership
+    {
+        public IReadOnlyList<WMMembershipPlan> Plans => WMMembershipService.StandardPlans;
+        public DateTimeOffset? Expiry => null;
+        public string? Purchased { get; private set; }
+        public bool Restored { get; private set; }
+        public Task<IReadOnlyDictionary<string,string>> LoadPricesAsync(CancellationToken token) =>
+            Task.FromResult<IReadOnlyDictionary<string,string>>(new Dictionary<string,string> { ["month"] = "HK$8" });
+        public Task<WMMembershipResult> PurchaseAsync(string plan, CancellationToken token = default)
+        {
+            Purchased = plan;
+            return Task.FromResult(new WMMembershipResult(WMMembershipPaymentState.Cancelled, "已取消购买。"));
+        }
+        public Task RestoreAsync(CancellationToken token)
+        {
+            Restored = true;
+            return Task.CompletedTask;
+        }
+        public Task<WMMembershipResult> RefreshAsync(string orderId, CancellationToken token = default) => throw new NotSupportedException();
+        public Task<WMMembershipResult?> ReconcilePendingAsync(CancellationToken token = default) => Task.FromResult<WMMembershipResult?>(null);
+    }
+
     [AvaloniaTheory]
     [InlineData(320,700,true)]
     [InlineData(393,870,true)]

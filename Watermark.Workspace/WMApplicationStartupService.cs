@@ -71,9 +71,9 @@ public sealed class WMApplicationStartupService(
         catch (Exception ex)
         {
             await RecordAsync(
-                "android-membership-reconcile-failed",
+                membership is IWMStoreMembership ? "apple-membership-refresh-failed" : "android-membership-reconcile-failed",
                 WMDiagnosticLogLevel.Warning,
-                "安卓待确认会员订单恢复失败，将在会员页再次查询。",
+                membership is IWMStoreMembership ? "暂时无法同步 App Store 会员。" : "安卓待确认会员订单恢复失败，将在会员页再次查询。",
                 ex).ConfigureAwait(false);
         }
 

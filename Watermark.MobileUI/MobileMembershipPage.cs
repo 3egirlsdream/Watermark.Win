@@ -17,6 +17,9 @@ public sealed class MobileMembershipPage:UserControl,IMobileNavigationGuard,IMob
 
     private readonly IWMMembershipService membership;
     private readonly IWMAccountService accounts;
+    private readonly IWMStoreMembership? store;
+    private readonly Button? restore;
+    private IReadOnlyDictionary<string,string> storePrices = new Dictionary<string,string>();
     private readonly IWMExternalActionService external;
     private readonly IWMHostCapabilities capabilities;
     private readonly MobilePageNavigator shell;
@@ -46,7 +49,7 @@ public sealed class MobileMembershipPage:UserControl,IMobileNavigationGuard,IMob
     private bool disposed,loading,purchasing,querying,retryReconcile;
     public bool IsBusy=>purchasing;
     public bool IsWorking=>loading||purchasing||querying;
-    public bool IsRestricted=>!capabilities.AllowsExternalMembershipPurchase;
+    public bool IsRestricted=>store is null&&!capabilities.AllowsExternalMembershipPurchase;
     public string? OrderId=>orderId;
     public Task PendingLoad{get;private set;}=Task.CompletedTask;
     public Task PendingAction{get;private set;}=Task.CompletedTask;
@@ -57,7 +60,7 @@ public sealed class MobileMembershipPage:UserControl,IMobileNavigationGuard,IMob
     private sealed record PlanCard(WMMembershipPlan Plan,Border Frame,Button Button,Grid Content,Border? Badge);
     public MobileMembershipPage(IWMMembershipService membership,IWMAccountService accounts,IWMExternalActionService external,IWMHostCapabilities capabilities,MobilePageNavigator shell)
     {
-        this.membership=membership;this.accounts=accounts;this.external=external;this.capabilities=capabilities;this.shell=shell;Focusable=true;MobileVisuals.BindToken(this,BackgroundProperty,"WindowBackgroundBrush");TopLevel.SetAutoSafeAreaPadding(this,false);
+        this.membership=membership;store=membership as IWMStoreMembership;this.accounts=accounts;this.external=external;this.capabilities=capabilities;this.shell=shell;Focusable=true;MobileVisuals.BindToken(this,BackgroundProperty,"WindowBackgroundBrush");TopLevel.SetAutoSafeAreaPadding(this,false);
         var backCircle=new Border{Width=36,Height=36,CornerRadius=new(18),Child=MobileVisuals.Icon("caret-left",19)};MobileVisuals.BindToken(backCircle,Border.BackgroundProperty,"SurfaceBrush");
         back=MobileMotion.CapsuleButton(MobileVisuals.Button("返回上一页",backCircle));back.Width=back.Height=back.MinHeight=44;back.VerticalAlignment=VerticalAlignment.Center;back.Click+=async(_,_)=>await shell.BackAsync();header.Children.Add(back);
         var titles=new StackPanel{Spacing=1,VerticalAlignment=VerticalAlignment.Center};titles.Children.Add(MobileVisuals.Text("MEMBERSHIP",11,MobileVisuals.Orange,FontWeight.SemiBold));title.TextWrapping=TextWrapping.Wrap;titles.Children.Add(title);Grid.SetColumn(titles,1);header.Children.Add(titles);page.Children.Add(header);
@@ -71,7 +74,28 @@ public sealed class MobileMembershipPage:UserControl,IMobileNavigationGuard,IMob
         }
         page.Children.Add(benefits);refresh=Action("刷新会员支付状态","arrows-clockwise",()=>PendingAction=RefreshPaymentAsync());refresh.Background=Brushes.White;refresh.BorderBrush=MobileVisuals.Divider;refresh.BorderThickness=new(1);SetActionText(refresh,"我已完成支付，刷新状态",MobileVisuals.PrimaryText);page.Children.Add(refresh);
         pendingMessage.TextWrapping=TextWrapping.Wrap;pendingMessage.TextAlignment=TextAlignment.Center;pendingFrame=new(){Child=pendingMessage,Background=MobileVisuals.Brush("#EDF8F2"),CornerRadius=new(12),Padding=new(16,12),Margin=new(0,18,0,0),MaxWidth=560,HorizontalAlignment=HorizontalAlignment.Stretch};page.Children.Add(pendingFrame);
-        agreement=MobileApplicationForms.Action("会员服务协议","《会员服务协议》",foreground:MobileVisuals.PrimaryText);agreement.MinHeight=16.704;agreement.FontSize=11.52;agreement.Padding=new(1,0);
+        if (store is not null)
+        {
+            title.Text="轻影会员";
+            var storeDetails=MobileVisuals.Text("订阅会自动续期。登录同一个轻影账号后，iPhone、iPad 和 Mac 可共享会员。", 13, MobileVisuals.Muted);
+            storeDetails.TextWrapping=TextWrapping.Wrap;
+            storeDetails.TextAlignment=TextAlignment.Center;
+            page.Children.Add(storeDetails);
+            restore=MobileApplicationForms.Action("恢复购买","恢复购买");
+            restore.Click+=(_,_)=>PendingAction=RestoreApplePurchaseAsync();
+            page.Children.Add(restore);
+            var links=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Center};
+            AddStoreLink("管理订阅","https://apps.apple.com/account/subscriptions");
+            AddStoreLink("隐私政策","https://thankful.top/private");
+            page.Children.Add(links);
+            void AddStoreLink(string name,string url)
+            {
+                var button=MobileApplicationForms.Action(name,name);
+                button.Click+=(_,_)=>PendingAction=OpenLinkAsync(url);
+                links.Children.Add(button);
+            }
+        }
+        agreement=MobileApplicationForms.Action("会员服务协议",store is null?"《会员服务协议》":"《Apple 使用条款》",foreground:MobileVisuals.PrimaryText);agreement.MinHeight=16.704;agreement.FontSize=11.52;agreement.Padding=new(1,0);
         if(agreement.Content is TextBlock agreementLabel){agreementLabel.FontSize=11.52;agreementLabel.FontWeight=FontWeight.Bold;}
         agreement.Click+=(_,_)=>PendingAction=OpenAgreementAsync();
         var notice=new TextBlock{FontSize=11.52,LineHeight=16.704,Foreground=MobileVisuals.Muted,TextAlignment=TextAlignment.Center,TextWrapping=TextWrapping.Wrap,Margin=new(12,20,12,0),Inlines=new InlineCollection{new Run("开通或续费会员即表示您已阅读并同意"),new InlineUIContainer(agreement)}};
@@ -88,13 +112,25 @@ public sealed class MobileMembershipPage:UserControl,IMobileNavigationGuard,IMob
     {
         if(disposed||purchasing||IsWorking)return;if(IsRestricted){await Task.Yield();if(Current)await shell.BackAsync();return;}owner=Owner();RefreshView();if(owner is null)return;
         var request=BeginContext();loading=true;RefreshBusy();
-        try{var result=await membership.ReconcilePendingAsync(request.Token);if(Matches(request)&&result is not null)Apply(result);}
+        try
+        {
+            if (store is not null)
+            {
+                var prices=await store.LoadPricesAsync(request.Token);
+                if (!Matches(request)) return;
+                storePrices=prices;
+                retryReconcile=prices.Count<store.Plans.Count;
+                if (prices.Count==0) Report("App Store 暂时没有可用套餐，可稍后重试。",true);
+            }
+            var result=await membership.ReconcilePendingAsync(request.Token);
+            if(Matches(request)&&result is not null)Apply(result);
+        }
         catch(OperationCanceledException){}catch(Exception ex){if(Matches(request)){retryReconcile=true;Report(ex.Message,true);}}
-        finally{if(Matches(request)){loading=false;RefreshBusy();}}
+        finally{if(Matches(request)){loading=false;if(store is null)RefreshBusy();else RefreshView();}}
     });
     public Task PurchaseAsync(string planId)=>Run(async()=>
     {
-        if(!Current||IsWorking||IsRestricted)return;if(!accounts.State.IsAuthenticated){OpenLogin();return;}if(!membership.Plans.Any(x=>x.Id==planId))return;
+        if(!Current||IsWorking||IsRestricted)return;if(!accounts.State.IsAuthenticated){OpenLogin();return;}if(!membership.Plans.Any(x=>x.Id==planId)||(store is not null&&!storePrices.ContainsKey(planId)))return;
         var request=BeginContext();purchasing=true;RefreshBusy();
         try{var result=await membership.PurchaseAsync(planId,request.Token);if(Matches(request))Apply(result);}
         catch(OperationCanceledException){}catch(Exception ex){if(Matches(request))Report(ex.Message,true);}
@@ -102,7 +138,7 @@ public sealed class MobileMembershipPage:UserControl,IMobileNavigationGuard,IMob
     });
     public Task RefreshPaymentAsync()=>Run(async()=>
     {
-        if(!Current||IsWorking||IsRestricted)return;if(string.IsNullOrWhiteSpace(orderId)){if(retryReconcile)await ActivateAsync();return;}
+        if(!Current||IsWorking||IsRestricted)return;if(string.IsNullOrWhiteSpace(orderId)){if(store is not null||retryReconcile)await ActivateAsync();return;}
         var id=orderId;var request=BeginContext();querying=true;RefreshBusy();
         try{var result=await membership.RefreshAsync(id,request.Token);if(Matches(request))Apply(result);}
         catch(OperationCanceledException){}catch(Exception ex){if(Matches(request))Report(ex.Message,true);}
@@ -121,7 +157,30 @@ public sealed class MobileMembershipPage:UserControl,IMobileNavigationGuard,IMob
         RefreshView();if(changed&&Current)PendingLoad=ActivateAsync();
     });
     public void OpenLogin(){if(!Current||IsWorking||IsRestricted)return;var account=new MobileAccountPage(accounts,external,shell);if(!shell.Push(account,handlesBottomSafeArea:true))account.Dispose();}
-    public Task OpenAgreementAsync()=>Run(async()=>{if(disposed||IsRestricted)return;try{await external.OpenUrlAsync("https://thankful.top/membership-agreement");}catch(Exception ex){Report(ex.Message,true);}});
+    public Task OpenAgreementAsync()=>OpenLinkAsync(store is null ? "https://thankful.top/membership-agreement" :
+        "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/");
+
+    private Task OpenLinkAsync(string url)=>Run(async()=>
+    {
+        if(disposed||IsRestricted)return;
+        try{await external.OpenUrlAsync(url);}catch(Exception ex){Report(ex.Message,true);}
+    });
+
+    private Task RestoreApplePurchaseAsync()=>Run(async()=>
+    {
+        if(store is null||!Current||IsWorking)return;
+        if(!accounts.State.IsAuthenticated){OpenLogin();return;}
+        var request=BeginContext();querying=true;RefreshBusy();
+        try
+        {
+            await store.RestoreAsync(request.Token);
+            if(Matches(request))
+                Report(accounts.State.IsVip?"已同步会员权益。":"没有可恢复的 App Store 订阅。");
+        }
+        catch(OperationCanceledException) when(request.Token.IsCancellationRequested){}
+        catch(Exception ex){if(Matches(request))Report(ex.Message,true);}
+        finally{if(Matches(request)){querying=false;RefreshView();}}
+    });
     private void Report(string message,bool error=false){if(disposed)return;shell.ShowToast(message,error);Notice?.Invoke(message,error);}
     private void RefreshView()
     {
@@ -134,7 +193,7 @@ public sealed class MobileMembershipPage:UserControl,IMobileNavigationGuard,IMob
         foreach(var plan in IsRestricted?Array.Empty<WMMembershipPlan>():membership.Plans)
         {
             var copy=new StackPanel{Spacing=5,HorizontalAlignment=HorizontalAlignment.Center};var name=MobileVisuals.Text(plan.Name,16,weight:FontWeight.Bold);name.HorizontalAlignment=HorizontalAlignment.Center;copy.Children.Add(name);var description=MobileVisuals.Text(plan.Description,13.33,MobileVisuals.Muted);description.TextWrapping=TextWrapping.Wrap;description.TextAlignment=TextAlignment.Center;copy.Children.Add(description);
-            var layout=new Grid{RowDefinitions=new("*,Auto"),RowSpacing=8};layout.Children.Add(copy);var price=MobileVisuals.Text($"¥{plan.Price:0.##}",21.6,MobileVisuals.Brush("#9A6414"),FontWeight.Bold);price.HorizontalAlignment=HorizontalAlignment.Center;Grid.SetRow(price,1);layout.Children.Add(price);
+            var layout=new Grid{RowDefinitions=new("*,Auto"),RowSpacing=8};layout.Children.Add(copy);var displayPrice=store is null?$"¥{plan.Price:0.##}":storePrices.TryGetValue(plan.Id,out var value)?$"{value} / {StorePeriod(plan.Id)}":"暂不可用";var price=MobileVisuals.Text(displayPrice,21.6,MobileVisuals.Brush("#9A6414"),FontWeight.Bold);price.HorizontalAlignment=HorizontalAlignment.Center;Grid.SetRow(price,1);layout.Children.Add(price);
             var content=new Grid();content.Children.Add(layout);Border? badge=null;if(plan.Recommended){badge=new(){Child=MobileVisuals.Text("推荐",10.4,Brushes.White,FontWeight.ExtraBold),Background=MobileVisuals.Brush("#DBA34B"),CornerRadius=new(0,14,0,14),Padding=new(11,5),HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Top};content.Children.Add(badge);}
             var button=MobileApplicationForms.Action("会员套餐 "+plan.Name,"");button.Content=content;button.Background=Brushes.White;button.BorderBrush=plan.Recommended?MobileVisuals.Brush("#DBA34B"):MobileVisuals.Divider;button.BorderThickness=new(plan.Recommended?2:1);button.CornerRadius=new(16);button.HorizontalContentAlignment=HorizontalAlignment.Stretch;button.Click+=(_,_)=>{if(version==cardVersion)PendingAction=PurchaseAsync(plan.Id);};
             var border=new Border{Child=button};if(plan.Recommended)border.BoxShadow=new(new BoxShadow{Blur=30,OffsetY=10,Color=Color.Parse("#1FA66C13")});planCards.Add(new(plan,border,button,content,badge));
@@ -142,9 +201,11 @@ public sealed class MobileMembershipPage:UserControl,IMobileNavigationGuard,IMob
     }
     private void RefreshBusy()
     {
-        foreach(var card in planCards)card.Button.IsEnabled=!IsWorking;login.IsEnabled=!IsWorking;refresh.IsEnabled=!IsWorking;refresh.IsVisible=!IsRestricted&&(orderId is not null||retryReconcile);pendingFrame.IsVisible=!IsRestricted&&orderId is not null&&!string.IsNullOrWhiteSpace(pendingMessage.Text);back.IsEnabled=!purchasing;
-        SetActionText(refresh,retryReconcile&&orderId is null?"重新检查会员状态":"我已完成支付，刷新状态",MobileVisuals.PrimaryText);if(!IsWorking)MobileApplicationForms.RestoreFocus(this,shell,lifetime.Token);
+        foreach(var card in planCards)card.Button.IsEnabled=!IsWorking&&(store is null||storePrices.ContainsKey(card.Plan.Id));login.IsEnabled=!IsWorking;refresh.IsEnabled=!IsWorking;refresh.IsVisible=!IsRestricted&&(orderId is not null||retryReconcile||(store is not null&&accounts.State.IsAuthenticated&&storePrices.Count<store.Plans.Count));pendingFrame.IsVisible=!IsRestricted&&(store is not null||orderId is not null)&&!string.IsNullOrWhiteSpace(pendingMessage.Text);back.IsEnabled=!purchasing;
+        if(restore is not null)restore.IsEnabled=!IsWorking;
+        SetActionText(refresh,store is not null?"重新加载 App Store 价格":retryReconcile&&orderId is null?"重新检查会员状态":"我已完成支付，刷新状态",MobileVisuals.PrimaryText);if(!IsWorking)MobileApplicationForms.RestoreFocus(this,shell,lifetime.Token);
     }
+    private static string StorePeriod(string plan)=>plan switch{"month"=>"月","quarter"=>"季度","year"=>"年",_=>""};
     private Button Action(string name,string icon,Action action)
     {
         var body=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};body.Children.Add(MobileVisuals.Icon(icon,24,Brushes.White));body.Children.Add(MobileVisuals.Text(name,16,Brushes.White,FontWeight.SemiBold));var button=MobileApplicationForms.Action(name,"");button.Content=body;button.Background=MobileVisuals.CtaDark;button.Padding=new(22,0);button.MinHeight=48;button.CornerRadius=new(24);button.HorizontalAlignment=HorizontalAlignment.Center;button.Click+=(_,_)=>{if(Current)action();};return button;

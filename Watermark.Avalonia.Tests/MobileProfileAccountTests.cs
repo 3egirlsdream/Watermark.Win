@@ -308,14 +308,15 @@ public sealed partial class MobileProfileAccountTests
         public Control Menu = null!;
         public MobileMaintenanceActions Maintenance => Hub.Maintenance;
         public Window Window = null!;
-        public static async Task<Fixture> CreateAsync(int width=393,int height=870,bool android=false)
+        public static async Task<Fixture> CreateAsync(int width=393,int height=870,bool android=false,IWMStoreMembership? store=null)
         {
             var f = new Fixture();
             var storage = new MobileMilestone2GalleryTests.Storage();
+            if (store is not null) f.Capabilities.IsMacAppStore = true;
             f.services = Milestone4Services(f.root, storage, new WMLocalExportSink()) with
             {
                 Accounts = f.Accounts, Admin = f.Admin, Settings = f.Settings, Updates = f.Updates,
-                Cache = f.Cache, External = f.External, Membership = f.Members, Capabilities = f.Capabilities,
+                Cache = f.Cache, External = f.External, Membership = store as IWMMembershipService ?? f.Members, Capabilities = f.Capabilities,
                 Resources = f.Resources, Haptic = f.Haptic, IsAndroid = android,
                 Diagnostics = new(f.DiagnosticCapabilities, f.DiagnosticTraces, f.DiagnosticReports)
             };

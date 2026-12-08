@@ -75,7 +75,7 @@
 
   <PropertyGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">
     <ApplicationId>com.top.thankful.watermark.ios</ApplicationId>
-    <ApplicationTitle>Litograph</ApplicationTitle>
+    <ApplicationTitle>水印相框软件</ApplicationTitle>
     <SupportedOSPlatformVersion>14.2</SupportedOSPlatformVersion>
     <!-- The CLI restores both target frameworks, even when -f selects one to publish. -->
     <RuntimeIdentifier Condition="$(RuntimeIdentifier.StartsWith('android-'))" />
@@ -98,6 +98,8 @@
     <ImageAsset Include="Platforms/iOS/Assets.xcassets/**/*" Link="Assets.xcassets/%(RecursiveDir)%(Filename)%(Extension)" />
     <PackageReference Include="Avalonia.iOS" Version="11.3.23" />
     <BundleResource Include="Platforms/iOS/PrivacyInfo.xcprivacy" Link="PrivacyInfo.xcprivacy" />
+    <!-- Swift concurrency is weak-linked because StoreKit 2 is only used from iOS 15 onward. -->
+    <LinkerArgument Include="-Wl,-rpath,/usr/lib/swift" />
     <NativeReference Include="../native/artifacts/ios/Watermark.Imaging.Native.xcframework">
       <Kind>Framework</Kind>
       <ForceLoad>true</ForceLoad>
@@ -114,6 +116,25 @@
     <BundleResource Include="../native/third_party/tiff-4.7.2/LICENSE.md" Link="licenses/LibTIFF-4.7.2.txt" />
     <BundleResource Include="../native/licenses/OCIO-DEPENDENCIES.txt" Link="licenses/OCIO-DEPENDENCIES.txt" />
   </ItemGroup>
+
+  <PropertyGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios' And $([MSBuild]::IsOSPlatform('OSX'))">
+    <_StoreKitSource>$(MSBuildProjectDirectory)/../Watermark.Workspace/AppleStoreKit.swift</_StoreKitSource>
+    <_StoreKitSdk>iphoneos</_StoreKitSdk>
+    <_StoreKitTarget>arm64-apple-ios$(SupportedOSPlatformVersion)</_StoreKitTarget>
+    <_StoreKitSdk Condition="$(RuntimeIdentifier.StartsWith('iossimulator-'))">iphonesimulator</_StoreKitSdk>
+    <_StoreKitTarget Condition="'$(RuntimeIdentifier)' == 'iossimulator-arm64'">arm64-apple-ios$(SupportedOSPlatformVersion)-simulator</_StoreKitTarget>
+    <_StoreKitTarget Condition="'$(RuntimeIdentifier)' == 'iossimulator-x64'">x86_64-apple-ios$(SupportedOSPlatformVersion)-simulator</_StoreKitTarget>
+  </PropertyGroup>
+  <Target Name="BuildIOSStoreKit" Condition="'$(_StoreKitSource)' != ''" BeforeTargets="_ExpandNativeReferences">
+    <PropertyGroup>
+      <_StoreKitArchive>$(IntermediateOutputPath)libLitographStoreKit.a</_StoreKitArchive>
+    </PropertyGroup>
+    <MakeDir Directories="$(IntermediateOutputPath)" />
+    <Exec Command="xcrun --sdk $(_StoreKitSdk) swiftc -O -swift-version 5 -sdk &quot;`xcrun --sdk $(_StoreKitSdk) --show-sdk-path`&quot; -target $(_StoreKitTarget) -emit-library -static &quot;$(_StoreKitSource)&quot; -o &quot;$(_StoreKitArchive)&quot;" />
+    <ItemGroup>
+      <NativeReference Include="$(_StoreKitArchive)" Kind="Static" ForceLoad="true" Frameworks="StoreKit" LinkWithSwiftSystemLibraries="true" />
+    </ItemGroup>
+  </Target>
 
   <Target Name="ValidateNativeMobileImaging" Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'" BeforeTargets="PrepareForBuild">
     <Error Condition="!Exists('../native/artifacts/android/arm64-v8a/libWatermark.Imaging.Native.so') Or ('$(RuntimeIdentifier)' != 'android-arm64' And !Exists('../native/artifacts/android/x86_64/libWatermark.Imaging.Native.so'))" Text="Build the pinned Android imaging libraries before packaging the native mobile host." />
