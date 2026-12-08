@@ -1,6 +1,6 @@
 # Avalonia iOS 宿主与验收
 
-`Watermark.Avalonia.Mobile` 使用 .NET 10、Avalonia.iOS 11.3.23 和同一套 `Watermark.MobileUI`。iOS 安装包的系统显示名为 Litograph，沿用已上架的 Bundle ID `com.top.thankful.watermark.ios` 和原 iPhone/iPad 商店更新入口。保留首次隐私确认、本地记录、文档目录、账户文件、设备标识回退键及横竖屏配置。
+`Watermark.Avalonia.Mobile` 使用 .NET 10、Avalonia.iOS 11.3.23 和同一套 `Watermark.MobileUI`。iOS 安装包的系统显示名为「水印相框软件」，沿用已上架的 Bundle ID `com.top.thankful.watermark.ios` 和原 iPhone/iPad 商店更新入口。保留首次隐私确认、本地记录、文档目录、账户文件、设备标识回退键及横竖屏配置。
 
 ## 平台能力
 
