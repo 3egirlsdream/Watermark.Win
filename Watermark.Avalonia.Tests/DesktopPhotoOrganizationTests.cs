@@ -101,9 +101,9 @@ public sealed class DesktopPhotoOrganizationTests
             Assert.Contains("favorites", favoriteItem.Classes);
             Assert.Null(tagItem.ContextMenu);
             Assert.Null(favoriteItem.ContextMenu);
-            Menu(paths[0], "收藏");
-            Menu(paths[0], "评分", "5 星");
-            Menu(paths[0], "选片", "已选");
+            ClickMark(paths[0], "收藏");
+            ClickMark(paths[0], "5 星");
+            ClickMark(paths[0], "已选");
             Assert.True(Named<ToggleButton>(panel, "收藏").IsChecked);
             Assert.True(Named<ToggleButton>(panel, "5 星").IsChecked);
             Assert.True(Named<ToggleButton>(panel, "已选").IsChecked);
@@ -129,7 +129,7 @@ public sealed class DesktopPhotoOrganizationTests
             Click(Named<Button>(strip, "列表视图"));
             Assert.True(Named<Button>(strip, "筛选").IsEffectivelyVisible);
             Assert.Equal(paths[0], strip.VisibleRows.Single().Id);
-            Menu(paths[0], "选片", "已排除");
+            ClickMark(paths[0], "已排除");
             await Until(() => strip.VisibleRows.Count == 0);
             Assert.Contains(strip.GetVisualDescendants().OfType<TextBlock>(), t => t.IsEffectivelyVisible && t.Text == "没有符合条件的图片");
             filters = OpenFilter();
@@ -145,14 +145,14 @@ public sealed class DesktopPhotoOrganizationTests
 
             tabs.SelectedIndex = 1;
             await Until(() => strip.VisibleRows.Any(r => r.Id == otherPhoto));
-            Menu(otherPhoto, "收藏");
+            ClickMark(otherPhoto, "收藏");
             await Until(() => strip.VisibleRows.Any(r => r.Id == otherPhoto && r.Facts?.Notes?.Favorite == true));
             Menu(otherPhoto, "标签", "旅行");
             await Until(() => strip.VisibleRows.Any(r => r.Id == otherPhoto && r.Facts?.Notes?.HasTag("旅行") == true));
             tabs.SelectedItem = GalleryTab.Favorites;
             await Until(() => strip.VisibleRows.Count == 2 && strip.VisibleRows.All(r => r.Facts?.Notes?.Favorite == true));
             Assert.Equal(new[] { paths[0], otherPhoto }.Order(), strip.VisibleRows.Select(r => r.Id).Order());
-            Menu(otherPhoto, "取消收藏");
+            ClickMark(otherPhoto, "收藏");
             await Until(() => strip.VisibleRows.Count == 1);
             Assert.Equal(paths[0], strip.VisibleRows[0].Id);
             tabs.SelectedItem = tag;
@@ -171,8 +171,8 @@ public sealed class DesktopPhotoOrganizationTests
             tabs.SelectedIndex = 0;
             strip = window.GetVisualDescendants().OfType<DesktopMediaStrip>().Single();
             await Until(() => strip.VisibleRows.Count == 3);
-            Assert.True(Item(paths[0], "评分", "5 星").IsChecked);
-            Assert.True(Item(paths[0], "选片", "已排除").IsChecked);
+            Assert.True(MarkToggle(paths[0], "5 星").IsChecked);
+            Assert.True(MarkToggle(paths[0], "已排除").IsChecked);
             Assert.True(Item(paths[1], "标签", "旅行").IsChecked);
 
             tabs.SelectedItem = tag;
@@ -203,6 +203,14 @@ public sealed class DesktopPhotoOrganizationTests
             }
             void Menu(string path, string heading, string? child = null) =>
                 Item(path, heading, child).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            ToggleButton MarkToggle(string path, string name)
+            {
+                var bar = strip.CreateMediaCommands!(path).OfType<MenuItem>()
+                    .Single(m => AutomationProperties.GetAutomationId(m) == "desktop-media-quick-marks");
+                bar.ApplyTemplate();
+                return bar.GetVisualDescendants().OfType<ToggleButton>().Single(b => AutomationProperties.GetName(b) == name);
+            }
+            void ClickMark(string path, string name) => Click(MarkToggle(path, name));
             Control OpenFilter()
             {
                 Click(Named<Button>(strip, "筛选"));

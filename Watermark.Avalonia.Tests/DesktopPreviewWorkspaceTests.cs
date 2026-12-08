@@ -14,6 +14,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
 using SkiaSharp;
 using Watermark.Avalonia.Controls;
+using Watermark.Avalonia.Galleries;
 using Watermark.Razor.Workspace;
 using Watermark.Shared.Models;
 using Xunit;
@@ -41,10 +42,18 @@ public sealed partial class DesktopPreviewWorkspaceTests
         await controller.ToggleMediaSelectionAsync(uncheckedPhoto.Id);
         var strip = fixture.Window.GetVisualDescendants().OfType<DesktopMediaStrip>().Single();
         await Until(() => strip.SelectedVisibleRows.Count() == 2);
-        var quick = (MenuItem)strip.CreateMediaCommands!(uncheckedPhoto.Id).First();
+        var commands = strip.CreateMediaCommands!(uncheckedPhoto.Id).OfType<MenuItem>().ToArray();
+        var quick = commands.First();
         quick.ApplyTemplate();
-        var delete = Button(quick, "全部删除");
-        Assert.Equal(localOriginals && (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()), delete.IsEnabled);
+        var trash = commands.SingleOrDefault(m => AutomationProperties.GetAutomationId(m) == "desktop-media-trash");
+        if (localOriginals && (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()))
+        {
+            Assert.NotNull(trash);
+            Assert.True(trash!.IsEnabled);
+            Assert.Equal($"移到{GalleryFileActions.TrashName}（2 项）", trash.Header);
+        }
+        else
+            Assert.Null(trash);
         var remove = Button(quick, "全部移除");
         Assert.True(remove.IsEnabled);
         remove.RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));

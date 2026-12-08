@@ -204,7 +204,8 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
                 text: all ? "取消全选" : "全选", ink: AmberText));
             select.Padding = new Thickness(12, 0);
             select.CornerRadius = new(14);
-            var bar = Bar(cancel, count, select, 52);
+            // Match the normal toolbar height so entering selection does not shift the grid.
+            var bar = Bar(cancel, count, select, 54);
             bar.Margin = new Thickness(8, 2, 8, 0);
             toolbar.Child = bar;
         }

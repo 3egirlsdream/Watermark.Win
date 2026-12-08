@@ -105,6 +105,7 @@
                     <BoxShadows x:Key="SelectionOutlineShadow">none</BoxShadows>
                     <BoxShadows x:Key="FocusOutlineShadow">inset 0 0 0 2 #2463D4</BoxShadows>
                     <BoxShadows x:Key="PopupShadow">0 8 24 -4 #36000000, 0 2 6 -1 #1E000000</BoxShadows>
+                    <BoxShadows x:Key="ContextMenuShadow">0 0 10 -2 #20000000, 0 0 3 0 #10000000</BoxShadows>
 
                     <SolidColorBrush x:Key="InteractionHoverBrush" Color="#ECEEF2"/>
                     <SolidColorBrush x:Key="WorkspaceControlHoverBrush" Color="#ECEEF2"/>
@@ -294,6 +295,7 @@
                     <BoxShadows x:Key="SelectionOutlineShadow">none</BoxShadows>
                     <BoxShadows x:Key="FocusOutlineShadow">inset 0 0 0 2 #8AB4FF</BoxShadows>
                     <BoxShadows x:Key="PopupShadow">0 8 24 -4 #96000000, 0 2 6 -1 #64000000</BoxShadows>
+                    <BoxShadows x:Key="ContextMenuShadow">0 0 12 -2 #62000000, 0 0 3 0 #40000000</BoxShadows>
 
                     <SolidColorBrush x:Key="InteractionHoverBrush" Color="#2B3038"/>
                     <SolidColorBrush x:Key="WorkspaceControlHoverBrush" Color="#2B3038"/>

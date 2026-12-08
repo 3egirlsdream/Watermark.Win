@@ -49,7 +49,8 @@ public sealed partial class TemplateCanvas : Control, IDisposable
     private (Point Position, KeyModifiers Modifiers)? lastDragMove;
     private (double Width, double Height, double Ratio, bool KeepAspect, long Revision)? lastResize;
     private Rect lastResizeBounds;
-    private const double TapDistance = 6, MaximumReleaseTravel = 64;
+    private const double TapDistance = 6, MaximumReleaseTravel = 64, TouchSlop = 12;
+    private bool touchSlopPending;
     private const double DesktopMinimumResizeDip = 8;
     private readonly Dictionary<int, (IPointer Pointer, Point Position)> touches = [];
     private ViewportGesture? pinch;
@@ -679,6 +680,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         if (Editor is null || frame is null) return;
         var expectedEditor = Editor; var expectedFrame = frame;
         view = ViewMatrix(); origin = point; activePointer = pointer;
+        touchSlopPending = pointer.Type == PointerType.Touch;
         var selected = frame.Layers.FirstOrDefault(layer => layer.NodeId == Editor.SelectedControlId);
         handle = selected is not null && IsLayerVisible(selected) && !IsLocked(selected)
             ? HitHandle(selected.Bounds, point, pointer.Type == PointerType.Touch) : null;
@@ -845,6 +847,13 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         }
         if (!ReferenceEquals(activePointer, e.Pointer)) return;
         if (MobileStyle && MoveMobilePress(point)) { e.Handled = true; return; }
+        if (touchSlopPending && e.Pointer.Type == PointerType.Touch)
+        {
+            // A finger jitters during a tap. Layers and the viewport stay still until the touch clearly travels.
+            if (((Vector)(point - origin)).Length < TouchSlop) { e.Handled = true; return; }
+            touchSlopPending = false;
+            if (photoPan is null && pendingNestedHit is null) origin = point;
+        }
         if (blankViewportDrag || panning)
         {
             if (blankViewportDrag && !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
@@ -1301,7 +1310,7 @@ public sealed partial class TemplateCanvas : Control, IDisposable
             if (touches.Count == 1)
             {
                 var remaining = touches.Values.Single();
-                activePointer = remaining.Pointer; origin = remaining.Position; panning = photoPan is null;
+                activePointer = remaining.Pointer; origin = remaining.Position; panning = photoPan is null; touchSlopPending = false;
                 if (photoPan is not null) { RebasePhotoPan(); lastDragMove = null; }
             }
             else if (touches.Count == 0 && photoPan is not null)

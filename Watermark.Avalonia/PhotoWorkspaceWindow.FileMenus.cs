@@ -27,23 +27,23 @@ public sealed partial class PhotoWorkspaceWindow
         bool Current() => ShowingGalleryFiles && activeTab == tab && !closing && !closed;
         if (ExternalOffline)
         {
-            var edit = MoreCommand("水印编辑", "frame-corners");
+            var edit = MoreCommand("水印编辑", "magic-wand");
             edit.IsEnabled = false;
             return [edit];
         }
         var removalPaths = RemovalTargets(path);
         Task RemoveFromGallery() => Current() ? RemoveGalleryFilesAsync(removalPaths) : Task.CompletedTask;
-        var menu = new List<Control>
+        var menu = new List<Control>();
+        if (!IsExternal)
         {
-            FileQuickActions(paths, removalPaths, tab.Kind switch
+            menu.Add(FileQuickActions(paths, removalPaths, tab.Kind switch
             {
                 GalleryTabKind.Favorites => "取消收藏",
                 GalleryTabKind.Tag => $"移除「{tab.Name}」标签",
                 _ => "从当前图库移除，保留原始文件"
-            }, RemoveFromGallery, _ => Current()), new Separator(),
-            CreatePhotoComparisonCommand(checkedPaths.Contains(path))
-        };
-        if (IsExternal) menu.RemoveRange(0, 2);
+            }, RemoveFromGallery));
+            menu.Add(new Separator());
+        }
         var targets = paths.Where(indexedGalleryFiles.ContainsKey).Select(p => (indexedGalleryFiles[p], (WMWorkspaceMedia?)null)).ToArray();
         if (targets.Length > 0)
         {
@@ -52,41 +52,45 @@ public sealed partial class PhotoWorkspaceWindow
         }
         if (galleryMode)
         {
-            menu.Add(GalleryLutMenu(path, Current));
-            var removeLut = MoreCommand("移除 LUT", "x", () => Current() && galleryMode && !ExternalOffline
-                && imageTool is null && !openingGalleryPhotos && CanUseAssetCommands(host.Controller.State)
-                ? RemoveGalleryLutAsync(path) : Task.CompletedTask);
-            removeLut.IsEnabled = GalleryRecipe(path) is not null;
-            ToolTip.SetTip(removeLut, "清除这张照片已保存的调色");
-            menu.Add(removeLut);
             menu.Add(MoreCommand("照片调色…", "sliders-horizontal", () => Current() ? OpenImageToolAsync(true, path) : Task.CompletedTask));
-            var stack = MoreCommand("合成星轨…", "moon-stars", () => Current() ? OpenImageToolAsync(false, path) : Task.CompletedTask);
-            stack.IsEnabled = ImageToolPaths(false, path).Length >= 2;
-            menu.Add(stack);
+            menu.Add(GalleryLutMenu(path, Current));
         }
-        menu.Add(MoreCommand("水印编辑", "frame-corners", () => Current() ? EditGalleryPhotosAsync(paths) : Task.CompletedTask));
+        menu.Add(MoreCommand("水印编辑", "magic-wand", () => Current() ? EditGalleryPhotosAsync(paths) : Task.CompletedTask));
         var expected = host.Controller.State;
         var (watermarkPaths, checkedCount) = WatermarkTargets(path);
         var imported = expected.Media.Where(MatchesGalleryVersion).ToLookup(m => OriginalPath(m)!, PhotoGalleryCatalog.Paths);
         var mediaIds = watermarkPaths.Select(p => imported[p].FirstOrDefault()?.Id).ToArray();
         var selection = checkedCount > 0 ? checkedPaths.ToArray() : checkedPaths.Append(path).ToArray();
+        var media = imported[path].FirstOrDefault();
+        MenuItem? removeWatermark = null;
+        if (media is not null && CanRemoveWatermark(media))
+        {
+            removeWatermark = MoreCommand("移除水印", "x", () => CanRemoveWatermark(media)
+                ? SetAssetWatermarkAsync(expected, [media.Id], null) : Task.CompletedTask);
+            AutomationProperties.SetAutomationId(removeWatermark, "desktop-media-remove-watermark");
+        }
         menu.Add(BuildWatermarkMenu(expected, mediaIds[0] ?? watermarkPaths[0], mediaIds, checkedCount,
             template => Current() && IsWorkspaceContextCurrent(expected)
                 ? EditGalleryPhotosAsync(watermarkPaths, ids => SetAssetWatermarkAsync(expected, ids, template), selection)
-                : Task.CompletedTask));
-        var media = imported[path].FirstOrDefault();
-        var removeWatermark = MoreCommand("移除水印", "x", () => media is not null && CanRemoveWatermark(media)
-            ? SetAssetWatermarkAsync(expected, [media.Id], null) : Task.CompletedTask);
-        removeWatermark.IsEnabled = media is not null && CanRemoveWatermark(media);
-        menu.Add(removeWatermark);
+                : Task.CompletedTask, removeWatermark));
         menu.Add(BuildCollageMenu(expected, mediaIds[0] ?? watermarkPaths[0], watermarkPaths, checkedCount,
             template => Current() && IsWorkspaceContextCurrent(expected)
                 ? OpenCollageDesignerAsync(template, use: true, initialPhotoPaths: watermarkPaths, fromGallery: galleryMode)
                 : Task.CompletedTask));
+        if (galleryMode && ImageToolPaths(false, path).Length >= 2)
+            menu.Add(MoreCommand("合成星轨…", "moon-stars", () => Current() ? OpenImageToolAsync(false, path) : Task.CompletedTask));
+        var compare = CreatePhotoComparisonCommand(checkedPaths.Contains(path));
+        if (compare.IsEnabled) menu.Add(compare);
         menu.Add(new Separator());
-        if (activeGallery is not null && galleryMode && paths.Length == 1 && indexedGalleryFiles.TryGetValue(path, out var file))
-            menu.Add(MoreCommand("查看图库来源…", "folders", () => Current() ? ManageGalleriesAsync(file) : Task.CompletedTask));
-        menu.AddRange(CreateFileCommands(paths, Current));
+        MenuItem? gallerySource = activeGallery is not null && galleryMode && paths.Length == 1 && indexedGalleryFiles.TryGetValue(path, out var file)
+            ? MoreCommand("查看图库来源…", "folders", () => Current() ? ManageGalleriesAsync(file) : Task.CompletedTask)
+            : null;
+        menu.AddRange(CreateFileCommands(paths, Current, gallerySource));
+        if (!IsExternal && CreateTrashCommand(removalPaths, _ => Current()) is { } trash)
+        {
+            menu.Add(new Separator());
+            menu.Add(trash);
+        }
         return menu;
 
         bool CanRemoveWatermark(WMWorkspaceMedia target) =>
@@ -95,36 +99,54 @@ public sealed partial class PhotoWorkspaceWindow
             && host.Controller.GetMediaTemplateId(target.Id) is not null;
     }
 
-    private IEnumerable<Control> CreateFileCommands(string[] paths, Func<bool> current)
+    private IEnumerable<Control> CreateFileCommands(string[] paths, Func<bool> current, MenuItem? gallerySource = null)
     {
         var path = paths[0];
         var single = paths.Length == 1;
-        var open = MoreCommand("用默认应用打开", "arrow-square-out", () => { GalleryFileActions.Open(path); return Task.CompletedTask; });
-        open.IsEnabled = single;
-        yield return open;
-        if (single && (OperatingSystem.IsMacOS() || OperatingSystem.IsWindows()))
-            yield return MoreCommand("打开方式…", "app-window", () =>
-            { GalleryFileActions.OpenWith(path, TryGetPlatformHandle()?.Handle ?? 0); return Task.CompletedTask; });
-        yield return MoreCommand("详细信息", "info", () => ShowFileMetadataAsync(path));
-        if (single && CanEditPhotoMetadata(path))
-            yield return MoreCommand("编辑照片元数据…", "pencil-simple",
-                () => current() ? EditPhotoMetadataAsync(path) : Task.CompletedTask);
-        if (OperatingSystem.IsMacOS() && single)
-            yield return MoreCommand("快速查看", "eye", () => { GalleryFileActions.Launch("/usr/bin/qlmanage", "-p", path); return Task.CompletedTask; });
         yield return MoreCommand(OperatingSystem.IsMacOS() ? "在访达中显示" : "在文件资源管理器中显示", "folder-open",
             () => { GalleryFileActions.Reveal(path); return Task.CompletedTask; });
-        yield return new Separator();
-        if (!paths.Any(ProtectedFile))
+        yield return MoreCommand("详细信息", "info", () => ShowFileMetadataAsync(path));
+        if (single)
         {
-            yield return MoreCommand("移动到文件夹…", "folder-open", () => MoveOriginalsAsync(paths));
-            yield return MoreCommand("制作副本", "plus-square", () => DuplicateOriginalsAsync(paths));
+            var openDefault = MoreCommand("用默认应用打开", "arrow-square-out", () => { GalleryFileActions.Open(path); return Task.CompletedTask; });
+            if (OperatingSystem.IsMacOS() || OperatingSystem.IsWindows())
+            {
+                var openWith = MoreCommand("打开方式", "arrow-square-out");
+                AutomationProperties.SetAutomationId(openWith, "desktop-media-open-with");
+                openWith.Items.Add(openDefault);
+                openWith.Items.Add(MoreCommand("选择其他应用…", "app-window", () =>
+                { GalleryFileActions.OpenWith(path, TryGetPlatformHandle()?.Handle ?? 0); return Task.CompletedTask; }));
+                yield return openWith;
+            }
+            else
+                yield return openDefault;
+        }
+        var fileActions = MoreCommand("文件操作", "folder");
+        AutomationProperties.SetAutomationId(fileActions, "desktop-media-file-actions");
+        var hasTopGroup = false;
+        if (single && CanEditPhotoMetadata(path))
+        {
+            fileActions.Items.Add(MoreCommand("编辑照片元数据…", "note-pencil",
+                () => current() ? EditPhotoMetadataAsync(path) : Task.CompletedTask));
+            hasTopGroup = true;
         }
         if (paths.Any(GalleryImageCompression.Supports))
-            yield return MoreCommand("压缩图片…", "sliders-horizontal", () => CompressOriginalsAsync(paths, current));
-        yield return MoreCommand("复制文件路径", "copy", async () =>
+        {
+            fileActions.Items.Add(MoreCommand("压缩图片…", "corners-in", () => CompressOriginalsAsync(paths, current)));
+            hasTopGroup = true;
+        }
+        if (hasTopGroup) fileActions.Items.Add(new Separator());
+        if (!paths.Any(ProtectedFile))
+        {
+            fileActions.Items.Add(MoreCommand("移动到文件夹…", "tray-arrow-down", () => MoveOriginalsAsync(paths)));
+            fileActions.Items.Add(MoreCommand("制作副本", "plus-square", () => DuplicateOriginalsAsync(paths)));
+        }
+        fileActions.Items.Add(MoreCommand("复制文件路径", "paperclip", async () =>
         {
             if (Clipboard is { } clipboard) await clipboard.SetTextAsync(string.Join(Environment.NewLine, paths));
-        });
+        }));
+        if (gallerySource is not null) fileActions.Items.Add(gallerySource);
+        yield return fileActions;
     }
 
     private string[] RemovalTargets(string contextId)
@@ -133,32 +155,31 @@ public sealed partial class PhotoWorkspaceWindow
         return selected.Length > 1 ? selected : [contextId];
     }
 
-    private MenuItem FileQuickActions(string[] paths, string?[] removalPaths, string removeTip, Func<Task> remove, Func<string, bool> current, bool canRemove = true)
+    private MenuItem FileQuickActions(string[] paths, string?[] removalPaths, string removeTip, Func<Task> remove, bool canRemove = true)
     {
-        bool CanTrash(string path) => (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS())
-            && current(path) && CanUseAssetCommands(host.Controller.State) && Path.IsPathFullyQualified(path) && !ProtectedFile(path);
         var multiple = removalPaths.Length > 1;
-        var originals = removalPaths.OfType<string>().Distinct(PhotoGalleryCatalog.Paths).ToArray();
-        var bar = new Grid { ColumnDefinitions = new("*,*,*,*"), ColumnSpacing = 4, MinWidth = multiple ? 232 : 204 };
+        var bar = new Grid { ColumnDefinitions = new("*,*,*,*"), ColumnSpacing = 4, MinWidth = multiple ? 236 : 228 };
+        if (OperatingSystem.IsMacOS())
+            Add("快速查看", "快速查看", "eye", () => { GalleryFileActions.Launch("/usr/bin/qlmanage", "-p", paths[0]); return Task.CompletedTask; }, paths.Length == 1);
+        else
+            Add("打开", "用默认应用打开", "arrow-square-out", () => { GalleryFileActions.Open(paths[0]); return Task.CompletedTask; }, paths.Length == 1);
         Add("复制", "复制文件到剪贴板", "copy", () => CopyOriginalFilesAsync(paths), paths.Length > 0);
-        Add(multiple ? "全部移除" : "移除", removeTip, "minus-square", remove, canRemove);
         Add("重命名", "重命名文件", "pencil", () => RenameOriginalAsync(paths[0]), paths.Length == 1 && !ProtectedFile(paths[0]));
-        Add(multiple ? "全部删除" : "删除", $"将原始文件移到{GalleryFileActions.TrashName}", "trash",
-            () => TrashOriginalsAsync(originals, CanTrash), originals.Length > 0 && !removalPaths.Contains(null) && originals.All(CanTrash), "danger");
+        Add(multiple ? "全部移除" : "移除", removeTip, "minus-square", remove, canRemove);
         return new MenuItem
         {
             Focusable = false, HorizontalAlignment = HorizontalAlignment.Stretch,
             Template = new FuncControlTemplate<MenuItem>((_, _) => new Border { Padding = new Thickness(4, 4, 4, 4), Child = bar })
         };
 
-        void Add(string title, string tip, string icon, Func<Task> run, bool enabled = true, string style = "ghost")
+        void Add(string title, string tip, string icon, Func<Task> run, bool enabled = true)
         {
-            var glyph = new PhosphorIcon(icon) { Width = 16, Height = 16, HorizontalAlignment = HorizontalAlignment.Center };
+            var glyph = new PhosphorIcon(icon) { Width = 15, Height = 15, HorizontalAlignment = HorizontalAlignment.Center };
             var caption = new TextBlock { Text = title, FontSize = 11, HorizontalAlignment = HorizontalAlignment.Center };
             var button = new Button
             {
-                Height = 46, MinHeight = 46, MinWidth = 0, Padding = new Thickness(4, 0),
-                CornerRadius = new CornerRadius(7), Classes = { style }, IsEnabled = enabled,
+                Height = 44, MinHeight = 44, MinWidth = 0, Padding = new Thickness(4, 0),
+                CornerRadius = new CornerRadius(7), Classes = { "ghost" }, IsEnabled = enabled,
                 HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center,
                 Content = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center, Children = { glyph, caption } }
             };
@@ -168,6 +189,23 @@ public sealed partial class PhotoWorkspaceWindow
             Grid.SetColumn(button, bar.Children.Count);
             bar.Children.Add(button);
         }
+    }
+
+    private MenuItem? CreateTrashCommand(string?[] removalPaths, Func<string, bool> current)
+    {
+        bool CanTrash(string path) => (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS())
+            && current(path) && CanUseAssetCommands(host.Controller.State) && Path.IsPathFullyQualified(path) && !ProtectedFile(path);
+        var originals = removalPaths.OfType<string>().Distinct(PhotoGalleryCatalog.Paths).ToArray();
+        if (originals.Length == 0 || removalPaths.Contains(null) || !originals.All(CanTrash)) return null;
+        var label = removalPaths.Length > 1
+            ? $"移到{GalleryFileActions.TrashName}（{originals.Length} 项）"
+            : $"移到{GalleryFileActions.TrashName}";
+        var item = MoreCommand(label, new PhosphorIcon("trash") { Width = 15, Height = 15 },
+            () => TrashOriginalsAsync(originals, CanTrash));
+        item.Classes.Add("menu-danger");
+        AutomationProperties.SetAutomationId(item, "desktop-media-trash");
+        ToolTip.SetTip(item, $"将原始文件移到{GalleryFileActions.TrashName}");
+        return item;
     }
 
     private async Task TrashOriginalsAsync(string[] paths, Func<string, bool> canTrash)

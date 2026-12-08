@@ -296,9 +296,11 @@ public sealed class GalleryCompressionTests
             tabStrip.SelectedItem = tabStrip.Items.OfType<GalleryTab>().Single(t => t.Name == "压缩验收");
             var strip = window.GetVisualDescendants().OfType<DesktopMediaStrip>().Single();
             await WaitUntil(() => strip.VisibleRows.Count == 3);
-            Assert.DoesNotContain(strip.CreateMediaCommands!(raw).OfType<MenuItem>(), m => Equals(m.Header, "压缩图片…"));
+            MenuItem[] FileActions(string path) => strip.CreateMediaCommands!(path).OfType<MenuItem>()
+                .Single(m => Equals(m.Header, "文件操作")).Items.OfType<MenuItem>().ToArray();
+            Assert.DoesNotContain(FileActions(raw), m => Equals(m.Header, "压缩图片…"));
 
-            var command = strip.CreateMediaCommands!(jpeg).OfType<MenuItem>().Single(m => Equals(m.Header, "压缩图片…"));
+            var command = FileActions(jpeg).Single(m => Equals(m.Header, "压缩图片…"));
             command.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             var dialog = Assert.Single(window.GetVisualDescendants().OfType<GalleryCompressionDialog>());
             window.UpdateLayout();
@@ -327,7 +329,7 @@ public sealed class GalleryCompressionTests
             Assert.True(new FileInfo(copy).Length * 3 <= new FileInfo(jpeg).Length);
             Assert.False(dialog.IsVisible);
 
-            var pngCommand = strip.CreateMediaCommands!(png).OfType<MenuItem>().Single(m => Equals(m.Header, "压缩图片…"));
+            var pngCommand = FileActions(png).Single(m => Equals(m.Header, "压缩图片…"));
             pngCommand.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             var pngDialog = Assert.Single(window.GetVisualDescendants().OfType<GalleryCompressionDialog>());
             window.UpdateLayout();

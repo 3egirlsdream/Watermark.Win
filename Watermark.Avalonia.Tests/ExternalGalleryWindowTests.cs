@@ -82,12 +82,21 @@ public sealed class ExternalGalleryWindowTests(Xunit.Abstractions.ITestOutputHel
             Assert.Empty(Field<WMNativeWorkspaceHost>(window, "host").Controller.State.Media);
             Assert.False(Directory.Exists(Path.Combine(local, "Galleries", "Imports")));
             var menu = strip.CreateMediaCommands!(jpeg).OfType<MenuItem>().ToArray();
-            foreach (var label in new[] { "水印编辑", "用默认应用打开", "复制文件路径", "详细信息", "对比照片" })
-                Assert.Contains(menu, m => Equals(m.Header, label));
-            Assert.DoesNotContain(menu, m => m.Header is "制作副本" or "移动到文件夹…" or "重命名");
+            var fileActions = menu.Single(m => Equals(m.Header, "文件操作")).Items.OfType<MenuItem>().ToArray();
+            var openItems = OperatingSystem.IsMacOS() || OperatingSystem.IsWindows()
+                ? menu.Single(m => Equals(m.Header, "打开方式")).Items.OfType<MenuItem>().ToArray()
+                : menu;
+            Assert.Contains(menu, m => Equals(m.Header, "水印编辑"));
+            Assert.Contains(menu, m => Equals(m.Header, "详细信息"));
+            Assert.Contains(openItems, m => Equals(m.Header, "用默认应用打开"));
+            Assert.Contains(fileActions, m => Equals(m.Header, "复制文件路径"));
+            Assert.DoesNotContain(menu, m => Equals(m.Header, "对比照片"));
+            Assert.DoesNotContain(menu, m => AutomationProperties.GetAutomationId(m) == "desktop-media-trash");
+            Assert.DoesNotContain(fileActions, m => m.Header is "制作副本" or "移动到文件夹…" or "重命名");
             Assert.False(strip.ImportButton.IsEnabled);
             Named<CheckBox>(strip, "选择 camera.jpg").IsChecked = true;
             Named<CheckBox>(strip, "选择 scene.png").IsChecked = true;
+            Assert.Contains(strip.CreateMediaCommands!(jpeg).OfType<MenuItem>(), m => Equals(m.Header, "对比照片"));
             var tile = Named<Button>(strip, "camera.jpg");
             tile.Focus();
             PhotoNotes? Marks(string path) => strip.VisibleRows.First(r => r.Id == path).Facts?.Notes;

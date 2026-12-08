@@ -1,3 +1,4 @@
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Watermark.Avalonia.Galleries;
 using Watermark.Razor.Workspace;
@@ -11,7 +12,20 @@ public sealed partial class PhotoWorkspaceWindow
 
     private MenuItem GalleryLutMenu(string path, Func<bool> current)
     {
-        var menu = MoreCommand("LUT", "sliders-horizontal");
+        var menu = MoreCommand("LUT", "film-strip");
+        AutomationProperties.SetAutomationId(menu, "desktop-media-lut");
+
+        MenuItem? CreateRemoveLut()
+        {
+            if (GalleryRecipe(path) is null) return null;
+            var removeLut = MoreCommand("移除 LUT", "x", () => current() && galleryMode && !ExternalOffline
+                && imageTool is null && !openingGalleryPhotos && CanUseAssetCommands(host.Controller.State)
+                ? RemoveGalleryLutAsync(path) : Task.CompletedTask);
+            ToolTip.SetTip(removeLut, "清除这张照片已保存的调色");
+            AutomationProperties.SetAutomationId(removeLut, "desktop-media-remove-lut");
+            return removeLut;
+        }
+
         // Load custom recipes when the submenu opens so changes made in another tool are visible.
         menu.SubmenuOpened += async (_, _) => await RunAsync(async () =>
         {
@@ -20,6 +34,8 @@ public sealed partial class PhotoWorkspaceWindow
             if (!current() || !menu.IsSubMenuOpen) return;
             var targets = WatermarkTargets(path).Targets.Where(indexedGalleryFiles.ContainsKey).ToArray();
             menu.Items.Clear();
+            if (CreateRemoveLut() is { } removeLut)
+                menu.Items.Add(removeLut);
             foreach (var group in presets.GroupBy(p => WMFilmLooks.IsBuiltInPreset(p.Id)))
             {
                 if (menu.Items.Count != 0) menu.Items.Add(new Separator());
@@ -33,6 +49,11 @@ public sealed partial class PhotoWorkspaceWindow
             }
         });
         // Avalonia only opens submenus with children.
+        if (CreateRemoveLut() is { } initialRemove)
+        {
+            menu.Items.Add(initialRemove);
+            menu.Items.Add(new Separator());
+        }
         menu.Items.Add(new MenuItem { Header = "加载风格…", IsEnabled = false });
         return menu;
     }

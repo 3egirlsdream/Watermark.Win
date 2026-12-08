@@ -240,8 +240,7 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
             await Until(() => strip.VisibleRows.Count == 3 && strip.CreateMediaCommands!(paths[0]).Count > 0);
             window.UpdateLayout();
             var before = host.Metrics.Snapshot();
-            MenuItem Compare(string path) => strip.CreateMediaCommands!(path).OfType<MenuItem>().Single(m => Equals(m.Header, "对比照片"));
-            Assert.False(Compare(paths[0]).IsEnabled);
+            Assert.DoesNotContain(strip.CreateMediaCommands!(paths[0]).OfType<MenuItem>(), m => Equals(m.Header, "对比照片"));
 
             var first = Named<Button>(strip, "A.png");
             var last = Named<Button>(strip, "C.png");
@@ -424,7 +423,8 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
             first.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.Empty(host.Controller.State.Media);
             var menu = strip.CreateMediaCommands!(paths[0]);
-            Assert.Contains(menu.OfType<MenuItem>(), m => Equals(m.Header, "复制文件路径"));
+            var fileActions = menu.OfType<MenuItem>().Single(m => Equals(m.Header, "文件操作"));
+            Assert.Contains(fileActions.Items.OfType<MenuItem>(), m => Equals(m.Header, "复制文件路径"));
             Assert.Contains(menu.OfType<MenuItem>(), m => Equals(m.Header, "设置水印"));
             var edit = menu.OfType<MenuItem>().Single(m => Equals(m.Header, "水印编辑"));
             edit.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
@@ -455,7 +455,9 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
             var renamed = Path.Combine(root, "旅行 照片.png");
             Assert.False(File.Exists(paths[0]));
             Assert.Equal(renamed, Assert.Single((await catalog.ReadAsync())[0].Files));
-            var duplicate = strip.CreateMediaCommands(renamed).OfType<MenuItem>().Single(m => Equals(m.Header, "制作副本"));
+            var duplicate = strip.CreateMediaCommands(renamed).OfType<MenuItem>()
+                .Single(m => Equals(m.Header, "文件操作")).Items.OfType<MenuItem>()
+                .Single(m => Equals(m.Header, "制作副本"));
             duplicate.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             await Until(() => Tiles().Length == 3);
             Assert.True(File.Exists(Path.Combine(root, "旅行 照片 副本.png")));
@@ -463,7 +465,8 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
             var original = File.ReadAllBytes(paths[1]);
             var contextMenu = OpenContextMenu(paths[1]);
             var commands = contextMenu.ItemsView.OfType<MenuItem>().ToArray();
-            Assert.DoesNotContain(commands, m => m.Header is "移到废纸篓…" or "移到回收站…");
+            if (OperatingSystem.IsMacOS() || OperatingSystem.IsWindows())
+                Assert.Contains(commands, m => AutomationProperties.GetAutomationId(m) == "desktop-media-trash");
             Assert.DoesNotContain(commands, m => Equals(m.Header, "从图库移除"));
             var remove = Quick(contextMenu, "移除");
             Assert.Equal("从当前图库移除，保留原始文件", ToolTip.GetTip(remove));
@@ -485,7 +488,9 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
                 var quick = context.ItemsView.OfType<MenuItem>().First();
                 quick.ApplyTemplate();
                 var buttons = quick.GetVisualDescendants().OfType<Button>().ToArray();
-                Assert.Equal(new[] { "复制", "移除", "重命名", "删除" }, buttons.Select(AutomationProperties.GetName));
+                var primary = OperatingSystem.IsMacOS() ? "快速查看" : "打开";
+                Assert.Equal(new[] { primary, "复制", "重命名", "移除" }, buttons.Select(AutomationProperties.GetName));
+                Assert.All(buttons, b => Assert.DoesNotContain("danger", b.Classes));
                 return buttons.Single(b => AutomationProperties.GetName(b) == name);
             }
             Button[] Tiles() => strip.GetVisualDescendants().OfType<Button>()
@@ -525,12 +530,14 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
             await Until(() => strip.VisibleRows.Count == files.Length);
             window.UpdateLayout();
             var quick = OpenQuickActions(files[0]);
-            var delete = Named<Button>(quick, "删除");
-            Assert.Contains("danger", delete.Classes);
             Assert.DoesNotContain("danger", Named<Button>(quick, "移除").Classes);
-            Assert.Equal($"将原始文件移到{GalleryFileActions.TrashName}", ToolTip.GetTip(delete));
-            if (!OperatingSystem.IsWindows() && !OperatingSystem.IsMacOS()) { Assert.False(delete.IsEnabled); return; }
-            Click(delete);
+            var trashItem = TrashItem(files[0]);
+            if (!OperatingSystem.IsWindows() && !OperatingSystem.IsMacOS()) { Assert.Null(trashItem); return; }
+            Assert.NotNull(trashItem);
+            Assert.Contains("menu-danger", trashItem!.Classes);
+            Assert.Equal($"移到{GalleryFileActions.TrashName}", trashItem.Header);
+            Assert.Equal($"将原始文件移到{GalleryFileActions.TrashName}", ToolTip.GetTip(trashItem));
+            Click(trashItem);
             var dialog = await Confirmation("one.png");
             Click(Named<Button>(dialog, "取消"));
             await Until(() => !dialog.IsOpen);
@@ -540,9 +547,11 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
             foreach (var path in files.Take(3))
                 Tile(path).Check.IsChecked = true;
             quick = OpenQuickActions(files[3]);
-            var deleteAll = Named<Button>(quick, "全部删除");
-            Assert.Contains("danger", deleteAll.Classes);
             Assert.True(Named<Button>(quick, "全部移除").IsEnabled);
+            var deleteAll = TrashItem(files[3]);
+            Assert.NotNull(deleteAll);
+            Assert.Contains("menu-danger", deleteAll!.Classes);
+            Assert.Equal($"移到{GalleryFileActions.TrashName}（3 项）", deleteAll.Header);
             Click(deleteAll);
             Click(Named<Button>(await Confirmation("3 个原始文件"), "确定"));
             await Until(() => strip.VisibleRows.Count == 2);
@@ -563,6 +572,9 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
             await Until(() => strip.VisibleRows.Count == 0);
             Assert.All(remaining, path => Assert.True(File.Exists(path)));
             Assert.Equal(remaining, (await catalog.ReadAsync()).Single(g => g.Id == other.Id).Files);
+
+            MenuItem? TrashItem(string path) => strip.CreateMediaCommands!(path).OfType<MenuItem>()
+                .SingleOrDefault(m => AutomationProperties.GetAutomationId(m) == "desktop-media-trash");
 
             FastFileList.Tile Tile(string path) => Assert.IsType<FastFileList.Tile>(Named<Button>(strip, Path.GetFileName(path)));
             MenuItem OpenQuickActions(string path)
@@ -629,7 +641,9 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
                 Assert.True(row.ShowsSourceBadge(grid: !list));
             }
 
-            var command = strip.CreateMediaCommands!(path).OfType<MenuItem>().Single(m => Equals(m.Header, "查看图库来源…"));
+            var command = strip.CreateMediaCommands!(path).OfType<MenuItem>()
+                .Single(m => Equals(m.Header, "文件操作")).Items.OfType<MenuItem>()
+                .Single(m => Equals(m.Header, "查看图库来源…"));
             command.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             manager = Overlay(window);
             imports = Named<ListBox>(manager, "单独导入的图片");

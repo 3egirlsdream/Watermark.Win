@@ -39,13 +39,15 @@ public sealed class GalleryPhotoMetadataTests
             tabStrip.SelectedItem = tabStrip.Items.OfType<GalleryTab>().Single(tab => tab.Name == "元数据测试");
             var strip = window.GetVisualDescendants().OfType<DesktopMediaStrip>().Single();
             await WaitUntil(() => strip.VisibleRows.Count == 2);
-            Assert.DoesNotContain(strip.CreateMediaCommands!(raw).OfType<MenuItem>(), item => Equals(item.Header, "编辑照片元数据…"));
+            MenuItem[] FileActions(string path) => strip.CreateMediaCommands!(path).OfType<MenuItem>()
+                .Single(item => Equals(item.Header, "文件操作")).Items.OfType<MenuItem>().ToArray();
+            Assert.DoesNotContain(FileActions(raw), item => Equals(item.Header, "编辑照片元数据…"));
 
             var commands = strip.CreateMediaCommands!(photo).OfType<MenuItem>().ToArray();
             commands.Single(item => Equals(item.Header, "详细信息")).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             await WaitUntil(() => Find<Button>(window, "desktop-photo-metadata-edit").IsEffectivelyVisible);
 
-            commands.Single(item => Equals(item.Header, "编辑照片元数据…")).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            FileActions(photo).Single(item => Equals(item.Header, "编辑照片元数据…")).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             await WaitUntil(() => window.GetVisualDescendants().OfType<GalleryPhotoMetadataDialog>().Any());
             window.UpdateLayout();
             await WaitUntil(() => window.GetVisualDescendants().OfType<TextBox>()

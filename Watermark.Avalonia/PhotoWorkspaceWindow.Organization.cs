@@ -1,4 +1,12 @@
+using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Styling;
 using Watermark.Avalonia.Controls;
 using Watermark.Avalonia.Galleries;
 using Watermark.Razor.Workspace;
@@ -7,6 +15,43 @@ namespace Watermark.Avalonia;
 
 public sealed partial class PhotoWorkspaceWindow
 {
+    private static readonly IBrush MenuStarActiveBrush = StudioTheme.Brush("#E09100");
+    private static readonly IBrush MenuStarHoverBrush = StudioTheme.Brush("#C77600");
+    private static readonly IBrush MenuStarHoverSurface = StudioTheme.Brush("#1AE09100");
+    private static readonly IBrush MenuFavoriteActiveBrush = StudioTheme.Brush("#D1344B");
+    private static readonly IBrush MenuFavoriteActiveSurface = StudioTheme.Brush("#16E5485A");
+    private static readonly IBrush MenuFavoriteActiveHoverSurface = StudioTheme.Brush("#24E5485A");
+    private static readonly IBrush MenuPickAcceptSurface = StudioTheme.Brush("#1623784D");
+    private static readonly IBrush MenuPickRejectSurface = StudioTheme.Brush("#16D1344B");
+
+    private static readonly ControlTheme MenuInlineToggleTheme = new(typeof(ToggleButton))
+    {
+        Setters =
+        {
+            new Setter(TemplatedControl.TemplateProperty, new FuncControlTemplate<ToggleButton>((button, _) =>
+            {
+                var presenter = new ContentPresenter
+                {
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                presenter[!ContentPresenter.ContentProperty] = button[!ContentControl.ContentProperty];
+                var chrome = new Border
+                {
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    VerticalAlignment = VerticalAlignment.Stretch,
+                    Child = presenter
+                };
+                chrome[!Border.BackgroundProperty] = button[!TemplatedControl.BackgroundProperty];
+                chrome[!Border.BorderBrushProperty] = button[!TemplatedControl.BorderBrushProperty];
+                chrome[!Border.BorderThicknessProperty] = button[!TemplatedControl.BorderThicknessProperty];
+                chrome[!Border.CornerRadiusProperty] = button[!TemplatedControl.CornerRadiusProperty];
+                chrome[!Border.PaddingProperty] = button[!TemplatedControl.PaddingProperty];
+                return chrome;
+            }))
+        }
+    };
+
     private IReadOnlyList<Control> OrganizationCommands((GalleryFile File, WMWorkspaceMedia? Media)[] targets, Func<bool> current,
         string detailsId)
     {
@@ -32,35 +77,121 @@ public sealed partial class PhotoWorkspaceWindow
             EditPhotoNotes(originals, change);
         }
 
-        var allFavorite = known.Values.All(n => n.Favorite);
-        var favorite = MoreCommand(allFavorite ? "取消收藏" : "收藏", "heart", () => Edit(n => n with { Favorite = !allFavorite }));
-        var rating = MoreCommand("评分", "star");
-        foreach (var stars in new[] { 0, 5, 4, 3, 2, 1 })
+        var currentFavorite = known.Values.All(n => n.Favorite);
+        var currentRating = missing.Count == 0 && known.Values.Select(n => n.Rating).Distinct().Count() == 1
+            ? known.Values.First().Rating : 0;
+        var currentPick = known.Values.Select(n => n.Pick).Distinct().Count() == 1
+            ? known.Values.First().Pick : PhotoPick.None;
+        var hoverRating = 0;
+        var userEdited = false;
+
+        var favoriteButton = CreateMarkToggle("收藏", new PhosphorIcon("heart") { Width = 14, Height = 14 }, "menu-mark-fav");
+        var acceptButton = CreateMarkToggle("已选", PhotoPickOptions.Icon(PhotoPick.Accepted, 14), "menu-mark-pick", "pick-accept");
+        var rejectButton = CreateMarkToggle("已排除", PhotoPickOptions.Icon(PhotoPick.Rejected, 14), "menu-mark-pick", "pick-reject");
+        var starButtons = new ToggleButton[5];
+        var starsRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
+        for (var i = 1; i <= 5; i++)
         {
-            var item = MoreCommand(stars == 0 ? "清除评分" : $"{stars} 星", "star", () => Edit(n => n with { Rating = stars }));
-            item.ToggleType = MenuItemToggleType.Radio;
-            item.IsChecked = missing.Count == 0 && known.Values.All(n => n.Rating == stars);
-            item.Tag = stars;
-            rating.Items.Add(item);
+            var stars = i;
+            var starButton = CreateMarkToggle($"{stars} 星", new PhosphorIcon("star") { Width = 14, Height = 14 }, "menu-mark-star");
+            starButton.PointerEntered += (_, _) => { hoverRating = stars; SyncMarks(); };
+            starButton.PointerExited += (_, _) => { if (hoverRating == stars) { hoverRating = 0; SyncMarks(); } };
+            starButton.Click += async (_, e) =>
+            {
+                e.Handled = true;
+                userEdited = true;
+                var next = currentRating == stars ? 0 : stars;
+                currentRating = next;
+                hoverRating = 0;
+                SyncMarks();
+                await RunAsync(() => Edit(n => n with { Rating = next }));
+            };
+            starButtons[i - 1] = starButton;
+            starsRow.Children.Add(starButton);
         }
+
+        favoriteButton.Click += async (_, e) =>
+        {
+            e.Handled = true;
+            userEdited = true;
+            var next = !currentFavorite;
+            currentFavorite = next;
+            SyncMarks();
+            await RunAsync(() => Edit(n => n with { Favorite = next }));
+        };
+
+        acceptButton.Click += async (_, e) =>
+        {
+            e.Handled = true;
+            userEdited = true;
+            var next = currentPick == PhotoPick.Accepted ? PhotoPick.None : PhotoPick.Accepted;
+            currentPick = next;
+            SyncMarks();
+            await RunAsync(() => Edit(n => n with { Pick = next }));
+        };
+
+        rejectButton.Click += async (_, e) =>
+        {
+            e.Handled = true;
+            userEdited = true;
+            var next = currentPick == PhotoPick.Rejected ? PhotoPick.None : PhotoPick.Rejected;
+            currentPick = next;
+            SyncMarks();
+            await RunAsync(() => Edit(n => n with { Pick = next }));
+        };
+
+        var pickRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 2,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children = { acceptButton, rejectButton }
+        };
+
+        var marksGrid = new Grid
+        {
+            ColumnDefinitions = new("Auto,Auto,*,Auto,Auto"),
+            VerticalAlignment = VerticalAlignment.Center,
+            MinWidth = 228
+        };
+        marksGrid.Children.Add(favoriteButton);
+        var div1 = MarkDivider();
+        Grid.SetColumn(div1, 1);
+        marksGrid.Children.Add(div1);
+        starsRow.HorizontalAlignment = HorizontalAlignment.Center;
+        Grid.SetColumn(starsRow, 2);
+        marksGrid.Children.Add(starsRow);
+        var div2 = MarkDivider();
+        Grid.SetColumn(div2, 3);
+        marksGrid.Children.Add(div2);
+        Grid.SetColumn(pickRow, 4);
+        marksGrid.Children.Add(pickRow);
+
+        AttachMenuMarkStyles(marksGrid);
+        SyncMarks();
+
+        var marksItem = new MenuItem
+        {
+            Focusable = false,
+            StaysOpenOnClick = true,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            Template = new FuncControlTemplate<MenuItem>((_, _) => new Border { Padding = new Thickness(6, 3, 6, 3), Child = marksGrid })
+        };
+        AutomationProperties.SetAutomationId(marksItem, "desktop-media-quick-marks");
+        AutomationProperties.SetName(marksItem, "快速标记");
         if (missing.Count > 0)
-            rating.SubmenuOpened += async (_, _) => await RunAsync(async () =>
+            marksItem.Loaded += async (_, _) => await RunAsync(async () =>
             {
                 var originals = await Originals();
-                if (!current()) return;
-                foreach (var item in rating.Items.OfType<MenuItem>())
-                    item.IsChecked = originals.Values.All(n => n.Rating == (int)item.Tag!);
+                if (!current() || userEdited) return;
+                currentFavorite = originals.Values.All(n => n.Favorite);
+                currentRating = originals.Values.Select(n => n.Rating).Distinct().Count() == 1
+                    ? originals.Values.First().Rating : 0;
+                currentPick = originals.Values.Select(n => n.Pick).Distinct().Count() == 1
+                    ? originals.Values.First().Pick : PhotoPick.None;
+                SyncMarks();
             });
 
-        var pick = MoreCommand("选片", "flag");
-        foreach (var (value, label) in PhotoPickOptions.Choices)
-        {
-            var item = MoreCommand(label, "flag", () => Edit(n => n with { Pick = value }));
-            item.Icon = PhotoPickOptions.Icon(value);
-            item.ToggleType = MenuItemToggleType.Radio;
-            item.IsChecked = known.Values.All(n => n.Pick == value);
-            pick.Items.Add(item);
-        }
         var tags = MoreCommand("标签", "tag");
         foreach (var tag in browser.TagLibrary)
         {
@@ -80,7 +211,158 @@ public sealed partial class PhotoWorkspaceWindow
             }
             return Task.CompletedTask;
         }));
-        return [favorite, rating, pick, tags];
+        return [marksItem, tags];
+
+        void SyncMarks()
+        {
+            favoriteButton.IsChecked = currentFavorite;
+            favoriteButton.Classes.Set("active", currentFavorite);
+            ToolTip.SetTip(favoriteButton, currentFavorite ? "取消收藏" : "收藏");
+            var displayRating = hoverRating > 0 ? hoverRating : currentRating;
+            for (var i = 0; i < starButtons.Length; i++)
+            {
+                var stars = i + 1;
+                var active = stars <= displayRating;
+                starButtons[i].IsChecked = stars <= currentRating;
+                starButtons[i].Classes.Set("active", active);
+                starButtons[i].Classes.Set("preview", hoverRating > 0 && stars <= hoverRating);
+                ToolTip.SetTip(starButtons[i], currentRating == stars ? "清除评分" : $"{stars} 星");
+            }
+            var accepted = currentPick == PhotoPick.Accepted;
+            acceptButton.IsChecked = accepted;
+            acceptButton.Classes.Set("active", accepted);
+            ToolTip.SetTip(acceptButton, accepted ? "取消已选（待筛选）" : "标记为已选");
+
+            var rejected = currentPick == PhotoPick.Rejected;
+            rejectButton.IsChecked = rejected;
+            rejectButton.Classes.Set("active", rejected);
+            ToolTip.SetTip(rejectButton, rejected ? "取消排除（待筛选）" : "标记为已排除");
+        }
+
+        static ToggleButton CreateMarkToggle(string name, Control icon, params string[] classes)
+        {
+            var button = new ToggleButton
+            {
+                Theme = MenuInlineToggleTheme,
+                Content = icon,
+                Focusable = false
+            };
+            foreach (var cls in classes) button.Classes.Add(cls);
+            AutomationProperties.SetName(button, name);
+            return button;
+        }
+
+        static Border MarkDivider() => new()
+        {
+            Width = 1,
+            Height = 14,
+            Margin = new Thickness(5, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Background = StudioTheme.Border
+        };
+
+        static void AttachMenuMarkStyles(Control host)
+        {
+            host.Styles.Add(new Style(x => x.OfType<ToggleButton>().Class("menu-mark-star"))
+            {
+                Setters =
+                {
+                    new Setter(WidthProperty, 23d),
+                    new Setter(HeightProperty, 26d),
+                    new Setter(CornerRadiusProperty, new CornerRadius(6)),
+                    new Setter(BackgroundProperty, Brushes.Transparent),
+                    new Setter(TemplatedControl.ForegroundProperty, StudioTheme.InkSubtle)
+                }
+            });
+            host.Styles.Add(new Style(x => x.OfType<ToggleButton>().Class("menu-mark-star").Class(":pointerover"))
+            {
+                Setters =
+                {
+                    new Setter(BackgroundProperty, MenuStarHoverSurface),
+                    new Setter(TemplatedControl.ForegroundProperty, MenuStarHoverBrush)
+                }
+            });
+            host.Styles.Add(new Style(x => x.OfType<ToggleButton>().Class("menu-mark-star").Class("active"))
+            {
+                Setters = { new Setter(TemplatedControl.ForegroundProperty, MenuStarActiveBrush) }
+            });
+            host.Styles.Add(new Style(x => x.OfType<ToggleButton>().Class("menu-mark-star").Class("preview"))
+            {
+                Setters = { new Setter(TemplatedControl.ForegroundProperty, MenuStarHoverBrush) }
+            });
+
+            host.Styles.Add(new Style(x => x.OfType<ToggleButton>().Class("menu-mark-fav"))
+            {
+                Setters =
+                {
+                    new Setter(WidthProperty, 26d),
+                    new Setter(HeightProperty, 26d),
+                    new Setter(CornerRadiusProperty, new CornerRadius(6)),
+                    new Setter(BackgroundProperty, Brushes.Transparent),
+                    new Setter(TemplatedControl.ForegroundProperty, StudioTheme.InkSecondary)
+                }
+            });
+            host.Styles.Add(new Style(x => x.OfType<ToggleButton>().Class("menu-mark-fav").Class(":pointerover"))
+            {
+                Setters =
+                {
+                    new Setter(BackgroundProperty, StudioTheme.HoverSurface),
+                    new Setter(TemplatedControl.ForegroundProperty, MenuFavoriteActiveBrush)
+                }
+            });
+            host.Styles.Add(new Style(x => x.OfType<ToggleButton>().Class("menu-mark-fav").Class("active"))
+            {
+                Setters =
+                {
+                    new Setter(BackgroundProperty, MenuFavoriteActiveSurface),
+                    new Setter(TemplatedControl.ForegroundProperty, MenuFavoriteActiveBrush)
+                }
+            });
+            host.Styles.Add(new Style(x => x.OfType<ToggleButton>().Class("menu-mark-fav").Class("active").Class(":pointerover"))
+            {
+                Setters =
+                {
+                    new Setter(BackgroundProperty, MenuFavoriteActiveHoverSurface),
+                    new Setter(TemplatedControl.ForegroundProperty, MenuFavoriteActiveBrush)
+                }
+            });
+
+            host.Styles.Add(new Style(x => x.OfType<ToggleButton>().Class("menu-mark-pick"))
+            {
+                Setters =
+                {
+                    new Setter(WidthProperty, 26d),
+                    new Setter(HeightProperty, 26d),
+                    new Setter(CornerRadiusProperty, new CornerRadius(6)),
+                    new Setter(BackgroundProperty, Brushes.Transparent),
+                    new Setter(TemplatedControl.ForegroundProperty, StudioTheme.InkSecondary)
+                }
+            });
+            host.Styles.Add(new Style(x => x.OfType<ToggleButton>().Class("menu-mark-pick").Class(":pointerover"))
+            {
+                Setters =
+                {
+                    new Setter(BackgroundProperty, StudioTheme.HoverSurface),
+                    new Setter(TemplatedControl.ForegroundProperty, StudioTheme.InkPrimary)
+                }
+            });
+            host.Styles.Add(new Style(x => x.OfType<ToggleButton>().Class("menu-mark-pick").Class("pick-accept").Class("active"))
+            {
+                Setters =
+                {
+                    new Setter(BackgroundProperty, MenuPickAcceptSurface),
+                    new Setter(TemplatedControl.ForegroundProperty, StudioTheme.Success)
+                }
+            });
+            host.Styles.Add(new Style(x => x.OfType<ToggleButton>().Class("menu-mark-pick").Class("pick-reject").Class("active"))
+            {
+                Setters =
+                {
+                    new Setter(BackgroundProperty, MenuPickRejectSurface),
+                    new Setter(TemplatedControl.ForegroundProperty, StudioTheme.Danger)
+                }
+            });
+        }
     }
 
     private Task<Dictionary<string, PhotoNotes>> ReadOriginalNotesAsync(Dictionary<string, PhotoNotes> known,

@@ -82,13 +82,13 @@ public sealed class DesktopAssetWatermarkHoverTests : IDisposable
                 .Where(m => controller.GetMediaTemplateId(m.Id) == template.ID).Select(m => m.DisplayName).Order().ToArray());
             if (gallery) Assert.Equal(2, controller.State.Media.Count);
             else Assert.Equal(version, controller.State.PreviewVersion);
-            Assert.True(OpenMenu().Items.OfType<MenuItem>().Single().IsChecked);
+            Assert.True(OpenMenu().Items.OfType<MenuItem>().Single(i => AutomationProperties.GetAutomationId(i) == "desktop-media-watermark-option").IsChecked);
             strip.CloseMenus();
             FilterByName("");
             await WaitForAsync(() => strip.SelectedVisibleRows.Count() == 3);
             var mixed = OpenMenu();
             Assert.Equal("设置水印（已选 3 张）", mixed.Header);
-            Assert.False(mixed.Items.OfType<MenuItem>().Single().IsChecked);
+            Assert.False(mixed.Items.OfType<MenuItem>().Single(i => AutomationProperties.GetAutomationId(i) == "desktop-media-watermark-option").IsChecked);
             strip.CloseMenus();
 
             if (gallery)
@@ -100,13 +100,19 @@ public sealed class DesktopAssetWatermarkHoverTests : IDisposable
 
                 var current = controller.State.CurrentMediaId;
                 var background = controller.State.Media.Single(m => m.Id != current);
-                var remove = OpenPhotoMenu(background.DisplayName).ItemsView.OfType<MenuItem>()
+                var watermarkMenu = OpenPhotoMenu(background.DisplayName).ItemsView.OfType<MenuItem>()
+                    .Single(item => AutomationProperties.GetAutomationId(item) == "desktop-media-set-watermark");
+                var remove = watermarkMenu.Items.OfType<MenuItem>()
                     .Single(item => Equals(item.Header, "移除水印"));
                 Assert.True(remove.IsEnabled);
                 remove.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
                 strip.CloseMenus();
                 await WaitForAsync(() => controller.GetMediaTemplateId(background.Id) is null
                     && Field<HashSet<(long, string)>>(window, "assetWatermarkChanges").Count == 0);
+                var updatedWatermarkMenu = OpenPhotoMenu(background.DisplayName).ItemsView.OfType<MenuItem>()
+                    .Single(item => AutomationProperties.GetAutomationId(item) == "desktop-media-set-watermark");
+                Assert.DoesNotContain(updatedWatermarkMenu.Items.OfType<MenuItem>(), item => Equals(item.Header, "移除水印"));
+                strip.CloseMenus();
                 Assert.True(Field<bool>(window, "galleryMode"));
                 Assert.Equal(current, controller.State.CurrentMediaId);
                 Assert.Equal(template.ID, controller.GetMediaTemplateId(current!));
@@ -118,7 +124,7 @@ public sealed class DesktopAssetWatermarkHoverTests : IDisposable
                 await WaitForAsync(() => !strip.SelectedVisibleRows.Any());
                 var single = OpenMenu();
                 Assert.Equal("设置水印", single.Header);
-                single.Items.OfType<MenuItem>().Single().RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                single.Items.OfType<MenuItem>().Single(i => AutomationProperties.GetAutomationId(i) == "desktop-media-watermark-option").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
                 strip.CloseMenus();
                 await WaitForAsync(() => controller.State.TemplateId == template.ID
                     && controller.State.Activity == WMWorkspaceActivity.PreviewReady);

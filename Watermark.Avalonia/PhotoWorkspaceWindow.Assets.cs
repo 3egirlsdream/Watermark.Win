@@ -61,11 +61,14 @@ public sealed partial class PhotoWorkspaceWindow
         var expected = host.Controller.State;
         if (!CanUseAssetCommands(expected) || !expected.Media.Any(item => item.Id == id)) return [];
         var (watermarkIds, checkedCount) = WatermarkTargets(id);
+        MenuItem? removeWatermark = null;
+        if (CanStartAssetWatermarkChange(expected, id) && host.Controller.GetMediaWatermark(id) is not null)
+        {
+            removeWatermark = MoreCommand("移除水印", "x", () => SetAssetWatermarkAsync(expected, [id], null));
+            AutomationProperties.SetAutomationId(removeWatermark, "desktop-media-remove-watermark");
+        }
         var setWatermark = BuildWatermarkMenu(expected, watermarkIds[0], watermarkIds, checkedCount,
-            template => SetAssetWatermarkAsync(expected, watermarkIds, template));
-
-        var removeWatermark = MoreCommand("移除水印", "x", () => SetAssetWatermarkAsync(expected, [id], null));
-        removeWatermark.IsEnabled = CanStartAssetWatermarkChange(expected, id) && host.Controller.GetMediaWatermark(id) is not null;
+            template => SetAssetWatermarkAsync(expected, watermarkIds, template), removeWatermark);
 
         var collagePaths = watermarkIds
             .Select(mid => expected.Media.FirstOrDefault(m => m.Id == mid))
@@ -91,23 +94,37 @@ public sealed partial class PhotoWorkspaceWindow
             .Select(m => (WorkspaceFile(m), (WMWorkspaceMedia?)m)).ToArray();
         var organize = OrganizationCommands(targets, () => IsWorkspaceContextCurrent(expected) && !ShowingGalleryFiles, id);
         string[] contextPaths = OriginalPath(media) is { } path && File.Exists(path) ? [path] : [];
+        var hasQuickActions = contextPaths.Length > 0 || removalIds.Length > 1;
         var commands = new List<Control>();
-        if (contextPaths.Length > 0 || removalIds.Length > 1)
+        if (hasQuickActions)
         {
-            commands.Add(FileQuickActions(contextPaths, removalPaths, "从当前工作台移除素材，保留原始文件", RemoveFromWorkspace,
-                original => IsWorkspaceContextCurrent(expected) && !ShowingGalleryFiles && members.Length == removalIds.Length
-                    && originals[original].Any(m => PhotoGalleryCatalog.Paths.Equals(OriginalPath(m), original)), CanRemove(removalSet)));
+            commands.Add(FileQuickActions(contextPaths, removalPaths, "从当前工作台移除素材，保留原始文件", RemoveFromWorkspace, CanRemove(removalSet)));
             commands.Add(new Separator());
         }
-        commands.AddRange([comparePhotos, .. organize, new Separator(), open, setWatermark, removeWatermark, applyCollage]);
+        commands.AddRange([.. organize, new Separator(), open, setWatermark, applyCollage]);
+        if (comparePhotos.IsEnabled) commands.Add(comparePhotos);
+        commands.Add(new Separator());
         if (contextPaths.Length > 0)
-            commands.AddRange([new Separator(), .. CreateFileCommands(contextPaths, () => IsWorkspaceContextCurrent(expected) && !ShowingGalleryFiles), new Separator()]);
+            commands.AddRange(CreateFileCommands(contextPaths, () => IsWorkspaceContextCurrent(expected) && !ShowingGalleryFiles));
         else
             commands.Add(MoreCommand("详细信息", "info", () => ShowFileMetadataAsync(id)));
-        var clicked = new HashSet<string>(StringComparer.Ordinal) { id };
-        var removeAsset = MoreCommand("移除素材", "trash", () => CanRemove(clicked) ? host.Controller.RemoveMediaAsync([id]) : Task.CompletedTask);
-        removeAsset.IsEnabled = CanRemove(clicked);
-        commands.Add(removeAsset);
+        var trash = CreateTrashCommand(removalPaths, original => IsWorkspaceContextCurrent(expected) && !ShowingGalleryFiles
+            && members.Length == removalIds.Length && originals[original].Any(m => PhotoGalleryCatalog.Paths.Equals(OriginalPath(m), original)));
+        if (trash is not null)
+        {
+            commands.Add(new Separator());
+            commands.Add(trash);
+        }
+        else if (!hasQuickActions)
+        {
+            var clicked = new HashSet<string>(StringComparer.Ordinal) { id };
+            var removeAsset = MoreCommand("移除素材", new PhosphorIcon("minus-square") { Width = 15, Height = 15 },
+                () => CanRemove(clicked) ? host.Controller.RemoveMediaAsync([id]) : Task.CompletedTask);
+            removeAsset.Classes.Add("menu-danger");
+            removeAsset.IsEnabled = CanRemove(clicked);
+            commands.Add(new Separator());
+            commands.Add(removeAsset);
+        }
         return commands;
 
         bool CanRemove(HashSet<string> ids)
@@ -120,7 +137,7 @@ public sealed partial class PhotoWorkspaceWindow
     }
 
     private MenuItem BuildWatermarkMenu(WMWorkspaceState expected, string hoverTarget, string?[] mediaIds,
-        int checkedCount, Func<WMTemplateList, Task> apply)
+        int checkedCount, Func<WMTemplateList, Task> apply, MenuItem? removeWatermark = null)
     {
         string? AssignedPackage(string? id) => id is not null && host.Controller.GetMediaWatermark(id) is { } assigned
             ? templateLibrary.Library.FindPackage(assigned.TemplateId, assigned.LibraryFolder)?.Path : null;
@@ -134,6 +151,11 @@ public sealed partial class PhotoWorkspaceWindow
         {
             if (args.Property == MenuItem.IsSubMenuOpenProperty && !setWatermark.IsSubMenuOpen) HideAssetHover();
         };
+        if (removeWatermark is not null)
+        {
+            setWatermark.Items.Add(removeWatermark);
+            setWatermark.Items.Add(new Separator());
+        }
         var templates = templateLibrary.Library.Templates.Where(item => item.Canvas.PosterManifest.Kind != WMTemplateKind.Collage).OrderBy(item => item.Canvas.Name, StringComparer.CurrentCulture).ToArray();
         foreach (var template in templates)
         {

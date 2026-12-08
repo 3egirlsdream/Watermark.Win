@@ -63,7 +63,7 @@ public sealed partial class TemplateCanvas
 
     private bool MoveMobilePress(Point point)
     {
-        if (((Vector)(point - mobileStart)).Length >= TapDistance)
+        if (((Vector)(point - mobileStart)).Length >= TouchSlop)
         {
             mobileMoved = true;
             lastMobileBlankTap = null;
@@ -105,7 +105,7 @@ public sealed partial class TemplateCanvas
             else if (tapped) MobileCollageFrameTapped?.Invoke(source);
             return true;
         }
-        var blankTap = mobileBlank && !mobileMoved && ((Vector)(point - mobileStart)).Length < TapDistance;
+        var blankTap = mobileBlank && !mobileMoved && ((Vector)(point - mobileStart)).Length < TouchSlop;
         mobileBlank = false;
         if (!blankTap) return false;
         var now = Environment.TickCount64;

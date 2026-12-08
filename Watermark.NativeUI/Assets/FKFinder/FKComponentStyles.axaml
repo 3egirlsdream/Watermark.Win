@@ -247,6 +247,20 @@
     <Style Selector="MenuItem:disabled">
         <Setter Property="Opacity" Value="{DynamicResource InteractionDisabledOpacity}"/>
     </Style>
+    <Style Selector="MenuItem.menu-danger">
+        <Setter Property="Foreground" Value="{DynamicResource DangerBrush}"/>
+    </Style>
+    <Style Selector="MenuItem.menu-danger:selected /template/ Border#PART_LayoutRoot,
+                     MenuItem.menu-danger:pointerover /template/ Border#PART_LayoutRoot,
+                     MenuItem.menu-danger:pressed /template/ Border#PART_LayoutRoot:pointerover">
+        <Setter Property="Background" Value="#16D1344B"/>
+        <Setter Property="CornerRadius" Value="{DynamicResource InteractionCornerRadius}"/>
+        <Setter Property="BoxShadow" Value="0 0 0 0 Transparent"/>
+    </Style>
+    <Style Selector="MenuItem.menu-danger:selected /template/ ContentPresenter#PART_HeaderPresenter,
+                     MenuItem.menu-danger:pointerover /template/ ContentPresenter#PART_HeaderPresenter">
+        <Setter Property="Foreground" Value="{DynamicResource DangerBrush}"/>
+    </Style>
     <Style Selector="MenuItem /template/ TextBlock#PART_InputGestureText">
         <Setter Property="FontFamily" Value="{StaticResource FontFamilyShortcut}"/>
         <Setter Property="FontSize" Value="{DynamicResource FontSizeLabel}"/>

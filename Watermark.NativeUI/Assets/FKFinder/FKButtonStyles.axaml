@@ -365,6 +365,13 @@
         <Setter Property="BoxShadow" Value="{DynamicResource PopupShadow}"/>
         <Setter Property="ClipToBounds" Value="False"/>
     </Style>
+    <Style Selector="ContextMenu /template/ Border.context-submenu-surface,
+                     MenuItem[IsSubMenuOpen=True] /template/ Popup > Border">
+        <Setter Property="BoxShadow" Value="{DynamicResource ContextMenuShadow}"/>
+    </Style>
+    <Style Selector="MenuItem /template/ Popup#PART_Popup">
+        <Setter Property="WindowManagerAddShadowHint" Value="False"/>
+    </Style>
 
     <Style Selector="MenuFlyoutPresenter">
         <Setter Property="Theme" Value="{StaticResource StandardMenuFlyoutPresenterTheme}"/>

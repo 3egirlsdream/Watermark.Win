@@ -452,6 +452,8 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
 
     public bool BringIntoView(Control target, Rect targetRect)
     {
+        // Touch focus on a partially visible tile must not scroll the mobile grid.
+        if (mobileMode) return true;
         var tile = InteractionTile(target);
         return tile is not null && Owns(tile) && ScrollToTile(tile.Index);
     }

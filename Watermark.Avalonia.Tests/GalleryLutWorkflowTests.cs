@@ -121,7 +121,8 @@ public sealed class GalleryLutWorkflowTests
 
             var removed = Tile("one.png");
             removed.RaiseEvent(new ContextRequestedEventArgs { RoutedEvent = Control.ContextRequestedEvent });
-            var remove = removed.ContextMenu!.Items.OfType<MenuItem>().Single(m => Equals(m.Header, "移除 LUT"));
+            var lutMenu = removed.ContextMenu!.Items.OfType<MenuItem>().Single(m => Equals(m.Header, "LUT"));
+            var remove = lutMenu.Items.OfType<MenuItem>().Single(m => Equals(m.Header, "移除 LUT"));
             Assert.True(remove.IsEnabled);
             remove.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             gallery.CloseMenus();
@@ -137,7 +138,8 @@ public sealed class GalleryLutWorkflowTests
 
             removed = Tile("one.png");
             removed.RaiseEvent(new ContextRequestedEventArgs { RoutedEvent = Control.ContextRequestedEvent });
-            Assert.False(removed.ContextMenu!.Items.OfType<MenuItem>().Single(m => Equals(m.Header, "移除 LUT")).IsEnabled);
+            var updatedLutMenu = removed.ContextMenu!.Items.OfType<MenuItem>().Single(m => Equals(m.Header, "LUT"));
+            Assert.DoesNotContain(updatedLutMenu.Items.OfType<MenuItem>(), m => Equals(m.Header, "移除 LUT"));
             gallery.CloseMenus();
         }
         finally

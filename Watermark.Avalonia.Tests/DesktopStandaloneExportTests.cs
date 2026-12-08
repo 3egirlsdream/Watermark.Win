@@ -305,19 +305,17 @@ public sealed class DesktopStandaloneExportTests
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), button =>
                 AutomationProperties.GetAutomationId(button) is "gallery-color-grade" or "gallery-star-trail");
             MenuItem PhotoCommand(string label) => DesktopMenuTestAccess.GalleryPhotoCommand(ByName<Button>(strip, names[0]), label);
-            Assert.False(PhotoCommand("合成星轨…").IsEnabled);
+            Assert.DoesNotContain(strip.CreateMediaCommands!(paths[0]).OfType<MenuItem>(), m => Equals(m.Header, "合成星轨…"));
             var menus = ById<Button>(window, "desktop-titlebar-menu-media").ContextMenu!;
             menus.Items.OfType<MenuItem>().Single(m => Equals(m.Header, "全选素材")).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             await UntilAsync(() => strip.SelectedVisibleRows.Count() == 3);
             var dayTile = Assert.IsType<FastFileList.Tile>(ByName<Button>(strip, "day.png"));
             dayTile.Check.IsChecked = false;
             await UntilAsync(() => strip.SelectedVisibleRows.Count() == 2);
-            MenuItem StackCommand(string path) => strip.CreateMediaCommands!(path).OfType<MenuItem>().Single(m => Equals(m.Header, "合成星轨…"));
-            var uncheckedCommand = StackCommand(paths[2]);
-            Assert.False(uncheckedCommand.IsEnabled);
-            uncheckedCommand.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            MenuItem? StackCommand(string path) => strip.CreateMediaCommands!(path).OfType<MenuItem>().SingleOrDefault(m => Equals(m.Header, "合成星轨…"));
+            Assert.Null(StackCommand(paths[2]));
             Assert.Null(Field<DesktopGalleryImageTool?>(window, "imageTool"));
-            Assert.True(StackCommand(paths[0]).IsEnabled);
+            Assert.True(StackCommand(paths[0])!.IsEnabled);
             ApplyFilter("night");
             await UntilAsync(() => strip.SelectedVisibleRows.Count() == 2);
 
