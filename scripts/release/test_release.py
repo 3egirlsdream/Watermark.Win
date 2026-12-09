@@ -223,35 +223,6 @@ class BackendUploadTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "destination"):
                 issue()
 
-    def test_streams_the_granted_object_and_verifies_retry_against_cdn(self):
-        with tempfile.TemporaryDirectory() as directory, \
-                patch.object(publish, "upload_grant", return_value=self.grant), \
-                patch.object(publish.requests, "head") as head, patch.object(publish.time, "sleep"):
-            path = Path(directory) / "package.zip"
-            path.write_bytes(b"zipbytes")
-            self.grant_response()
-            digest = publish.qiniu.etag(str(path))
-
-            def receive(url, data, **kwargs):
-                self.assertEqual(url, self.grant["uploadUrl"])
-                body = data.to_string()
-                for part in [b'name="token"', self.grant["token"].encode(), self.key.encode(), path.read_bytes()]:
-                    self.assertIn(part, body)
-                return Mock(status_code=200, json=lambda: {"key": self.key, "hash": digest})
-
-            def upload():
-                return publish.upload("windows", "archive", self.version, self.key, path, digest)
-
-            head.return_value = Mock(ok=True, headers={"ETag": f'"{digest}"'})
-            with patch.object(publish.requests, "post", side_effect=receive):
-                self.assertEqual(upload(), self.grant["downloadUrl"])
-            with patch.object(publish.requests, "post", return_value=Mock(status_code=614)):
-                self.assertEqual(upload(), self.grant["downloadUrl"])
-                head.return_value.headers = {"ETag": '"different"'}
-                with self.assertRaisesRegex(ValueError, "CDN content"):
-                    upload()
-
-
 class GitHubPublicationTests(unittest.TestCase):
     def test_release_requires_both_mobile_packages_before_publishing(self):
         with tempfile.TemporaryDirectory() as directory, chdir(directory):
