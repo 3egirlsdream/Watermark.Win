@@ -540,9 +540,19 @@ public sealed class MobileCollageStudioPage : MobileStudioPage
 
     private Control ProportionPanel()
     {
+        var currentAspect = Editor?.Draft.CanvasSizing is { ReferenceWidth: > 0, ReferenceHeight: > 0 } sizing
+            ? (double)sizing.ReferenceWidth / sizing.ReferenceHeight : 0;
         var row = Row(4);
         foreach (var ratio in new[] { "1:1", "4:5", "3:4", "9:16", "3:2", "16:9" })
-            row.Children.Add(ActionButton(ratio, () => { SetAspect(ratio); return Task.CompletedTask; }));
+        {
+            var selected = WMAspectRatio.Parse(ratio) is { Width: > 0, Height: > 0 } parsed
+                && currentAspect > 0 && Math.Abs(currentAspect - (double)parsed.Width / parsed.Height) < 0.015;
+            row.Children.Add(MobileGalleryUi.SubTabButton(ratio, selected, () =>
+            {
+                SetAspect(ratio);
+                RefreshPanel();
+            }, pillWhenSelected: true));
+        }
         return PanelContent(Horizontal(row), marginField, spacingField, radiusField, ColorPicker(false));
     }
 

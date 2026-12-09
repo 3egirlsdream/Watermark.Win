@@ -26,7 +26,7 @@
     <Setter Property="BorderBrush" Value="Transparent" />
     <Setter Property="BorderThickness" Value="0" />
   </Style>
-  <Style Selector="TextBox.template-sidebar-search-input /template/ TextBlock#PART_Watermark">
+  <Style Selector="TextBox.template-sidebar-search-input /template/ TextBlock#PART_Placeholder">
     <Setter Property="Foreground" Value="#757575" />
     <Setter Property="Opacity" Value="1" />
   </Style>

@@ -243,6 +243,22 @@
   <Style Selector="ToggleSwitch">
     <Setter Property="Theme" Value="{StaticResource AppleToggleSwitchTheme}" />
   </Style>
+  <Style Selector="ToggleSwitch.inspector-inset-switch /template/ Border#SwitchTrack">
+    <Setter Property="Background" Value="{DynamicResource MobileSwitchOffBrush}" />
+  </Style>
+  <Style Selector="ToggleSwitch.inspector-inset-switch:checked /template/ Border#SwitchTrack">
+    <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+  </Style>
+  <Style Selector="ToggleSwitch.inspector-inset-switch:checked /template/ Border#SwitchThumb">
+    <Setter Property="Background" Value="#FFFFFF" />
+  </Style>
+  <Style Selector="ToggleSwitch.inspector-inset-switch:focus-visible /template/ Border#SwitchTrack">
+    <Setter Property="BoxShadow" Value="0 0 0 2 #40F5B324" />
+  </Style>
+  <Style Selector="CheckBox:not(.desktop-media-selection):not(.applied-scope-check):checked /template/ Border#NormalRectangle,
+                   CheckBox:not(.desktop-media-selection):not(.applied-scope-check):indeterminate /template/ Border#NormalRectangle">
+    <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+  </Style>
   <Style Selector="Slider:horizontal">
     <Setter Property="Theme" Value="{StaticResource AppleSliderTheme}" />
   </Style>
@@ -363,7 +379,8 @@
     <Setter Property="CornerRadius" Value="0" />
   </Style>
   <Style Selector="TextBox.mobile-search:pointerover /template/ Border#PART_BorderElement,
-                   TextBox.mobile-search:focus /template/ Border#PART_BorderElement">
+                   TextBox.mobile-search:focus /template/ Border#PART_BorderElement,
+                   TextBox.mobile-search:disabled /template/ Border#PART_BorderElement">
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderThickness" Value="0" />
     <Setter Property="BorderBrush" Value="Transparent" />

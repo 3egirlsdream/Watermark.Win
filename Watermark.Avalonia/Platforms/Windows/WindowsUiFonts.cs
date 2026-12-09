@@ -23,7 +23,7 @@ internal sealed class WindowsUiFonts() : EmbeddedFontCollection(
         .ConfigureFonts(manager => manager.AddFontCollection(new WindowsUiFonts()));
 
     public override bool TryGetGlyphTypeface(string familyName, FontStyle style, FontWeight weight, FontStretch stretch,
-        [NotNullWhen(true)] out IGlyphTypeface? glyphTypeface)
+        [NotNullWhen(true)] out GlyphTypeface? glyphTypeface)
     {
         // Match the bundled faces before Avalonia tries to reopen the entire
         // font stream to synthesize an intermediate or heavier weight.

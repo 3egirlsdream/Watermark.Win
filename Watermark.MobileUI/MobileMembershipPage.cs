@@ -219,7 +219,13 @@ public sealed class MobileMembershipPage:UserControl,IMobileNavigationGuard,IMob
         var target=phone?(Control)planScroll:planGrid;
         if(!ReferenceEquals(planHost.Child,target)){planHost.Child=null;planGrid.Children.Clear();planStrip.Children.Clear();planHost.Child=target;}
         planHost.Margin=phone?new(-18,12,-18,0):new(0,24,0,0);planStrip.Margin=new(18,2,18,12);planGrid.ColumnDefinitions=new("*,*,*");planGrid.RowDefinitions=new(string.Join(',',Enumerable.Repeat("Auto",Math.Max(1,(planCards.Count+2)/3))));
-        for(var i=0;i<planCards.Count;i++){var card=planCards[i];if(card.Frame.Parent is Panel parent&&!ReferenceEquals(parent,phone?planStrip:planGrid))parent.Children.Remove(card.Frame);var host=phone?(Panel)planStrip:planGrid;if(!host.Children.Contains(card.Frame))host.Children.Add(card.Frame);card.Frame.Width=phone?Math.Max(154,width*.72):double.NaN;card.Button.MinHeight=phone?116:160;card.Button.Padding=phone?new(14,17):new(16,24);card.Content.MinHeight=card.Button.MinHeight-card.Button.Padding.Top-card.Button.Padding.Bottom-card.Button.BorderThickness.Top-card.Button.BorderThickness.Bottom;if(card.Badge is{} badge)badge.Margin=new(0,-card.Button.Padding.Top-1,-card.Button.Padding.Right-1,0);Grid.SetColumn(card.Frame,i%3);Grid.SetRow(card.Frame,i/3);}
+        var phoneCardWidth = planCards.Count switch
+        {
+            <= 1 => Math.Max(180, width - horizontal * 2),
+            2 => Math.Max(148, Math.Floor((width - horizontal * 2 - 10) / 2)),
+            _ => Math.Clamp(width * .46, 152, 220)
+        };
+        for(var i=0;i<planCards.Count;i++){var card=planCards[i];if(card.Frame.Parent is Panel parent&&!ReferenceEquals(parent,phone?planStrip:planGrid))parent.Children.Remove(card.Frame);var host=phone?(Panel)planStrip:planGrid;if(!host.Children.Contains(card.Frame))host.Children.Add(card.Frame);card.Frame.Width=phone?phoneCardWidth:double.NaN;card.Button.MinHeight=phone?116:160;card.Button.Padding=phone?new(14,17):new(16,24);card.Content.MinHeight=card.Button.MinHeight-card.Button.Padding.Top-card.Button.Padding.Bottom-card.Button.BorderThickness.Top-card.Button.BorderThickness.Bottom;if(card.Badge is{} badge)badge.Margin=new(0,-card.Button.Padding.Top-1,-card.Button.Padding.Right-1,0);Grid.SetColumn(card.Frame,i%3);Grid.SetRow(card.Frame,i/3);}
         benefits.ColumnDefinitions=new(phone?"*":"*,*,*");benefits.RowDefinitions=new(phone?"Auto,Auto,Auto":"Auto");for(var i=0;i<benefits.Children.Count;i++){Grid.SetColumn(benefits.Children[i],phone?0:i);Grid.SetRow(benefits.Children[i],phone?i:0);if(benefits.Children[i] is Border card){card.Padding=new(phone?14:18);if(card.Child is Grid body){body.ColumnDefinitions=new(phone?"34,*":"*");body.RowDefinitions=new(phone?"Auto,Auto":"Auto,Auto,Auto");for(var j=0;j<body.Children.Count;j++){Grid.SetColumn(body.Children[j],phone&&j>0?1:0);Grid.SetRow(body.Children[j],phone?(j==2?1:0):j);}}}
     }
     }

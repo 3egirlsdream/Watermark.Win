@@ -43,7 +43,7 @@ public sealed class FKFinderMacMigrationTests
             if (OperatingSystem.IsWindows())
             {
                 Assert.True(window.ExtendClientAreaToDecorationsHint);
-                Assert.Equal(SystemDecorations.BorderOnly, window.SystemDecorations);
+                Assert.Equal(WindowDecorations.BorderOnly, window.WindowDecorations);
             }
 
             var expectedMenus = new[]

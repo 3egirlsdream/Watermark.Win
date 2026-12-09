@@ -530,7 +530,7 @@ internal sealed class PhotoHistogram : Control
             {
                 using var target = new WriteableBitmap(source.PixelSize, source.Dpi, PixelFormat.Bgra8888, AlphaFormat.Unpremul);
                 using var buffer = target.Lock();
-                source.CopyPixels(buffer, AlphaFormat.Unpremul);
+                source.CopyPixels(buffer);
                 var pixels = new byte[buffer.RowBytes * buffer.Size.Height];
                 Marshal.Copy(buffer.Address, pixels, 0, pixels.Length);
                 for (var y = 0; y < buffer.Size.Height; y++)

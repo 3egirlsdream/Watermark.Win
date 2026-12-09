@@ -12,7 +12,6 @@ Push-Location $Repository
 try {
     $Sdk = & dotnet --version
     if ($LASTEXITCODE -ne 0 -or [int]($Sdk -split '[.-]')[0] -lt 10) { throw 'Windows Avalonia requires .NET SDK 10 or newer.' }
-    & (Join-Path $PSScriptRoot 'Test-AvaloniaSkiaSource.ps1') -ReportPath (Join-Path $RunDirectory 'avalonia-skia-source.json')
     if (-not $NoRestore) {
         & dotnet restore Watermark.Avalonia.slnx -p:TargetFramework=net10.0
         if ($LASTEXITCODE -ne 0) { throw 'Windows Avalonia .NET 10 restore failed.' }
@@ -27,7 +26,6 @@ try {
     }
     $Summary | Add-Member -NotePropertyName sdk -NotePropertyValue $Sdk
     $Summary | Add-Member -NotePropertyName configuration -NotePropertyValue $Configuration
-    $Summary | Add-Member -NotePropertyName avaloniaSkiaSourceVerified -NotePropertyValue $true
     $Summary | Add-Member -NotePropertyName scope -NotePropertyValue 'WindowsDesktopNet10'
     [IO.File]::WriteAllText((Join-Path $RunDirectory 'summary.json'),($Summary | ConvertTo-Json -Depth 5))
     Write-Host "Windows Avalonia .NET 10: $($Summary.passed) tests passed across 3 required groups; zero skipped; .NET 8 not run; mobile-specific native cases excluded. Results: $RunDirectory"

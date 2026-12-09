@@ -306,7 +306,7 @@ public sealed partial class PhotoWorkspaceWindow
             return true;
         }
         if (anchor.Bounds.Width > 0 && anchor.Bounds.Height > 0
-            && anchor.GetVisualRoot() is not null && assetHoverLayer.GetVisualRoot() is not null)
+            && anchor.IsAttachedToVisualTree() && assetHoverLayer.IsAttachedToVisualTree())
         {
             var topLeft = assetHoverLayer.PointToClient(anchor.PointToScreen(default));
             var bottomRight = assetHoverLayer.PointToClient(anchor.PointToScreen(new Point(anchor.Bounds.Width, anchor.Bounds.Height)));
@@ -513,7 +513,7 @@ public sealed partial class PhotoWorkspaceWindow
             && (expected.Media is { } media ? state.Media.Any(item => item.Id == media.Id && ReferenceEquals(item.Artifact, media.Artifact))
                 : ShowingGalleryFiles && indexedGalleryFiles.GetValueOrDefault(expected.Id) == expected.File)
             && expected.Anchor.IsEffectivelyVisible
-            && expected.Anchor.GetVisualRoot() is not null;
+            && expected.Anchor.IsAttachedToVisualTree();
     }
 
     private void HideAssetHover() => HideAssetHover(anchor: null);

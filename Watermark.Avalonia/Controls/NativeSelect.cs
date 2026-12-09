@@ -60,16 +60,17 @@ public sealed class NativeSelect : ComboBox
         var index = rows.FindIndex(row => ReferenceEquals(row.Button, current));
         var previous = direction == NavigationDirection.Previous;
         Control? next = null;
+        var focusManager = TopLevel.GetTopLevel(this)?.FocusManager;
         if (index >= 0)
         {
             var candidate = index + (previous ? -1 : 1);
             if (candidate < 0) next = trigger;
             else if (candidate < rows.Count) next = rows[candidate].Button;
-            else next = KeyboardNavigationHandler.GetNext(trigger, direction) as Control;
+            else next = FindAdjacentFocusable(focusManager, trigger, direction) as Control;
         }
         else if (!previous && ReferenceEquals(current, trigger))
             next = rows[0].Button;
-        else if (previous && ReferenceEquals(KeyboardNavigationHandler.GetNext(current, direction), trigger))
+        else if (previous && ReferenceEquals(FindAdjacentFocusable(focusManager, current, direction), trigger))
             next = rows[^1].Button;
 
         if (next?.Focus(NavigationMethod.Tab) != true) return false;
@@ -77,6 +78,33 @@ public sealed class NativeSelect : ComboBox
             RevealOption(button);
         else next.BringIntoView();
         return true;
+    }
+
+    private static IInputElement? FindAdjacentFocusable(IFocusManager? focusManager, Control current, NavigationDirection direction)
+    {
+        if (focusManager is null) return null;
+        var candidate = focusManager.FindNextElement(direction, new FindNextElementOptions { FocusedElement = current });
+        if (ReferenceEquals(candidate, current))
+        {
+            foreach (var ancestor in current.GetVisualAncestors().OfType<InputElement>())
+            {
+                if (KeyboardNavigation.GetTabNavigation(ancestor) == KeyboardNavigationMode.Continue && !ancestor.Focusable)
+                    continue;
+                var next = focusManager.FindNextElement(direction, new FindNextElementOptions { FocusedElement = ancestor });
+                if (next is not null && !ReferenceEquals(next, current) && !ReferenceEquals(next, ancestor))
+                {
+                    candidate = next;
+                    break;
+                }
+            }
+        }
+        while (candidate is Visual visual && (ReferenceEquals(visual, current) || current.GetVisualAncestors().Contains(visual)))
+        {
+            var nextCandidate = focusManager.FindNextElement(direction, new FindNextElementOptions { FocusedElement = candidate });
+            if (ReferenceEquals(nextCandidate, candidate)) break;
+            candidate = nextCandidate;
+        }
+        return candidate;
     }
 
     public bool TryHandleBack()
@@ -121,7 +149,7 @@ public sealed class NativeSelect : ComboBox
         Rebuild();
     }
 
-    private bool Available => this.GetVisualRoot() is not null && IsEffectivelyEnabled && IsEffectivelyVisible && !ReadOnly;
+    private bool Available => this.IsAttachedToVisualTree() && IsEffectivelyEnabled && IsEffectivelyVisible && !ReadOnly;
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);

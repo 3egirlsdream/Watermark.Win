@@ -46,7 +46,7 @@ public sealed class MobileApplicationHost : UserControl, IMobileAsyncPage, IAsyn
     private MobileApplicationHost(Func<CancellationToken, Task<IMobileApplicationRoot>> create, Action? systemBack)
     {
         this.create = create; this.systemBack = systemBack; Background = MobileVisuals.Page; TopLevel.SetAutoSafeAreaPadding(this, false);
-        using var resource = AssetLoader.Open(new Uri("avares://Watermark.MobileUI/Assets/app-icon.png")); icon = Bitmap.DecodeToWidth(resource, 116);
+        using var resource = AssetLoader.Open(new Uri("avares://Watermark.MobileUI/Assets/app-icon.png")); icon = Bitmap.DecodeToWidth(resource, 232);
         splash = new() { Source = icon, Width = 58, Height = 58, HorizontalAlignment = HorizontalAlignment.Center }; loading.Children.Add(splash);
         error.TextWrapping = TextWrapping.Wrap; error.TextAlignment = TextAlignment.Center; error.IsVisible = false; loading.Children.Add(error);
         retry = MobileApplicationForms.Action("重试启动", "重试", MobileVisuals.Primary, Brushes.White); retry.MinHeight = 44; retry.HorizontalAlignment = HorizontalAlignment.Center; retry.IsVisible = false;
@@ -67,8 +67,13 @@ public sealed class MobileApplicationHost : UserControl, IMobileAsyncPage, IAsyn
                 if (disposed || lifetime.IsCancellationRequested) return;
                 next = await create(lifetime.Token);
                 if (disposed || lifetime.IsCancellationRequested) { await next.DisposeAsync(); return; }
-                ApplicationRoot = next; presenter.Child = next.View; next.ApplySafeArea(safe);
+                next.ApplySafeArea(safe);
+                // Keep the host splash until the privacy gate has resolved. The gate used to
+                // paint the same logo for a frame or two after this panel disappeared, which
+                // looked like a second startup animation.
                 await next.Privacy.InitializeAsync();
+                if (disposed || lifetime.IsCancellationRequested) { await next.DisposeAsync(); return; }
+                ApplicationRoot = next; presenter.Child = next.View;
             }
             catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
             catch (Exception ex)

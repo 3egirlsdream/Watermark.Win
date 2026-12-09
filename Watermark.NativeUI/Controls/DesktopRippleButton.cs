@@ -58,7 +58,7 @@ internal sealed class DesktopRippleButton : Button
     {
         base.OnClick();
         if (releasingPointer && IsFocused)
-            TopLevel.GetTopLevel(this)?.FocusManager?.ClearFocus();
+            TopLevel.GetTopLevel(this)?.FocusManager?.Focus(null);
     }
 
     protected override void OnPointerExited(PointerEventArgs e)
@@ -86,7 +86,7 @@ internal sealed class DesktopRippleButton : Button
         base.OnKeyUp(e);
     }
 
-    protected override void OnLostFocus(RoutedEventArgs e)
+    protected override void OnLostFocus(FocusChangedEventArgs e)
     {
         ripple.Release(ref keyboardWave);
         base.OnLostFocus(e);

@@ -253,7 +253,7 @@ public partial class NewTemplateForm : Grid, IDisposable
     {
         if (clock is null) return;
         var visible = IsVisible && visibilitySources.All(ancestor => ancestor.IsVisible);
-        if (!disposed && creating && visible && this.GetVisualRoot() is not null)
+        if (!disposed && creating && visible && this.IsAttachedToVisualTree())
         {
             if (!clock.IsEnabled) { elapsed.Restart(); clock.Start(); }
         }

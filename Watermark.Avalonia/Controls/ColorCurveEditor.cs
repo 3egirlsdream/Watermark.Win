@@ -38,7 +38,7 @@ public sealed class ColorCurveEditor : Control, IDisposable
 
     protected override AutomationPeer OnCreateAutomationPeer() => new ControlAutomationPeer(this);
 
-    protected override void OnGotFocus(GotFocusEventArgs e)
+    protected override void OnGotFocus(FocusChangedEventArgs e)
     { base.OnGotFocus(e); if (e.NavigationMethod != NavigationMethod.Tab) e.Handled = true; }
 
     public void SetPoints(IReadOnlyList<WMCurvePoint> value, string nextChannel)

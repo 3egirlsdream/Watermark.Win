@@ -12,7 +12,6 @@ Push-Location $Repository
 try {
     $Sdk = & dotnet --version
     if ($LASTEXITCODE -ne 0 -or [int]($Sdk -split '[.-]')[0] -lt 10) { throw 'The complete Avalonia test gate requires .NET SDK 10 or newer.' }
-    & (Join-Path $PSScriptRoot 'Test-AvaloniaSkiaSource.ps1') -ReportPath (Join-Path $RunDirectory 'avalonia-skia-source.json')
     if (-not $NoRestore) {
         & dotnet restore Watermark.Avalonia.slnx -p:TargetFramework=net10.0
         if ($LASTEXITCODE -ne 0) { throw 'Avalonia .NET 10 restore failed.' }
@@ -30,7 +29,6 @@ try {
     if ($ExcludeMobileAccountLogic) { $Summary | Add-Member -NotePropertyName excludedCategory -NotePropertyValue 'MobileAccountLogic' }
     $Summary | Add-Member -NotePropertyName sdk -NotePropertyValue $Sdk
     $Summary | Add-Member -NotePropertyName configuration -NotePropertyValue $Configuration
-    $Summary | Add-Member -NotePropertyName avaloniaSkiaSourceVerified -NotePropertyValue $true
     [IO.File]::WriteAllText((Join-Path $RunDirectory 'summary.json'), ($Summary | ConvertTo-Json -Depth 5))
     Write-Host "Avalonia: $($Summary.passed) tests passed across $($Summary.groups.Count) required framework groups; zero skipped on .NET 10. Results: $RunDirectory"
 }

@@ -35,7 +35,7 @@ internal static class NativeDialogs
 
     internal static void ConfigureClientOverlay(Window dialog)
     {
-        dialog.SystemDecorations = SystemDecorations.None;
+        dialog.WindowDecorations = WindowDecorations.None;
         dialog.ShowInTaskbar = false;
         dialog.CanResize = false;
         dialog.WindowStartupLocation = WindowStartupLocation.Manual;

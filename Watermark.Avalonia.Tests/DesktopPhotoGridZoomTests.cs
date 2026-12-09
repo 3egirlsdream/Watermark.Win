@@ -126,12 +126,14 @@ public sealed class DesktopPhotoGridZoomTests
         window.Show();
         try
         {
+            Dispatcher.UIThread.RunJobs();
             window.UpdateLayout();
             Slider slider;
             if (width < 540)
             {
                 var more = strip.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetAutomationId(b) == "desktop-media-more");
                 more.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Dispatcher.UIThread.RunJobs();
                 window.UpdateLayout();
                 var popup = strip.GetVisualDescendants().OfType<Popup>().Single(p => p.IsOpen);
                 slider = popup.Child!.GetVisualDescendants().OfType<Slider>().Single(s => AutomationProperties.GetName(s) == "缩略图大小");

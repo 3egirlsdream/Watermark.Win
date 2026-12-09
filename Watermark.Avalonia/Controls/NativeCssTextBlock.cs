@@ -52,7 +52,7 @@ public sealed class NativeCssTextBlock : TextBlock
         }
         if (UseCjkQuoteWrapping) text = FormatCjkQuoteLines(text, typeface);
         if (typeface.Weight == FontWeight) return base.CreateTextLayout(text);
-        var properties = new GenericTextRunProperties(typeface, FontFeatures, FontSize, TextDecorations, Foreground);
+        var properties = new GenericTextRunProperties(typeface, FontSize, TextDecorations, Foreground, fontFeatures: FontFeatures);
         // Supply only the resolved face. TextBlock keeps ownership of shaping,
         // paragraph direction, line spacing, wrapping, ellipsis and layout caches.
         _textRuns = [new TextCharacters(text ?? "", properties)];
@@ -80,8 +80,8 @@ public sealed class NativeCssTextBlock : TextBlock
         }
         if (breakText is null) return text;
 
-        using var unwrapped = new TextLayout(text, typeface, FontFeatures, FontSize, Foreground,
-            flowDirection: FlowDirection, letterSpacing: LetterSpacing);
+        using var unwrapped = new TextLayout(text, typeface, FontSize, Foreground,
+            flowDirection: FlowDirection, letterSpacing: LetterSpacing, fontFeatures: FontFeatures);
         if (unwrapped.TextLines.Count != 1 || unwrapped.WidthIncludingTrailingWhitespace <= width) return text;
 
         var line = unwrapped.TextLines[0];

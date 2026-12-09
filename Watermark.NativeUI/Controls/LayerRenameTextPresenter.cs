@@ -26,19 +26,19 @@ public sealed class LayerRenameTextPresenter : TextPresenter
             return base.CreateTextLayout();
 
         var typeface = new Typeface(FontFamily, FontStyle, FontWeight, FontStretch);
-        var normal = new GenericTextRunProperties(typeface, FontFeatures, FontSize, foregroundBrush: Foreground);
+        var normal = new GenericTextRunProperties(typeface, FontSize, foregroundBrush: Foreground, fontFeatures: FontFeatures);
         var start = Math.Min(SelectionStart, SelectionEnd);
         var end = Math.Max(SelectionStart, SelectionEnd);
         var highlight = ShowSelectionHighlight && SelectionForegroundBrush is { } selection && end > start
-            ? new GenericTextRunProperties(typeface, FontFeatures, FontSize, foregroundBrush: selection)
+            ? new GenericTextRunProperties(typeface, FontSize, foregroundBrush: selection, fontFeatures: FontFeatures)
             : null;
         if (!string.IsNullOrEmpty(preedit))
         {
             start = Math.Clamp(CaretIndex, 0, text.Length);
             end = start + preedit.Length;
             text = text.Insert(start, preedit);
-            highlight = new GenericTextRunProperties(typeface, FontFeatures, FontSize, foregroundBrush: Foreground,
-                textDecorations: TextDecorations.Underline);
+            highlight = new GenericTextRunProperties(typeface, FontSize, textDecorations: TextDecorations.Underline,
+                foregroundBrush: Foreground, fontFeatures: FontFeatures);
         }
         var paragraph = new GenericTextParagraphProperties(FlowDirection, TextAlignment, true, false,
             normal, TextWrapping, LineHeight, 0, LetterSpacing);
@@ -82,8 +82,8 @@ public sealed class LayerRenameTextPresenter : TextPresenter
 
             double Measure(string content)
             {
-                using var layout = new TextLayout(content, normal.Typeface, normal.FontFeatures,
-                    normal.FontRenderingEmSize, normal.ForegroundBrush, letterSpacing: letterSpacing);
+                using var layout = new TextLayout(content, normal.Typeface, normal.FontRenderingEmSize,
+                    normal.ForegroundBrush, letterSpacing: letterSpacing, fontFeatures: normal.FontFeatures);
                 return layout.WidthIncludingTrailingWhitespace;
             }
         }

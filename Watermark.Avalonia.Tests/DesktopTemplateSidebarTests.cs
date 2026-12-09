@@ -27,7 +27,7 @@ public sealed class DesktopTemplateSidebarTests
         {
             window.UpdateLayout();
             var input = sidebar.GetVisualDescendants().OfType<TextBox>().Single();
-            var placeholder = input.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Name == "PART_Watermark");
+            var placeholder = input.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Name == "PART_Placeholder");
             var originalBounds = placeholder.Bounds;
             Assert.Equal("搜索模板", placeholder.Text);
             Assert.Equal("#ff757575", placeholder.Foreground?.ToString());

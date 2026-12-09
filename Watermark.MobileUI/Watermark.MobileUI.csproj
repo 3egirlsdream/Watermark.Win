@@ -7,7 +7,7 @@
     <IsTrimmable>true</IsTrimmable>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Avalonia.Controls.ItemsRepeater" Version="11.1.5" />
+    <PackageReference Include="Avalonia.Controls.ItemsRepeater" Version="12.0.0" />
     <Compile Include="../Watermark.Avalonia/Galleries/CameraPreviewIndex.cs" Link="Gallery/CameraPreviewIndex.cs" />
     <Compile Include="../Watermark.Avalonia/Galleries/FilmPresetIcon.cs" Link="Studios/FilmPresetIcon.cs" />
     <ProjectReference Include="../Watermark.NativeUI/Watermark.NativeUI.csproj" />

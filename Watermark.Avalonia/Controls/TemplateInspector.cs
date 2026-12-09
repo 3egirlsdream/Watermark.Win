@@ -76,7 +76,7 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
             return true;
         }
         var button = this.GetVisualDescendants().OfType<Button>().SingleOrDefault(b => AutomationProperties.GetName(b) == "编辑文字内容");
-        return button is { IsEffectivelyEnabled: true, IsEffectivelyVisible: true } && button.GetVisualRoot() is not null && button.Focus();
+        return button is { IsEffectivelyEnabled: true, IsEffectivelyVisible: true } && button.IsAttachedToVisualTree() && button.Focus();
     }
     public bool CommitPendingInputs()
     { flushingInputs = true; try { foreach (var commit in inputCommits.ToArray()) commit(); foreach (var field in colorFields.ToArray()) field.CommitPendingText(force: true); } finally { flushingInputs = false; } return !inputErrors.Any(error => error.IsEffectivelyVisible); }

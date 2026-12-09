@@ -10,9 +10,10 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Watermark.MobileUI" />
     <InternalsVisibleTo Include="Watermark.Avalonia.Tests" />
-    <PackageReference Include="Avalonia" Version="11.3.23" />
-    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.23" />
-    <PackageReference Include="Avalonia.Controls.ColorPicker" Version="11.3.23" />
+    <PackageReference Include="Avalonia" Version="12.2.1" />
+    <PackageReference Include="Avalonia.Skia" Version="12.2.1" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.1" />
+    <PackageReference Include="Avalonia.Controls.ColorPicker" Version="12.2.1" />
     <ProjectReference Include="../Watermark.Workspace/Watermark.Workspace.csproj" />
     <!-- Preserve source locations and namespaces while desktop and mobile share controls. -->
     <Compile Include="../Watermark.Avalonia/Controls/**/*.cs" Link="Controls/%(RecursiveDir)%(Filename)%(Extension)" />
@@ -21,5 +22,4 @@
     <AvaloniaResource Include="Assets/Cursors/*.png" />
     <EmbeddedResource Include="Assets/Cursors/Chromium-LICENSE.txt" />
   </ItemGroup>
-  <Import Project="../native/Avalonia.Skia.Source.props" />
 </Project>

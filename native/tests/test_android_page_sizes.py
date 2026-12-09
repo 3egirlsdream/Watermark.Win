@@ -30,10 +30,10 @@ def sample_elf():
 class AndroidPageSizeTests(unittest.TestCase):
     def test_real_pinned_libraries_have_valid_architecture_loads_and_relro(self):
         for abi in ['arm64-v8a', 'x86_64']:
-            for name in ['libSkiaSharp.so', 'libWatermark.Imaging.Native.so']:
-                with self.subTest(abi=abi, name=name):
-                    result = VERIFY.inspect_elf((ROOT / f'native/artifacts/android/{abi}/{name}').read_bytes(), name, abi)
-                    self.assertGreaterEqual(len(result['loads']), 2)
+            name = 'libWatermark.Imaging.Native.so'
+            with self.subTest(abi=abi, name=name):
+                result = VERIFY.inspect_elf((ROOT / f'native/artifacts/android/{abi}/{name}').read_bytes(), name, abi)
+                self.assertGreaterEqual(len(result['loads']), 2)
 
     def test_rejects_4kb_load_alignment(self):
         data = sample_elf()
@@ -81,15 +81,15 @@ class AndroidPageSizeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             apk = Path(temporary) / 'pinned.apk'
             with zipfile.ZipFile(apk, 'w', zipfile.ZIP_DEFLATED, compresslevel=1) as archive:
-                for name in VERIFY.expected_libraries():
+                for name in VERIFY.required_libraries(set(VERIFY.MACHINES)):
                     archive.write(ROOT / 'native/artifacts/android' / name.removeprefix('lib/'), name)
                 for name in VERIFY.SKIA_LICENSES:
                     archive.write(ROOT / 'native/licenses' / name, f'assets/licenses/{name}')
             self.assertEqual(4, VERIFY.inspect_apk(apk)['libraryCount'])
             wrong = Path(temporary) / 'different.apk'
             with zipfile.ZipFile(wrong, 'w', zipfile.ZIP_DEFLATED, compresslevel=1) as archive:
-                name = 'lib/x86_64/libSkiaSharp.so'
-                data = bytearray((ROOT / 'native/artifacts/android/x86_64/libSkiaSharp.so').read_bytes())
+                name = 'lib/x86_64/libWatermark.Imaging.Native.so'
+                data = bytearray((ROOT / 'native/artifacts/android/x86_64/libWatermark.Imaging.Native.so').read_bytes())
                 data[-1] ^= 1
                 archive.writestr(name, data)
             with self.assertRaisesRegex(ValueError, 'different native bytes'):
@@ -99,9 +99,8 @@ class AndroidPageSizeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             apk = Path(temporary) / 'arm64.apk'
             with zipfile.ZipFile(apk, 'w', zipfile.ZIP_DEFLATED, compresslevel=1) as archive:
-                for name in VERIFY.expected_libraries():
-                    if name.startswith('lib/arm64-v8a/'):
-                        archive.write(ROOT / 'native/artifacts/android' / name.removeprefix('lib/'), name)
+                for name in VERIFY.required_libraries({'arm64-v8a'}):
+                    archive.write(ROOT / 'native/artifacts/android' / name.removeprefix('lib/'), name)
                 for name in VERIFY.SKIA_LICENSES:
                     archive.write(ROOT / 'native/licenses' / name, f'assets/licenses/{name}')
             self.assertEqual(2, VERIFY.inspect_apk(apk, ['arm64-v8a'])['libraryCount'])

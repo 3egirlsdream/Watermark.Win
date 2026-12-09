@@ -40,7 +40,7 @@ public sealed class MobileDiagnosticsPage : UserControl, IMobileSafeAreaAware, I
         back = HeaderAction("返回上一页", "caret-left"); back.Click += async (_, _) => await shell.BackAsync(); header.Children.Add(HeaderSurface(back));
         var titles = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
         titles.Children.Add(MobileVisuals.Text("本机诊断", 12, MobileVisuals.PrimaryText, FontWeight.SemiBold));
-        var title = MobileVisuals.Text("诊断与日志", 26.4, weight: FontWeight.Bold); title.LineHeight = 29.04; titles.Children.Add(title); Grid.SetColumn(titles, 1); header.Children.Add(titles);
+        var title = MobileVisuals.Text("诊断与日志", 26.4, weight: FontWeight.Bold); titles.Children.Add(title); Grid.SetColumn(titles, 1); header.Children.Add(titles);
         refresh = HeaderAction("重新检测", "arrows-clockwise"); refresh.Click += (_, _) => PendingLoad = RefreshAsync(); var refreshSurface = HeaderSurface(refresh); Grid.SetColumn(refreshSurface, 2); header.Children.Add(refreshSurface); page.Children.Add(header);
         export = Command("导出诊断日志", "file-arrow-up", new StackPanel { Spacing = 2, Children = { exportTitle, MobileVisuals.Text("保存脱敏后的日志与性能报告", 12, MobileVisuals.Brush("#CCFFFFFF")) } }, Brushes.White, MobileVisuals.CtaDark);
         export.Click += (_, _) => PendingAction = ExportAsync(); export.MinHeight = 58; toolbar.Children.Add(export);

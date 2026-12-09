@@ -51,9 +51,9 @@
     <EmbeddedResource Include="Assets/Account/Vip.svg" LogicalName="Account.Vip.svg" />
     <EmbeddedResource Include="Assets/Account/Expired.svg" LogicalName="Account.Expired.svg" />
     <EmbeddedResource Include="Assets/Account/Coin.svg" LogicalName="Account.Coin.svg" />
-    <PackageReference Include="Avalonia.Desktop" Version="11.3.23" />
-    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.23" />
-    <PackageReference Include="Avalonia.Controls.ColorPicker" Version="11.3.23" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.1" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.1" />
+    <PackageReference Include="Avalonia.Controls.ColorPicker" Version="12.2.1" />
     <PackageReference Include="BitMiracle.LibJpeg.NET" Version="1.5.324" />
     <PackageReference Include="System.IO.Hashing" Version="10.0.7" />
     <ProjectReference Include="../Watermark.Editor/Watermark.Editor.csproj" />
@@ -65,8 +65,8 @@
     <Content Include="../Watermark.NativeUI/Assets/Phosphor-LICENSE" Link="licenses/Phosphor-LICENSE" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../Watermark.NativeUI/Assets/Cursors/Chromium-LICENSE.txt" Link="licenses/Chromium-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../THIRD-PARTY-NOTICES" Link="THIRD-PARTY-NOTICES" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="../native/third_party/avalonia-skia-11.3.23/licence.md" Link="licenses/Avalonia-MIT.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="../native/third_party/avalonia-skia-11.3.23/NOTICE.md" Link="licenses/Avalonia-NOTICE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../native/licenses/Avalonia-MIT.txt" Link="licenses/Avalonia-MIT.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../native/licenses/Avalonia-NOTICE.txt" Link="licenses/Avalonia-NOTICE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../native/third_party/LibRaw-0.22.1/LICENSE.CDDL" Link="licenses/LibRaw-CDDL-1.0.txt" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../native/third_party/LibRaw-0.22.1/COPYRIGHT" Link="licenses/LibRaw-COPYRIGHT.txt" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../native/third_party/tiff-4.7.2/LICENSE.md" Link="licenses/LibTIFF-4.7.2.txt" CopyToOutputDirectory="PreserveNewest" />
@@ -75,7 +75,6 @@
   </ItemGroup>
   <Import Project="Platforms/Windows/MiSans.targets" Condition="'$(WatermarkWindowsDesktop)' == 'true'" />
   <Import Project="../native/Watermark.Native.Desktop.targets" />
-  <Import Project="../native/Avalonia.Skia.Source.props" />
   <Target Name="BuildMacOSChromeLibrary" AfterTargets="Build"
           Condition="$([MSBuild]::IsOSPlatform('osx'))"
           Inputs="Platforms/MacOS/WindowShadow.mm"

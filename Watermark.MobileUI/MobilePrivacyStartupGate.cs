@@ -24,7 +24,7 @@ public sealed class MobilePrivacyStartupGate : UserControl, IMobileSafeAreaAware
     private readonly CancellationTokenSource lifetime = new();
     private readonly HashSet<Task> pending = [];
     private readonly IDisposable backRegistration;
-    private IInsetsManager? insets;
+    private IDisposable? safeAreaSubscription;
     private Thickness safe;
     private bool started, disposed, saving, opening, startupStarted;
     public Control? ApplicationContent { get; private set; }
@@ -148,13 +148,12 @@ public sealed class MobilePrivacyStartupGate : UserControl, IMobileSafeAreaAware
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e); if (disposed) return;
-        insets = TopLevel.GetTopLevel(this)?.InsetsManager;
-        if (insets is not null) { insets.DisplayEdgeToEdgePreference = true; insets.SafeAreaChanged += SafeAreaChanged; ApplySafeArea(insets.SafeAreaPadding); }
+        safeAreaSubscription?.Dispose();
+        safeAreaSubscription = MobileSafeArea.Subscribe(TopLevel.GetTopLevel(this), ApplySafeArea);
         PendingLoad = InitializeAsync();
     }
-    private void SafeAreaChanged(object? sender, SafeAreaChangedArgs e) => ApplySafeArea(e.SafeAreaPadding);
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
-    { if (insets is not null) insets.SafeAreaChanged -= SafeAreaChanged; insets = null; base.OnDetachedFromVisualTree(e); }
+    { safeAreaSubscription?.Dispose(); safeAreaSubscription = null; base.OnDetachedFromVisualTree(e); }
     private static async Task ReleaseAsync(Control control)
     {
         if (control is IAsyncDisposable asyncOwner) await asyncOwner.DisposeAsync();
@@ -168,7 +167,7 @@ public sealed class MobilePrivacyStartupGate : UserControl, IMobileSafeAreaAware
     public void Dispose()
     {
         if (disposed) return; disposed = true; lifetime.Cancel(); backRegistration.Dispose();
-        if (insets is not null) insets.SafeAreaChanged -= SafeAreaChanged; insets = null;
+        safeAreaSubscription?.Dispose(); safeAreaSubscription = null;
         onboarding.ChoiceRequested -= OnChoice; onboarding.LinkRequested -= OnLink; presenter.Child = null; splash.Source = null; toast.Dispose();
         var application = ApplicationContent; ApplicationContent = null; PendingDisposal = DrainAsync();
         async Task DrainAsync()

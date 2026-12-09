@@ -16,7 +16,7 @@ public sealed class MobileComparePage : UserControl, IMobileSafeAreaAware, IMobi
     private readonly MobilePhotoGestureCanvas canvas = new();
     private readonly Image imageA = new() { Stretch = Stretch.Uniform, IsHitTestVisible = false };
     private readonly Image imageB = new() { Stretch = Stretch.Uniform, IsHitTestVisible = false };
-    private readonly Border clip = new() { IsHitTestVisible = false };
+    private readonly Border clip = new() { Background = Immersive, IsHitTestVisible = false };
     private readonly Border divider = new() { Background = Brushes.White, IsHitTestVisible = false };
     private readonly Button slider;
     private readonly Canvas splitOverlay = new();

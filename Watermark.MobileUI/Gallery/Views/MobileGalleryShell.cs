@@ -68,7 +68,6 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
     private readonly TranslateTransform drawerTranslation = new();
     private readonly MobileActionDrawer actionDrawer;
     private bool drawerOpen;
-    private bool manualSelectionMode;
     private IPointer? drawerPointer;
     private Point drawerStart;
     private bool draggingDrawer;
@@ -85,7 +84,7 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
     private readonly Dictionary<string, Watermark.Shared.Models.WMPhotoMetadata> metadata = [];
     private readonly HashSet<string> metadataRead = [];
     private CancellationTokenSource? loading, indexing;
-    private IInsetsManager? insets;
+    private IDisposable? safeAreaSubscription;
     private Thickness safe;
     private bool isLoading, disposed, popping, online;
     private int operationCount;
@@ -97,7 +96,7 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
     public Task PendingLoad { get; private set; } = Task.CompletedTask;
     public Task PendingDisposal { get; private set; } = Task.CompletedTask;
     public Control CurrentPage => pages.Count == 0 ? home : pages[^1];
-    public bool IsSelectionMode => SelectedCount > 0 || manualSelectionMode;
+    public bool IsSelectionMode => SelectedCount > 0;
     public int SelectedCount => selection.Count;
     public bool IsLeftDrawerOpen => leftDrawer.IsOpen;
     public bool IsRightDrawerOpen => drawerOpen;
@@ -236,10 +235,6 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
             titleStack.VerticalAlignment = VerticalAlignment.Center;
             switcher.Content = titleStack;
 
-            var selectBtn = PillButton("多选照片", EnterSelectionMode, text: "选择", surfaceKey: "MobileToolTileBrush", capsuleHeight: 32);
-            selectBtn.IsVisible = visibleEntries.Length > 0;
-            if (selectBtn.Content is Border selectPill) selectPill.Padding = new Thickness(14, 0);
-
             var filterActive = filter != new MobileGalleryFilter();
             var filters = ChromeCircleButton("筛选与排序", "sliders-horizontal", () => _ = RunAsync(OpenFiltersAsync), active: filterActive);
             var filterSlot = new Grid { Children = { filters } };
@@ -253,7 +248,7 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
             var grid = ChromeCircleButton("视图切换",
                 state.GridColumns switch { 3 => "grid-four", 4 => "squares-four", _ => "rows" },
                 () => _ = RunAsync(CycleLayoutAsync));
-            var tools = Row(2, selectBtn, filterSlot, grid);
+            var tools = Row(2, filterSlot, grid);
             var normal = new Grid { Height = 54, ColumnDefinitions = new("*,Auto"), Margin = new(10, 2, 10, 0), Children = { switcher } };
             Grid.SetColumn(tools, 1); normal.Children.Add(tools);
             toolbar.Child = normal;
@@ -261,16 +256,6 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
 
         RenderBottomBar();
         RefreshInteraction();
-    }
-
-    private void EnterSelectionMode()
-    {
-        if (disposed || IsSelectionMode) return;
-        manualSelectionMode = true;
-        photos.IsMobileSelectionMode = true;
-        photos.MobileSelectedCount = SelectedCount;
-        RenderToolbar();
-        photos.RefreshMobileVisuals();
     }
 
     private void RenderBottomBar()
@@ -631,8 +616,7 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
 
     private void ApplyAppearance()
     {
-        var immersive = !disposed && (CurrentPage is MobileComparePage ||
-            CurrentPage is MobileManagementHubPage { IsEditing: true });
+        var immersive = !disposed && CurrentPage is MobileComparePage;
         appearance?.SetGalleryAppearance(immersive, ActualThemeVariant == global::Avalonia.Styling.ThemeVariant.Dark);
     }
 
@@ -713,11 +697,9 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
-        if (disposed || TopLevel.GetTopLevel(this)?.InsetsManager is not { } manager) return;
-        insets = manager;
-        manager.DisplayEdgeToEdgePreference = true;
-        manager.SafeAreaChanged += OnSafeAreaChanged;
-        ApplySafeArea(manager.SafeAreaPadding);
+        if (disposed) return;
+        DetachInsets();
+        safeAreaSubscription = MobileSafeArea.Subscribe(TopLevel.GetTopLevel(this), ApplySafeArea);
         ApplyAppearance();
     }
 
@@ -727,11 +709,10 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
         base.OnDetachedFromVisualTree(e);
     }
 
-    private void OnSafeAreaChanged(object? sender, SafeAreaChangedArgs e) => ApplySafeArea(e.SafeAreaPadding);
     private void DetachInsets()
     {
-        if (insets is not null) insets.SafeAreaChanged -= OnSafeAreaChanged;
-        insets = null;
+        safeAreaSubscription?.Dispose();
+        safeAreaSubscription = null;
     }
 
     protected override void OnSizeChanged(SizeChangedEventArgs e)
@@ -759,11 +740,8 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
 
     internal MobileDialog<T> ShowSheet<T>(Control content, bool bottom = true, Func<bool>? canDismiss = null, Func<bool>? handleBack = null)
     {
-        var key = bottom ? "MobileGroupedSheetBrush" : "SurfaceElevatedBrush";
-        var fallback = bottom ? ResolveResource(this, "WindowBackgroundBrush", MobileVisuals.Page) : StudioTheme.CardSurface;
-        var brush = ResolveResource(this, key, fallback);
         return Dialogs.Show<T>(content, bottom, canDismiss,
-            new(new(bottom ? 26 : 20, bottom ? 26 : 20, bottom ? 0 : 20, bottom ? 0 : 20), brush, bottom ? 560 : 320), handleBack);
+            new(new(bottom ? 26 : 20, bottom ? 26 : 20, bottom ? 0 : 20, bottom ? 0 : 20), null, bottom ? 560 : 320), handleBack);
     }
 
     internal Task RunAsync(Func<Task> action)

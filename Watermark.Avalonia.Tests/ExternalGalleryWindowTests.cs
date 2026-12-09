@@ -16,7 +16,7 @@ using Xunit;
 
 namespace Watermark.Avalonia.Tests;
 
-public sealed class ExternalGalleryWindowTests(Xunit.Abstractions.ITestOutputHelper testLog)
+public sealed class ExternalGalleryWindowTests(ITestOutputHelper testLog)
 {
     private sealed class Devices(params ExternalStorageVolume[] connected) : IExternalStorageService
     {

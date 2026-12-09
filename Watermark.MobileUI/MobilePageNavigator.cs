@@ -136,7 +136,7 @@ public sealed class MobilePageNavigator : UserControl, IMobileAsyncPage, IAsyncD
         Dispatcher.UIThread.Post(() =>
         {
             if(disposed || !ReferenceEquals(CurrentPage,target) || Dialogs.Count>0 || !target.IsEffectivelyVisible || !target.IsEffectivelyEnabled) return;
-            if(previous is { IsEffectivelyVisible:true, IsEffectivelyEnabled:true } && previous.GetVisualRoot()==this.GetVisualRoot()) { previous.Focus(); return; }
+            if(previous is { IsEffectivelyVisible:true, IsEffectivelyEnabled:true } && ReferenceEquals(TopLevel.GetTopLevel(previous), TopLevel.GetTopLevel(this))) { previous.Focus(); return; }
             if(!target.IsKeyboardFocusWithin) { target.Focusable=true; target.Focus(); }
         },DispatcherPriority.Loaded);
     }

@@ -7,14 +7,16 @@ Copyright (c) 2020-2021 Beijing Xiaomi Mobile Software Co., Ltd.
 The Windows application embeds the original Regular, Medium, Semibold and Bold
 faces. The license agreement is included as licenses/MiSans-License.pdf.
 
-Avalonia.Skia 11.3.23 (font stream lifetime source backport)
-Source: https://github.com/AvaloniaUI/Avalonia/tree/11.3.23
-Commit: 03bd7e694d8ae1247663b8a9a36f536f785c2bd3
+Avalonia 12.2.1 and SkiaSharp 3.119.4
+Source: https://github.com/AvaloniaUI/Avalonia/tree/12.2.1
+Source: https://github.com/mono/SkiaSharp/tree/v3.119.4
 Copyright (c) AvaloniaUI OÜ. All Rights Reserved.
-License: MIT; complete text included as licenses/Avalonia-MIT.txt.
-The pinned source is included under native/third_party/avalonia-skia-11.3.23.
-The only upstream source change retains/disposes the font stream through its
-native read. The signed assembly identity and SkiaSharp 2.88.9 native ABI remain.
+Copyright (c) .NET Foundation and Contributors. All Rights Reserved.
+License: MIT; complete texts included as licenses/Avalonia-MIT.txt,
+licenses/Avalonia-NOTICE.txt, and on Android as
+licenses/SkiaSharp-3.119.4-LICENSE.txt and
+licenses/SkiaSharp-3.119.4-THIRD-PARTY-NOTICES.txt.
+All desktop and mobile targets use the official NuGet packages.
 
 LibRaw 0.22.1
 Source: https://www.libraw.org/data/LibRaw-0.22.1.tar.gz

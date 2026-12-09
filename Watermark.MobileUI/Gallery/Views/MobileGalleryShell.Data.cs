@@ -40,7 +40,6 @@ public sealed partial class MobileGalleryShell
         if (active == galleryId) { CloseSwitcher(); return; }
         if (!isLoading) offsets[active] = photoScroll.Offset.Y;
         selection.Clear();
-        manualSelectionMode = false;
         RebuildSelectionRanks();
         active = galleryId;
         filter = new();

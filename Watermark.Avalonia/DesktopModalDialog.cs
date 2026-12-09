@@ -145,18 +145,18 @@ public class DesktopModalDialog<T>:Grid,IAsyncDisposable
         var blocked=outsidePressed;outsidePressed=false;
         if(IsOpen&&!nestedOpen&&blocked)e.Handled=true;
     }
-    private void OwnerGotFocus(object? sender,GotFocusEventArgs e)
+    private void OwnerGotFocus(object? sender,FocusChangedEventArgs e)
     {
         if(!IsOpen||nestedOpen||InFrame(e.Source))return;Dispatcher.UIThread.Post(FocusFrame,DispatcherPriority.Input);
     }
-    private void FocusFrame(){if(IsOpen&&!nestedOpen&&this.GetVisualRoot()is not null&&!InFrame(owner.FocusManager?.GetFocusedElement())){if(!fullscreen||frame.Child is not Control content||!content.Focus())frame.Focus();}}
+    private void FocusFrame(){if(IsOpen&&!nestedOpen&&this.IsAttachedToVisualTree()&&!InFrame(owner.FocusManager?.GetFocusedElement())){if(!fullscreen||frame.Child is not Control content||!content.Focus())frame.Focus();}}
     private void OwnerClosed(object? sender,EventArgs e)=>Complete(default);
     private void OwnerKeyDown(object? sender,KeyEventArgs e){if(!IsOpen||nestedOpen||InFrame(e.Source))return;e.Handled=true;if(e.Key==Key.Escape)Escape();else FocusFrame();}
     private void OwnerTextInput(object? sender,TextInputEventArgs e){if(IsOpen&&!nestedOpen&&!InFrame(e.Source))e.Handled=true;}
     protected void Complete(T? value)
     {
         if(!IsOpen)return;IsOpen=false;outsidePressed=false;IsVisible=false;disposeForm();Unsubscribe();backgroundContent.IsHitTestVisible=previousHitTest;KeyboardNavigation.SetTabNavigation(backgroundContent,previousTabNavigation);
-        if(previousFocus is{IsEffectivelyEnabled:true,IsEffectivelyVisible:true}&&previousFocus.GetVisualRoot()is not null)previousFocus.Focus();result.TrySetResult(value);
+        if(previousFocus is{IsEffectivelyEnabled:true,IsEffectivelyVisible:true}&&previousFocus.IsAttachedToVisualTree())previousFocus.Focus();result.TrySetResult(value);
     }
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {

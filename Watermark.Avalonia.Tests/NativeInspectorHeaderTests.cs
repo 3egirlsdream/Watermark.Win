@@ -217,7 +217,7 @@ public sealed class NativeInspectorHeaderTests
             Name(inspector).Text = "   "; inspector.CommitPendingInputs(); Assert.Equal(2, editor.HistoryCount);
             Assert.Equal("新名称", kind == "canvas" ? editor.Draft.Name : WMControlTree.Find(editor.Draft, "NODE")!.Name);
             Assert.True(editor.Undo()); Pump(); Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
-            input.Text = "旧控件"; input.RaiseEvent(new RoutedEventArgs(InputElement.LostFocusEvent)); Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
+            input.Text = "旧控件"; input.RaiseEvent(new FocusChangedEventArgs(InputElement.LostFocusEvent)); Assert.Equal(original, Global.CanvasSerialize(editor.Draft));
         }
         finally { window.Close(); }
     }

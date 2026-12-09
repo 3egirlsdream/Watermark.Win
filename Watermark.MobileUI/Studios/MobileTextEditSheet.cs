@@ -133,8 +133,15 @@ public sealed class MobileTextEditSheet : UserControl
 
     private static Button Button(string label, Action action, bool primary = false)
     {
-        var button = MobileMotion.SurfaceButton(MobileVisuals.Button(label, new TextBlock { Text = label, FontSize = 13.5, FontWeight = FontWeight.SemiBold,
-            Foreground = primary ? Brushes.White : MobileVisuals.Primary }));
+        var text = new TextBlock
+        {
+            Text = label, FontSize = 13.5, FontWeight = FontWeight.SemiBold,
+            Foreground = primary ? Brushes.White : MobileVisuals.Primary,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        var button = MobileMotion.SurfaceButton(MobileVisuals.Button(label, text));
+        button.HorizontalContentAlignment = HorizontalAlignment.Center;
         button.Padding = new(14, 0);
         button.CornerRadius = new(12);
         button.Background = primary ? MobileVisuals.Primary : MobileVisuals.PrimarySoft;

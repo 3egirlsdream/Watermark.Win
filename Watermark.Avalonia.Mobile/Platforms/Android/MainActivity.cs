@@ -3,6 +3,7 @@ using Android.Content;
 using Android.Content.PM;
 using Android.OS;
 using Android.Provider;
+using Android.Window;
 using AndroidX.Core.View;
 using AndroidUri = global::Android.Net.Uri;
 using Avalonia.Android;
@@ -14,23 +15,11 @@ namespace Watermark.Avalonia.Mobile;
 
 [Activity(Name = "com.top.thankful.watermark.nativeui.MainActivity", Theme = "@style/Theme.Litograph", MainLauncher = true, Exported = true,
     ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize | ConfigChanges.UiMode | ConfigChanges.Density)]
-public sealed class MainActivity : AvaloniaMainActivity<MobileApp>
+public sealed class MainActivity : AvaloniaMainActivity
 {
     // Reading Application.Current before the first base.OnCreate can initialize a dispatcher
     // before Android's platform services exist. Only detach a lifetime that has been set up.
     private static bool frameworkInitialized;
-    protected override global::Avalonia.AppBuilder CustomizeAppBuilder(global::Avalonia.AppBuilder builder)
-    {
-        builder = base.CustomizeAppBuilder(builder).With(AndroidFontFamilyMappings.Options);
-        // The API 33 emulator's GLES encoder rejects bitmap texture uploads
-        // with both host GPU and SwiftShader. Use Avalonia's framebuffer there.
-        if (Build.VERSION.SdkInt == BuildVersionCodes.Tiramisu && Build.Hardware == "ranchu")
-            builder.With(new global::Avalonia.AndroidPlatformOptions
-            {
-                RenderingMode = [global::Avalonia.AndroidRenderingMode.Software]
-            });
-        return builder;
-    }
     private readonly MobileActivityRequests<IReadOnlyList<global::Android.Net.Uri>> photos = new();
     private readonly MobileActivityRequests<global::Android.Net.Uri?> documents = new();
     private readonly MobileActivityRequests<AndroidUri?> trees = new();
@@ -44,6 +33,10 @@ public sealed class MainActivity : AvaloniaMainActivity<MobileApp>
         if (frameworkInitialized) MobileApp.PrepareActivity();
         Instance = this;
         base.OnCreate(state); frameworkInitialized = true;
+        // The Avalonia startup splash uses the same logo and background as the native one.
+        // Skip the system zoom/fade so the two splashes read as a single, still startup screen.
+        if (OperatingSystem.IsAndroidVersionAtLeast(31))
+            SplashScreen?.SetOnExitAnimationListener(new ImmediateSplashExit());
         // Avalonia 11.3 treats Android 15 edge-to-edge as already configured and
         // returns before configuring the decor. Apply AndroidX's window setup so
         // system-bar drawing and the insets observed by Avalonia agree.
@@ -198,6 +191,12 @@ public sealed class MainActivity : AvaloniaMainActivity<MobileApp>
             }
         }
     });
+
+    [System.Runtime.Versioning.SupportedOSPlatform("android31.0")]
+    private sealed class ImmediateSplashExit : Java.Lang.Object, ISplashScreenOnExitAnimationListener
+    {
+        public void OnSplashScreenExit(SplashScreenView view) => view.Remove();
+    }
 
     public override void OnTrimMemory(TrimMemory level)
     {

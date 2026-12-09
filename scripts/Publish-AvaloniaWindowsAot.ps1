@@ -26,7 +26,7 @@ try {
         }
     if ($LASTEXITCODE -ne 0) { throw "$Runtime Native AOT publish failed." }
 
-    # The shipped SkiaSharp 2.88.9 dependency emits an assembly-level trim warning.
+    # SkiaSharp may emit an assembly-level trim warning during Native AOT publish.
     $UnexpectedWarnings = @($Warnings | Where-Object { $_ -notmatch "warning IL2104: Assembly 'SkiaSharp'" })
     if ($UnexpectedWarnings.Count -gt 0) {
         throw ("Native AOT or trimming warnings." + [Environment]::NewLine + ($UnexpectedWarnings -join [Environment]::NewLine))

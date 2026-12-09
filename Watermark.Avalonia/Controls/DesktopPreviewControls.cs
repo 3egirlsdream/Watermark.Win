@@ -286,6 +286,10 @@ public sealed class DesktopPreviewControls : UserControl, IDisposable
         }, RoutingStrategies.Tunnel);
         target.AddHandler(PointerReleasedEvent, (_, args) => { if (ReferenceEquals(pointer, args.Pointer)) { EndComparison(); args.Handled = true; } }, RoutingStrategies.Bubble, true);
         target.PointerCaptureLost += (_, _) => { if (ReferenceEquals(captureTarget, target)) EndComparison(); };
+        target.PointerMoved += (_, args) =>
+        {
+            if (ReferenceEquals(captureTarget, target) && !new Rect(target.Bounds.Size).Contains(args.GetPosition(target))) EndComparison();
+        };
         target.PointerExited += (_, args) =>
         {
             // Scene invalidation can clear pointer-over while the captured pointer

@@ -4,7 +4,7 @@
     <Setter Property="BorderBrush" Value="Transparent" />
     <Setter Property="BorderThickness" Value="0" />
   </Style>
-  <Style Selector="TextBox.designer-asset-search /template/ TextBlock#PART_Watermark">
+  <Style Selector="TextBox.designer-asset-search /template/ TextBlock#PART_Placeholder">
     <Setter Property="Foreground" Value="#707176" />
   </Style>
   <Style Selector="Button.designer-asset-plain:pointerover /template/ ContentPresenter#PART_ContentPresenter">

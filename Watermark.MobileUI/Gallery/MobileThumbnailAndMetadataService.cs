@@ -327,7 +327,7 @@ public sealed class MobileThumbnailAndMetadataService : IDisposable
         try
         {
             using var target = new PixelBuffer(pixels);
-            bitmap.CopyPixels(target, AlphaFormat.Premul);
+            bitmap.CopyPixels(target);
             return pixels;
         }
         catch { pixels.Dispose(); throw; }
@@ -340,6 +340,7 @@ public sealed class MobileThumbnailAndMetadataService : IDisposable
         public int RowBytes => pixels.RowBytes;
         public Vector Dpi => new(96, 96);
         public PixelFormat Format => PixelFormat.Bgra8888;
+        public AlphaFormat AlphaFormat => AlphaFormat.Premul;
         public void Dispose() { }
     }
 

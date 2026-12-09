@@ -63,7 +63,7 @@ public sealed partial class MobileGalleryShell
         selection.AddRange(entries.Where(entry => SelectionIndex(entry) == 0));
     }, openDrawerOnFirstSelection: false);
 
-    private Task ClearSelectionAsync() => ChangeSelectionAsync(() => { manualSelectionMode = false; selection.Clear(); CloseRightDrawer(); });
+    private Task ClearSelectionAsync() => ChangeSelectionAsync(() => { selection.Clear(); CloseRightDrawer(); });
 
     private Task ToggleAllAsync() => ChangeSelectionAsync(() =>
     {
@@ -303,7 +303,7 @@ public sealed partial class MobileGalleryShell
         {
             if (!await ConfirmAsync("删除图库", $"删除“{gallery.Name}”及其图库记录？文件夹内的原片会保留，图库托管的私有副本会被清理。", "删除图库")) return;
             await catalog.DeleteGalleryAsync(gallery.Id, storage, lifetime.Token);
-            if (active == gallery.Id) { filter = new(); manualSelectionMode = false; selection.Clear(); RebuildSelectionRanks(); }
+            if (active == gallery.Id) { filter = new(); selection.Clear(); RebuildSelectionRanks(); }
             await ReloadAsync();
             await preferences.SetActiveGalleryAsync(active, lifetime.Token);
         }, danger: true);

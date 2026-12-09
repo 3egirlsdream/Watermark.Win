@@ -966,6 +966,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         try
         {
             await using var dialog = exportDialog = new DesktopExportDialog(adapter);
+            dialog.Closed += (_, _) => { if (ReferenceEquals(exportDialog, dialog)) exportDialog = null; };
             if (tool?.GalleryId is { } galleryId) dialog.View.RegisterOutputsAsync = results => RegisterToolOutputsAsync(galleryId, results);
             await dialog.ShowForAsync(this);
         }
@@ -1059,7 +1060,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         {
             deletingTemplate = false;
             SetTemplateLibraryBusy();
-            if (cancelled && origin is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true } && origin.GetVisualRoot() is not null)
+            if (cancelled && origin is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true } && origin.IsAttachedToVisualTree())
                 origin.Focus();
         }
     }
@@ -1304,7 +1305,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
             {
                 Refresh();
                 if (ReferenceEquals(recovery, host.Controller.State.Recovery)
-                    && focus is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true } && focus.GetVisualRoot() is not null)
+                    && focus is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true } && focus.IsAttachedToVisualTree())
                     focus.Focus();
             }
             if (closeAfterRecovery)
@@ -1369,7 +1370,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
             {
                 Refresh();
                 if (ReferenceEquals(ActiveTemplateEditor, origin) && origin.SelectedControlId == id
-                    && focus is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true } && focus.GetVisualRoot() is not null)
+                    && focus is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true } && focus.IsAttachedToVisualTree())
                     focus.Focus();
             }
         }

@@ -9,7 +9,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[2]
 PAGE = 16384
 MACHINES = {'arm64-v8a': 183, 'x86_64': 62}
-SKIA_LICENSES = ['SkiaSharp-2.88.9-LICENSE.txt', 'SkiaSharp-2.88.9-THIRD-PARTY-NOTICES.txt']
+SKIA_LICENSES = ['SkiaSharp-3.119.4-LICENSE.txt', 'SkiaSharp-3.119.4-THIRD-PARTY-NOTICES.txt']
 
 
 def inspect_elf(data, name, abi):
@@ -53,15 +53,17 @@ def inspect_elf(data, name, abi):
 
 def expected_libraries():
     imaging = json.loads((ROOT / 'native/artifacts/manifest.json').read_text(encoding='utf-8'))
-    skia = json.loads((ROOT / 'native/artifacts/android/skia-manifest.json').read_text(encoding='utf-8'))
-    lock_hash = hashlib.sha256((ROOT / 'native/skia-android.lock.json').read_bytes()).hexdigest()
-    if skia['skiaSharpVersion'] != '2.88.9' or skia['nativeAbiVersion'] != '88.1' or skia['sourceLockSha256'] != lock_hash:
-        raise ValueError('Skia source lock/version does not match the native artifact manifest')
     expected = {}
     for abi, key in [('arm64-v8a', 'androidArm64V8a'), ('x86_64', 'androidX86_64')]:
         expected[f'lib/{abi}/libWatermark.Imaging.Native.so'] = imaging['artifacts'][key]['binarySha256']
-        expected[f'lib/{abi}/libSkiaSharp.so'] = skia['artifacts'][abi]['binarySha256']
     return expected
+
+
+def required_libraries(required_abis):
+    required = {name for name in expected_libraries() if name.split('/')[1] in required_abis}
+    for abi in required_abis:
+        required.add(f'lib/{abi}/libSkiaSharp.so')
+    return required
 
 
 def inspect_apk(path, required_abis=None):
@@ -98,7 +100,7 @@ def inspect_apk(path, required_abis=None):
                 raise ValueError(f'APK Skia license content differs: {name}')
         license_files = sorted(name for name in archive.namelist()
                                if name.startswith('assets/licenses/') or name == 'assets/THIRD-PARTY-NOTICES')
-    if not set(expected).issubset(seen):
+    if not required_libraries(required_abis).issubset(seen):
         raise ValueError('APK is missing a pinned Skia/imaging library or ABI')
     return {'success': True, 'apk': str(path.resolve()), 'apkSha256': hashlib.sha256(path.read_bytes()).hexdigest(),
             'pageSize': PAGE, 'libraryCount': len(libraries), 'libraries': libraries, 'licenseFiles': license_files}

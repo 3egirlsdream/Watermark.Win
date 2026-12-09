@@ -151,15 +151,16 @@ public sealed partial class DesktopPreviewWorkspaceTests
             Assert.DoesNotContain(designer.GetVisualDescendants().OfType<Button>(), b => AutomationProperties.GetName(b) == "调整裁切位置");
             await Until(() => canvas.IsHitTestVisible && canvas.CurrentFrame?.Layers.Count >= 2);
             var photoBox = canvas.CurrentFrame!.Layers.Single(l => l.NodeId == frames[1].ID).Bounds;
-            var wheelPoint = new Point(photoBox.X + photoBox.Width / 2, photoBox.Y + photoBox.Height / 2)
-                .Transform(canvas.ViewTransform);
+            var wheelPoint = canvas.TranslatePoint(
+                new Point(photoBox.X + photoBox.Width / 2, photoBox.Y + photoBox.Height / 2)
+                    .Transform(canvas.ViewTransform), window)!.Value;
             var initialHistory = canvas.Editor.HistoryCount;
             var initialView = canvas.ViewTransform;
             // Dispatch one burst without pumping the headless input loop between its events.
             var pointer = new Pointer(1, PointerType.Mouse, true);
             var properties = new PointerPointProperties();
             for (ulong timestamp = 1; timestamp <= 2; timestamp++)
-                canvas.RaiseEvent(new PointerWheelEventArgs(canvas, pointer, canvas, wheelPoint, timestamp,
+                canvas.RaiseEvent(new PointerWheelEventArgs(canvas, pointer, window, wheelPoint, timestamp,
                     properties, KeyModifiers.None, new Vector(0, 1)));
             await Until(() => !canvas.Editor.IsTransactionActive);
             var secondSlot = WMPosterAssetSlots.Find(draft, frames[1])!;
@@ -455,6 +456,8 @@ public sealed partial class DesktopPreviewWorkspaceTests
             new WMPhotoImportSource("p2.png", _ => Task.FromResult<Stream>(File.OpenRead(photo2)), localPath: photo2)
         ]);
         await Until(() => fixture.Host.Controller.State.Media.Count == 2);
+        await fixture.Host.Controller.SetAllMediaSelectionAsync(false, fixture.Host.Controller.State.SessionGeneration);
+        await Until(() => !Field<DesktopMediaStrip>(window, "mediaPane").SelectedVisibleRows.Any());
         window.UpdateLayout();
 
         // Right-click menu on asset should contain "应用拼图" with our collage template

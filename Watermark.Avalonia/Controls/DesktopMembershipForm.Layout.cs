@@ -224,7 +224,7 @@ public sealed partial class DesktopMembershipForm
     private void UpdateAnimation()
     {
         var next = (Creating: creating, Polling: polling is not null);
-        if (disposed || this.GetVisualRoot() is null || (!next.Creating && !next.Polling))
+        if (disposed || !this.IsAttachedToVisualTree() || (!next.Creating && !next.Polling))
         {
             StopAnimation();
             return;

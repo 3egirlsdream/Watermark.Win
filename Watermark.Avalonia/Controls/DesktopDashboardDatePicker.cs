@@ -79,15 +79,15 @@ internal sealed class DesktopDashboardDatePicker : CalendarDatePicker
         popup.OverlayDismissEventPassThrough = true;
     }
 
-    protected override void OnGotFocus(GotFocusEventArgs e)
+    protected override void OnGotFocus(FocusChangedEventArgs e)
     {
         // The stock picker redirects Tab focus to its text box, which closes an open dropdown.
         if (ReferenceEquals(e.Source, trigger) || e.Source is Control child && calendarPopup?.IsInsidePopup(child) == true) return;
         base.OnGotFocus(e);
     }
 
-    private void InputGotFocus(object? sender, GotFocusEventArgs e) => UpdateDateDisplay();
-    private void InputLostFocus(object? sender, RoutedEventArgs e) => UpdateDateDisplay();
+    private void InputGotFocus(object? sender, FocusChangedEventArgs e) => UpdateDateDisplay();
+    private void InputLostFocus(object? sender, FocusChangedEventArgs e) => UpdateDateDisplay();
 
     private void ShowPreview(DateTime? value)
     {

@@ -83,18 +83,14 @@ public sealed class NativeFontLifetimeTests
             Assert.True(FontManager.Current.TryMatchCharacter(families.StartsWith("Arial") ? 'A' : '字',
                 requested.Style, requested.Weight, requested.Stretch, requested.FontFamily, null, out requested));
         Assert.True(FontManager.Current.TryGetGlyphTypeface(requested, out var glyph));
-        // The stream interface is internal to Avalonia, so exercise the concrete implementation.
-        var read = glyph.GetType().GetMethod("TryGetStream");
-        Assert.NotNull(read);
         long streamLength = 0;
         byte[] Fingerprint()
         {
-            object?[] output = [null];
-            Assert.True((bool)read.Invoke(glyph, output)!);
-            using var stream = Assert.IsAssignableFrom<Stream>(output[0]);
-            Assert.True(stream.Length > 128);
-            streamLength = stream.Length;
-            return SHA256.HashData(stream);
+            Assert.True(glyph.PlatformTypeface.TryGetStream(out var stream));
+            using var owned = Assert.IsAssignableFrom<Stream>(stream);
+            Assert.True(owned.Length > 128);
+            streamLength = owned.Length;
+            return SHA256.HashData(owned);
         }
         var expected = Fingerprint();
         using var stop = new CancellationTokenSource();
@@ -122,7 +118,7 @@ public sealed class NativeFontLifetimeTests
             await pressure;
         }
         Assert.True(collections > 0);
-        Assert.NotEqual((ushort)0, glyph.GetGlyph('A'));
+        Assert.True(glyph.CharacterToGlyphMap.TryGetGlyph('A', out var glyphId) && glyphId != 0);
         var directory = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../artifacts/test-results/font-lifetime"));
         Directory.CreateDirectory(directory);
         var report = new

@@ -427,7 +427,7 @@ public abstract class MobileStudioPage : UserControl, IMobileSafeAreaAware, IMob
         tools.IsVisible = DesignMode || mediaStudio;
         collapse.IsVisible = !wide;
         var targetBodyHeight = wide ? double.NaN : collapsed && (DesignMode || mediaStudio) ? 0
-            : mediaStudio ? Math.Clamp(Bounds.Height * .36 - 88 - (appliedFilmstrip?.Height ?? 0) - safeArea.Top - safeArea.Bottom, 0, 196)
+            : mediaStudio ? Math.Clamp(Bounds.Height * .34 - (appliedFilmstrip?.Height ?? 0) * .5, 168, 224)
             : DesignMode ? Math.Min(210, Math.Max(0, Bounds.Height * .38))
             : Math.Min(282, Math.Max(0, Bounds.Height * .38 + 72));
         panelBody.Height = targetBodyHeight;
@@ -1046,10 +1046,17 @@ public abstract class MobileStudioPage : UserControl, IMobileSafeAreaAware, IMob
     protected Button ActionButton(string label, Func<Task> action, string? automation = null, bool primary = false,
         string? icon = null, double height = 44)
     {
-        var dark = ActualThemeVariant == ThemeVariant.Dark;
-        var ink = primary ? (dark ? MobileVisuals.Ink : Brushes.White) : CurrentInk;
-        var text = MobileVisuals.Text(label, 13.5, ink, primary ? FontWeight.SemiBold : FontWeight.Medium);
-        var button = MobileMotion.SurfaceButton(MobileVisuals.Button(automation ?? label, icon is null ? text : Row(6, MobileVisuals.Icon(icon, 17, ink), text)));
+        var text = MobileVisuals.Text(label, 13.5, color: null, primary ? FontWeight.SemiBold : FontWeight.Medium);
+        if (primary) MobileVisuals.BindToken(text, TextBlock.ForegroundProperty, "MobilePrimaryCtaFgBrush");
+        Control content;
+        if (icon is null) content = text;
+        else
+        {
+            var glyph = MobileVisuals.Icon(icon, 17);
+            if (primary) MobileVisuals.BindToken(glyph, global::Avalonia.Controls.Documents.TextElement.ForegroundProperty, "MobilePrimaryCtaFgBrush");
+            content = Row(6, glyph, text);
+        }
+        var button = MobileMotion.SurfaceButton(MobileVisuals.Button(automation ?? label, content));
         button.Padding = new(16, 0);
         button.MinHeight = Math.Max(44, height);
         button.MinWidth = 44;

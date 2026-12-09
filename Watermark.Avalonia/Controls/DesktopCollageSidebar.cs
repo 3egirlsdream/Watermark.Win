@@ -276,7 +276,7 @@ public sealed class DesktopCollageSidebar : Border
         return row;
     }
 
-    private async Task DragAsync(Type type, PointerEventArgs e)
+    private async Task DragAsync(Type type, PointerPressedEventArgs e)
     {
         dragging = true;
         try { await DragDrop.DoDragDropAsync(e, TemplateComponentDrag.Create(type), DragDropEffects.Copy); }
@@ -386,6 +386,7 @@ public sealed class DesktopCollageSidebar : Border
         private readonly DesktopCollageSidebar owner;
         private readonly Type type;
         private IPointer? pressedPointer;
+        private PointerPressedEventArgs? pressedArgs;
         private Point pressPoint;
         private bool dragged;
         protected override Type StyleKeyOverride => typeof(Button);
@@ -413,6 +414,7 @@ public sealed class DesktopCollageSidebar : Border
             if (e.Pointer.Type == PointerType.Mouse && e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
             {
                 pressedPointer = e.Pointer;
+                pressedArgs = e;
                 pressPoint = e.GetPosition(this);
                 dragged = false;
             }
@@ -422,23 +424,26 @@ public sealed class DesktopCollageSidebar : Border
         protected override async void OnPointerMoved(PointerEventArgs e)
         {
             base.OnPointerMoved(e);
-            if (!ReferenceEquals(pressedPointer, e.Pointer) || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed
+            if (!ReferenceEquals(pressedPointer, e.Pointer) || pressedArgs is not { } startArgs || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed
                 || ((Vector)(e.GetPosition(this) - pressPoint)).Length < 5) return;
             pressedPointer = null;
+            pressedArgs = null;
             dragged = true;
             e.Handled = true;
-            await owner.DragAsync(type, e);
+            await owner.DragAsync(type, startArgs);
         }
 
         protected override void OnPointerReleased(PointerReleasedEventArgs e)
         {
             pressedPointer = null;
+            pressedArgs = null;
             base.OnPointerReleased(e);
         }
 
         protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
         {
             pressedPointer = null;
+            pressedArgs = null;
             base.OnPointerCaptureLost(e);
         }
 

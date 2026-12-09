@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources><style name="Theme.Litograph" parent="Theme.Litograph.Base">
-  <item name="android:windowSplashScreenBackground">#FAFAFA</item>
-  <item name="android:windowSplashScreenAnimatedIcon">@drawable/wm_app_icon</item>
+  <item name="android:windowSplashScreenBackground">@color/wm_splash_background</item>
+  <!-- 1024px asset with the icon drawn at 58/288 of the canvas. The system
+       enlarges legacy splash icons to 288dp and clips them to the 192dp icon
+       box, so the logo keeps the 58dp size used by the Avalonia splash. -->
+  <item name="android:windowSplashScreenAnimatedIcon">@drawable/wm_native_splash_icon</item>
 </style></resources>

@@ -218,7 +218,7 @@ public class PosterPhotoAssignmentForm:Grid,IDisposable
     }
     private void BeginDrag(PointerPressedEventArgs e,Control grip,Border frame,int index,bool filled)
     {
-        if(disposed||busy||!IsEffectivelyEnabled||!filled||pointer is not null||grip.GetVisualRoot()is null||!rows.Children.Contains(frame)||e.Pointer.Type!=PointerType.Touch&&!e.GetCurrentPoint(grip).Properties.IsLeftButtonPressed)return;
+        if(disposed||busy||!IsEffectivelyEnabled||!filled||pointer is not null||!grip.IsAttachedToVisualTree()||!rows.Children.Contains(frame)||e.Pointer.Type!=PointerType.Touch&&!e.GetCurrentPoint(grip).Properties.IsLeftButtonPressed)return;
         pointer=e.Pointer;dragIndex=index;start=e.GetPosition(this);moved=false;draggedRow=frame;dragRoot=TopLevel.GetTopLevel(this);dragPoint=e.GetPosition(dragRoot);pointer.Capture(this);e.PreventGestureRecognition();e.Handled=true;
     }
     protected override void OnPointerMoved(PointerEventArgs e)

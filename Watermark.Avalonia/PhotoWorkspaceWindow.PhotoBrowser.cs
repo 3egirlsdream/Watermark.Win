@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input.Platform;
 using Watermark.Avalonia.Controls;
 using Watermark.Avalonia.Galleries;
 using Watermark.Razor.Workspace;

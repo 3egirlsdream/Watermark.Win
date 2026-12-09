@@ -19,6 +19,7 @@ public sealed class MobileNudgePad : UserControl, IDisposable
     private readonly IWMHapticFeedback? haptic;
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(320) };
     private readonly List<Button> steps = [];
+    private readonly List<IDisposable?> stepBackgrounds = [];
     private WMTemplateEditorState? owner;
     private string? target;
     private IPointer? pointer;
@@ -33,8 +34,9 @@ public sealed class MobileNudgePad : UserControl, IDisposable
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center };
         foreach (var value in new[] { 1, 5, 20 })
         {
-            var button = Chip($"{value}px", () => SetStep(value));
+            var button = Chip($"{value}px", () => SetStep(value), bindBackground: false);
             steps.Add(button);
+            stepBackgrounds.Add(null);
             row.Children.Add(button);
         }
         SetStep(1);
@@ -100,8 +102,9 @@ public sealed class MobileNudgePad : UserControl, IDisposable
         for (var i = 0; i < steps.Count; i++)
         {
             var active = new[] { 1, 5, 20 }[i] == pixels;
-            if (active) steps[i].Background = MobileVisuals.PrimarySoft;
-            else MobileVisuals.BindToken(steps[i], TemplatedControl.BackgroundProperty, "SurfaceMutedBrush");
+            stepBackgrounds[i]?.Dispose();
+            stepBackgrounds[i] = steps[i].Bind(TemplatedControl.BackgroundProperty,
+                new global::Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension(active ? "AccentSoftBrush" : "SurfaceMutedBrush"));
         }
     }
 
@@ -173,16 +176,21 @@ public sealed class MobileNudgePad : UserControl, IDisposable
         }, WMTemplateChangeKind.Layout, [control.ID]);
     }
 
-    private static Button Chip(string label, Action action)
+    private static Button Chip(string label, Action action, bool bindBackground = true)
     {
         var button = MobileMotion.SurfaceButton(MobileVisuals.Button(label, MobileVisuals.Text(label, 13.5, MobileVisuals.Primary, FontWeight.SemiBold)));
         button.Padding = new(13, 0);
         button.HorizontalContentAlignment = HorizontalAlignment.Center;
         button.CornerRadius = new(12);
-        MobileVisuals.BindToken(button, TemplatedControl.BackgroundProperty, "SurfaceMutedBrush");
+        if (bindBackground) MobileVisuals.BindToken(button, TemplatedControl.BackgroundProperty, "SurfaceMutedBrush");
         button.Click += (_, _) => action();
         return button;
     }
 
-    public void Dispose() => Finish();
+    public void Dispose()
+    {
+        Finish();
+        foreach (var binding in stepBackgrounds) binding?.Dispose();
+        stepBackgrounds.Clear();
+    }
 }

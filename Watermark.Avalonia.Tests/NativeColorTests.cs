@@ -11,7 +11,6 @@ using Watermark.Avalonia.Controls;
 using Watermark.Razor.Workspace;
 using Watermark.Shared.Models;
 using Xunit;
-using Xunit.Abstractions;
 
 namespace Watermark.Avalonia.Tests;
 

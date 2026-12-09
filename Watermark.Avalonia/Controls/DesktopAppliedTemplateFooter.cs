@@ -159,7 +159,7 @@ public sealed class DesktopAppliedTemplateFooter : Border
         };
         var text = new ContentPresenter { Name = "PART_ContentPresenter", VerticalContentAlignment = VerticalAlignment.Center };
         names.Register(text.Name, text);
-        text.Bind(ContentPresenter.ContentProperty, new TemplateBinding(ContentControl.ContentProperty), BindingPriority.Template);
+        text.Bind(ContentPresenter.ContentProperty, new TemplateBinding(ContentControl.ContentProperty));
         Grid.SetColumn(text, 1);
         return new Grid
         {

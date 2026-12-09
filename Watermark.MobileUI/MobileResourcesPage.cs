@@ -189,7 +189,7 @@ public sealed class MobileResourcesPage : UserControl, IMobileNavigationGuard, I
     private void Resize()
     {
         var width = MobileViewport.Width(this); var horizontal = Math.Clamp(width * .04, 16, 46); frame.Padding = new(Math.Max(horizontal, safe.Left), Math.Max(width < 720 ? 18 : Math.Clamp(width * .04, 18, 48), safe.Top), Math.Max(horizontal, safe.Right), Math.Max(104, safe.Bottom)); frame.MinHeight = Bounds.Height;
-        heading.FontSize = Math.Clamp(width * .04, 24, 34.4); heading.LineHeight = heading.FontSize * 1.05; header.Margin = new(0, 0, 0, width < 720 ? 18 : 20);
+        heading.FontSize = Math.Clamp(width * .04, 24, 34.4); header.Margin = new(0, 0, 0, width < 720 ? 18 : 20);
         var narrow = width <= 390; overview.ColumnDefinitions = new(narrow ? "42,*,76" : "44,*,Auto"); overview.ColumnSpacing = narrow ? 9 : 12; overviewFrame.Padding = new(narrow ? 11 : 13); overviewIcon.Width = overviewIcon.Height = narrow ? 42 : 44; import.MinWidth = narrow ? 76 : 88; import.Padding = new(narrow ? 9 : 13, 0);
         ArrangeCards(); QueueImages();
     }

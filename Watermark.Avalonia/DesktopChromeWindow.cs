@@ -74,8 +74,7 @@ public abstract class DesktopChromeWindow : Window
     {
         if (!OperatingSystem.IsMacOS() && !OperatingSystem.IsWindows()) return;
 
-        SystemDecorations = SystemDecorations.BorderOnly;
-        ExtendClientAreaChromeHints = ExtendClientAreaChromeHints.NoChrome;
+        WindowDecorations = global::Avalonia.Controls.WindowDecorations.BorderOnly;
         // Draw the custom caption through the native frame while retaining its resize hit targets.
         ExtendClientAreaToDecorationsHint = true;
         if (OperatingSystem.IsMacOS())
@@ -202,7 +201,7 @@ public abstract class DesktopChromeWindow : Window
             {
                 var hasResizeFrame = WindowState == WindowState.Normal;
                 ExtendClientAreaToDecorationsHint = hasResizeFrame;
-                SystemDecorations = hasResizeFrame ? SystemDecorations.BorderOnly : SystemDecorations.None;
+                WindowDecorations = hasResizeFrame ? global::Avalonia.Controls.WindowDecorations.BorderOnly : global::Avalonia.Controls.WindowDecorations.None;
             }
             if (WindowState is WindowState.Normal or WindowState.Maximized)
                 stateBeforeFullScreen = WindowState;
@@ -332,11 +331,13 @@ public abstract class DesktopChromeWindow : Window
         outline[!Border.BorderBrushProperty] = outline.GetResourceObservable("WindowBorderBrush").ToBinding();
         outline.BorderThickness = new Thickness(OperatingSystem.IsMacOS() ? 0.5 : 1);
 
+        var layers = new VisualLayerManager { Name = "PART_VisualLayerManager", EnableOverlayLayer = true, Child = grid };
+        names.Register(layers.Name, layers);
         var frame = windowFrame = new Border
         {
             Name = "WindowFrame",
             ClipToBounds = true,
-            Child = new Panel { Children = { new VisualLayerManager { Child = grid }, outline } }
+            Child = new Panel { Children = { layers, outline } }
         };
         names.Register(frame.Name, frame);
         UpdateContentPlacement();

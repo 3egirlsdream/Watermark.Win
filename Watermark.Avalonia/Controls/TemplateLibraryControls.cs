@@ -238,7 +238,7 @@ public sealed partial class TemplateLibraryControls : UserControl
     private void RealizeCards()
     {
         var columns = cards.ColumnDefinitions.Count;
-        if (!presentationActive || !IsEffectivelyVisible || this.GetVisualRoot() is null || columns == 0) return;
+        if (!presentationActive || !IsEffectivelyVisible || !this.IsAttachedToVisualTree() || columns == 0) return;
 
         var rowStride = cardRowHeight + cards.RowSpacing;
         var first = 0;

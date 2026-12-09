@@ -463,7 +463,7 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
         Dispatcher.UIThread.Post(() =>
         {
             if (!disposing && !layers.IsBusy && focus is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true }
-                && focus.GetVisualRoot() is not null) focus.Focus();
+                && focus.IsAttachedToVisualTree()) focus.Focus();
         }, DispatcherPriority.Input);
     }
 

@@ -104,7 +104,7 @@ public sealed partial class DesktopMembershipForm : Border, IDisposable
             {
                 creating = false;
                 Refresh();
-                if (restoreKeyboardFocus && primary.IsEffectivelyEnabled && !IsKeyboardFocusWithin && this.GetVisualRoot() is not null)
+                if (restoreKeyboardFocus && primary.IsEffectivelyEnabled && !IsKeyboardFocusWithin && this.IsAttachedToVisualTree())
                     primary.Focus(NavigationMethod.Tab);
             }
         }

@@ -53,7 +53,7 @@ internal sealed class NativeNumberInput : NumericUpDown
         if (updateWhileTyping) base.OnTextChanged(oldValue, newValue);
     }
 
-    protected override void OnGotFocus(GotFocusEventArgs e)
+    protected override void OnGotFocus(FocusChangedEventArgs e)
     {
         var caret = editor?.CaretIndex ?? 0;
         base.OnGotFocus(e);
@@ -63,7 +63,7 @@ internal sealed class NativeNumberInput : NumericUpDown
         field.ClearSelection();
     }
 
-    protected override void OnLostFocus(RoutedEventArgs e)
+    protected override void OnLostFocus(FocusChangedEventArgs e)
     {
         if (updateWhileTyping)
         {
@@ -88,7 +88,7 @@ internal sealed class NativeNumberInput : NumericUpDown
         if (resetText) SetDisplay(Format(value));
     }
 
-    private bool CanEdit => IsEffectivelyEnabled && IsEffectivelyVisible && !IsReadOnly && this.GetVisualRoot() is not null;
+    private bool CanEdit => IsEffectivelyEnabled && IsEffectivelyVisible && !IsReadOnly && this.IsAttachedToVisualTree();
 
     private void HandleEditKey(object? sender, KeyEventArgs e)
     {

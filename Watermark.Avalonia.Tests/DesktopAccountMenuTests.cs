@@ -329,7 +329,7 @@ public sealed class DesktopAccountMenuTests
         finally { window.Close(); }
     }
 
-    private static Window Host(DesktopAccountMenu menu) { var window = new Window { Width = 700, Height = 500, Content = new Grid { Children = { menu } } }; menu.HorizontalAlignment = HorizontalAlignment.Right; menu.VerticalAlignment = VerticalAlignment.Top; window.Show(); window.UpdateLayout(); return window; }
+    private static Window Host(DesktopAccountMenu menu) { var window = new Window { Width = 700, Height = 500, Content = new Grid { Children = { menu } } }; menu.HorizontalAlignment = HorizontalAlignment.Right; menu.VerticalAlignment = VerticalAlignment.Top; window.Show(); global::Avalonia.Threading.Dispatcher.UIThread.RunJobs(); window.UpdateLayout(); return window; }
     private static Button[] Buttons(DesktopAccountMenu menu) => menu.Card.GetVisualDescendants().OfType<Button>().ToArray();
     private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 }

@@ -11,7 +11,7 @@ public sealed record NativeColorSource(string Key, int Width, int Height, byte[]
     {
         var size = bitmap.PixelSize; var bytes = new byte[checked(size.Width * size.Height * 4)];
         fixed (byte* pointer = bytes)
-            bitmap.CopyPixels(new Buffer((IntPtr)pointer, size), AlphaFormat.Unpremul);
+            bitmap.CopyPixels(new Buffer((IntPtr)pointer, size));
         return new(key, size.Width, size.Height, bytes);
     }
     private sealed class Buffer(IntPtr address, PixelSize size) : ILockedFramebuffer
@@ -21,6 +21,7 @@ public sealed record NativeColorSource(string Key, int Width, int Height, byte[]
         public int RowBytes => checked(size.Width * 4);
         public Vector Dpi => new(96, 96);
         public PixelFormat Format => PixelFormat.Rgba8888;
+        public AlphaFormat AlphaFormat => AlphaFormat.Unpremul;
         public void Dispose() { }
     }
 }

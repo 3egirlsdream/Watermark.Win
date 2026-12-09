@@ -192,7 +192,10 @@ public sealed class MobileTemplateDesignerPage : UserControl, IMobileNavigationG
         foreach (var tool in WMPosterEditorPresentationState.ToolsFor(Selected))
         {
             var content = new StackPanel { Spacing = 3, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-            content.Children.Add(new Border { Child = MobileVisuals.Icon(tool.Icon, 22, MobileVisuals.Brush("#767676")), Width = 42, Height = 28, CornerRadius = new CornerRadius(11) }); content.Children.Add(MobileVisuals.Text(tool.Label, 10, MobileVisuals.Brush("#767676"), FontWeight.SemiBold));
+            content.Children.Add(new Border { Child = MobileVisuals.Icon(tool.Icon, 22, MobileVisuals.Brush("#767676")), Width = 42, Height = 28, CornerRadius = new CornerRadius(11), HorizontalAlignment = HorizontalAlignment.Center });
+            var railLabel = MobileVisuals.Text(tool.Label, 10, MobileVisuals.Brush("#767676"), FontWeight.SemiBold);
+            railLabel.HorizontalAlignment = HorizontalAlignment.Center; railLabel.TextAlignment = TextAlignment.Center;
+            content.Children.Add(railLabel);
             var button = MobileVisuals.Button(tool.Label + "工具", content); button.MinWidth = 48; button.MinHeight = 70; button.HorizontalContentAlignment = HorizontalAlignment.Center; button.Click += async (_, _) => await OpenToolAsync(tool.Id); toolButtons.Children.Add(button); railButtons[tool.Id] = button;
         }
         Resize();
@@ -399,7 +402,11 @@ public sealed class MobileTemplateDesignerPage : UserControl, IMobileNavigationG
         if (Selected is WMLogo) { tools.Add(("white-transparent", "白转透明", "drop-half")); tools.Add(("lock-ratio", "锁比例", "lock")); }
         foreach (var tool in tools)
         {
-            var content = new StackPanel { Spacing = 3, HorizontalAlignment = HorizontalAlignment.Center }; content.Children.Add(MobileVisuals.Icon(tool.Icon, 22, weight: "light")); content.Children.Add(MobileVisuals.Text(tool.Label, 10));
+            var content = new StackPanel { Spacing = 3, HorizontalAlignment = HorizontalAlignment.Center };
+            content.Children.Add(MobileVisuals.Icon(tool.Icon, 22, weight: "light"));
+            var toolLabel = MobileVisuals.Text(tool.Label, 10);
+            toolLabel.HorizontalAlignment = HorizontalAlignment.Center; toolLabel.TextAlignment = TextAlignment.Center;
+            content.Children.Add(toolLabel);
             var button = MobileVisuals.Button("素材工具 " + tool.Label, content); button.HorizontalContentAlignment = HorizontalAlignment.Center; Grid.SetColumn(button, edits.Children.Count); edits.Children.Add(button);
             button.Click += (_, _) =>
             {

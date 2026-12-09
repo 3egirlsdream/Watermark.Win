@@ -23,7 +23,7 @@ public sealed partial class TextContentEditor
     {
         var button=new Button{Content=content,Classes={"color-action","desktop-dialog-button","text-editor-command"},MinWidth=0,MinHeight=0,Padding=new(0),Background=Brushes.Transparent,BorderThickness=new(0),CornerRadius=new(7),HorizontalContentAlignment=HorizontalAlignment.Center,VerticalContentAlignment=VerticalAlignment.Center};
         AutomationProperties.SetName(button,name);
-        button.Click+=(_,_)=>{if(!disposed&&button.IsEffectivelyEnabled&&button.IsEffectivelyVisible&&button.GetVisualRoot()is not null)action();};return button;
+        button.Click+=(_,_)=>{if(!disposed&&button.IsEffectivelyEnabled&&button.IsEffectivelyVisible&&button.IsAttachedToVisualTree())action();};return button;
     }
 
     private Border DesktopFieldLibrary()

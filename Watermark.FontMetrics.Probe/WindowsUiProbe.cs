@@ -54,11 +54,11 @@ internal static class WindowsUiProbe
         {
             defaultFamily = manager.DefaultFontFamily.ToString(),
             files = AssetLoader.GetAssets(source, null).Select(uri => Path.GetFileName(uri.AbsolutePath)).Order().ToArray(),
-            faces = faces.Select(face => new { family = face.FamilyName, weight = (int)face.Weight, hasCjkGlyph = face.TryGetGlyph('影', out _) }).ToArray(),
+            faces = faces.Select(face => new { family = face.FamilyName, weight = (int)face.Weight, hasCjkGlyph = face.CharacterToGlyphMap.TryGetGlyph('影', out _) }).ToArray(),
             reusesFaces
         };
 
-        IGlyphTypeface Resolve(FontFamily family, FontWeight weight) => manager.TryGetGlyphTypeface(new Typeface(family, weight: weight), out var face)
+        GlyphTypeface Resolve(FontFamily family, FontWeight weight) => manager.TryGetGlyphTypeface(new Typeface(family, weight: weight), out var face)
             ? face
             : throw new InvalidOperationException($"Cannot resolve {family} at weight {weight}.");
     }

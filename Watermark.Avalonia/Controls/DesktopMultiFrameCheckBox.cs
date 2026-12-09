@@ -39,7 +39,7 @@ internal sealed class DesktopMultiFrameCheckBox : CheckBox
             restoreFocusable = true;
             SetCurrentValue(FocusableProperty, false);
         }
-        TopLevel.GetTopLevel(this)?.FocusManager?.ClearFocus();
+        TopLevel.GetTopLevel(this)?.FocusManager?.Focus(null);
     }
 
     private void RestoreFocusable(object? sender, PointerPressedEventArgs e)
@@ -76,7 +76,7 @@ internal sealed class DesktopMultiFrameCheckBox : CheckBox
         base.OnKeyDown(e);
     }
 
-    protected override void OnLostFocus(RoutedEventArgs e)
+    protected override void OnLostFocus(FocusChangedEventArgs e)
     {
         base.OnLostFocus(e);
         PseudoClasses.Set(":keyboard-focus", false);

@@ -1,6 +1,8 @@
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
+using Avalonia.VisualTree;
 using Watermark.MobileUI;
+using Watermark.Razor.Workspace;
 using Xunit;
 
 namespace Watermark.Avalonia.Tests;
@@ -18,6 +20,20 @@ public sealed partial class MobileProfileAccountTests
         f.Window.Content = null; var replacement = new Window { Content = host, Width = 393, Height = 870 }; replacement.Show();
         try { await host.PendingLoad; Assert.Same(replacement, host.RequireTopLevel()); Assert.Same(f.View, host.ApplicationView); Assert.Equal(1, creates); Assert.Equal(0, f.Assets.Disposals); }
         finally { replacement.Close(); }
+    }
+    [AvaloniaFact]
+    public async Task MobileNativeHost_KeepsItsSplashUntilThePrivacyGateHasResolved()
+    {
+        var read = new TaskCompletionSource<WMAppSettingsState>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var f = await ApplicationFixture.CreateAsync(show: false, configure: f => f.Settings.Load = (_, _) => read.Task);
+        var creates = 0;
+        await using var host = new MobileApplicationHost(_ => { creates++; return Task.FromResult(f.View); });
+        f.Window.Content = host; f.Window.Show();
+        await Until(() => creates == 1);
+        Assert.Null(host.ApplicationView); Assert.Null(f.View.Privacy.ApplicationContent);
+        var splash = Assert.Single(host.GetVisualDescendants().OfType<Image>()); Assert.Equal(58, splash.Width);
+        read.SetResult(new WMAppSettingsState(false, 3, 8, true)); await host.PendingLoad;
+        Assert.Same(f.View, host.ApplicationView); Assert.NotNull(f.View.Privacy.ApplicationContent);
     }
     [AvaloniaFact]
     public async Task MobileNativeHost_ClosingBeforeTheDeferredAttachmentDoesNotCreateApplicationServices()

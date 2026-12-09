@@ -17,6 +17,7 @@ public sealed class CanvasBorderWidthField : UniformGrid
         Action<string, Action<WMBorderSameWidth>> change, bool touch = false)
     {
         Columns = 4;
+        if (touch) MinHeight = 40;
         Add("上", v => v.Top, (v, selected) => v.Top = selected);
         Add("下", v => v.Bottom, (v, selected) => v.Bottom = selected);
         Add("左", v => v.Left, (v, selected) => v.Left = selected);
@@ -27,9 +28,10 @@ public sealed class CanvasBorderWidthField : UniformGrid
         {
             var input = new CheckBox
             {
-                Content = label, MinWidth = 0, MinHeight = touch ? 40 : 28,
-                Padding = new Thickness(0), FontSize = 11,
+                Content = label, MinWidth = 0, MinHeight = touch ? 32 : 28,
+                Padding = new Thickness(6, 0, 0, 0), FontSize = 11,
                 HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
                 VerticalContentAlignment = VerticalAlignment.Center
             };
             AutomationProperties.SetName(input, "边框等宽 " + label);

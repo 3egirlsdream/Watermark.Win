@@ -199,7 +199,7 @@ public sealed class MobileOverlayHost : Grid, IDisposable
         if (appearance?.Background is { } bg)
             frame.Background = bg;
         else
-            frame.Bind(Border.BackgroundProperty, new DynamicResourceExtension("SurfaceElevatedBrush"));
+            frame.Bind(Border.BackgroundProperty, new DynamicResourceExtension(bottomSheet ? "MobileGroupedSheetBrush" : "SurfaceElevatedBrush"));
 
         var fullscreen = appearance?.Fullscreen == true;
         grabber.IsVisible = bottomSheet && !fullscreen && (appearance?.ShowGrabber ?? true);
@@ -325,7 +325,7 @@ public sealed class MobileOverlayHost : Grid, IDisposable
     }
 }
 
-public sealed record MobileOverlayAppearance(CornerRadius Corners, IBrush Background, double MaximumWidth = 560, bool Fullscreen = false)
+public sealed record MobileOverlayAppearance(CornerRadius Corners, IBrush? Background, double MaximumWidth = 560, bool Fullscreen = false)
 {
     public double MaximumHeightFraction { get; init; } = 1;
     public bool ShowGrabber { get; init; } = true;

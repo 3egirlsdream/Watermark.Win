@@ -122,13 +122,13 @@ public sealed partial class TemplateCanvas
         }
     }
 
-    protected override void OnLostFocus(RoutedEventArgs e)
+    protected override void OnLostFocus(FocusChangedEventArgs e)
     {
         SetDesktopFocusVisible(false);
         spacePressed = false; CommitKeyboardMove(); CancelGesture(); base.OnLostFocus(e);
     }
 
-    protected override void OnGotFocus(GotFocusEventArgs e)
+    protected override void OnGotFocus(FocusChangedEventArgs e)
     {
         base.OnGotFocus(e);
         SetDesktopFocusVisible(e.NavigationMethod is NavigationMethod.Tab or NavigationMethod.Directional);

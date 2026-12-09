@@ -126,7 +126,7 @@ public sealed partial class TextContentEditor
         toggle.Styles.Add(new global::Avalonia.Styling.Style(s => s.OfType<Button>()) { Setters = { new Setter(Button.BackgroundProperty, Brushes.Transparent), new Setter(Button.ForegroundProperty, Brush("#667488")) } });
         toggle.Styles.Add(new global::Avalonia.Styling.Style(s => s.OfType<Button>().Class(":pointerover")) { Setters = { new Setter(Button.ForegroundProperty, Brush("#3F5065")) } });
         AutomationProperties.SetName(toggle, "片段样式覆盖");
-        toggle.Click += (_, _) => { if (!disposed && version == settingsVersion && ReferenceEquals(entry, selected) && toggle.IsEffectivelyEnabled && toggle.GetVisualRoot() is not null) { showStyles = !showStyles; RenderSettings(); } };
+        toggle.Click += (_, _) => { if (!disposed && version == settingsVersion && ReferenceEquals(entry, selected) && toggle.IsEffectivelyEnabled && toggle.IsAttachedToVisualTree()) { showStyles = !showStyles; RenderSettings(); } };
         section.Children.Add(toggle);
         if (showStyles)
         {
@@ -248,7 +248,7 @@ public sealed partial class TextContentEditor
         AutomationProperties.SetName(input, label);
         void Commit(bool reselected)
         {
-            if (!disposed && input.GetVisualRoot() is not null && input.IsEffectivelyVisible && input.IsEffectivelyEnabled && (persistent || version==settingsVersion&&ReferenceEquals(entry,selected)) && input.SelectedItem is Item<T> item && (reselected||!EqualityComparer<T>.Default.Equals(value,item.Value)))
+            if (!disposed && input.IsAttachedToVisualTree() && input.IsEffectivelyVisible && input.IsEffectivelyEnabled && (persistent || version==settingsVersion&&ReferenceEquals(entry,selected)) && input.SelectedItem is Item<T> item && (reselected||!EqualityComparer<T>.Default.Equals(value,item.Value)))
             { value=item.Value;set(value);Changed(); }
         }
         input.SelectionChanged+=(_,_)=>Commit(false);input.SelectionReselected+=(_,_)=>Commit(true);

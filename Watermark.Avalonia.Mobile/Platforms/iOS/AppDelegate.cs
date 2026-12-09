@@ -11,6 +11,13 @@ public sealed class AppDelegate : AvaloniaAppDelegate<MobileApp>
 {
     internal static MobileLongOperation LongOperation { get; } = new(BeginBackgroundOperation);
 
+    protected override global::Avalonia.AppBuilder CustomizeAppBuilder(global::Avalonia.AppBuilder builder) =>
+        base.CustomizeAppBuilder(builder)
+            // Avalonia 12.2.1 still posts kinetic-scroll ticks at Input priority while
+            // rendering keeps the Render priority. The default one-second starvation
+            // timeout makes flings pause for about a second (AvaloniaUI/Avalonia#22749).
+            .With(new DispatcherOptions { InputStarvationTimeout = TimeSpan.FromMilliseconds(50) });
+
     private static Action? BeginBackgroundOperation(string name, Action expire)
     {
         Dispatcher.UIThread.VerifyAccess();

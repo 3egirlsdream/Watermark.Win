@@ -356,7 +356,7 @@ public sealed class MobileColorStudioPage : MobileMediaStudioPage
             return Task.CompletedTask;
         })).ToArray());
         chips.Children.Add(ActionButton("重置当前通道", ResetCurveAsync));
-        curve = new ColorCurveEditor { MobileStyle = true, Height = 160 };
+        curve = new ColorCurveEditor { MobileStyle = true, Height = double.NaN, MinHeight = 132, VerticalAlignment = VerticalAlignment.Stretch };
         curve.SetPoints(GetCurve(Draft.Grade), SelectedCurveChannel);
         curve.MobileGestureStarted += BeginContinuous;
         curve.MobileGestureEnded += cancelled => { if (cancelled) CancelContinuous(); else EndContinuous(); };
@@ -366,7 +366,11 @@ public sealed class MobileColorStudioPage : MobileMediaStudioPage
             if (inGesture) UpdateContinuous(r => SetCurve(r.Grade, points));
             else _ = CommitChangeAsync(r => SetCurve(r.Grade, points), refresh: false);
         };
-        return PanelContent(Horizontal(chips), curve);
+        var layout = new Grid { RowDefinitions = new("Auto,*"), RowSpacing = 6, Margin = new(12, 4, 12, 6) };
+        layout.Children.Add(Horizontal(chips));
+        Grid.SetRow(curve, 1);
+        layout.Children.Add(curve);
+        return layout;
     }
 
     public void SelectCurveChannel(int index)
