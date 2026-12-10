@@ -85,6 +85,11 @@ jobs:
           --output "${{ runner.temp }}/markweb/published"
           /p:UseAppHost=false
 
+      # SkiaSharp ships ~240 MB of per-architecture PDBs in its NuGet package. They are
+      # not needed by the running site and made the deploy upload exceed the job timeout.
+      - name: Remove debug symbols
+        run: find "${{ runner.temp }}/markweb/published" -type f -name '*.pdb' -delete
+
       - name: Configure SSH
         if: inputs.deploy
         env:
@@ -116,7 +121,7 @@ jobs:
             exit 1
           fi
 
-          SSH_COMMAND="ssh -i $HOME/.ssh/markweb_deploy_key -p $DEPLOY_PORT -o BatchMode=yes"
+          SSH_COMMAND="ssh -i $HOME/.ssh/markweb_deploy_key -p $DEPLOY_PORT -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=15 -o ServerAliveCountMax=4"
           $SSH_COMMAND "$DEPLOY_USER@$DEPLOY_HOST" \
             "rm -rf '$DEPLOY_PATH/published.next' && \
             if [[ -d '$DEPLOY_PATH/published' ]]; then \
@@ -125,22 +130,22 @@ jobs:
               mkdir -p '$DEPLOY_PATH/published.next'; \
             fi"
 
-          rsync --archive --checksum --compress --delete \
+          rsync --archive --checksum --compress --delete --timeout=120 \
             --rsh="$SSH_COMMAND" \
             "${{ runner.temp }}/markweb/published/" \
             "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH/published.next/"
 
-          rsync --archive --compress \
+          rsync --archive --compress --timeout=120 \
             --rsh="$SSH_COMMAND" \
             "Watermark.Web/deploy/Dockerfile" \
             "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH/Dockerfile.next"
 
-          rsync --archive --compress \
+          rsync --archive --compress --timeout=120 \
             --rsh="$SSH_COMMAND" \
             "Watermark.Web/deploy/Caddyfile" \
             "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH/Caddyfile.next"
 
-          rsync --archive --compress \
+          rsync --archive --compress --timeout=120 \
             --rsh="$SSH_COMMAND" \
             "Watermark.Web/deploy/.dockerignore" \
             "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH/.dockerignore"
