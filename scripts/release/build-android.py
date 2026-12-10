@@ -68,8 +68,13 @@ def verify(apk, tools, report):
         if expected not in badging_lines:
             raise RuntimeError(f"APK 标识或平台配置不符合预期：{expected}")
     permissions = output(tools / "aapt", "dump", "permissions", apk)
-    if re.search(r"android\.permission\.(READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE|MANAGE_EXTERNAL_STORAGE|READ_MEDIA_(IMAGES|VIDEO|VISUAL_USER_SELECTED))'", permissions):
-        raise RuntimeError("APK 不应声明广泛的照片或文件读取权限。")
+    # The album browser reads system photos, so the image permissions stay. Broad file access
+    # (all-files, write, video, audio) is still rejected.
+    declared = set(re.findall(r"android\.permission\.([A-Z0-9_]+)'", permissions))
+    forbidden = declared & {"WRITE_EXTERNAL_STORAGE", "MANAGE_EXTERNAL_STORAGE",
+                            "READ_MEDIA_VIDEO", "READ_MEDIA_AUDIO"}
+    if forbidden:
+        raise RuntimeError("APK 不应声明广泛的照片或文件读取权限：" + "、".join(sorted(forbidden)))
     signatures = output(tools / "apksigner", "verify", "--print-certs", apk)
     fingerprints = re.findall(r"^Signer #\d+ certificate SHA-256 digest: ([0-9a-f]+)$", signatures, re.MULTILINE)
     if fingerprints != [RELEASE_CERT_SHA256]:
