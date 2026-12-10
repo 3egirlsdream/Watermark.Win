@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: Publish the versioned app packages and deploy the website
+        description: Publish the versioned app packages
         type: boolean
         default: false
   push:
@@ -35,8 +35,7 @@ jobs:
       installer: ${{ steps.detect.outputs.installer }}
       publish_app: ${{ steps.detect.outputs.publish_app }}
       publish_installer: ${{ steps.detect.outputs.publish_installer }}
-      web: ${{ steps.detect.outputs.web }}
-      deploy_web: ${{ steps.detect.outputs.deploy_web }}
+      web_changed: ${{ steps.detect.outputs.web_changed }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -88,16 +87,14 @@ jobs:
       version: ${{ needs.version.outputs.version }}
 
   web:
-    needs: [version, windows, macos, android]
+    needs: [version]
     if: >-
-      ${{ !cancelled() && github.ref == 'refs/heads/master' && needs.version.outputs.web == 'true' &&
-      (needs.version.outputs.app != 'true' ||
-      (needs.windows.result == 'success' && needs.macos.result == 'success' &&
-      needs.android.result == 'success')) }}
+      ${{ !cancelled() && github.ref == 'refs/heads/master' &&
+      needs.version.outputs.web_changed == 'true' }}
     uses: ./.github/workflows/deploy-markweb.yml
     secrets: inherit
     with:
-      deploy: ${{ needs.version.outputs.deploy_web == 'true' }}
+      deploy: true
 
   publish:
     if: >-
@@ -105,9 +102,9 @@ jobs:
       (needs.version.outputs.publish_installer == 'true' || needs.version.outputs.publish_app == 'true') &&
       (needs.version.outputs.publish_app != 'true' ||
       (needs.windows.result == 'success' && needs.macos.result == 'success' &&
-      needs.android.result == 'success' && needs.web.result == 'success')) &&
+      needs.android.result == 'success')) &&
       (needs.version.outputs.publish_installer != 'true' || needs.installer.result == 'success') }}
-    needs: [version, windows, installer, macos, android, web]
+    needs: [version, windows, installer, macos, android]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:

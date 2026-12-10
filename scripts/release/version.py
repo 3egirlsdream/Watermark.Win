@@ -71,7 +71,7 @@ if __name__ == "__main__":
     if not validate and sys.argv[1] != "0" * 40:
         web_changed = bool(subprocess.check_output([
             "git", "diff", "--name-only", sys.argv[1], "HEAD", "--", "Watermark.Web", "Watermark.Workspace",
-            "Watermark.Shared", ".github/workflows/deploy-markweb.yml",
+            "Watermark.Editor", "Watermark.Shared", ".github/workflows/deploy-markweb.yml",
         ]))
     if publish_app:
         release_notes(version)
@@ -82,9 +82,8 @@ if __name__ == "__main__":
             "installer": publish_installer or validate,
             "publish_app": publish_app,
             "publish_installer": publish_installer,
-            "web": publish_app or web_changed or validate,
-            # App releases reuse the same CDN and backend links, so the site is only rebuilt
+            # App releases reuse the same CDN and backend links, so the site is only built
             # and redeployed when its own sources changed.
-            "deploy_web": web_changed,
+            "web_changed": web_changed,
         }.items():
             print(f"{key}={str(value).lower()}", file=output)
