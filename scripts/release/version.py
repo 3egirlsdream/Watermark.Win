@@ -83,6 +83,8 @@ if __name__ == "__main__":
             "publish_app": publish_app,
             "publish_installer": publish_installer,
             "web": publish_app or web_changed or validate,
-            "deploy_web": publish_app or web_changed,
+            # App releases reuse the same CDN and backend links, so the site is only rebuilt
+            # and redeployed when its own sources changed.
+            "deploy_web": web_changed,
         }.items():
             print(f"{key}={str(value).lower()}", file=output)
