@@ -104,6 +104,13 @@ public static class MobilePhotoExtensions
 
     public static bool IsRawExtension(string? ext) => Raw.Contains(NormalizeExtension(ext));
 
+    /// <summary>
+    /// True for timestamps a media provider can realistically mean. Bounds match DateTimeOffset so a
+    /// malformed DATE_TAKEN (for example seconds accidentally treated as milliseconds) cannot throw.
+    /// </summary>
+    public static bool IsValidPhotoTimestamp(long unixMs) =>
+        unixMs is >= 946684800000L and <= 253402300799999L;
+
     public static string NormalizeExtension(string? fileName) =>
         fileName?.Trim() is { } name
             ? (name.StartsWith('.') && name.IndexOf('.', 1) < 0 && name.IndexOfAny(['/', '\\']) < 0

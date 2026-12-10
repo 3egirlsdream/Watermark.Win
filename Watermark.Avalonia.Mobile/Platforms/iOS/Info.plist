@@ -19,6 +19,7 @@
   <key>UISupportedInterfaceOrientations~ipad</key>
   <array><string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationPortraitUpsideDown</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>
   <key>NSPhotoLibraryAddUsageDescription</key><string>将你导出的照片保存到系统相册。</string>
+  <key>NSPhotoLibraryUsageDescription</key><string>读取手机相册，用于浏览和管理照片。</string>
   <key>UIFileSharingEnabled</key><true/>
   <key>LSSupportsOpeningDocumentsInPlace</key><true/>
   <key>UILaunchScreen</key><dict/>

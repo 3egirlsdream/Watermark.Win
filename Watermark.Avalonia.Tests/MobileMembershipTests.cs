@@ -89,7 +89,7 @@ public sealed partial class MobileProfileAccountTests
     public async Task Membership_ProfileAndSettingsOpenConcretePageAndReturnToCaller()
     {
         await using var f=await Fixture.CreateAsync();var page=await OpenMember(f);Assert.True(await f.Shell.BackAsync());await page.PendingDisposal;Assert.Same(f.Menu,f.Shell.CurrentPage);
-        f.Hub.OpenSettings();var settings=Assert.IsType<MobileSettingsPage>(f.Shell.CurrentPage);await settings.PendingLoad;Click(settings,"会员与权益");page=Assert.IsType<MobileMembershipPage>(f.Shell.CurrentPage);await page.PendingLoad;Assert.Equal(2,f.Shell.NavigationDepth);Assert.True(await f.Shell.BackAsync());await page.PendingDisposal;Assert.Same(settings,f.Shell.CurrentPage);
+        await f.Hub.PendingLoad;Click(f.Hub,"会员与权益");page=Assert.IsType<MobileMembershipPage>(f.Shell.CurrentPage);await page.PendingLoad;Assert.Equal(1,f.Shell.NavigationDepth);Assert.True(await f.Shell.BackAsync());await page.PendingDisposal;Assert.Same(f.Menu,f.Shell.CurrentPage);
     }
     [AvaloniaFact]
     public async Task Membership_AnonymousLoginUsesAccountFormAndReturnsToPlans()
@@ -172,7 +172,7 @@ public sealed partial class MobileProfileAccountTests
     [AvaloniaFact]
     public async Task Membership_MacAppStorePolicyHidesPurchaseAndRoutesBackWithoutServiceCalls()
     {
-        await using var f=await Fixture.CreateAsync();f.Capabilities.IsMacAppStore=true;f.Accounts.Notify();f.Hub.NavigateSettings(MobileProfileDestination.Membership);Assert.IsType<MobileSettingsPage>(f.Shell.CurrentPage);Assert.True(await f.Shell.BackAsync());
+        await using var f=await Fixture.CreateAsync();f.Capabilities.IsMacAppStore=true;f.Accounts.Notify();f.Hub.NavigateSettings(MobileProfileDestination.Membership);Assert.Same(f.Menu,f.Shell.CurrentPage);Assert.False(await f.Shell.BackAsync());
         var page=new MobileMembershipPage(f.Members,f.Accounts,f.External,f.Capabilities,f.Shell);Assert.True(f.Shell.Push(page));await page.PendingLoad;Assert.Same(f.Menu,f.Shell.CurrentPage);await page.PendingDisposal;Assert.Empty(f.Members.Purchases);Assert.Empty(f.Members.Queries);Assert.Equal(0,f.Members.Recoveries);Assert.Empty(f.External.Opened);
     }
     [AvaloniaFact]

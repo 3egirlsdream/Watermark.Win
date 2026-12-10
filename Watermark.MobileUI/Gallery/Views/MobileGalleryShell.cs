@@ -67,6 +67,12 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
     private readonly Grid rightLayer = new() { IsVisible = false, ClipToBounds = true };
     private readonly TranslateTransform drawerTranslation = new();
     private readonly MobileActionDrawer actionDrawer;
+    private readonly IMobileSystemPhotoLibrary? systemPhotos;
+    private readonly MobileSystemAlbumStore? albumStore;
+    private readonly MobileSystemAlbumCache? albumCache;
+    private readonly ContentControl albumHost = new() { IsVisible = false };
+    private MobileSystemAlbumView? albumView;
+    private bool albumMode;
     private bool drawerOpen;
     private IPointer? drawerPointer;
     private Point drawerStart;
@@ -109,11 +115,16 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
     public MobileGalleryShell(MobileGalleryCatalog catalog, MobilePhotoBrowserStateStore preferences,
         IMobileGalleryStorageService storage, MobileThumbnailAndMetadataService imaging, MobileExternalCopyService copier,
         IWMSystemBackDispatcher? back = null, IWMHapticFeedback? haptic = null, IWMSystemAppearance? appearance = null,
-        Func<MobileGalleryShell, Control>? management = null, IMobileStudioRouter? router = null)
+        Func<MobileGalleryShell, Control>? management = null, IMobileStudioRouter? router = null,
+        IMobileSystemPhotoLibrary? systemPhotos = null, MobileSystemAlbumStore? albumStore = null,
+        MobileSystemAlbumCache? albumCache = null)
     {
         this.catalog = catalog; this.preferences = preferences; this.storage = storage; this.imaging = imaging;
         this.copier = copier; this.haptic = haptic; this.appearance = appearance; this.management = management;
         this.router = router ?? new GalleryStudioRouter(() => this);
+        this.systemPhotos = systemPhotos; this.albumStore = albumStore; this.albumCache = albumCache;
+        albumHost.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        albumHost.VerticalContentAlignment = VerticalAlignment.Stretch;
         TopLevel.SetAutoSafeAreaPadding(this, false);
         Token(this, BackgroundProperty, "WindowBackgroundBrush");
         Surface(toolbar, "WindowBackgroundBrush");
@@ -145,7 +156,7 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
         photoScroll = Scroll(photos);
         photoScroll.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         photoScroll.SizeChanged += (_, _) => RefreshLayout();
-        var galleryBody = new Grid { Children = { photoScroll, empty, status, bottomBar } };
+        var galleryBody = new Grid { Children = { photoScroll, albumHost, empty, status, bottomBar } };
         status.HorizontalAlignment = HorizontalAlignment.Center;
         status.VerticalAlignment = VerticalAlignment.Center;
         status.IsVisible = false;
@@ -189,24 +200,54 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
     private static void At(Grid grid, Control child, int row)
     { Grid.SetRow(child, row); grid.Children.Add(child); }
 
+    private void RenderSelectionToolbar()
+    {
+        var cancel = MobileMotion.ChromeButton(Button("取消多选", () => _ = RunAsync(ClearSelectionAsync), text: "取消"));
+        cancel.Padding = new Thickness(12, 0);
+        cancel.CornerRadius = new(14);
+        var count = Text(SelectedCount > 0 ? $"已选 {SelectedCount} 张" : "选择照片", 17.5, true);
+        count.HorizontalAlignment = HorizontalAlignment.Center;
+        var all = visibleEntries.Length > 0 && visibleEntries.All(entry => SelectionIndex(entry) > 0);
+        var select = MobileMotion.ChromeButton(Button(all ? "取消全选" : "全选", () => _ = RunAsync(ToggleAllAsync),
+            text: all ? "取消全选" : "全选", ink: AmberText));
+        select.Padding = new Thickness(12, 0);
+        select.CornerRadius = new(14);
+        // Match the normal toolbar height so entering selection does not shift the grid.
+        var bar = Bar(cancel, count, select, 54);
+        bar.Margin = new Thickness(8, 2, 8, 0);
+        toolbar.Child = bar;
+    }
+
+    private void RenderAlbumToolbar()
+    {
+        var title = Text("系统相册", 21, true);
+        title.FontWeight = FontWeight.Bold;
+        var count = albumView is null ? "读取中…" :
+            albumView.AlbumCount == 0 && albumView.IsLoading ? "读取中…" :
+            albumView.HiddenCount > 0 ? $"{albumView.VisibleCount} 个相册 · 已隐藏 {albumView.HiddenCount} 个" :
+            $"{albumView.VisibleCount} 个相册";
+        var titleStack = Column(1, title, MutedText(count, 12));
+        titleStack.VerticalAlignment = VerticalAlignment.Center;
+        var refresh = ChromeCircleButton("刷新系统相册", "arrow-clockwise",
+            () => _ = RunAsync(() => EnsureAlbumView().RefreshAsync(force: true)));
+        var settings = ChromeCircleButton("相册显示设置", "eye-slash",
+            () => _ = RunAsync(() => EnsureAlbumView().ShowSettingsAsync()));
+        var tools = Row(2, refresh, settings);
+        var normal = new Grid { Height = 54, ColumnDefinitions = new("*,Auto"), Margin = new(14, 2, 10, 0), Children = { titleStack } };
+        Grid.SetColumn(tools, 1);
+        normal.Children.Add(tools);
+        toolbar.Child = normal;
+    }
+
     private void RenderToolbar()
     {
         if (IsSelectionMode)
         {
-            var cancel = MobileMotion.ChromeButton(Button("取消多选", () => _ = RunAsync(ClearSelectionAsync), text: "取消"));
-            cancel.Padding = new Thickness(12, 0);
-            cancel.CornerRadius = new(14);
-            var count = Text(SelectedCount > 0 ? $"已选 {SelectedCount} 张" : "选择照片", 17.5, true);
-            count.HorizontalAlignment = HorizontalAlignment.Center;
-            var all = visibleEntries.Length > 0 && visibleEntries.All(entry => SelectionIndex(entry) > 0);
-            var select = MobileMotion.ChromeButton(Button(all ? "取消全选" : "全选", () => _ = RunAsync(ToggleAllAsync),
-                text: all ? "取消全选" : "全选", ink: AmberText));
-            select.Padding = new Thickness(12, 0);
-            select.CornerRadius = new(14);
-            // Match the normal toolbar height so entering selection does not shift the grid.
-            var bar = Bar(cancel, count, select, 54);
-            bar.Margin = new Thickness(8, 2, 8, 0);
-            toolbar.Child = bar;
+            RenderSelectionToolbar();
+        }
+        else if (albumMode && systemPhotos is not null)
+        {
+            RenderAlbumToolbar();
         }
         else
         {
@@ -300,10 +341,17 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
         }
 
         // HyperOS-inspired Floating Frosted White Navigation Pill + Adjacent Floating Circular Import Button
+        var albumAvailable = systemPhotos is not null && albumStore is not null;
         var pillTabs = Row(2,
-            NavItem("当前图库", "照片", "images-square", () => photoScroll.Offset = new Vector(0, 0), activeTab: true),
-            NavItem("图库列表", "相册", "folders", OpenSwitcher, activeTab: false),
-            NavItem("管理与设置", "管理", "sliders-horizontal", () =>
+            NavItem("当前图库", "照片", "images-square", () =>
+            {
+                if (albumMode) ExitAlbumMode();
+                else photoScroll.Offset = new Vector(0, 0);
+            }, activeTab: !albumMode),
+            NavItem(albumAvailable ? "系统相册" : "图库列表", "相册", "folders",
+                albumAvailable ? () => _ = RunAsync(EnterAlbumModeAsync) : OpenSwitcher,
+                activeTab: albumAvailable && albumMode),
+            NavItem("设置", "设置", "gear-six", () =>
             {
                 if (management is not null) PushPage(management(this));
             }, activeTab: false));
@@ -345,6 +393,54 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
         floatingRow.ClipToBounds = false;
         floatingRow.Margin = new Thickness(16, 16, 16, 10);
         bottomBar.Child = floatingRow;
+    }
+
+    private MobileSystemAlbumView EnsureAlbumView()
+    {
+        if (albumView is null)
+        {
+            albumView = new(this, systemPhotos!, albumStore!, albumCache!, imaging);
+            albumView.Changed += () => { if (!disposed) RenderToolbar(); };
+            albumView.ApplySafeArea(safe);
+            albumHost.Content = albumView;
+        }
+        return albumView;
+    }
+
+    private async Task EnterAlbumModeAsync()
+    {
+        if (systemPhotos is null || albumStore is null) { OpenSwitcher(); return; }
+        if (IsSelectionMode) await ClearSelectionAsync();
+        albumMode = true;
+        EnsureAlbumView().ApplySafeArea(safe);
+        ApplyHomeMode();
+        RenderToolbar();
+        RenderBottomBar();
+        await EnsureAlbumView().RefreshAsync();
+    }
+
+    private void ExitAlbumMode()
+    {
+        if (!albumMode) return;
+        albumMode = false;
+        ApplyHomeMode();
+        RenderToolbar();
+        RenderBanner();
+        RenderEmpty();
+    }
+
+    private void ApplyHomeMode()
+    {
+        photoScroll.IsVisible = !albumMode;
+        albumHost.IsVisible = albumMode;
+        tabHost.IsVisible = !albumMode;
+        toolbar.IsVisible = true;
+        if (albumMode)
+        {
+            bannerHost.IsVisible = false;
+            empty.IsVisible = false;
+            status.IsVisible = false;
+        }
     }
 
     private static Button NavItem(string automationName, string label, string icon, Action click, bool activeTab)
@@ -466,6 +562,7 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
 
     private void RenderBanner()
     {
+        if (albumMode) { bannerHost.IsVisible = false; return; }
         var detected = UndiscoveredVolumes().FirstOrDefault(volume => volume.IsOnline && !volume.IsAuthorized);
         if (CurrentGallery?.ExternalVolume is not null)
         {
@@ -498,6 +595,7 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
 
     private void RenderEmpty()
     {
+        if (albumMode) { empty.IsVisible = false; status.IsVisible = false; return; }
         empty.IsVisible = visibleEntries.Length == 0 && !isLoading && loadError is null;
         status.Text = loadError ?? (isLoading && visibleEntries.Length == 0 ? "正在读取图库…" : null);
         status.IsVisible = !string.IsNullOrEmpty(status.Text);
@@ -596,9 +694,13 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
         if (Dialogs.TryHandleBack()) return true;
         if (drawerOpen) { CloseRightDrawer(); return true; }
         if (leftDrawer.IsOpen) { leftDrawer.Close(); RefreshInteraction(); return true; }
-        if (pages.LastOrDefault() is MobileManagementHubPage hub && hub.TryHandleNestedBack()) return true;
+        if (pages.LastOrDefault() is MobileSettingsPage settingsPage && settingsPage.TryHandleNestedBack()) return true;
         if (SelectionBelongsToCurrentView && IsSelectionMode) { _ = RunAsync(ClearSelectionAsync); return true; }
-        if (pages.Count == 0) return false;
+        if (pages.Count == 0)
+        {
+            if (albumMode) { ExitAlbumMode(); return true; }
+            return false;
+        }
         _ = RunAsync(async () => await PopPageAsync());
         return true;
     }
@@ -608,7 +710,10 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
     private void ShowPage(int direction = 0, Action<Control>? onOutgoingFinished = null)
     {
         var padding = PreparePageSafeArea(CurrentPage);
-        pageHost.Show(CurrentPage, direction, padding, onOutgoingFinished);
+        // The album overview holds every collage bitmap; keeping it attached under a pushed album
+        // avoids re-realising the whole grid (and re-uploading its textures) on the way back.
+        var retainUnderlay = direction > 0 && albumMode && pages.Count == 1;
+        pageHost.Show(CurrentPage, direction, padding, onOutgoingFinished, retainUnderlay);
         ApplyChromeSafeArea();
         ApplyAppearance();
         RefreshInteraction();
@@ -657,6 +762,7 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
         Dialogs.BottomSafeArea = bottom;
         toast.Margin = new(16 + safe.Left, 0, 16 + safe.Right, bottom + (pages.Count == 0 ? 84 : 14));
         leftDrawer.ApplySafeArea(normalized);
+        albumView?.ApplySafeArea(normalized);
         ArrangeActionDrawerChrome();
     }
 
@@ -729,6 +835,7 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
         if (disposed) return;
         var blocked = drawerOpen || leftDrawer.IsOpen || Dialogs.Count > 0;
         pageHost.IsEnabled = !blocked;
+        albumHost.IsEnabled = !blocked;
         bottomBar.IsVisible = pages.Count == 0 && !drawerOpen;
         leftDrawer.IsEnabled = Dialogs.Count == 0 && !drawerOpen;
         rightLayer.IsEnabled = drawerOpen && Dialogs.Count == 0;
@@ -771,6 +878,7 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
         lifetime.Cancel(); loading?.Cancel(); indexing?.Cancel();
         photos.ClearThumbnails();
         photos.Present([], null, _ => null, null);
+        albumView?.Dispose(); albumView = null;
         actionDrawer.Dispose(); Dialogs.Dispose(); toast.Dispose(); pageHost.Clear();
         foreach (var page in pages.AsEnumerable().Reverse()) ReleasePage(page);
         pages.Clear(); ApplyAppearance();

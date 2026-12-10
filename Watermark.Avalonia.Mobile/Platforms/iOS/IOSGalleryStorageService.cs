@@ -129,7 +129,10 @@ internal sealed class IOSGalleryStorageService : IMobileGalleryStorageService, I
             yield return entry;
     }
 
-    public Task<Stream> OpenReadAsync(MobilePhotoEntry entry, CancellationToken ct = default) => Task.Run<Stream>(() =>
+    public Task<Stream> OpenReadAsync(MobilePhotoEntry entry, CancellationToken ct = default) =>
+        IOSSystemPhotoLibrary.IsPhotoLibraryUri(entry.SourceUriOrPath)
+            ? IOSSystemPhotoLibrary.OpenAssetAsync(entry.SourceUriOrPath, ct)
+            : Task.Run<Stream>(() =>
     {
         ct.ThrowIfCancellationRequested();
         if (!entry.SourceUriOrPath.StartsWith(GalleryPrefix, StringComparison.Ordinal)) return File.OpenRead(entry.SourceUriOrPath);

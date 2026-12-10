@@ -18,7 +18,8 @@ public static class MobileApplicationFactory
         IMobileGalleryStorageService? storage = null, IMobileShareService? share = null,
         IMobileMemoryPressureService? memoryPressure = null, IWMSystemAppearance? systemAppearance = null, string? cacheDir = null,
         IReadOnlyDictionary<MobileStudioFeature, Func<MobileStudioLaunchContext, CancellationToken, Task<Control>>>? studioFactories = null,
-        MobileStagingCache? stagingCache = null, MobileLongOperation? longOperation = null, WMAppleStoreMembership? storeMembership = null)
+        MobileStagingCache? stagingCache = null, MobileLongOperation? longOperation = null, WMAppleStoreMembership? storeMembership = null,
+        IMobileSystemPhotoLibrary? systemPhotos = null)
     {
         ArgumentNullException.ThrowIfNull(storage);
         if (!Global.IsMobile) throw new InvalidOperationException("请先初始化 Android 或 iOS 移动宿主。");
@@ -46,7 +47,7 @@ public static class MobileApplicationFactory
                 Startup = new WMApplicationStartupService(accounts, membership, deviceKey, api, workspace.Traces),
                 Diagnostics = new(workspace.Diagnostics, workspace.Traces, reports), Back = back ?? new WMSystemBackDispatcher(), Haptic = haptic,
                 Storage = storage, Share = share, ExportSink = exports, MemoryPressure = memoryPressure, SystemAppearance = systemAppearance,
-                StagingCache = stagingCache, LongOperation = longOperation
+                StagingCache = stagingCache, LongOperation = longOperation, SystemPhotos = systemPhotos
             }, root, cacheDir ?? Path.Combine(root, "Cache"), studioFactories);
         }
         catch

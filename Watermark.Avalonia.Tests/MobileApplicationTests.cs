@@ -108,10 +108,10 @@ public sealed partial class MobileProfileAccountTests
         {
             var gallery = View.Shell!;
             await gallery.PendingLoad;
-            if (gallery.CurrentPage is not MobileManagementHubPage)
+            if (gallery.CurrentPage is not MobileSettingsPage)
             {
                 Window.UpdateLayout();
-                Click(gallery, "管理与设置");
+                Click(gallery, "设置");
             }
             Window.UpdateLayout();
             if (Navigation.CurrentPage is not MobileTemplatesPage)
@@ -205,7 +205,7 @@ public sealed partial class MobileProfileAccountTests
         var unchanged = new[] { first, second, fallback, config }.ToDictionary(path => path, File.ReadAllBytes);
 
         var library = await f.OpenLibraryAsync();
-        var hub = Assert.IsType<MobileManagementHubPage>(f.View.Shell!.CurrentPage);
+        var hub = Assert.IsType<MobileSettingsPage>(f.View.Shell!.CurrentPage);
         await StartTemplateUse(f, library, name);
         var studio = Assert.IsType<MobileWatermarkStudioPage>(f.View.Shell.CurrentPage);
         await studio.Initialization;
@@ -292,7 +292,7 @@ public sealed partial class MobileProfileAccountTests
         var unchanged = new[] { first, second, config }.ToDictionary(path => path, File.ReadAllBytes);
 
         var library = await f.OpenLibraryAsync();
-        var hub = Assert.IsType<MobileManagementHubPage>(f.View.Shell!.CurrentPage);
+        var hub = Assert.IsType<MobileSettingsPage>(f.View.Shell!.CurrentPage);
         var usingTemplate = StartTemplateUse(f, library, name);
         await Until(() => f.Navigation.Dialogs.GetVisualDescendants().OfType<MobilePosterPhotoAssignment>().Any());
         Assert.Same(hub, f.View.Shell.CurrentPage);
@@ -352,7 +352,7 @@ public sealed partial class MobileProfileAccountTests
         var originalConfig = await File.ReadAllBytesAsync(config);
 
         var library = await f.OpenLibraryAsync();
-        var hub = Assert.IsType<MobileManagementHubPage>(f.View.Shell!.CurrentPage);
+        var hub = Assert.IsType<MobileSettingsPage>(f.View.Shell!.CurrentPage);
         await StartTemplateUse(f, library, "零槽旧拼图");
         var studio = Assert.IsType<MobileCollageStudioPage>(f.View.Shell.CurrentPage);
         await studio.Initialization;
@@ -418,7 +418,7 @@ public sealed partial class MobileProfileAccountTests
         await Until(() => overlays.Count == 0 && !studio.IsBusy);
     }
 
-    private static async Task ReturnToLibraryAsync(ApplicationFixture f, MobileManagementHubPage hub, MobileTemplatesPage library,
+    private static async Task ReturnToLibraryAsync(ApplicationFixture f, MobileSettingsPage hub, MobileTemplatesPage library,
         MobileStudioPage studio, MobileEphemeralWorkspace workspace)
     {
         Click(studio, "返回");

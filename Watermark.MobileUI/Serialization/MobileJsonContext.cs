@@ -15,10 +15,15 @@ public sealed record MobilePhotoBrowserStateRecord(
     Dictionary<string, MobilePhotoNoteRecord> Notes, Dictionary<string, string[]> ExternalCheckedByVolume);
 public sealed record MobileExportPreferencesRecord(
     string Format, int JpegQuality, string SizePreset, int CustomLongEdge, string DestinationKind);
+public sealed record MobileSystemAlbumSettingsRecord(string[] HiddenAlbumIds);
+public sealed record MobileSystemAlbumCacheRecord(long ScannedAtUnixMs, MobileSystemAlbumCacheAlbum[] Albums);
+public sealed record MobileSystemAlbumCacheAlbum(string Id, string Name, int PhotoCount, MobilePhotoEntry[] PreviewEntries);
 
 [JsonSourceGenerationOptions(WriteIndented = false, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
 [JsonSerializable(typeof(MobileGalleryRecord[]))]
 [JsonSerializable(typeof(MobilePhotoBrowserStateRecord))]
 [JsonSerializable(typeof(MobileExportPreferencesRecord))]
 [JsonSerializable(typeof(MobilePersistedVolume[]))]
+[JsonSerializable(typeof(MobileSystemAlbumSettingsRecord))]
+[JsonSerializable(typeof(MobileSystemAlbumCacheRecord))]
 public partial class MobileJsonContext : JsonSerializerContext;

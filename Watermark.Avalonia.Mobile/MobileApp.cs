@@ -69,7 +69,8 @@ public sealed partial class MobileApp : global::Avalonia.Application
                     new AndroidUpdateHost(), new AndroidAlipayLauncher(), AndroidHostIdentity.Key, new Capabilities(),
                     new Watermark.Avalonia.NativeDiagnosticReportExporter(next.RequireTopLevel), Back, new AndroidHapticFeedback(),
                     gallery, new AndroidShareService(), memoryPressure, appearance, directory,
-                    stagingCache: staging, longOperation: new((_, _) => foregroundScreen.Begin()));
+                    stagingCache: staging, longOperation: new((_, _) => foregroundScreen.Begin()),
+                    systemPhotos: new AndroidSystemPhotoLibrary());
             }
             catch
             {
@@ -90,7 +91,8 @@ public sealed partial class MobileApp : global::Avalonia.Application
                     new IOSUpdateHost(external), new IOSAlipayLauncher(), IOSIdentity.Key, new Capabilities(), services, Back,
                     new IOSHapticFeedback(), services.Storage, services, memoryPressure, new IOSSystemAppearance(),
                     stagingCache: staging, longOperation: AppDelegate.LongOperation,
-                    storeMembership: OperatingSystem.IsIOSVersionAtLeast(15) ? IOSStoreMembership.Instance : null);
+                    storeMembership: OperatingSystem.IsIOSVersionAtLeast(15) ? IOSStoreMembership.Instance : null,
+                    systemPhotos: new IOSSystemPhotoLibrary());
             }
             catch
             {

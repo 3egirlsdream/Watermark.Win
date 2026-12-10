@@ -1,0 +1,169 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Threading;
+using Watermark.Avalonia.Controls;
+using Watermark.MobileUI.Platform;
+using static Watermark.MobileUI.Gallery.MobileGalleryUi;
+
+namespace Watermark.MobileUI.Gallery;
+
+/// <summary>Full album contents, loaded only when the user opens an album from the preview tab.</summary>
+public sealed class MobileSystemAlbumPhotosPage : UserControl, IMobileSafeAreaAware, IMobileAsyncPage
+{
+    private readonly MobileGalleryShell shell;
+    private readonly MobileThumbnailAndMetadataService imaging;
+    private readonly IMobileSystemPhotoLibrary library;
+    private readonly string albumId;
+    private readonly string albumName;
+    private readonly FastFileList photos = new() { MobileMode = true, BottomPadding = 24 };
+    private readonly ScrollViewer scroll;
+    private readonly Border top = new();
+    private readonly TextBlock status = MutedText("正在读取相册照片…", 13);
+    private readonly ProgressBar progressBar = new() { Height = 4, Minimum = 0, Maximum = 1, IsIndeterminate = true, Width = 198 };
+    private readonly StackPanel loading = new() { Spacing = 10, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+    private readonly Progress<MobilePhotoLibraryProgress> progress;
+    private readonly TextBlock count = MutedText("", 12);
+    private readonly MobileTaskGroup work = new();
+    private readonly CancellationTokenSource lifetime = new();
+    private MobilePhotoEntry[] entries = [];
+    private Dictionary<string, MobilePhotoEntry> byId = new(StringComparer.Ordinal);
+    private string? loadError;
+    private Thickness safe;
+    private bool disposed;
+
+    public Task PendingLoad { get; private set; } = Task.CompletedTask;
+    public Task PendingDisposal { get; private set; } = Task.CompletedTask;
+
+    public MobileSystemAlbumPhotosPage(MobileGalleryShell shell, MobileThumbnailAndMetadataService imaging,
+        IMobileSystemPhotoLibrary library, string albumId, string albumName)
+    {
+        this.shell = shell; this.imaging = imaging; this.library = library; this.albumId = albumId; this.albumName = albumName;
+        TopLevel.SetAutoSafeAreaPadding(this, false);
+        Token(this, BackgroundProperty, "WindowBackgroundBrush");
+        photos.SetAppearance(new PhotoGridAppearance(Size: 120, Compact: false, NameOutside: false,
+            Density: PhotoGridDensity.Compact, GlassCaption: false), animate: false);
+        photos.MobileColumns = 3;
+        photos.SetThumbnailPixels(320);
+        photos.Selected += OpenPhoto;
+        photos.SizeChanged += (_, _) => RefreshColumns();
+        scroll = Scroll(photos);
+        progress = new(OnProgress);
+        status.HorizontalAlignment = HorizontalAlignment.Center;
+        status.VerticalAlignment = VerticalAlignment.Center;
+        loading.Children.Add(progressBar);
+        loading.Children.Add(status);
+
+        var back = MobileMotion.ChromeButton(Button("返回相册", () => _ = shell.RunAsync(async () => await shell.PopPageAsync()), "caret-left"));
+        back.Width = back.Height = 44;
+        back.CornerRadius = new(22);
+        var title = Text(albumName, 17, true);
+        title.MaxWidth = 220;
+        var titleBlock = Column(1, title, count);
+        titleBlock.VerticalAlignment = VerticalAlignment.Center;
+        titleBlock.Margin = new Thickness(4, 0, 8, 0);
+        var bar = Bar(back, titleBlock, new Border { Width = 44 }, 54);
+        bar.Margin = new Thickness(8, 4, 8, 4);
+        top.Child = bar;
+        Surface(top, "WindowBackgroundBrush");
+
+        var body = new Grid { Children = { scroll, loading } };
+        var layout = new Grid { RowDefinitions = new("Auto,*") };
+        layout.Children.Add(top);
+        Grid.SetRow(body, 1);
+        layout.Children.Add(body);
+        Content = layout;
+        PendingLoad = work.Run(LoadAsync);
+    }
+
+    private void OnProgress(MobilePhotoLibraryProgress value)
+    {
+        if (disposed) return;
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            Dispatcher.UIThread.Post(() => OnProgress(value));
+            return;
+        }
+        var determinate = value.Total > 0;
+        progressBar.IsIndeterminate = !determinate;
+        if (determinate) progressBar.Value = value.Fraction;
+        status.Text = determinate ? $"正在读取 {value.Completed:N0} / {value.Total:N0} 张照片…" : $"正在读取照片… 已扫描 {value.Completed:N0} 张";
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            entries = (await library.GetPhotosAsync(albumId, progress, lifetime.Token).ConfigureAwait(true)).ToArray();
+            if (disposed) return;
+            byId = entries.ToDictionary(entry => entry.EntryId, StringComparer.Ordinal);
+            var rows = entries.Select(entry =>
+            {
+                var thumbnailKey = FormattableString.Invariant($"{entry.EntryId}|{entry.FileSize}|{entry.ModifiedUnixMs}");
+                return new DesktopAssetRow(entry.EntryId, entry.DisplayName, false, ThumbnailKey: thumbnailKey,
+                    Facts: new(Bytes: entry.FileSize >= 0 ? entry.FileSize : null,
+                        Created: entry.CreatedUnixMs > 0 ? entry.CreatedUnixMs : null,
+                        Modified: entry.ModifiedUnixMs > 0 ? entry.ModifiedUnixMs : null));
+            }).ToArray();
+            var snapshot = new PhotoListSnapshot(rows, new PhotoListOptions(PhotoSort.Taken, true), PhotoFilter.All);
+            photos.IsMobileSelectionMode = false;
+            photos.Present(rows, null, _ => null, null,
+                row => byId.TryGetValue(row.Id, out var entry) ? imaging.TryAcquireCachedThumbnail(entry, photos.ThumbnailPixels) : null,
+                (row, ct) => byId.TryGetValue(row.Id, out var entry)
+                    ? imaging.GetThumbnailAsync(entry, photos.ThumbnailPixels, ct) : Task.FromResult<NativePreviewBitmapCache.Lease?>(null),
+                null,
+                (row, pixels, ct) => byId.TryGetValue(row.Id, out var entry)
+                    ? imaging.GetDiskCachedThumbnailAsync(entry, pixels, ct) : Task.FromResult<NativePreviewBitmapCache.Lease?>(null),
+                snapshot);
+            count.Text = $"{entries.Length} 张照片";
+            loading.IsVisible = false;
+        }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            if (disposed) return;
+            Console.Error.WriteLine("读取系统相册照片失败 " + ex.GetType().Name);
+            loadError = "无法读取相册照片。请检查相册访问权限。";
+            progressBar.IsVisible = false;
+            status.Text = loadError;
+            count.Text = "读取失败";
+        }
+    }
+
+    private void OpenPhoto(string id)
+    {
+        if (!byId.TryGetValue(id, out var entry)) return;
+        var index = Array.FindIndex(entries, item => item.EntryId == entry.EntryId);
+        if (index >= 0) shell.PushPage(new MobilePhotoViewerPage(shell, imaging, entries, index));
+    }
+
+    private void RefreshColumns()
+    {
+        photos.MobileColumns = Bounds.Width >= 720 ? 4 : 3;
+        photos.SetThumbnailPixels(Bounds.Width >= 720 ? 320 : 160);
+    }
+
+    public void ApplySafeArea(Thickness padding)
+    {
+        safe = MobileSafeArea.Normalize(padding);
+        top.Padding = new Thickness(safe.Left, safe.Top, safe.Right, 0);
+        scroll.Padding = new Thickness(0, 0, 0, Math.Max(safe.Bottom, 12));
+    }
+
+    public void Dispose()
+    {
+        if (disposed) return;
+        disposed = true;
+        lifetime.Cancel();
+        photos.ClearThumbnails();
+        photos.Present([], null, _ => null, null);
+        PendingDisposal = DrainAsync();
+    }
+
+    private async Task DrainAsync()
+    {
+        try { await work.DrainAsync(); }
+        finally { lifetime.Dispose(); }
+    }
+}

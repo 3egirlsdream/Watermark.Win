@@ -38,13 +38,11 @@ public sealed class MobileLongOperationAndCacheTests : IDisposable
         await File.WriteAllBytesAsync(preview, [4]);
 
         await using var fixture = await OpenAsync([], new WMLocalExportSink(), staging: available ? staging : null);
-        Click(fixture.Shell, "管理与设置");
-        var hub = Assert.IsType<MobileManagementHubPage>(fixture.Shell.CurrentPage);
+        Click(fixture.Shell, "设置");
+        var settings = Assert.IsType<MobileSettingsPage>(fixture.Shell.CurrentPage);
         fixture.Window.UpdateLayout();
-        Click(hub, "设置");
-        var settings = Assert.IsType<MobileSettingsPage>(hub.Navigation.CurrentPage);
         await settings.PendingLoad;
-        await hub.Maintenance.PendingAction;
+        await settings.Maintenance.PendingAction;
         fixture.Window.UpdateLayout();
 
         if (!available)

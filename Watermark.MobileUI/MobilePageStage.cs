@@ -55,7 +55,8 @@ public sealed class MobilePageStage : Grid
 
     public void SetActivePadding(Thickness padding) => activeSlot.Padding = padding;
 
-    public void Show(Control target, int direction, Thickness targetPadding, Action<Control>? onOutgoingFinished = null)
+    public void Show(Control target, int direction, Thickness targetPadding, Action<Control>? onOutgoingFinished = null,
+        bool retainUnderlay = false)
     {
         FinishPendingTransition();
 
@@ -77,6 +78,33 @@ public sealed class MobilePageStage : Grid
 
         if (!animate)
         {
+            if (ReferenceEquals(inactiveSlot.Child, target))
+            {
+                // The underlay stayed attached while a page was open; reveal it without re-realising its tree.
+                Reveal(inactiveSlot, targetPadding, activeSlot, onOutgoingFinished);
+                return;
+            }
+            if (retainUnderlay && previous is not null)
+            {
+                // Park the current page in the inactive slot so it stays attached while the next page shows.
+                var underSlot = activeSlot;
+                var incomingSlot = inactiveSlot;
+                incomingSlot.Child = target;
+                incomingSlot.Padding = targetPadding;
+                incomingSlot.IsVisible = true;
+                incomingSlot.IsHitTestVisible = true;
+                incomingSlot.ZIndex = 0;
+                incomingSlot.BorderThickness = default;
+                TransformFor(incomingSlot).X = 0;
+                underSlot.IsVisible = false;
+                underSlot.IsHitTestVisible = false;
+                underSlot.ZIndex = 0;
+                underSlot.BorderThickness = default;
+                TransformFor(underSlot).X = 0;
+                activeSlot = incomingSlot;
+                inactiveSlot = underSlot;
+                return;
+            }
             activeSlot.Child = target;
             activeSlot.Padding = targetPadding;
             activeSlot.IsVisible = true;
@@ -105,7 +133,7 @@ public sealed class MobilePageStage : Grid
             underSlot.BorderThickness = default;
             TransformFor(underSlot).X = 0;
 
-            incomingSlot.Child = target;
+            if (!ReferenceEquals(incomingSlot.Child, target)) incomingSlot.Child = target;
             incomingSlot.Padding = targetPadding;
             incomingSlot.ZIndex = 1;
             incomingSlot.IsVisible = true;
@@ -122,6 +150,17 @@ public sealed class MobilePageStage : Grid
                 incomingTransform.X = 0;
                 incomingSlot.ZIndex = 0;
                 incomingSlot.BorderThickness = default;
+                if (retainUnderlay)
+                {
+                    // Keep the overview attached underneath: detaching it would drop every rendered
+                    // collage and force a full re-realisation when the user returns.
+                    underSlot.IsVisible = false;
+                    underSlot.IsHitTestVisible = false;
+                    underSlot.ZIndex = 0;
+                    underSlot.BorderThickness = default;
+                    TransformFor(underSlot).X = 0;
+                    return;
+                }
                 var detached = underSlot.Child;
                 underSlot.Child = null;
                 underSlot.IsVisible = false;
@@ -139,7 +178,7 @@ public sealed class MobilePageStage : Grid
             var outgoingSlot = activeSlot;
             var underSlot = inactiveSlot;
 
-            underSlot.Child = target;
+            if (!ReferenceEquals(underSlot.Child, target)) underSlot.Child = target;
             underSlot.Padding = targetPadding;
             underSlot.ZIndex = 0;
             underSlot.IsVisible = true;
@@ -171,6 +210,28 @@ public sealed class MobilePageStage : Grid
             pendingCleanup = Complete;
             RunSlide(topLevel!, outgoingSlot, outgoingTransform, width, entering: false, MobileMotion.PagePop, version);
         }
+    }
+
+    private void Reveal(Border underSlot, Thickness targetPadding, Border outgoingSlot, Action<Control>? onOutgoingFinished)
+    {
+        underSlot.Padding = targetPadding;
+        underSlot.IsVisible = true;
+        underSlot.IsHitTestVisible = true;
+        underSlot.ZIndex = 0;
+        underSlot.BorderThickness = default;
+        TransformFor(underSlot).X = 0;
+
+        var detached = outgoingSlot.Child;
+        outgoingSlot.Child = null;
+        outgoingSlot.IsVisible = false;
+        outgoingSlot.IsHitTestVisible = true;
+        outgoingSlot.ZIndex = 0;
+        outgoingSlot.BorderThickness = default;
+        TransformFor(outgoingSlot).X = 0;
+
+        activeSlot = underSlot;
+        inactiveSlot = outgoingSlot;
+        if (detached is not null) onOutgoingFinished?.Invoke(detached);
     }
 
     public void Clear()

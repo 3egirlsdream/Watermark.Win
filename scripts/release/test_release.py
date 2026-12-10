@@ -224,14 +224,13 @@ class BackendUploadTests(unittest.TestCase):
                 issue()
 
 class GitHubPublicationTests(unittest.TestCase):
-    def test_release_requires_both_mobile_packages_before_publishing(self):
+    def test_release_requires_the_android_package_before_publishing(self):
         with tempfile.TemporaryDirectory() as directory, chdir(directory):
             release = "2.0.9"
             Path("CHANGELOG.md").write_text(f"## [{release}]\n更新说明\n", encoding="utf-8")
             zip_name = f"Litograph-Windows-{release}.zip"
             android = f"Litograph-Android-{release}.apk"
-            ios = f"Litograph-iOS-{release}.ipa"
-            files = [zip_name, f"Litograph-{release}.pkg", f"Litograph-{release}.zip", android]
+            files = [zip_name, f"Litograph-{release}.pkg", f"Litograph-{release}.zip"]
             for name in files:
                 Path(name).write_bytes(name.encode())
             checksum = zip_name + ".sha256"
@@ -239,11 +238,11 @@ class GitHubPublicationTests(unittest.TestCase):
             args = ["publish_github.py", "--repo", "owner/repo", "--target", "a" * 40, "--app-version", release, "."]
             with patch.object(sys, "argv", args), patch.object(publish_github, "publish") as publish_release, \
                     patch.object(publish_github, "sync_update_channel") as sync:
-                with self.assertRaisesRegex(FileNotFoundError, ios):
+                with self.assertRaisesRegex(FileNotFoundError, android):
                     publish_github.main()
                 publish_release.assert_not_called()
                 sync.assert_not_called()
-                Path(ios).write_bytes(b"ipa")
+                Path(android).write_bytes(b"apk")
                 publish_release.side_effect = RuntimeError("draft not published")
                 with self.assertRaisesRegex(RuntimeError, "draft not published"):
                     publish_github.main()
@@ -254,7 +253,8 @@ class GitHubPublicationTests(unittest.TestCase):
                 sync.assert_called_once_with("WatermarkAndroidArm64", release,
                                              f"https://github.com/owner/repo/releases/download/v{release}/{android}",
                                              "更新说明")
-                self.assertEqual({path.name for path in publish_release.call_args.args[5]}, set([*files, checksum, ios]))
+                self.assertEqual({path.name for path in publish_release.call_args.args[5]},
+                                 {*files, android, checksum})
 
 
 if __name__ == "__main__":

@@ -138,7 +138,8 @@ public sealed class MobilePhotoViewerPage : UserControl, IMobileSafeAreaAware, I
     {
         var entry = CurrentEntry;
         var unixMs = entry.CreatedUnixMs > 0 ? entry.CreatedUnixMs : entry.ModifiedUnixMs;
-        DateTimeOffset? stamp = unixMs > 946684800000L ? DateTimeOffset.FromUnixTimeMilliseconds(unixMs).ToLocalTime() : null;
+        DateTimeOffset? stamp = MobilePhotoExtensions.IsValidPhotoTimestamp(unixMs)
+            ? DateTimeOffset.FromUnixTimeMilliseconds(unixMs).ToLocalTime() : null;
         title.Text = stamp is { } dt ? dt.ToString("yyyy年M月d日") : entry.DisplayName;
         var badge = MobilePhotoExtensions.GetFormatBadge(entry.Extension);
         var timePart = stamp?.ToString("HH:mm");

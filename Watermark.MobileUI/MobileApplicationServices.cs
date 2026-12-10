@@ -28,6 +28,7 @@ public sealed record MobileApplicationServices
     public IWMSystemBackDispatcher Back { get; init; } = new WMSystemBackDispatcher();
     public IWMHapticFeedback? Haptic { get; init; }
     public IMobileGalleryStorageService? Storage { get; init; }
+    public IMobileSystemPhotoLibrary? SystemPhotos { get; init; }
     public MobileStagingCache? StagingCache { get; init; }
     public MobileLongOperation? LongOperation { get; init; }
     public IMobileShareService? Share { get; init; }

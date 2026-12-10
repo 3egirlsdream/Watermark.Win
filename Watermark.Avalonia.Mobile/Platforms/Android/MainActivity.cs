@@ -1,4 +1,5 @@
 using Android.App;
+using Android;
 using Android.Content;
 using Android.Content.PM;
 using Android.OS;
@@ -23,6 +24,7 @@ public sealed class MainActivity : AvaloniaMainActivity
     private readonly MobileActivityRequests<IReadOnlyList<global::Android.Net.Uri>> photos = new();
     private readonly MobileActivityRequests<global::Android.Net.Uri?> documents = new();
     private readonly MobileActivityRequests<AndroidUri?> trees = new();
+    private readonly MobileActivityRequests<bool> permissions = new();
     private readonly MobileNativeOperationScope pickerRequests = new();
     private readonly MediaReceiver mediaReceiver = new();
     public static MainActivity? Instance { get; private set; }
@@ -83,6 +85,23 @@ public sealed class MainActivity : AvaloniaMainActivity
                 ActivityFlags.GrantPersistableUriPermission | ActivityFlags.GrantPrefixUriPermission);
             return intent;
         }, ct);
+
+    public Task<bool> RequestMediaLibraryPermissionAsync(CancellationToken ct = default)
+        => RunPickerAsync(token => permissions.RequestAsync(id =>
+        {
+            var required = RequiredMediaPermissions();
+            var missing = required.Where(permission => CheckSelfPermission(permission) != Permission.Granted).ToArray();
+            if (missing.Length == 0) { permissions.Complete(id, true); return; }
+            RequestPermissions(missing, id);
+        }, token), ct);
+
+    private static string[] RequiredMediaPermissions()
+    {
+        if (OperatingSystem.IsAndroidVersionAtLeast(34))
+            return [Manifest.Permission.ReadMediaImages, Manifest.Permission.ReadMediaVisualUserSelected];
+        if (OperatingSystem.IsAndroidVersionAtLeast(33)) return [Manifest.Permission.ReadMediaImages];
+        return [Manifest.Permission.ReadExternalStorage];
+    }
 
     private async Task<T> RunPickerAsync<T>(Func<CancellationToken, Task<T>> request, CancellationToken ct)
         => await Dispatcher.UIThread.InvokeAsync(() => pickerRequests.RunAsync(request, ct));
@@ -160,6 +179,21 @@ public sealed class MainActivity : AvaloniaMainActivity
         }
         else documents.Complete(requestCode, resultCode == Result.Ok ? data?.Data : null);
     }
+
+    public override void OnRequestPermissionsResult(int requestCode, string[] permissions, Permission[] grantResults)
+    {
+        base.OnRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (!this.permissions.IsPending(requestCode)) return;
+        var granted = true;
+        for (var i = 0; i < permissions.Length; i++)
+        {
+            if (grantResults.ElementAtOrDefault(i) == Permission.Granted) continue;
+            // Partial photo access on Android 14 is a usable limited library.
+            if (permissions[i] == Manifest.Permission.ReadMediaVisualUserSelected) continue;
+            granted = false;
+        }
+        this.permissions.Complete(requestCode, granted);
+    }
     public void SetKeepScreenOn(bool on) => RunOnUiThread(() =>
     {
         if (on) Window?.AddFlags(global::Android.Views.WindowManagerFlags.KeepScreenOn);
@@ -234,6 +268,7 @@ public sealed class MainActivity : AvaloniaMainActivity
         photos.Dispose();
         documents.Dispose();
         trees.Dispose();
+        permissions.Dispose();
         if (ReferenceEquals(Instance, this))
         {
             if (!IsChangingConfigurations) MobileApp.ReleaseActivity(pending);

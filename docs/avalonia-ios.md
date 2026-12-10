@@ -49,7 +49,7 @@ Windows x64 实拍验收重跑 DNG、NEF、CR3、ORF，各只打开/解码原片
 
 每次发行构建使用独立的中间目录，避免从上一次构建复用与当前裁剪程序集不匹配的 Mono AOT 产物。
 
-流水线从 `ios-release` 环境读取 `WATERMARK_IOS_DISTRIBUTION_P12_BASE64`、`WATERMARK_IOS_DISTRIBUTION_P12_PASSWORD` 和 `WATERMARK_IOS_PROFILE_BASE64`。环境变量 `WATERMARK_IOS_WWDR_G3_BASE64` 提供 Apple 公开中间证书。
+手动运行 **Build signed iOS IPA** 工作流，从 `ios-release` 环境读取 `WATERMARK_IOS_DISTRIBUTION_P12_BASE64`、`WATERMARK_IOS_DISTRIBUTION_P12_PASSWORD` 和 `WATERMARK_IOS_PROFILE_BASE64`。环境变量 `WATERMARK_IOS_WWDR_G3_BASE64` 提供 Apple 公开中间证书。iOS 不支持侧载，这条工作流不参与统一发布。
 
 ```sh
 mkdir -p Watermark.Avalonia.Mobile/obj

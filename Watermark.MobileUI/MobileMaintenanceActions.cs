@@ -33,7 +33,12 @@ public sealed class MobileMaintenanceActions:IDisposable
     public MobileMaintenanceActions(IWMCacheMaintenanceService cache,IWMAppUpdateService updates,IWMExternalActionService external,
         MobilePageNavigator shell,bool isAndroid=false, MobileStagingCache? staging=null)
     {this.cache=cache;this.staging=staging;Updates=updates;External=external;this.shell=shell;IsAndroid=isAndroid;updates.Changed+=UpdatesChanged;}
-    private void UpdatesChanged()=>Dispatcher.UIThread.Post(()=>{if(!disposed)Changed?.Invoke();});
+    private void UpdatesChanged()
+    {
+        if(disposed)return;
+        if(Dispatcher.UIThread.CheckAccess())Changed?.Invoke();
+        else Dispatcher.UIThread.Post(()=>{if(!disposed)Changed?.Invoke();});
+    }
     private Task Run(Func<Task> action){var task=action();operations.Add(task);_=Observe(task);PendingAction=task;return task;}
     private async Task Observe(Task task){try{await task;}catch{}finally{operations.Remove(task);}}
     public Task MeasureAsync()=>Run(async()=>

@@ -1,6 +1,6 @@
 <Project>
   <PropertyGroup>
-    <Version>2.0.12</Version>
-    <MobileBuildNumber>25</MobileBuildNumber>
+    <Version>2.0.13</Version>
+    <MobileBuildNumber>26</MobileBuildNumber>
   </PropertyGroup>
 </Project>

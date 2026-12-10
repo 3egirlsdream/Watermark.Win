@@ -135,6 +135,43 @@ public sealed class MobilePageNavigatorTests
     }
 
     [AvaloniaFact]
+    public void PageStage_RetainedUnderlayStaysAttachedAndReturnsWithoutRebuilding()
+    {
+        var previous = MobileMotion.PageTransitionsEnabled;
+        MobileMotion.PageTransitionsEnabled = false;
+        try
+        {
+            var stage = new MobilePageStage();
+            var root = new Border { Name = "root" };
+            var page = new Border { Name = "page" };
+            var window = new Window { Width = 393, Height = 800, Content = stage };
+            window.Show();
+            try
+            {
+                stage.Show(root, direction: 0, targetPadding: default);
+                window.UpdateLayout();
+                var rootSlot = Assert.IsType<Border>(root.Parent);
+
+                stage.Show(page, direction: 1, targetPadding: default, retainUnderlay: true);
+                window.UpdateLayout();
+                Assert.Same(page, stage.ActiveChild);
+                Assert.Same(rootSlot, root.Parent);
+                Assert.Same(window, TopLevel.GetTopLevel(root));
+
+                Control? removed = null;
+                stage.Show(root, direction: -1, targetPadding: default, onOutgoingFinished: c => removed = c);
+                window.UpdateLayout();
+                Assert.Same(page, removed);
+                Assert.Same(root, stage.ActiveChild);
+                Assert.Same(rootSlot, root.Parent);
+                Assert.Same(window, TopLevel.GetTopLevel(root));
+            }
+            finally { window.Close(); }
+        }
+        finally { MobileMotion.PageTransitionsEnabled = previous; }
+    }
+
+    [AvaloniaFact]
     public async Task ComposedPageStage_ResetsTheReusedSlotAfterInterruptedPop()
     {
         var previous = MobileMotion.PageTransitionsEnabled;

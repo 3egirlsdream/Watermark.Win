@@ -72,13 +72,14 @@ public sealed partial class MobileProfileAccountTests
         Assert.Equal(f.Window.ClientSize.Width,page.Bounds.Width);
         Assert.Equal(720,frame.Bounds.Width);
         Assert.Equal((f.Window.ClientSize.Width-720)/2d+18,back.X);
-        Assert.Equal(18+24,back.Y);
+        // The 48 DIP header button is centered in the title row, so allow its extra vertical offset.
+        Assert.InRange(back.Y,18+24,18+24+8);
         Assert.Equal(116,frame.Padding.Bottom);
     }
     [AvaloniaFact]
     public async Task MobileDiagnostics_RoutesFromProfileAndSettingsReturnToTheirActualCaller()
     {
-        await using var f=await Fixture.CreateAsync();var page=await OpenDiagnostics(f);Assert.True(await f.Shell.BackAsync());await page.PendingDisposal;Assert.Same(f.Menu,f.Shell.CurrentPage);f.Hub.OpenSettings();var settings=Assert.IsType<MobileSettingsPage>(f.Shell.CurrentPage);await settings.PendingLoad;Click(settings,"诊断与日志");page=Assert.IsType<MobileDiagnosticsPage>(f.Shell.CurrentPage);await page.PendingLoad;Assert.True(await f.Shell.BackAsync());await page.PendingDisposal;Assert.Same(settings,f.Shell.CurrentPage);
+        await using var f=await Fixture.CreateAsync();var page=await OpenDiagnostics(f);Assert.True(await f.Shell.BackAsync());await page.PendingDisposal;Assert.Same(f.Menu,f.Shell.CurrentPage);await f.Hub.PendingLoad;Click(f.Hub,"诊断与日志");page=Assert.IsType<MobileDiagnosticsPage>(f.Shell.CurrentPage);await page.PendingLoad;Assert.True(await f.Shell.BackAsync());await page.PendingDisposal;Assert.Same(f.Menu,f.Shell.CurrentPage);
     }
     [AvaloniaFact]
     public async Task MobileDiagnostics_PersistentBackendAndFeatureProblemsRemainInTheirCards()

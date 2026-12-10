@@ -37,8 +37,8 @@ public sealed partial class MobileProfileAccountTests
     private static string Normal(string value) => Regex.Replace(value, @"\s+", " ").Trim();
     private static async Task<MobilePrivacyPolicyPage> OpenPrivacy(Fixture f)
     {
-        f.Hub.OpenSettings(); var settings = Assert.IsType<MobileSettingsPage>(f.Shell.CurrentPage); await settings.PendingLoad;
-        Click(settings, "隐私协议"); var page = Assert.IsType<MobilePrivacyPolicyPage>(f.Shell.CurrentPage); Dispatcher.UIThread.RunJobs(); f.Window.UpdateLayout(); return page;
+        await f.Hub.PendingLoad;
+        Click(f.Hub, "隐私协议"); var page = Assert.IsType<MobilePrivacyPolicyPage>(f.Shell.CurrentPage); Dispatcher.UIThread.RunJobs(); f.Window.UpdateLayout(); return page;
     }
 
     [AvaloniaTheory]
@@ -78,7 +78,7 @@ public sealed partial class MobileProfileAccountTests
         Assert.True(scroll.Offset.Y > 0); Assert.Equal(backY, Button(page, "返回").TranslatePoint(default, f.Window)!.Value.Y);
         Assert.Empty(f.External.Opened); Assert.Empty(f.Settings.Consents); Assert.Equal(0, f.Settings.Revocations);  Assert.Empty(f.Window.OwnedWindows);
         var settingsPage = f.Shell.NavigationDepth; page.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape }); await page.PendingAction; await page.PendingDisposal;
-        Assert.IsType<MobileSettingsPage>(f.Shell.CurrentPage); Assert.Equal(settingsPage - 1, f.Shell.NavigationDepth);
+        Assert.Same(f.Menu, f.Shell.CurrentPage); Assert.Equal(settingsPage - 1, f.Shell.NavigationDepth);
     }
 
     [AvaloniaFact]
@@ -98,7 +98,7 @@ public sealed partial class MobileProfileAccountTests
         await using var f = await Fixture.CreateAsync(); var page = await OpenPrivacy(f); var result = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously); f.External.Open = _ => result.Task;
         page.GetVisualDescendants().OfType<Button>().First(x => AutomationProperties.GetName(x) == "1002033394@qq.com").RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));
         Assert.True(await f.Shell.BackAsync()); Assert.False(page.PendingDisposal.IsCompleted); result.SetException(new IOException("late external error")); await page.PendingDisposal; await page.PendingAction;
-        Assert.DoesNotContain("late external error", Texts(f.Shell)); Assert.IsType<MobileSettingsPage>(f.Shell.CurrentPage); Assert.Empty(f.Settings.Consents);
+        Assert.DoesNotContain("late external error", Texts(f.Shell)); Assert.Same(f.Menu, f.Shell.CurrentPage); Assert.Empty(f.Settings.Consents);
     }
 
     private sealed class PrivacyStartup : IWMApplicationStartupService

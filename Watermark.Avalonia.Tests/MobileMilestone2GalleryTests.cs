@@ -631,8 +631,8 @@ public sealed partial class MobileProfileAccountTests
             Assert.Equal(1, startup.Calls);
             window.UpdateLayout();
             Assert.Empty(gallery.GetVisualDescendants().OfType<MobilePageNavigator>());
-            Press(gallery, "管理与设置");
-            var hub = Assert.IsType<MobileManagementHubPage>(gallery.CurrentPage);
+            Press(gallery, "设置");
+            var hub = Assert.IsType<MobileSettingsPage>(gallery.CurrentPage);
             window.UpdateLayout();
             Press(hub, "个人图标与字体");
             window.UpdateLayout();
@@ -641,7 +641,7 @@ public sealed partial class MobileProfileAccountTests
             window.UpdateLayout();
             Assert.Empty(hub.GetVisualDescendants().OfType<MobileResourcesPage>());
             Assert.True(await gallery.PopPageAsync());
-            Assert.Empty(gallery.GetVisualDescendants().OfType<MobileManagementHubPage>());
+            Assert.Empty(gallery.GetVisualDescendants().OfType<MobileSettingsPage>());
         }
         finally
         {

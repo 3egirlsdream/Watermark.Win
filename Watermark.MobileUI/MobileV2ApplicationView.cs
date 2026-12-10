@@ -23,7 +23,7 @@ public sealed class MobileV2ApplicationView : UserControl, IMobileApplicationRoo
     public Task PendingDisposal { get; private set; } = Task.CompletedTask;
     Control IMobileApplicationRoot.View => this;
     internal MobileOverlayHost? ConfirmationHost =>
-        Shell?.CurrentPage is MobileManagementHubPage management ? management.Dialogs : Shell?.Dialogs;
+        Shell?.CurrentPage is MobileSettingsPage settingsPage ? settingsPage.Dialogs : Shell?.Dialogs;
 
     public MobileV2ApplicationView(MobileApplicationServices services, string rootDir, string cacheDir,
         IReadOnlyDictionary<MobileStudioFeature, Func<MobileStudioLaunchContext, CancellationToken, Task<Control>>>? studioFactories = null)
@@ -42,6 +42,8 @@ public sealed class MobileV2ApplicationView : UserControl, IMobileApplicationRoo
         ObjectDisposedException.ThrowIf(disposed, this);
         var storage = services.Storage ?? throw new InvalidOperationException("移动端图库缺少存储服务。");
         var catalog = new MobileGalleryCatalog(rootDir);
+        var albumStore = new MobileSystemAlbumStore(rootDir);
+        var albumCache = new MobileSystemAlbumCache(rootDir);
         var preferences = new MobilePhotoBrowserStateStore(rootDir);
         var previews = new MobileThumbnailAndMetadataService(storage, cacheDir, services.MemoryPressure);
         var copier = new MobileExternalCopyService(rootDir, catalog, storage, previews.ReadMetadataAsync);
@@ -61,7 +63,8 @@ public sealed class MobileV2ApplicationView : UserControl, IMobileApplicationRoo
             foreach (var (feature, factory) in studioFactories) factories[feature] = factory;
         var router = new GalleryStudioRouter(() => Shell!, ExportAsync, factories);
         return Shell = new(catalog, preferences, storage, previews, copier, services.Back, services.Haptic,
-            services.SystemAppearance, gallery => new MobileManagementHubPage(gallery, services, exportPreferences, cacheDir), router);
+            services.SystemAppearance, gallery => new MobileSettingsPage(gallery, services, exportPreferences, cacheDir), router,
+            services.SystemPhotos, albumStore, albumCache);
 
         async Task ExportAsync(MobileStudioLaunchContext context, CancellationToken ct)
         {
@@ -78,7 +81,7 @@ public sealed class MobileV2ApplicationView : UserControl, IMobileApplicationRoo
     public Task SuspendAsync(CancellationToken token = default) => disposed ? Task.CompletedTask : operations.Run(async () =>
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token, token);
-        if (Shell?.CurrentPage is MobileManagementHubPage management) await management.SuspendAsync(linked.Token);
+        if (Shell?.CurrentPage is MobileSettingsPage settingsPage) await settingsPage.SuspendAsync(linked.Token);
     });
 
     private Task StartAsync(CancellationToken token)
@@ -86,6 +89,14 @@ public sealed class MobileV2ApplicationView : UserControl, IMobileApplicationRoo
         startup ??= operations.Run(async () =>
         {
             await services.Startup.InitializeAfterPrivacyConsentAsync();
+            // The system photo library is requested on the first launch so the album tab can render
+            // previews without interrupting navigation later. A denial is handled by the tab itself.
+            if (services.SystemPhotos is { } library)
+            {
+                try { await library.RequestAccessAsync(lifetime.Token); }
+                catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { throw; }
+                catch (Exception ex) { Console.Error.WriteLine("请求相册权限失败 " + ex.GetType().Name); }
+            }
             if (!disposed) await services.Templates.Library.ForceReloadAsync(lifetime.Token);
         });
         return startup.WaitAsync(token);
