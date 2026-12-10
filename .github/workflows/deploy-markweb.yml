@@ -24,7 +24,7 @@ jobs:
   build-and-deploy:
     name: Build and deploy
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     environment: production
 
     steps:
@@ -85,10 +85,17 @@ jobs:
           --output "${{ runner.temp }}/markweb/published"
           /p:UseAppHost=false
 
-      # SkiaSharp ships ~240 MB of per-architecture PDBs in its NuGet package. They are
-      # not needed by the running site and made the deploy upload exceed the job timeout.
-      - name: Remove debug symbols
-        run: find "${{ runner.temp }}/markweb/published" -type f -name '*.pdb' -delete
+      # SkiaSharp ships ~240 MB of per-architecture PDBs in its NuGet package. The site runs
+      # in a Linux container, so macOS/Windows native assets are dead weight as well. Both
+      # would otherwise push the deploy upload close to the job timeout.
+      - name: Remove debug symbols and foreign platform assets
+        run: |
+          set -euo pipefail
+          published="${{ runner.temp }}/markweb/published"
+          find "$published" -type f -name '*.pdb' -delete
+          if [[ -d "$published/runtimes" ]]; then
+            find "$published/runtimes" -mindepth 1 -maxdepth 1 -type d ! -name 'linux*' -exec rm -rf {} +
+          fi
 
       - name: Configure SSH
         if: inputs.deploy
