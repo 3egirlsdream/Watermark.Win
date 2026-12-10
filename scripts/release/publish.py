@@ -62,9 +62,10 @@ def object_keys(version, installer_version=None):
         keys.update({
             ("windows", "archive"): win_zip,
             ("windows", "checksum"): win_zip + ".sha256",
+            ("macos", "dmg"): f"releases/macos/Litograph-{version}.dmg",
             ("macos", "archive"): f"releases/macos/Litograph-{version}.zip",
             ("macos", "installer"): f"releases/macos/Litograph-{version}.pkg",
-            ("macos", "website"): "Litograph.pkg",
+            ("macos", "website"): "Litograph.dmg",
         })
     if installer_version:
         numbers(installer_version)
@@ -148,7 +149,9 @@ def publish(version, directory, installer_version=None):
 
     def publish_file(platform, artifact):
         asset = (platform, artifact)
-        source = (platform, "installer") if artifact == "website" else asset
+        # The fixed website download reuses the matching versioned artifact.
+        source = {("windows", "website"): ("windows", "installer"),
+                  ("macos", "website"): ("macos", "dmg")}.get(asset, asset)
         file_version = installer_version if source == ("windows", "installer") else version
         urls[asset] = upload(platform, artifact, file_version, keys[asset], paths[source], hashes[source])
 

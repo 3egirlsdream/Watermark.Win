@@ -110,7 +110,7 @@ def main():
         win_zip = f"Litograph-Windows-{version}.zip"
         checksum = win_zip + ".sha256"
         files = [args.directory / name for name in (
-            win_zip, checksum, f"Litograph-{version}.pkg", f"Litograph-{version}.zip",
+            win_zip, checksum, f"Litograph-{version}.dmg", f"Litograph-{version}.pkg", f"Litograph-{version}.zip",
             f"Litograph-Android-{version}.apk",
         )]
         digests = asset_digests(files)

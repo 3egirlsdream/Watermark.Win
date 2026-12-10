@@ -155,6 +155,9 @@ jobs:
             zip="packages/Litograph-Windows-$VERSION.zip"
             printf '%s  %s\n' "$(cat "$zip.sha256")" "$zip" | sha256sum --check --strict
             test -s "packages/Litograph-Android-$VERSION.apk"
+            test -s "packages/Litograph-$VERSION.dmg"
+            test -s "packages/Litograph-$VERSION.pkg"
+            test -s "packages/Litograph-$VERSION.zip"
             args+=(--app-version "$VERSION")
           fi
           if [[ "$PUBLISH_INSTALLER" == 'true' ]]; then

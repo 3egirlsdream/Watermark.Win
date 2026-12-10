@@ -100,7 +100,8 @@ class PublicationTests(unittest.TestCase):
         scope.enter_context(chdir(self.root))
         self.memo = '修复 "EXIF"\n\n- 新增模板 & 批量导出'
         Path("CHANGELOG.md").write_text(f"## [{self.target}] — today\n{self.memo}\n---\n## [1.2.28]\n旧版")
-        self.files = [f"Litograph-Windows-{self.target}.zip", f"Litograph-{self.target}.zip", f"Litograph-{self.target}.pkg"]
+        self.files = [f"Litograph-Windows-{self.target}.zip", f"Litograph-{self.target}.zip",
+                      f"Litograph-{self.target}.dmg", f"Litograph-{self.target}.pkg"]
         self.files.extend([self.files[0] + ".sha256", "Watermark.Win.Update.exe"])
         for name in self.files:
             Path(name).write_bytes(name.encode())
@@ -141,6 +142,13 @@ class PublicationTests(unittest.TestCase):
         ])
         self.api.assert_not_called()
 
+    def test_macos_website_downloads_the_dmg_while_the_zip_updates_the_feed(self):
+        keys = publish.object_keys(self.target)
+        self.assertEqual(keys["macos", "website"], "Litograph.dmg")
+        self.assertEqual(keys["macos", "dmg"], f"releases/macos/Litograph-{self.target}.dmg")
+        self.assertEqual(keys["macos", "archive"], f"releases/macos/Litograph-{self.target}.zip")
+        self.assertEqual(keys["macos", "installer"], f"releases/macos/Litograph-{self.target}.pkg")
+
     def test_retry_after_one_backend_write_reuses_exact_records(self):
         def disconnect(action, payload=None):
             if payload and payload["Client"] == "WatermarkMac":
@@ -167,7 +175,7 @@ class PublicationTests(unittest.TestCase):
         self.assertFalse(self.writes)
 
     def test_missing_or_failed_upload_never_announces_either_platform(self):
-        self.upload.side_effect = ["hash", "hash", RuntimeError("pkg upload")]
+        self.upload.side_effect = ["hash", "hash", RuntimeError("dmg upload")]
         with self.assertRaises(RuntimeError):
             self.run_release()
         self.assertFalse(self.writes)
@@ -219,7 +227,7 @@ class BackendUploadTests(unittest.TestCase):
             post.return_value = self.grant_response()
             with self.assertRaisesRegex(ValueError, "policy"):
                 issue()
-            self.grant["key"] = "Litograph.pkg"
+            self.grant["key"] = "Litograph.dmg"
             with self.assertRaisesRegex(ValueError, "destination"):
                 issue()
 
@@ -230,7 +238,7 @@ class GitHubPublicationTests(unittest.TestCase):
             Path("CHANGELOG.md").write_text(f"## [{release}]\n更新说明\n", encoding="utf-8")
             zip_name = f"Litograph-Windows-{release}.zip"
             android = f"Litograph-Android-{release}.apk"
-            files = [zip_name, f"Litograph-{release}.pkg", f"Litograph-{release}.zip"]
+            files = [zip_name, f"Litograph-{release}.dmg", f"Litograph-{release}.pkg", f"Litograph-{release}.zip"]
             for name in files:
                 Path(name).write_bytes(name.encode())
             checksum = zip_name + ".sha256"

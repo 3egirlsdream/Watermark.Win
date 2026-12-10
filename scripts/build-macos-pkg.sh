@@ -15,7 +15,9 @@ keychain=
 keychain_args=()
 previous_keychains=()
 search_changed=false
+mounted=
 cleanup() {
+    if [[ -n "$mounted" ]]; then hdiutil detach "$mounted" >/dev/null 2>&1 || true; fi
     if $search_changed; then
         security list-keychains -d user -s ${previous_keychains[@]+"${previous_keychains[@]}"} || true
     fi
@@ -107,6 +109,7 @@ done
 
 zip="$out/Litograph-$version.zip"
 pkg="$out/Litograph-$version.pkg"
+dmg="$out/Litograph-$version.dmg"
 archive() { /usr/bin/ditto -c -k --norsrc --noextattr --keepParent "$app" "$1"; }
 archive "$work/notarize.zip"
 notarize "$work/notarize.zip"
@@ -114,12 +117,55 @@ xcrun stapler staple "$app"
 xcrun stapler validate "$app"
 archive "$zip"
 
+# The website download is a DMG: Finder copies the app into /Applications as the logged-in
+# user, which is what lets later versions replace it without an administrator prompt.
+dmg_staging="$work/dmg"
+mkdir -p "$dmg_staging"
+ditto "$app" "$dmg_staging/Litograph.app"
+ln -s /Applications "$dmg_staging/Applications"
+python3 scripts/release/create-dmg.py "$dmg_staging" "$dmg"
+codesign --force --timestamp --sign "$app_identity" ${keychain_args[@]+"${keychain_args[@]}"} "$dmg"
+codesign --verify --strict "$dmg"
+notarize "$dmg"
+xcrun stapler staple "$dmg"
+xcrun stapler validate "$dmg"
+spctl --assess --type open --context context:primary-signature "$dmg"
+# Mount the image and verify the bytes users actually drag into /Applications.
+dmg_mount="$work/dmg-mount"
+mkdir -p "$dmg_mount"
+mounted="$dmg_mount"
+hdiutil attach -readonly -nobrowse -mountpoint "$mounted" "$dmg"
+codesign --verify --deep --strict --all-architectures -R "=$requirement" "$mounted/Litograph.app"
+test "$(readlink "$mounted/Applications")" = /Applications
+hdiutil detach "$mounted"
+mounted=
+
 pkg_id=com.top.thankful.watermark.andorid.pkg
+# Installer installs the website PKG as root, and the in-app updater runs as the
+# logged-in user, which may only replace a bundle it owns. Hand the installed app to
+# the console user so later versions use the same silent replacement as a drag-installed
+# app instead of asking for an administrator password again.
+pkg_scripts="$work/pkg-scripts"
+mkdir -p "$pkg_scripts"
+cat > "$pkg_scripts/postinstall" <<'POSTINSTALL'
+#!/bin/bash
+# Never fail the installation when ownership cannot be handed over.
+target="/Applications/Litograph.app"
+console_owner=$(/usr/bin/stat -f "%Su" /dev/console 2>/dev/null || true)
+case "$console_owner" in ""|root) exit 0 ;; esac
+[[ -d "$target" ]] || exit 0
+console_group=$(/usr/bin/id -gn "$console_owner" 2>/dev/null || true)
+[[ -n "$console_group" ]] || exit 0
+/usr/sbin/chown -R "$console_owner:$console_group" "$target" || true
+exit 0
+POSTINSTALL
+chmod 755 "$pkg_scripts/postinstall"
 pkgbuild --analyze --root "$work/root" "$work/components.plist"
 /usr/libexec/PlistBuddy -c 'Set :0:BundleIsRelocatable false' "$work/components.plist"
 /usr/libexec/PlistBuddy -c 'Set :0:BundleOverwriteAction upgrade' "$work/components.plist"
 pkgbuild --root "$work/root" --component-plist "$work/components.plist" --install-location /Applications \
-    --identifier "$pkg_id" --version "$version" --sign "$pkg_identity" ${keychain_args[@]+"${keychain_args[@]}"} --timestamp "$pkg"
+    --scripts "$pkg_scripts" --identifier "$pkg_id" --version "$version" --sign "$pkg_identity" \
+    ${keychain_args[@]+"${keychain_args[@]}"} --timestamp "$pkg"
 notarize "$pkg"
 xcrun stapler staple "$pkg"
 xcrun stapler validate "$pkg"
@@ -133,3 +179,4 @@ spctl --assess --type execute "$work/extracted/Litograph.app"
 pkgutil --expand "$pkg" "$work/receipt"
 test "$(xmllint --xpath 'string(/pkg-info/@identifier)' "$work/receipt/PackageInfo")" = "$pkg_id"
 test "$(xmllint --xpath 'string(/pkg-info/@install-location)' "$work/receipt/PackageInfo")" = /Applications
+grep -q 'chown -R' "$work/receipt/Scripts/postinstall"

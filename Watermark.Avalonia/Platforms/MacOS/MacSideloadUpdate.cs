@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.IO.Compression;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
@@ -13,6 +14,7 @@ internal static class MacSideloadUpdate
 {
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromMinutes(10) };
     internal const string BundleId = "com.top.thankful.watermark.andorid";
+    private const string InstallerMessage = "已下载并打开轻影安装包，完成安装后请重新打开轻影。";
     private const string Requirement = "identifier \"com.top.thankful.watermark.andorid\" and anchor apple generic " +
         "and certificate 1[field.1.2.840.113635.100.6.2.6] exists " +
         "and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = AXBYDPHN88";
@@ -28,13 +30,23 @@ internal static class MacSideloadUpdate
         if (!Version.TryParse(version, out _) || url != $"https://cdn.thankful.top/releases/macos/Litograph-{version}.zip")
             throw new InvalidOperationException("更新地址与轻影侧载包或版本不匹配。");
 
+        // The PKG installer runs as root, so the bundle, and every file inside it, belongs
+        // to root. macOS refuses to move root-owned entries out of /Applications from the
+        // logged-in user (and the old bundle could not be removed either), so hand that
+        // install to Installer instead of staging a ZIP the helper could never swap in.
+        if (!await CanReplaceBundleAsync(bundle, token).ConfigureAwait(false))
+        {
+            await InstallInstallerAsync(url, version, progress, token).ConfigureAwait(false);
+            return InstallerMessage;
+        }
+
         var work = Path.Combine(bundle.Parent.FullName, $".Litograph-update-{Guid.NewGuid():N}");
         // A standard user may not be able to replace applications installed by an administrator.
         try { Directory.CreateDirectory(work, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute); }
         catch (UnauthorizedAccessException)
         {
-            await RunAsync("/usr/bin/open", token, Path.ChangeExtension(url, ".pkg")).ConfigureAwait(false);
-            return "请打开已下载的轻影安装包，按提示完成更新。";
+            await InstallInstallerAsync(url, version, progress, token).ConfigureAwait(false);
+            return InstallerMessage;
         }
 
         var handedOff = false;
@@ -81,6 +93,44 @@ internal static class MacSideloadUpdate
         }
     }
 
+    /// <summary>
+    /// PKG installs belong to root and cannot be swapped by the logged-in user, so download
+    /// the same-version PKG and hand it to Installer, which asks for administrator rights.
+    /// </summary>
+    private static async Task InstallInstallerAsync(string url, string version, Action<long, long> progress, CancellationToken token)
+    {
+        var directory = Path.Combine(NativeApplicationPaths.DataRoot, "Cache", "updates");
+        Directory.CreateDirectory(directory);
+        var installer = Path.Combine(directory, $"Litograph-{version}.pkg");
+        var partial = installer + ".part";
+        try
+        {
+            await DesktopUpdateDownload.DownloadAsync(Http, Path.ChangeExtension(url, ".pkg"), partial, progress, token)
+                .ConfigureAwait(false);
+            // Pin the Developer ID Installer team like the ZIP path. Notarization is assessed
+            // by Installer when the package is opened.
+            var signature = await RunAsync("/usr/sbin/pkgutil", token, "--check-signature", partial).ConfigureAwait(false);
+            if (!signature.Contains("(AXBYDPHN88)", StringComparison.Ordinal))
+                throw new InvalidDataException("更新安装包签名与轻影不匹配。");
+            File.Move(partial, installer, true);
+            await RunAsync("/usr/bin/open", token, installer).ConfigureAwait(false);
+        }
+        finally
+        {
+            if (File.Exists(partial)) File.Delete(partial);
+        }
+    }
+
+    /// <summary>
+    /// A bundle installed by the PKG belongs to root, and macOS refuses to move root-owned
+    /// entries out of /Applications, so only user-owned bundles can be swapped in place.
+    /// </summary>
+    internal static async Task<bool> CanReplaceBundleAsync(DirectoryInfo bundle, CancellationToken token)
+    {
+        var owner = await RunAsync("/usr/bin/stat", token, "-f", "%u", bundle.FullName).ConfigureAwait(false);
+        return uint.TryParse(owner, NumberStyles.None, CultureInfo.InvariantCulture, out var uid) && uid == GetUserId();
+    }
+
     private static Task<string> ReadPlistAsync(string path, string key, CancellationToken token) =>
         RunAsync("/usr/bin/plutil", token, "-extract", key, "raw", "-o", "-", path);
 
@@ -113,4 +163,7 @@ internal static class MacSideloadUpdate
         if (process.ExitCode != 0) throw new IOException($"{Path.GetFileName(file)}: {error.Result.Trim()}");
         return output.Result.Trim();
     }
+
+    [DllImport("/usr/lib/libSystem.B.dylib", EntryPoint = "getuid")]
+    private static extern uint GetUserId();
 }

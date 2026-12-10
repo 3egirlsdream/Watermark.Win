@@ -117,17 +117,17 @@ Windows、macOS、Android 和网页从 [ReleaseVersion.props](ReleaseVersion.pro
 | 平台 | 用户下载 | 应用内升级 |
 | --- | --- | --- |
 | Windows x64 | 官网沿用 `Watermark.Win.Update.exe`。原生 Win32 安装器无需安装 .NET 或 VC++ 运行库，打开后自动安装到 EXE 所在目录。 | 更新器固定使用应用已确认的版本和安装目录，下载、校验并暂存 ZIP 后才请求应用退出。覆盖失败会恢复已替换的原文件。安装成功后三秒自动打开轻影。 |
-| macOS Intel / Apple Silicon | 官网沿用 `Litograph.pkg`，两种架构共用 Developer ID 签名、公证的安装包。 | `WatermarkMac` 返回对应版本的应用 ZIP。客户端校验签名团队、Bundle ID、版本和架构，等待旧应用退出后替换，再通过 macOS 启动。无目录写权限时打开同版本 PKG。 |
+| macOS Intel / Apple Silicon | 官网使用 `Litograph.dmg`，内含已签名、公证的应用和「应用程序」快捷方式，拖入即可安装。 | `WatermarkMac` 返回对应版本的应用 ZIP。DMG 安装的应用归登录用户所有，客户端等待旧应用退出后静默替换并重新打开。旧版 PKG 安装（归 root）改为打开同版本 PKG，由系统安装器覆盖，安装脚本随后把应用交给登录用户。 |
 
 Windows 安装器用 Visual Studio C++ 工具构建，在用户机器上用 Windows 自带工具解压。官网入口读取 `WatermarkV3` 渠道，应用内更新传入已确认的应用版本。安装器从该版本的 ZIP 下载地址读取对应的 SHA-256 文件。两个入口共用固定安装器、更新包格式和覆盖安装流程。
 
-Mac 包沿用 `Litograph.app`、主程序 `Litograph`、Bundle ID `com.top.thankful.watermark.andorid` 和原 PKG 收据。自 2.0.4 起，系统菜单和应用包统一显示为 Litograph。旧包声明最低 macOS 11，新宿主随包的 .NET 10 运行库要求至少 macOS 12。
+Mac 包沿用 `Litograph.app`、主程序 `Litograph`、Bundle ID `com.top.thankful.watermark.andorid` 和原 PKG 收据。自 2.0.4 起，系统菜单和应用包统一显示为 Litograph。旧包声明最低 macOS 11，新宿主随包的 .NET 10 运行库要求至少 macOS 12。官网下载从 2.0.15 起改为 DMG；PKG 继续随版本发布，供旧版应用的应用内升级使用。
 
 发布时，Windows x64 AOT、macOS Intel 和 Apple Silicon、Android ARM64 并行构建。macOS 两份宿主汇合后组装、签名并公证通用包。Android 在受限于 `master` 的 `android-release` 环境中使用现有发行身份签名。Windows 普通包和 ARM64 AOT 在常规 Windows 检查中提供。
 
 发布任务使用同一提交构建的产物，通过 GitHub OIDC 向后台 `POST /api/Deploy/UploadToken` 申请每个文件的临时凭证，按返回的 `uploadUrl` 上传七牛并校验 CDN 哈希。官网的固定安装包地址可更新，带版本的对象只允许新增。后台 `CloudSync/SaveVersion` 写入两端更新信息，再用 `GetVersion` 回读。
 
-同一个 [GitHub Release](https://github.com/3egirlsdream/Watermark.Win/releases) 的 `v<版本>` 标签包含 Windows x64 ZIP 和校验文件、macOS 通用 PKG 和 ZIP 及 Android 签名 APK。iOS 不支持侧载，App Store 签名 IPA 不随统一发布产出，需要时手动运行 **Build signed iOS IPA** 取得。小米应用市场和 App Store 的审核仍由各商店提交入口处理。单独构建的 Windows 安装器使用 `windows-installer-v<版本>` 标签。若发布中断，可从该次运行选择 **Re-run failed jobs** 复用成功的构建产物。
+同一个 [GitHub Release](https://github.com/3egirlsdream/Watermark.Win/releases) 的 `v<版本>` 标签包含 Windows x64 ZIP 和校验文件、macOS 通用 DMG、PKG 和 ZIP 及 Android 签名 APK。iOS 不支持侧载，App Store 签名 IPA 不随统一发布产出，需要时手动运行 **Build signed iOS IPA** 取得。小米应用市场和 App Store 的审核仍由各商店提交入口处理。单独构建的 Windows 安装器使用 `windows-installer-v<版本>` 标签。若发布中断，可从该次运行选择 **Re-run failed jobs** 复用成功的构建产物。
 
 桌面回归可在本地运行 `./scripts/test-avalonia.ps1`。展示截图可在本地设置 `WM_CAPTURE_SHOWCASE=1` 后运行 `BuildAndVerifyThreeComplexTemplates_UsingVisualTemplateEditor` 生成。
 
