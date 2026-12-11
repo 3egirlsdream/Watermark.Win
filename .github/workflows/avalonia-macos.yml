@@ -58,7 +58,7 @@ jobs:
           WEBSITE_NOTARY_ISSUER_ID: ${{ secrets.WEBSITE_NOTARY_ISSUER_ID }}
         run: |
           /usr/bin/arch -x86_64 /usr/bin/true || sudo softwareupdate --install-rosetta --agree-to-license
-          bash scripts/build-macos-pkg.sh artifacts/macos-release "$PWD/payload"
+          bash scripts/build-macos-release.sh artifacts/macos-release "$PWD/payload"
       - uses: actions/upload-artifact@v4
         with:
           name: macos-sideload-${{ github.sha }}

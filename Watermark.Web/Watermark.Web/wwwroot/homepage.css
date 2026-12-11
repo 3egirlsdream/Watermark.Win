@@ -1354,6 +1354,22 @@ button {
     color: #8ab4ff;
 }
 
+.wm-platform-actions {
+    margin-top: auto;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+}
+
+.wm-platform-actions .wm-platform-action {
+    margin-top: 0;
+}
+
+.wm-platform-action-muted {
+    color: #b4bdcc;
+    font-weight: 500;
+}
+
 .wm-community-bar {
     display: flex;
     align-items: center;

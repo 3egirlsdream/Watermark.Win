@@ -14,7 +14,8 @@ internal static class MacSideloadUpdate
 {
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromMinutes(10) };
     internal const string BundleId = "com.top.thankful.watermark.andorid";
-    private const string InstallerMessage = "已下载并打开轻影安装包，完成安装后请重新打开轻影。";
+    private const string ReleaseRoot = "https://cdn.thankful.top/releases/macos/Litograph-";
+    private const string DiskImageMessage = "已下载并打开轻影磁盘映像，请把轻影拖到「应用程序」完成更新。";
     private const string Requirement = "identifier \"com.top.thankful.watermark.andorid\" and anchor apple generic " +
         "and certificate 1[field.1.2.840.113635.100.6.2.6] exists " +
         "and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = AXBYDPHN88";
@@ -27,17 +28,15 @@ internal static class MacSideloadUpdate
             bundle = bundle.Parent;
         if (bundle?.Parent == null)
             throw new InvalidOperationException("请从已安装的轻影应用中更新。");
-        if (!Version.TryParse(version, out _) || url != $"https://cdn.thankful.top/releases/macos/Litograph-{version}.zip")
-            throw new InvalidOperationException("更新地址与轻影侧载包或版本不匹配。");
+        var files = ResolveFiles(url, version, RuntimeInformation.ProcessArchitecture);
 
-        // The PKG installer runs as root, so the bundle, and every file inside it, belongs
-        // to root. macOS refuses to move root-owned entries out of /Applications from the
-        // logged-in user (and the old bundle could not be removed either), so hand that
-        // install to Installer instead of staging a ZIP the helper could never swap in.
+        // A bundle installed by the old PKG belongs to root, and macOS refuses to move
+        // root-owned entries out of /Applications from the logged-in user. Open the matching
+        // disk image instead so Finder can replace it with administrator approval.
         if (!await CanReplaceBundleAsync(bundle, token).ConfigureAwait(false))
         {
-            await InstallInstallerAsync(url, version, progress, token).ConfigureAwait(false);
-            return InstallerMessage;
+            await OpenDiskImageAsync(files.DiskImage, progress, token).ConfigureAwait(false);
+            return DiskImageMessage;
         }
 
         var work = Path.Combine(bundle.Parent.FullName, $".Litograph-update-{Guid.NewGuid():N}");
@@ -45,15 +44,15 @@ internal static class MacSideloadUpdate
         try { Directory.CreateDirectory(work, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute); }
         catch (UnauthorizedAccessException)
         {
-            await InstallInstallerAsync(url, version, progress, token).ConfigureAwait(false);
-            return InstallerMessage;
+            await OpenDiskImageAsync(files.DiskImage, progress, token).ConfigureAwait(false);
+            return DiskImageMessage;
         }
 
         var handedOff = false;
         try
         {
             var archive = Path.Combine(work, "update.zip");
-            await DesktopUpdateDownload.DownloadAsync(Http, url, archive, progress, token).ConfigureAwait(false);
+            await DesktopUpdateDownload.DownloadAsync(Http, files.Archive, archive, progress, token).ConfigureAwait(false);
 
             // The release ZIP contains regular files and directories only. .NET confines
             // extraction to this directory and restores the Unix permissions from the archive.
@@ -94,26 +93,45 @@ internal static class MacSideloadUpdate
     }
 
     /// <summary>
-    /// PKG installs belong to root and cannot be swapped by the logged-in user, so download
-    /// the same-version PKG and hand it to Installer, which asks for administrator rights.
+    /// The macOS release publishes the same version for both architectures. The update
+    /// feed points at the Apple silicon ZIP; Intel (including Rosetta) clients pick the
+    /// matching files by their process architecture.
     /// </summary>
-    private static async Task InstallInstallerAsync(string url, string version, Action<long, long> progress, CancellationToken token)
+    internal static (string Archive, string DiskImage) ResolveFiles(string url, string version, Architecture architecture)
+    {
+        if (!Version.TryParse(version, out _))
+            throw new InvalidOperationException("更新服务返回了无效的版本信息。");
+        var prefix = ReleaseRoot + version;
+        var armArchive = prefix + "-macos.zip";
+        var intelArchive = prefix + "-macos-intel.zip";
+        // 2.0.15 and older clients only accept the original universal ZIP name.
+        var legacyArchive = prefix + ".zip";
+        if (url != legacyArchive && url != armArchive && url != intelArchive)
+            throw new InvalidOperationException("更新地址与轻影侧载包或版本不匹配。");
+        return architecture == Architecture.Arm64
+            ? (armArchive, prefix + "-macos.dmg")
+            : (intelArchive, prefix + "-macos-intel.dmg");
+    }
+
+    /// <summary>
+    /// A bundle installed by the old PKG belongs to root, and macOS refuses to move
+    /// root-owned entries out of /Applications, so only user-owned bundles can be swapped
+    /// in place. Everyone else finishes the update through the signed disk image.
+    /// </summary>
+    private static async Task OpenDiskImageAsync(string url, Action<long, long> progress, CancellationToken token)
     {
         var directory = Path.Combine(NativeApplicationPaths.DataRoot, "Cache", "updates");
         Directory.CreateDirectory(directory);
-        var installer = Path.Combine(directory, $"Litograph-{version}.pkg");
-        var partial = installer + ".part";
+        var image = Path.Combine(directory, Path.GetFileName(new Uri(url).AbsolutePath));
+        var partial = image + ".part";
         try
         {
-            await DesktopUpdateDownload.DownloadAsync(Http, Path.ChangeExtension(url, ".pkg"), partial, progress, token)
+            await DesktopUpdateDownload.DownloadAsync(Http, url, partial, progress, token).ConfigureAwait(false);
+            await RunAsync("/usr/bin/codesign", token, "--verify", "--strict", partial).ConfigureAwait(false);
+            await RunAsync("/usr/sbin/spctl", token, "--assess", "--type", "open", "--context", "context:primary-signature", partial)
                 .ConfigureAwait(false);
-            // Pin the Developer ID Installer team like the ZIP path. Notarization is assessed
-            // by Installer when the package is opened.
-            var signature = await RunAsync("/usr/sbin/pkgutil", token, "--check-signature", partial).ConfigureAwait(false);
-            if (!signature.Contains("(AXBYDPHN88)", StringComparison.Ordinal))
-                throw new InvalidDataException("更新安装包签名与轻影不匹配。");
-            File.Move(partial, installer, true);
-            await RunAsync("/usr/bin/open", token, installer).ConfigureAwait(false);
+            File.Move(partial, image, true);
+            await RunAsync("/usr/bin/open", token, image).ConfigureAwait(false);
         }
         finally
         {
@@ -122,7 +140,7 @@ internal static class MacSideloadUpdate
     }
 
     /// <summary>
-    /// A bundle installed by the PKG belongs to root, and macOS refuses to move root-owned
+    /// A bundle installed by the old PKG belongs to root, and macOS refuses to move root-owned
     /// entries out of /Applications, so only user-owned bundles can be swapped in place.
     /// </summary>
     internal static async Task<bool> CanReplaceBundleAsync(DirectoryInfo bundle, CancellationToken token)

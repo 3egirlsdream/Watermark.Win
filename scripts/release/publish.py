@@ -62,10 +62,14 @@ def object_keys(version, installer_version=None):
         keys.update({
             ("windows", "archive"): win_zip,
             ("windows", "checksum"): win_zip + ".sha256",
-            ("macos", "dmg"): f"releases/macos/Litograph-{version}.dmg",
-            ("macos", "archive"): f"releases/macos/Litograph-{version}.zip",
-            ("macos", "installer"): f"releases/macos/Litograph-{version}.pkg",
+            ("macos", "dmg"): f"releases/macos/Litograph-{version}-macos.dmg",
+            ("macos", "dmg-intel"): f"releases/macos/Litograph-{version}-macos-intel.dmg",
+            ("macos", "archive"): f"releases/macos/Litograph-{version}-macos.zip",
+            ("macos", "archive-intel"): f"releases/macos/Litograph-{version}-macos-intel.zip",
+            # Universal ZIP for clients up to 2.0.15, which only accept the old feed URL.
+            ("macos", "legacy-archive"): f"releases/macos/Litograph-{version}.zip",
             ("macos", "website"): "Litograph.dmg",
+            ("macos", "website-intel"): "Litograph-intel.dmg",
         })
     if installer_version:
         numbers(installer_version)
@@ -141,7 +145,8 @@ def publish(version, directory, installer_version=None):
     for client in channels.values():
         latest(client, version)
 
-    paths = {asset: directory / Path(key).name for asset, key in keys.items() if asset[1] != "website"}
+    paths = {asset: directory / Path(key).name for asset, key in keys.items()
+             if not asset[1].startswith("website")}
     if not all(path.is_file() and path.stat().st_size > 0 for path in paths.values()):
         raise FileNotFoundError("Expected every selected sideload artifact")
     hashes = {asset: qiniu.etag(str(path)) for asset, path in paths.items()}
@@ -149,9 +154,10 @@ def publish(version, directory, installer_version=None):
 
     def publish_file(platform, artifact):
         asset = (platform, artifact)
-        # The fixed website download reuses the matching versioned artifact.
+        # The fixed website downloads reuse the matching versioned artifacts.
         source = {("windows", "website"): ("windows", "installer"),
-                  ("macos", "website"): ("macos", "dmg")}.get(asset, asset)
+                  ("macos", "website"): ("macos", "dmg"),
+                  ("macos", "website-intel"): ("macos", "dmg-intel")}.get(asset, asset)
         file_version = installer_version if source == ("windows", "installer") else version
         urls[asset] = upload(platform, artifact, file_version, keys[asset], paths[source], hashes[source])
 
@@ -159,12 +165,14 @@ def publish(version, directory, installer_version=None):
         publish_file(platform, artifact)
     # Make the download links available before announcing the app. The Windows
     # bootstrapper can also install the app currently advertised by the feed.
-    for platform in ("macos", "windows"):
-        if (platform, "website") in keys:
-            publish_file(platform, "website")
+    for platform, artifact in (("macos", "website"), ("macos", "website-intel"), ("windows", "website")):
+        if (platform, artifact) in keys:
+            publish_file(platform, artifact)
 
     for platform, client in channels.items():
-        sync_update_channel(client, version, urls[platform, "archive"], memo)
+        # Older macOS clients only understand the original universal ZIP name.
+        feed = urls[("macos", "legacy-archive")] if platform == "macos" else urls[platform, "archive"]
+        sync_update_channel(client, version, feed, memo)
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
         if version:
             print(f"## Litograph {version}\n", file=summary)

@@ -100,8 +100,12 @@ class PublicationTests(unittest.TestCase):
         scope.enter_context(chdir(self.root))
         self.memo = '修复 "EXIF"\n\n- 新增模板 & 批量导出'
         Path("CHANGELOG.md").write_text(f"## [{self.target}] — today\n{self.memo}\n---\n## [1.2.28]\n旧版")
-        self.files = [f"Litograph-Windows-{self.target}.zip", f"Litograph-{self.target}.zip",
-                      f"Litograph-{self.target}.dmg", f"Litograph-{self.target}.pkg"]
+        self.files = [f"Litograph-Windows-{self.target}.zip",
+                      f"Litograph-{self.target}-macos.zip",
+                      f"Litograph-{self.target}-macos.dmg",
+                      f"Litograph-{self.target}-macos-intel.zip",
+                      f"Litograph-{self.target}-macos-intel.dmg",
+                      f"Litograph-{self.target}.zip"]
         self.files.extend([self.files[0] + ".sha256", "Watermark.Win.Update.exe"])
         for name in self.files:
             Path(name).write_bytes(name.encode())
@@ -145,9 +149,17 @@ class PublicationTests(unittest.TestCase):
     def test_macos_website_downloads_the_dmg_while_the_zip_updates_the_feed(self):
         keys = publish.object_keys(self.target)
         self.assertEqual(keys["macos", "website"], "Litograph.dmg")
-        self.assertEqual(keys["macos", "dmg"], f"releases/macos/Litograph-{self.target}.dmg")
-        self.assertEqual(keys["macos", "archive"], f"releases/macos/Litograph-{self.target}.zip")
-        self.assertEqual(keys["macos", "installer"], f"releases/macos/Litograph-{self.target}.pkg")
+        self.assertEqual(keys["macos", "website-intel"], "Litograph-intel.dmg")
+        self.assertEqual(keys["macos", "dmg"], f"releases/macos/Litograph-{self.target}-macos.dmg")
+        self.assertEqual(keys["macos", "dmg-intel"], f"releases/macos/Litograph-{self.target}-macos-intel.dmg")
+        self.assertEqual(keys["macos", "archive"], f"releases/macos/Litograph-{self.target}-macos.zip")
+        self.assertEqual(keys["macos", "archive-intel"], f"releases/macos/Litograph-{self.target}-macos-intel.zip")
+        self.assertEqual(keys["macos", "legacy-archive"], f"releases/macos/Litograph-{self.target}.zip")
+        self.assertNotIn(("macos", "installer"), keys)
+
+    def test_macos_feed_keeps_the_legacy_universal_zip_for_older_clients(self):
+        self.run_release()
+        self.assertTrue(self.records["WatermarkMac"]["PATH"].endswith("/macos/" + self.files[5]))
 
     def test_retry_after_one_backend_write_reuses_exact_records(self):
         def disconnect(action, payload=None):
@@ -163,7 +175,7 @@ class PublicationTests(unittest.TestCase):
         self.run_release()
         self.assertEqual(self.writes, ["WatermarkV3", "WatermarkMac"])
         self.assertTrue(self.records["WatermarkV3"]["PATH"].endswith("/windows/" + self.files[0]))
-        self.assertTrue(self.records["WatermarkMac"]["PATH"].endswith("/macos/" + self.files[1]))
+        self.assertTrue(self.records["WatermarkMac"]["PATH"].endswith("/macos/" + self.files[5]))
         for record in self.records.values():
             self.assertEqual(record["MEMO"], self.memo)
 
@@ -238,7 +250,9 @@ class GitHubPublicationTests(unittest.TestCase):
             Path("CHANGELOG.md").write_text(f"## [{release}]\n更新说明\n", encoding="utf-8")
             zip_name = f"Litograph-Windows-{release}.zip"
             android = f"Litograph-Android-{release}.apk"
-            files = [zip_name, f"Litograph-{release}.dmg", f"Litograph-{release}.pkg", f"Litograph-{release}.zip"]
+            files = [zip_name,
+                     f"Litograph-{release}-macos.dmg", f"Litograph-{release}-macos-intel.dmg",
+                     f"Litograph-{release}-macos.zip", f"Litograph-{release}-macos-intel.zip"]
             for name in files:
                 Path(name).write_bytes(name.encode())
             checksum = zip_name + ".sha256"
