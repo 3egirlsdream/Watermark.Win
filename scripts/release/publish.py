@@ -1,6 +1,7 @@
 """Upload sideload assets with file-scoped grants and synchronize official update records."""
 import argparse
 import base64
+import hashlib
 import json
 import os
 import time
@@ -16,6 +17,9 @@ from version import numbers, release_notes
 CDN = "https://cdn.thankful.top/"
 API = "https://thankful.top/api/"
 GRANTS = API + "Deploy/UploadToken"
+PART_SIZE = 4 * 1024 * 1024
+RETRYABLE_STATUSES = frozenset({408, 429, 500, 502, 503, 504})
+UPLOAD_ATTEMPTS = 5
 
 
 def backend(action, payload=None):
@@ -119,13 +123,106 @@ def verify_download(url, expected):
     raise ValueError(f"CDN content hash differs at {url}. Retry with the original build artifacts.")
 
 
-def upload(platform, artifact, version, key, path, expected):
-    grant = upload_grant(platform, artifact, version, path.stat().st_size, key)
+def _request_with_retry(method, url, *, attempts=UPLOAD_ATTEMPTS, **kwargs):
+    last_error = None
+    for attempt in range(attempts):
+        try:
+            response = requests.request(method, url, allow_redirects=False, **kwargs)
+        except requests.RequestException as error:
+            last_error = error
+        else:
+            if response.status_code not in RETRYABLE_STATUSES or attempt == attempts - 1:
+                return response
+            last_error = None
+        if attempt < attempts - 1:
+            time.sleep(min(2 ** attempt, 16))
+    raise last_error
+
+
+def _bucket_from_token(token):
+    encoded = token.rsplit(":", 1)[-1]
+    policy = json.loads(base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4)))
+    return policy["scope"].split(":", 1)[0]
+
+
+def _upload_multipart_v2(grant, key, path):
+    host = grant["uploadUrl"].rstrip("/")
+    bucket = _bucket_from_token(grant["token"])
+    encoded_key = base64.urlsafe_b64encode(key.encode("utf-8")).decode("ascii")
+    base_url = f"{host}/buckets/{bucket}/objects/{encoded_key}/uploads"
+    auth_header = {"Authorization": "UpToken " + grant["token"]}
+
+    init_resp = _request_with_retry("POST", base_url, headers=auth_header, timeout=(30, 60))
+    init_resp.raise_for_status()
+    upload_id = init_resp.json()["uploadId"]
+
+    parts = []
     with path.open("rb") as stream:
-        form = MultipartEncoder(fields={"token": grant["token"], "key": key,
-                                        "file": (path.name, stream, "application/octet-stream")})
-        response = requests.post(grant["uploadUrl"], data=form, headers={"Content-Type": form.content_type},
-                                 timeout=(30, 600), allow_redirects=False)
+        part_number = 1
+        while True:
+            chunk = stream.read(PART_SIZE)
+            if not chunk:
+                break
+            part_headers = {
+                **auth_header,
+                "Content-Type": "application/octet-stream",
+                "Content-MD5": hashlib.md5(chunk).hexdigest(),
+            }
+            part_resp = _request_with_retry(
+                "PUT",
+                f"{base_url}/{upload_id}/{part_number}",
+                data=chunk,
+                headers=part_headers,
+                timeout=(30, 120),
+            )
+            part_resp.raise_for_status()
+            parts.append({"partNumber": part_number, "etag": part_resp.json()["etag"]})
+            part_number += 1
+
+    payload = {"parts": parts, "fname": path.name, "mimeType": "application/octet-stream"}
+    return _request_with_retry(
+        "POST",
+        f"{base_url}/{upload_id}",
+        json=payload,
+        headers=auth_header,
+        timeout=(30, 120),
+    )
+
+
+def _upload_form(grant, key, path):
+    last_error = None
+    for attempt in range(UPLOAD_ATTEMPTS):
+        try:
+            with path.open("rb") as stream:
+                form = MultipartEncoder(fields={"token": grant["token"], "key": key,
+                                                "file": (path.name, stream, "application/octet-stream")})
+                response = requests.post(grant["uploadUrl"], data=form, headers={"Content-Type": form.content_type},
+                                         timeout=(30, 180), allow_redirects=False)
+        except requests.RequestException as error:
+            last_error = error
+        else:
+            if response.status_code not in RETRYABLE_STATUSES or attempt == UPLOAD_ATTEMPTS - 1:
+                return response
+            last_error = None
+        if attempt < UPLOAD_ATTEMPTS - 1:
+            time.sleep(min(2 ** attempt, 16))
+    raise last_error
+
+
+def upload(platform, artifact, version, key, path, expected):
+    size = path.stat().st_size
+    if not artifact.startswith("website"):
+        try:
+            existing = requests.head(CDN + key, timeout=30)
+            if existing.ok and existing.headers.get("ETag", "").removeprefix("W/").strip('"') == expected:
+                return CDN + key
+        except requests.RequestException:
+            pass
+    grant = upload_grant(platform, artifact, version, size, key)
+    if size > PART_SIZE:
+        response = _upload_multipart_v2(grant, key, path)
+    else:
+        response = _upload_form(grant, key, path)
     # A retried create-only PUT can return 614. Only accept it after verifying the actual file.
     if response.status_code != 614 or artifact.startswith("website"):
         response.raise_for_status()

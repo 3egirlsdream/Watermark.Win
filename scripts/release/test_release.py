@@ -249,6 +249,60 @@ class BackendUploadTests(unittest.TestCase):
             self.assertEqual(
                 publish.upload_grant("macos", "website-intel", self.version, 8, "Litograph-intel.dmg"), self.grant)
 
+    def test_large_uploads_use_resumable_v2_parts_and_retry_gateway_timeouts(self):
+        with tempfile.TemporaryDirectory() as work:
+            payload = Path(work) / "bundle.dmg"
+            payload.write_bytes(b"a" * 5 + b"b" * 3)
+            self.policy["fsizeLimit"] = 8
+            self.grant_response()
+            calls = []
+
+            def fake_request(method, url, **kwargs):
+                calls.append((method, url, kwargs))
+                if method == "POST" and url.endswith("/uploads"):
+                    return Mock(status_code=200, raise_for_status=lambda: None, json=lambda: {"uploadId": "up-1"})
+                if method == "PUT" and url.endswith("/up-1/1"):
+                    if sum(1 for m, u, _ in calls if m == "PUT" and u.endswith("/up-1/1")) == 1:
+                        return Mock(status_code=504)
+                    return Mock(status_code=200, raise_for_status=lambda: None, json=lambda: {"etag": "etag-1"})
+                if method == "PUT" and url.endswith("/up-1/2"):
+                    return Mock(status_code=200, raise_for_status=lambda: None, json=lambda: {"etag": "etag-2"})
+                if method == "POST" and url.endswith("/up-1"):
+                    return Mock(status_code=200, raise_for_status=lambda: None,
+                                json=lambda: {"key": self.key, "hash": "expected-etag"})
+                raise AssertionError(f"Unexpected request: {method} {url}")
+
+            with patch.object(publish, "PART_SIZE", 5), \
+                    patch.object(publish.time, "sleep"), \
+                    patch.object(publish.requests, "head", return_value=Mock(ok=False)), \
+                    patch.object(publish, "upload_grant", return_value=self.grant), \
+                    patch.object(publish.requests, "request", side_effect=fake_request), \
+                    patch.object(publish, "verify_download") as verify:
+                url = publish.upload("windows", "archive", self.version, self.key, payload, "expected-etag")
+
+            self.assertEqual(url, publish.CDN + self.key)
+            verify.assert_called_once_with(publish.CDN + self.key, "expected-etag")
+            put_calls = [(u, kw) for m, u, kw in calls if m == "PUT"]
+            self.assertEqual(len(put_calls), 3)
+            self.assertEqual(put_calls[0][1]["headers"]["Content-MD5"], hashlib.md5(b"a" * 5).hexdigest())
+            self.assertEqual(put_calls[2][1]["headers"]["Content-MD5"], hashlib.md5(b"b" * 3).hexdigest())
+            complete_payload = calls[-1][2]["json"]
+            self.assertEqual(complete_payload["parts"], [
+                {"partNumber": 1, "etag": "etag-1"},
+                {"partNumber": 2, "etag": "etag-2"},
+            ])
+
+    def test_existing_immutable_object_with_matching_etag_skips_reupload(self):
+        with tempfile.TemporaryDirectory() as work:
+            payload = Path(work) / "bundle.dmg"
+            payload.write_bytes(b"1234")
+            head_resp = Mock(ok=True, headers={"ETag": '"same-etag"'})
+            with patch.object(publish.requests, "head", return_value=head_resp), \
+                    patch.object(publish, "upload_grant") as grant_mock:
+                url = publish.upload("windows", "archive", self.version, self.key, payload, "same-etag")
+            self.assertEqual(url, publish.CDN + self.key)
+            grant_mock.assert_not_called()
+
 class GitHubPublicationTests(unittest.TestCase):
     def test_release_requires_the_android_package_before_publishing(self):
         with tempfile.TemporaryDirectory() as directory, chdir(directory):
