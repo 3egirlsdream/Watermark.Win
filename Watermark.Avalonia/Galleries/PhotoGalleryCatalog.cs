@@ -1,5 +1,7 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using Watermark.Razor.Workspace;
+using Watermark.Shared.Storage;
 
 namespace Watermark.Avalonia.Galleries;
 
@@ -11,20 +13,172 @@ internal sealed record PhotoGallery(string Id, string Name, string[] Folders, st
     public override string ToString() => Name;
 }
 
+internal sealed record ExternalGalleryHeader(ExternalStorageVolume Volume, string Subfolder, string[]? Subfolders = null);
+
 [JsonSerializable(typeof(PhotoGallery[]))]
+[JsonSerializable(typeof(ExternalGalleryHeader))]
 internal partial class GalleryJsonContext : JsonSerializerContext;
 
-internal sealed class PhotoGalleryCatalog(string directory)
+internal sealed class PhotoGalleryCatalog
 {
     internal static readonly StringComparer Paths = OperatingSystem.IsWindows()
         ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
-    private readonly AtomicGalleryJson<PhotoGallery[]> config = new(Path.Combine(directory, "galleries.json"),
-        GalleryJsonContext.Default.PhotoGalleryArray, () => [new("default", "我的图库", [], [], [])]);
+    private readonly string directory;
+    private readonly string legacyPath;
+    private readonly WMSqliteDatabase database;
 
-    public Task<PhotoGallery[]> ReadAsync() => config.ReadAsync();
-    public Task<PhotoGallery[]> UpdateAsync(Func<PhotoGallery[], PhotoGallery[]> update, Action? beforeReplace = null,
-        Action? rollback = null) => config.UpdateAsync(update, beforeReplace, rollback);
+    public PhotoGalleryCatalog(string directory)
+    {
+        this.directory = Path.GetFullPath(directory);
+        legacyPath = Path.Combine(this.directory, "galleries.json");
+        database = WMDatabaseRegistry.ForRoot(this.directory);
+    }
+
+    private static PhotoGallery[] DefaultGalleries() => [new("default", "我的图库", [], [], [])];
+
+    private const string SettingsNs = "desktop_galleries";
+    private const string InitializedKey = "initialized";
+
+    private Task EnsureMigratedAsync(CancellationToken ct = default) =>
+        WMLegacyMigrationHelper.RunOnceAsync(
+            database,
+            "legacy:desktop-galleries:" + legacyPath,
+            legacyPath,
+            () => File.Exists(legacyPath),
+            (conn, tx) =>
+            {
+                try
+                {
+                    var text = File.ReadAllText(legacyPath);
+                    var items = JsonSerializer.Deserialize(text, GalleryJsonContext.Default.PhotoGalleryArray);
+                    if (items is null) return 0;
+                    var existing = WMGalleryRepository.ReadAll(conn, tx, WMGalleryRepository.DesktopScope);
+                    var aggregates = items.Select(ToAggregate).ToArray();
+                    WMGalleryRepository.SyncScopeDiff(conn, tx, WMGalleryRepository.DesktopScope, existing, aggregates);
+                    WMSettingsStore.SetString(conn, tx, SettingsNs, InitializedKey, "1");
+                    return aggregates.Length;
+                }
+                catch
+                {
+                    return 0;
+                }
+            },
+            () => WMLegacyMigrationHelper.TryDeleteWithCompanions(legacyPath),
+            ct);
+
+    public async Task<PhotoGallery[]> ReadAsync()
+    {
+        await EnsureMigratedAsync().ConfigureAwait(false);
+        return await database.ReadAsync((conn, _) =>
+        {
+            var aggregates = WMGalleryRepository.ReadAll(conn, null, WMGalleryRepository.DesktopScope);
+            if (aggregates.Count > 0) return Task.FromResult(aggregates.Select(FromAggregate).ToArray());
+            var initialized = WMSettingsStore.GetString(conn, null, SettingsNs, InitializedKey) == "1";
+            return Task.FromResult(initialized ? Array.Empty<PhotoGallery>() : DefaultGalleries());
+        }).ConfigureAwait(false);
+    }
+
+    public async Task<PhotoGallery[]> UpdateAsync(Func<PhotoGallery[], PhotoGallery[]> update, Action? beforeReplace = null,
+        Action? rollback = null)
+    {
+        await EnsureMigratedAsync().ConfigureAwait(false);
+        PhotoGallery[] result = [];
+        var beforeInvoked = false;
+        try
+        {
+            await database.WriteAsync((conn, tx, _) =>
+            {
+                var existingAggregates = WMGalleryRepository.ReadAll(conn, tx, WMGalleryRepository.DesktopScope);
+                var initialized = WMSettingsStore.GetString(conn, tx, SettingsNs, InitializedKey) == "1";
+                var current = existingAggregates.Count > 0
+                    ? existingAggregates.Select(FromAggregate).ToArray()
+                    : initialized ? [] : DefaultGalleries();
+                result = update(current);
+                var nextAggregates = result.Select(ToAggregate).ToArray();
+                WMGalleryRepository.SyncScopeDiff(conn, tx, WMGalleryRepository.DesktopScope, existingAggregates, nextAggregates);
+                WMSettingsStore.SetString(conn, tx, SettingsNs, InitializedKey, "1");
+                beforeReplace?.Invoke();
+                beforeInvoked = true;
+                return Task.CompletedTask;
+            }).ConfigureAwait(false);
+            return result;
+        }
+        catch
+        {
+            if (beforeInvoked) rollback?.Invoke();
+            throw;
+        }
+    }
+
+    private static WMGalleryAggregate ToAggregate(PhotoGallery gallery, int index)
+    {
+        var nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var folders = (gallery.Folders ?? [])
+            .Select((folder, i) => new WMGalleryFolderRow(folder, null, i))
+            .ToArray();
+
+        // Preserve explicit AddedOrder when present; otherwise use Files order.
+        var orderMap = new Dictionary<string, int>(Paths);
+        var orderedList = gallery.AddedOrder ?? gallery.Files ?? [];
+        for (var i = 0; i < orderedList.Length; i++)
+            orderMap.TryAdd(orderedList[i], i);
+
+        var files = (gallery.Files ?? [])
+            .Select((file, i) => new WMGalleryFileRow(file, orderMap.TryGetValue(file, out var ord) ? ord : orderedList.Length + i, nowMs))
+            .ToArray();
+
+        var excluded = gallery.Excluded ?? [];
+        string? externalJson = null;
+        string? externalVolumeId = null;
+        WMGalleryExternalInventoryRow[] inventory = [];
+        if (gallery.External is { } ext)
+        {
+            externalVolumeId = ext.Volume.Id;
+            externalJson = JsonSerializer.Serialize(
+                new ExternalGalleryHeader(ext.Volume, ext.Subfolder, ext.Subfolders),
+                GalleryJsonContext.Default.ExternalGalleryHeader);
+            inventory = (ext.Inventory ?? [])
+                .Select(item => new WMGalleryExternalInventoryRow(item.RelativePath, item.Length, item.Modified, item.Created))
+                .ToArray();
+        }
+
+        return new WMGalleryAggregate(
+            gallery.Id,
+            WMGalleryRepository.DesktopScope,
+            gallery.Name,
+            index,
+            gallery.External is not null,
+            externalVolumeId,
+            externalJson,
+            folders,
+            files,
+            excluded,
+            inventory);
+    }
+
+    private static PhotoGallery FromAggregate(WMGalleryAggregate aggregate)
+    {
+        var folders = aggregate.Folders.Select(f => f.FolderPath).ToArray();
+        var files = aggregate.Files.Select(f => f.FilePath).ToArray();
+        var excluded = aggregate.Excluded.ToArray();
+        ExternalGallery? external = null;
+        if (aggregate.IsExternal && !string.IsNullOrWhiteSpace(aggregate.ExternalJson))
+        {
+            var header = JsonSerializer.Deserialize(aggregate.ExternalJson, GalleryJsonContext.Default.ExternalGalleryHeader);
+            if (header is not null)
+            {
+                var inv = aggregate.ExternalInventory
+                    .Select(item => new ExternalFile(item.RelativePath, item.FileSize, item.ModifiedUnixMs, item.CreatedUnixMs))
+                    .ToArray();
+                external = new ExternalGallery(header.Volume, header.Subfolder, inv, header.Subfolders);
+            }
+        }
+        return new PhotoGallery(aggregate.Id, aggregate.Name, folders, files, excluded, files.Length > 0 ? files : null)
+        {
+            External = external
+        };
+    }
 
     public async Task<(PhotoGallery[] Galleries, string[] Paths)> ImportAsync(string galleryId, IReadOnlyList<IWMPhotoImportSource> sources)
     {

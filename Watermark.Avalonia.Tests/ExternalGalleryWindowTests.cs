@@ -301,8 +301,7 @@ public sealed class ExternalGalleryWindowTests(ITestOutputHelper testLog)
             var catalog = new PhotoGalleryCatalog(config);
             var local = PhotoGalleryCatalog.AddFiles(PhotoGallery.Create("共享来源"), [path]);
             await catalog.UpdateAsync(_ => [local]);
-            var store = new AtomicGalleryJson<PhotoBrowserState>(Path.Combine(config, "browser.json"),
-                PhotoBrowserJson.Default.PhotoBrowserState, PhotoBrowserState.Empty);
+            var store = new DesktopPhotoBrowserStore(config);
             await store.UpdateAsync(b => b.WithNote(path, new(Rating: 3, Title: "已有记录")));
             var picked = root.FullName;
             window = new PhotoWorkspaceWindow(workingRoot: root.FullName, externalStorage: new Devices(volume),

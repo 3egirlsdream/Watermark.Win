@@ -75,7 +75,8 @@ public sealed class WMWorkspacePreviewServiceTests : IDisposable
         var firstMetrics = metrics.Snapshot();
 
         Assert.True(File.Exists(first.FilePath));
-        Assert.True(File.Exists(first.FilePath + ".layout.json"));
+        Assert.False(File.Exists(first.FilePath + ".layout.json"));
+        Assert.NotNull(WMArtifactCache.TryReadLayoutJson(first.FilePath));
         Assert.NotNull(first.TemplateLayout);
         Assert.Equal(1, renderer.RenderCalls);
         Assert.Equal(1, firstMetrics.Calls[WMWorkspaceMetricStage.Decode]);

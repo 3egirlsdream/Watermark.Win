@@ -4,9 +4,6 @@ using System.Collections.Concurrent;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
-#if !WATERMARK_NATIVE_AOT
-using Masa.Blazor;
-#endif
 using SkiaSharp;
 using Watermark.Editor;
 using Watermark.Shared.Models;
@@ -33,15 +30,6 @@ public sealed class WMTemplateMarketplaceService : IWMTemplateMarketplaceService
     private readonly IWMTemplateRenderer publicationRenderer;
     private readonly IWMMarketTemplateDownloadApi downloadApi;
     private readonly WMArtifactCache publicationPreviews = new();
-
-#if !WATERMARK_NATIVE_AOT
-    public WMTemplateMarketplaceService(APIHelper api, IPopupService popupService, IClientInstance client,
-        WMTemplateStore templateStore, WMTemplateLibraryService templateLibrary, IWMAccountService accounts)
-        : this(api, templateStore, templateLibrary, accounts,
-            async (title, text) => await popupService.ConfirmAsync(title, text,
-                title == "删除模板" ? AlertTypes.Warning : AlertTypes.Info).ConfigureAwait(false) == true,
-            client.ReLogin) { }
-#endif
 
     public WMTemplateMarketplaceService(APIHelper api, WMTemplateStore templateStore,
         WMTemplateLibraryService templateLibrary, IWMAccountService accounts,

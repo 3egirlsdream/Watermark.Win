@@ -1,5 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
+using Watermark.MobileUI.Export;
+using Watermark.MobileUI.Gallery;
 using Watermark.MobileUI.Platform;
 using Watermark.MobileUI.Serialization;
 using Xunit;
@@ -127,7 +129,15 @@ public sealed class MobileMilestone1InfrastructureTests : IDisposable
         MobileGalleryRecord[] value = [
             new("first", "Gallery", [volume], ["a.jpg"], ["excluded"], volume, [new("IMG_1.CR3", 10, 11, 12)]),
             new("second", "Empty", [], [], [])];
-        await RoundTripAsync(value, MobileJsonContext.Default.MobileGalleryRecordArray, []);
+        var json = JsonSerializer.Serialize(value, MobileJsonContext.Default.MobileGalleryRecordArray);
+        var roundTripped = JsonSerializer.Deserialize(json, MobileJsonContext.Default.MobileGalleryRecordArray);
+        Assert.NotNull(roundTripped);
+        Assert.Equal(json, JsonSerializer.Serialize(roundTripped, MobileJsonContext.Default.MobileGalleryRecordArray));
+
+        var catalog = new MobileGalleryCatalog(directory);
+        var created = await catalog.CreateGalleryAsync("Gallery");
+        Assert.Equal("Gallery", created.Name);
+        Assert.True(File.Exists(Path.Combine(directory, "litograph.db")));
     }
 
     [Fact]
@@ -135,31 +145,27 @@ public sealed class MobileMilestone1InfrastructureTests : IDisposable
     {
         var value = new MobilePhotoBrowserStateRecord("gallery", 4, "name", false, "date",
             new() { ["one"] = new(true, 5, ["landscape"], "{}") }, new() { ["external"] = ["one"] });
-        await RoundTripAsync(value, MobileJsonContext.Default.MobilePhotoBrowserStateRecord, value with { ActiveGalleryId = null });
+        var json = JsonSerializer.Serialize(value, MobileJsonContext.Default.MobilePhotoBrowserStateRecord);
+        var roundTripped = JsonSerializer.Deserialize(json, MobileJsonContext.Default.MobilePhotoBrowserStateRecord);
+        Assert.NotNull(roundTripped);
+        Assert.Equal(json, JsonSerializer.Serialize(roundTripped, MobileJsonContext.Default.MobilePhotoBrowserStateRecord));
+
+        var store = new MobilePhotoBrowserStateStore(directory);
+        await store.SetActiveGalleryAsync("gallery");
+        Assert.Equal("gallery", (await store.ReadAsync()).ActiveGalleryId);
     }
 
     [Fact]
     public async Task ExportPreferencesRoundTripWithOnlyGeneratedMetadata()
     {
         var value = new MobileExportPreferencesRecord("JPEG", 92, "custom", 2400, "SystemPicker");
-        await RoundTripAsync(value, MobileJsonContext.Default.MobileExportPreferencesRecord, value with { JpegQuality = 80 });
-    }
-
-    private async Task RoundTripAsync<T>(T value, JsonTypeInfo<T> type, T initial) where T : class
-    {
-        var path = Path.Combine(directory, "state.json");
-        var store = new MobileAtomicJsonStore<T>(path, type, () => initial);
-        Assert.Same(initial, await store.ReadAsync());
-        await store.WriteAsync(initial);
+        var store = new MobileExportPreferencesStore(directory);
         await store.WriteAsync(value);
-        var expected = JsonSerializer.Serialize(value, type);
-        Assert.Equal(expected, JsonSerializer.Serialize(await store.ReadAsync(), type));
-        Assert.Equal(expected, await File.ReadAllTextAsync(path));
-        Assert.Empty(Directory.EnumerateFiles(directory, "*.tmp"));
+        Assert.Equal(value, await store.ReadAsync());
         using var cancel = new CancellationTokenSource();
         cancel.Cancel();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => store.WriteAsync(initial, cancel.Token));
-        Assert.Equal(expected, await File.ReadAllTextAsync(path));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => store.WriteAsync(value with { JpegQuality = 80 }, cancel.Token));
+        Assert.Equal(value, await store.ReadAsync());
     }
 
     private static MobilePhotoEntry Entry(string id, long size) =>

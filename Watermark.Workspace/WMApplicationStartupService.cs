@@ -2,6 +2,7 @@
 
 using Watermark.Shared.Enums;
 using Watermark.Shared.Models;
+using Watermark.Shared.Storage;
 
 namespace Watermark.Razor.Workspace;
 
@@ -78,14 +79,33 @@ public sealed class WMApplicationStartupService(
         }
 
         var markerPath = Path.Combine(Global.AppPath.BasePath, "sys", BootstrapMarkerName);
-        var migrationBootstrapPending = !File.Exists(markerPath);
+        var db = WMDatabaseRegistry.Default;
+        await WMLegacyMigrationHelper.RunOnceAsync(
+            db,
+            "legacy:sys/" + BootstrapMarkerName,
+            markerPath,
+            () => File.Exists(markerPath),
+            (conn, tx) =>
+            {
+                var content = File.ReadAllText(markerPath).Trim();
+                WMSettingsStore.SetString(conn, tx, "bootstrap", BootstrapMarkerName,
+                    string.IsNullOrWhiteSpace(content) ? DateTime.UtcNow.ToString("O") : content);
+                return 1;
+            },
+            () =>
+            {
+                WMLegacyMigrationHelper.TryDeleteFile(markerPath);
+                WMLegacyMigrationHelper.TryDeleteDirectoryIfEmpty(Path.GetDirectoryName(markerPath));
+            }).ConfigureAwait(false);
+
+        var migrationBootstrapPending = WMSettingsStore.GetString(db, "bootstrap", BootstrapMarkerName) is null;
         var templateTask = EnsureDefaultTemplateAsync(migrationBootstrapPending);
         var logoTask = EnsureDefaultLogosAsync();
         var results = await Task.WhenAll(templateTask, logoTask).ConfigureAwait(false);
 
         if (results.All(result => result))
         {
-            await WriteCompletionMarkerAsync(markerPath).ConfigureAwait(false);
+            await WriteCompletionMarkerAsync(db).ConfigureAwait(false);
             await RecordAsync(
                 "mobile-startup-completed",
                 WMDiagnosticLogLevel.Information,
@@ -189,23 +209,11 @@ public sealed class WMApplicationStartupService(
         }
     }
 
-    private async Task WriteCompletionMarkerAsync(string markerPath)
+    private async Task WriteCompletionMarkerAsync(WMSqliteDatabase db)
     {
         try
         {
-            var directory = Path.GetDirectoryName(markerPath)!;
-            Directory.CreateDirectory(directory);
-            var temporary = $"{markerPath}.{Guid.NewGuid():N}.tmp";
-            try
-            {
-                await File.WriteAllTextAsync(temporary, DateTime.UtcNow.ToString("O")).ConfigureAwait(false);
-                File.Move(temporary, markerPath, true);
-            }
-            finally
-            {
-                try { if (File.Exists(temporary)) File.Delete(temporary); }
-                catch { }
-            }
+            await Task.Run(() => WMSettingsStore.SetString(db, "bootstrap", BootstrapMarkerName, DateTime.UtcNow.ToString("O"))).ConfigureAwait(false);
         }
         catch (Exception ex)
         {

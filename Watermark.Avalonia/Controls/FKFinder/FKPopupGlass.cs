@@ -14,8 +14,18 @@ public sealed class FKPopupGlass : AvaloniaObject
     public static readonly AttachedProperty<bool> IsEnabledProperty =
         AvaloniaProperty.RegisterAttached<FKPopupGlass, Border, bool>("IsEnabled");
 
+    public static readonly AttachedProperty<bool> IsFloatingProperty =
+        AvaloniaProperty.RegisterAttached<FKPopupGlass, Border, bool>("IsFloating");
+
+    public static readonly AttachedProperty<bool> IsBlurSuspendedProperty =
+        AvaloniaProperty.RegisterAttached<FKPopupGlass, Border, bool>("IsBlurSuspended");
+
     public static bool GetIsEnabled(Border border) => border.GetValue(IsEnabledProperty);
     public static void SetIsEnabled(Border border, bool value) => border.SetValue(IsEnabledProperty, value);
+    public static bool GetIsFloating(Border border) => border.GetValue(IsFloatingProperty);
+    public static void SetIsFloating(Border border, bool value) => border.SetValue(IsFloatingProperty, value);
+    public static bool GetIsBlurSuspended(Border border) => border.GetValue(IsBlurSuspendedProperty);
+    public static void SetIsBlurSuspended(Border border, bool value) => border.SetValue(IsBlurSuspendedProperty, value);
 
     static FKPopupGlass()
     {
@@ -69,7 +79,6 @@ public sealed class FKPopupGlass : AvaloniaObject
                 BorderThickness = new Thickness(1)
             };
             tint.Bind(Border.CornerRadiusProperty, owner.GetObservable(Border.CornerRadiusProperty));
-            tint[!Border.BackgroundProperty] = tint.GetResourceObservable("PopupGlassSurfaceBrush").ToBinding();
             tint[!Border.BorderBrushProperty] = tint.GetResourceObservable("PopupGlassBorderBrush").ToBinding();
 
             ContentHost = new Border { Child = content };
@@ -77,29 +86,43 @@ public sealed class FKPopupGlass : AvaloniaObject
             Children.Add(tint);
             Children.Add(ContentHost);
 
+            void UpdateMaterial()
+            {
+                var floating = GetIsFloating(owner);
+                var suspended = GetIsBlurSuspended(owner);
+                blur.Sigma = floating ? 14 : 10;
+                blur.IsVisible = !suspended;
+                tint[!Border.BackgroundProperty] = tint.GetResourceObservable(floating ? "FloatingGlassSurfaceBrush" : "PopupGlassSurfaceBrush").ToBinding();
+            }
+
             void UpdatePaddingAndRadius()
             {
                 var p = owner.Padding;
                 Margin = new Thickness(-p.Left, -p.Top, -p.Right, -p.Bottom);
                 ContentHost.Padding = p;
-                blur.Radius = Math.Max(0, owner.CornerRadius.TopLeft);
+                var maxRadius = owner.Bounds.Height > 0 ? owner.Bounds.Height / 2 : double.PositiveInfinity;
+                blur.Radius = Math.Min(Math.Max(0, owner.CornerRadius.TopLeft), maxRadius);
             }
 
             void OnOwnerChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
             {
-                if (e.Property == Border.PaddingProperty || e.Property == Border.CornerRadiusProperty)
+                if (e.Property == Border.PaddingProperty || e.Property == Border.CornerRadiusProperty || e.Property == Visual.BoundsProperty)
                     UpdatePaddingAndRadius();
+                else if (e.Property == IsFloatingProperty || e.Property == IsBlurSuspendedProperty)
+                    UpdateMaterial();
             }
 
             AttachedToVisualTree += (_, _) =>
             {
                 owner.PropertyChanged -= OnOwnerChanged;
                 owner.PropertyChanged += OnOwnerChanged;
+                UpdateMaterial();
                 UpdatePaddingAndRadius();
             };
             DetachedFromVisualTree += (_, _) => owner.PropertyChanged -= OnOwnerChanged;
 
             owner.PropertyChanged += OnOwnerChanged;
+            UpdateMaterial();
             UpdatePaddingAndRadius();
         }
     }

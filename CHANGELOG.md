@@ -4,6 +4,15 @@
 
 ---
 
+## [2.0.18] — 2026-12-11
+
+- **照片预览与画廊** · 桌面端新增照片画廊视图、全屏查看器与 QuickLook 快速预览，完善交互动效与快捷操作体验。
+- **统一 SQLite 存储** · 桌面与移动端的设置、图库目录、浏览状态、工作区会话、缓存与诊断追踪迁移至统一 SQLite 存储，并保留旧版 JSON 数据自动迁移。
+- **macOS Native AOT** · macOS 构建与分发全面切换至 Native AOT，移除 JIT 权限并在打包流程加入 Native AOT 冒烟校验。
+- **移动端支付与兼容** · Android 支付宝接入改用原生 AAR 与 JNI 桥接；iOS 补充容器路径重定位与可选 Native AOT 构建支持。
+
+---
+
 ## [2.0.17] — 2026-12-11
 
 - **macOS 分发** · 官网和 GitHub 改为按架构提供 Apple Silicon / Intel 的 DMG 和 ZIP，单个安装包约 70 MB。

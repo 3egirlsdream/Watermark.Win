@@ -10,7 +10,7 @@ namespace Watermark.Avalonia;
 
 public sealed partial class PhotoWorkspaceWindow
 {
-    private readonly AtomicGalleryJson<PhotoBrowserState> browserStore;
+    private readonly DesktopPhotoBrowserStore browserStore;
     private PhotoBrowserState browser = PhotoBrowserState.Empty();
     private string? photoListScope;
     private bool photoListScopeInitialized;
@@ -195,14 +195,15 @@ public sealed partial class PhotoWorkspaceWindow
         enrichment = load;
         try
         {
-            await Task.Run(() =>
+            var missing = files.Where(file => photoMetadata.Cached(file) is null).ToArray();
+            if (missing.Length > 0)
             {
-                foreach (var file in files)
+                await Task.Run(() => Parallel.ForEach(missing, new ParallelOptions
                 {
-                    load.Token.ThrowIfCancellationRequested();
-                    photoMetadata.Read(file, load.Token);
-                }
-            }, load.Token);
+                    MaxDegreeOfParallelism = 4,
+                    CancellationToken = load.Token
+                }, file => photoMetadata.Read(file, load.Token)), load.Token);
+            }
             if (load.IsCancellationRequested || closing || closed) return;
             if (gallery && ReferenceEquals(files, galleryFiles))
             {
@@ -302,17 +303,20 @@ public sealed partial class PhotoWorkspaceWindow
         if (imageTool is not null)
         {
             galleryDetailsHost.IsVisible = details.IsVisible = false;
+            photoViewerOverlay.SetInfoVisible(false);
             UpdateWorkspaceInspectorColumns(Bounds.Width);
             return;
         }
-        var parent = galleryMode ? galleryDetailsHost : workspacePage;
+        var inViewer = photoViewerOverlay.IsVisible;
+        var parent = inViewer ? photoViewerOverlay.DetailsHost : galleryMode ? galleryDetailsHost : workspacePage;
         if (!ReferenceEquals(details.Parent, parent))
         {
             (details.Parent as Panel)?.Children.Remove(details);
-            Grid.SetColumn(details, galleryMode ? 0 : 2);
+            Grid.SetColumn(details, inViewer || galleryMode ? 0 : 2);
             parent.Children.Add(details);
         }
-        galleryDetailsHost.IsVisible = galleryMode && browser.InfoOpen;
+        photoViewerOverlay.SetInfoVisible(inViewer && browser.InfoOpen);
+        galleryDetailsHost.IsVisible = !inViewer && galleryMode && browser.InfoOpen;
         details.IsVisible = browser.InfoOpen && !libraryPage.IsVisible;
         UpdateWorkspaceInspectorColumns(Bounds.Width);
         mediaPane.SetInfoVisible(browser.InfoOpen);

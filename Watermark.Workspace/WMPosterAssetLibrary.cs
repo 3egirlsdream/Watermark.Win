@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using SkiaSharp;
 using Watermark.Shared.Models;
+using Watermark.Shared.Storage;
 
 namespace Watermark.Razor.Workspace;
 
@@ -187,25 +188,33 @@ public sealed class WMPosterAssetLibrary(
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var current = await ReadRecentCoreAsync(cancellationToken).ConfigureAwait(false);
-            current.RemoveAll(item => string.Equals(item, path, StringComparison.OrdinalIgnoreCase));
-            current.Insert(0, path);
-            if (current.Count > MaximumRecentAssets)
-                current.RemoveRange(MaximumRecentAssets, current.Count - MaximumRecentAssets);
-            Directory.CreateDirectory(assetRoot);
-            var temporary = RecentPath + $".{Guid.NewGuid():N}.tmp";
-            try
+            var db = WMDatabaseRegistry.ForRoot(assetRoot);
+            await EnsureRecentMigratedAsync(db, cancellationToken).ConfigureAwait(false);
+            var nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            await db.WriteAsync((conn, tx, _) =>
             {
-                await File.WriteAllTextAsync(
-                    temporary,
-                    JsonSerializer.Serialize(current, WMWorkspaceOperationJsonContext.Default.ListString),
-                    cancellationToken).ConfigureAwait(false);
-                File.Move(temporary, RecentPath, true);
-            }
-            finally
-            {
-                TryDelete(temporary);
-            }
+                WMSqliteDatabase.ExecuteNonQuery(
+                    conn,
+                    tx,
+                    """
+                    INSERT INTO poster_recent_assets(resource_path, last_used_ms)
+                    VALUES($path, $ts)
+                    ON CONFLICT(resource_path) DO UPDATE SET last_used_ms = excluded.last_used_ms;
+                    """,
+                    ("$path", path),
+                    ("$ts", nowMs));
+                WMSqliteDatabase.ExecuteNonQuery(
+                    conn,
+                    tx,
+                    """
+                    DELETE FROM poster_recent_assets
+                    WHERE resource_path NOT IN (
+                        SELECT resource_path FROM poster_recent_assets ORDER BY last_used_ms DESC LIMIT $limit
+                    );
+                    """,
+                    ("$limit", MaximumRecentAssets));
+                return Task.CompletedTask;
+            }, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -469,20 +478,68 @@ public sealed class WMPosterAssetLibrary(
         }
     }
 
+    private Task EnsureRecentMigratedAsync(WMSqliteDatabase db, CancellationToken cancellationToken) =>
+        WMLegacyMigrationHelper.RunOnceAsync(
+            db,
+            "legacy:poster/recent.json:" + assetRoot,
+            RecentPath,
+            () => File.Exists(RecentPath),
+            (conn, tx) =>
+            {
+                try
+                {
+                    var json = File.ReadAllText(RecentPath);
+                    var items = JsonSerializer.Deserialize(json, WMWorkspaceOperationJsonContext.Default.ListString);
+                    if (items is null || items.Count == 0) return 0;
+                    var baseTs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                    var count = 0;
+                    for (var i = 0; i < items.Count && count < MaximumRecentAssets; i++)
+                    {
+                        var item = items[i];
+                        if (string.IsNullOrWhiteSpace(item)) continue;
+                        var full = Path.GetFullPath(item);
+                        WMSqliteDatabase.ExecuteNonQuery(
+                            conn,
+                            tx,
+                            """
+                            INSERT OR REPLACE INTO poster_recent_assets(resource_path, last_used_ms)
+                            VALUES($path, $ts);
+                            """,
+                            ("$path", full),
+                            ("$ts", baseTs - i));
+                        count++;
+                    }
+                    return count;
+                }
+                catch
+                {
+                    return 0;
+                }
+            },
+            () => WMLegacyMigrationHelper.TryDeleteWithCompanions(RecentPath),
+            cancellationToken);
+
     private async Task<List<string>> ReadRecentCoreAsync(CancellationToken cancellationToken)
     {
         try
         {
-            if (!File.Exists(RecentPath)) return [];
-            var json = await File.ReadAllTextAsync(RecentPath, cancellationToken).ConfigureAwait(false);
-            return JsonSerializer.Deserialize(json, WMWorkspaceOperationJsonContext.Default.ListString)?
+            var db = WMDatabaseRegistry.ForRoot(assetRoot);
+            await EnsureRecentMigratedAsync(db, cancellationToken).ConfigureAwait(false);
+            var rows = await db.ReadAsync((conn, _) => Task.FromResult(WMSqliteDatabase.QueryList(
+                conn,
+                null,
+                "SELECT resource_path FROM poster_recent_assets ORDER BY last_used_ms DESC LIMIT $limit;",
+                static r => r.GetString(0),
+                ("$limit", MaximumRecentAssets * 2))), cancellationToken).ConfigureAwait(false);
+
+            return rows
                 .Where(path => !string.IsNullOrWhiteSpace(path)
                                && File.Exists(path)
                                && IsAllowedRecentPath(Path.GetFullPath(path))
                                && IsImage(path))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .Take(MaximumRecentAssets)
-                .ToList() ?? [];
+                .ToList();
         }
         catch (OperationCanceledException)
         {

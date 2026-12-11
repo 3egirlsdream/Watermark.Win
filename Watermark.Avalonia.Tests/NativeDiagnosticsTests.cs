@@ -29,8 +29,7 @@ public sealed class NativeDiagnosticsTests : IDisposable
             traces.Release.TrySetResult(); await traces.ClosingStarted.Task.WaitAsync(TimeSpan.FromSeconds(5)); Assert.False(closing.IsCompleted);
             traces.ReleaseClosing.TrySetResult(); await closing.WaitAsync(TimeSpan.FromSeconds(5));
             var logs = await traces.ReadLatestLogsAsync(); Assert.Contains(logs, log => log.EventName == "workspace-closed"); Assert.Contains(logs, log => log.EventName == "workspace-color-preview-performance");
-            using var exclusive = new FileStream(Path.Combine(root, "logs", "application-log.jsonl"), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
-            Assert.True(exclusive.Length > 0);
+            Assert.True(File.Exists(Watermark.Shared.Storage.WMDatabaseRegistry.ForRoot(Path.Combine(root, "logs")).DatabasePath));
         }
         finally { traces.Release.TrySetResult(); traces.ReleaseClosing.TrySetResult(); await host.DisposeAsync(); }
     }

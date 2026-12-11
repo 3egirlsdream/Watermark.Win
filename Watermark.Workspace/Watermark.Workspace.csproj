@@ -4,15 +4,10 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <DefineConstants Condition="'$(PublishAot)' == 'true' Or '$(WatermarkMobileHost)' == 'true'">$(DefineConstants);WATERMARK_NATIVE_AOT</DefineConstants>
-  </PropertyGroup>
-  <PropertyGroup Condition="'$(WatermarkMobileHost)' == 'true'">
-    <!-- The mobile host does not carry the Blazor marketplace constructor. Keep both build outputs independent. -->
-    <BaseOutputPath Condition="'$(BaseOutputPath)' == ''">bin/</BaseOutputPath>
-    <OutputPath>$(BaseOutputPath)$(Configuration)/mobile/</OutputPath>
-    <IntermediateOutputPath>$(BaseIntermediateOutputPath)$(Configuration)/mobile/</IntermediateOutputPath>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Watermark.Workspace.Tests" />
+    <InternalsVisibleTo Include="Watermark.Avalonia.Tests" />
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="9.0.0" />
     <ProjectReference Include="../Watermark.Editor/Watermark.Editor.csproj" />
   </ItemGroup>

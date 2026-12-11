@@ -1,4 +1,5 @@
 using System.Text;
+using Android.Runtime;
 using Avalonia.Threading;
 using Watermark.Razor.Workspace;
 using Watermark.MobileUI.Platform;
@@ -32,22 +33,49 @@ internal sealed class AndroidHapticFeedback : IWMHapticFeedback
 }
 internal sealed class AndroidAlipayLauncher : IWMAlipayAppLauncher
 {
+    private const string BridgeClassName = "com.top.thankful.watermark.nativeui.AlipayBridge";
+    private const string PayMethodName = "payV2";
+    private const string PayMethodSignature = "(Landroid/app/Activity;Ljava/lang/String;)Ljava/lang/String;";
+    private const char ResultSeparator = '\u001f';
+
     public Task<WMAlipayAppLaunchResult> LaunchAsync(string orderInfo, CancellationToken token = default)
     {
         token.ThrowIfCancellationRequested();
         if (string.IsNullOrWhiteSpace(orderInfo)) return Task.FromResult(new WMAlipayAppLaunchResult("INVALID_ORDER", "支付宝订单信息为空"));
-#if WATERMARK_NATIVE_AOT
-        return Task.FromResult(WMAlipayAppLaunchResult.Unsupported);
-#else
         var activity = MainActivity.Require();
         return Task.Run(() =>
         {
-            token.ThrowIfCancellationRequested(); using var task = new Com.Alipay.Sdk.App.PayTask(activity); var values = task.PayV2(orderInfo, true);
-            if (values is null) return new WMAlipayAppLaunchResult("UNKNOWN", "支付宝未返回支付状态");
-            values.TryGetValue("resultStatus", out var status); values.TryGetValue("memo", out var memo);
-            return new WMAlipayAppLaunchResult(string.IsNullOrWhiteSpace(status) ? "UNKNOWN" : status, memo ?? "");
+            token.ThrowIfCancellationRequested();
+            using var bridgeClass = Java.Lang.Class.ForName(BridgeClassName, true, activity.ClassLoader)
+                ?? throw new InvalidOperationException("无法加载支付宝支付桥接类。");
+            var methodId = JNIEnv.GetStaticMethodID(bridgeClass.Handle, PayMethodName, PayMethodSignature);
+            var orderRef = JNIEnv.NewString(orderInfo);
+            try
+            {
+                var resultRef = JNIEnv.CallStaticObjectMethod(
+                    bridgeClass.Handle,
+                    methodId,
+                    new JValue(activity.Handle),
+                    new JValue(orderRef));
+                var payload = JNIEnv.GetString(resultRef, JniHandleOwnership.TransferLocalRef);
+                return ParseResult(payload);
+            }
+            finally
+            {
+                JNIEnv.DeleteLocalRef(orderRef);
+            }
         }, token);
-#endif
+    }
+
+    internal static WMAlipayAppLaunchResult ParseResult(string? payload)
+    {
+        if (payload is null) return new WMAlipayAppLaunchResult("UNKNOWN", "支付宝未返回支付状态");
+        var separator = payload.IndexOf(ResultSeparator);
+        if (separator < 0)
+            return new WMAlipayAppLaunchResult(string.IsNullOrWhiteSpace(payload) ? "UNKNOWN" : payload, "");
+        var status = payload[..separator];
+        var memo = payload[(separator + 1)..];
+        return new WMAlipayAppLaunchResult(string.IsNullOrWhiteSpace(status) ? "UNKNOWN" : status, memo);
     }
 }
 internal sealed class AndroidUpdateHost : IWMAppUpdateHost

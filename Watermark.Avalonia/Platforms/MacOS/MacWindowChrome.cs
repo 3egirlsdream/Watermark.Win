@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
@@ -108,26 +109,21 @@ internal static class MacWindowChrome
         catch (EntryPointNotFoundException) { return false; }
     }
 
-    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    private delegate void ZoomCompletionCallback(IntPtr context,
-        [MarshalAs(UnmanagedType.I1)] bool completed,
-        [MarshalAs(UnmanagedType.I1)] bool maximized);
-
-    private static readonly ZoomCompletionCallback OnZoomCompletedCallback = OnNativeZoomCompleted;
-
-    private static void OnNativeZoomCompleted(IntPtr context, bool completed, bool maximized)
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnNativeZoomCompleted(IntPtr context, byte completed, byte maximized)
     {
         if (context == IntPtr.Zero) return;
         var handle = GCHandle.FromIntPtr(context);
         try
         {
-            if (completed && handle.Target is Action<bool> action)
-                action(maximized);
+            if (completed != 0 && handle.Target is Action<bool> action)
+                action(maximized != 0);
         }
+        catch { }
         finally { handle.Free(); }
     }
 
-    public static bool TryToggleZoom(DesktopChromeWindow window, Action<bool> onCompleted)
+    public static unsafe bool TryToggleZoom(DesktopChromeWindow window, Action<bool> onCompleted)
     {
         if (!OperatingSystem.IsMacOS() || window.WindowState == WindowState.FullScreen)
             return false;
@@ -140,7 +136,7 @@ internal static class MacWindowChrome
         {
             var currentlyMaximized = window.WindowState == WindowState.Maximized;
             var started = me_window_toggle_zoom(nsView, currentlyMaximized,
-                !PrefersReducedMotion, OnZoomCompletedCallback, GCHandle.ToIntPtr(handle));
+                !PrefersReducedMotion, &OnNativeZoomCompleted, GCHandle.ToIntPtr(handle));
             if (!started)
             {
                 handle.Free();
@@ -227,10 +223,10 @@ internal static class MacWindowChrome
 
     [DllImport(NativeChromeLibrary)]
     [return: MarshalAs(UnmanagedType.I1)]
-    private static extern bool me_window_toggle_zoom(IntPtr nsView,
+    private static extern unsafe bool me_window_toggle_zoom(IntPtr nsView,
         [MarshalAs(UnmanagedType.I1)] bool currentlyMaximized,
         [MarshalAs(UnmanagedType.I1)] bool animate,
-        ZoomCompletionCallback completion,
+        delegate* unmanaged[Cdecl]<IntPtr, byte, byte, void> completion,
         IntPtr context);
 
     [DllImport(NativeChromeLibrary)]

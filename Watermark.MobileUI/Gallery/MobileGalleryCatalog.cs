@@ -1,6 +1,8 @@
+using System.Text.Json;
 using Watermark.MobileUI.Platform;
 using Watermark.MobileUI.Serialization;
 using Watermark.Razor.Workspace;
+using Watermark.Shared.Storage;
 
 namespace Watermark.MobileUI.Gallery;
 
@@ -8,17 +10,19 @@ public sealed class MobileGalleryCatalog
 {
     // Side effects such as releasing a folder grant must see the same reference counts as the commit.
     private static readonly SemaphoreSlim[] Writers = Enumerable.Range(0, 16).Select(_ => new SemaphoreSlim(1)).ToArray();
-    private readonly MobileAtomicJsonStore<MobileGalleryRecord[]> store;
     private readonly SemaphoreSlim writer;
     private readonly string root;
     private readonly string imports;
+    private readonly string legacyPath;
+    private readonly WMSqliteDatabase database;
     private static readonly StringComparer Paths = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
     public MobileGalleryCatalog(string rootDir)
     {
         root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(rootDir));
         imports = Path.Combine(root, "Imports");
-        store = new(Path.Combine(root, "mobile-galleries.json"), MobileJsonContext.Default.MobileGalleryRecordArray, () => [DefaultGallery()]);
+        legacyPath = Path.Combine(root, "mobile-galleries.json");
+        database = WMDatabaseRegistry.ForRoot(root);
         writer = Writers[(uint)Paths.GetHashCode(root) % Writers.Length];
     }
 
@@ -26,12 +30,72 @@ public sealed class MobileGalleryCatalog
     private static string Name(string value) => string.IsNullOrWhiteSpace(value)
         ? throw new ArgumentException("请输入图库名称。", nameof(value)) : value.Trim();
 
-    public Task<MobileGalleryRecord[]> ReadAsync(CancellationToken ct = default) => store.ReadAsync(ct);
+    internal Task EnsureMigratedAsync(CancellationToken ct = default) =>
+        WMLegacyMigrationHelper.RunOnceAsync(
+            database,
+            "legacy:mobile-galleries:" + legacyPath,
+            legacyPath,
+            () => File.Exists(legacyPath),
+            (conn, tx) =>
+            {
+                try
+                {
+                    var text = File.ReadAllText(legacyPath);
+                    var items = JsonSerializer.Deserialize(text, MobileJsonContext.Default.MobileGalleryRecordArray);
+                    if (items is null || items.Length == 0) return 0;
+                    var existing = WMGalleryRepository.ReadAll(conn, tx, WMGalleryRepository.MobileScope);
+                    var next = items.Select(ToAggregate).ToArray();
+                    WMGalleryRepository.SyncScopeDiff(conn, tx, WMGalleryRepository.MobileScope, existing, next);
+                    return next.Length;
+                }
+                catch
+                {
+                    return 0;
+                }
+            },
+            () => WMLegacyMigrationHelper.TryDeleteWithCompanions(legacyPath),
+            ct);
+
+    public async Task<MobileGalleryRecord[]> ReadAsync(CancellationToken ct = default)
+    {
+        await EnsureMigratedAsync(ct).ConfigureAwait(false);
+        var aggregates = await database.ReadAsync((conn, _) =>
+            Task.FromResult(WMGalleryRepository.ReadAll(conn, null, WMGalleryRepository.MobileScope)), ct).ConfigureAwait(false);
+        return aggregates.Count == 0 ? [DefaultGallery()] : aggregates.Select(FromAggregate).ToArray();
+    }
+
+    private async Task WriteGalleriesAsync(MobileGalleryRecord[] next, CancellationToken ct)
+    {
+        await EnsureMigratedAsync(ct).ConfigureAwait(false);
+        await database.WriteAsync((conn, tx, _) =>
+        {
+            var before = WMGalleryRepository.ReadAll(conn, tx, WMGalleryRepository.MobileScope);
+            var aggregates = next.Select(ToAggregate).ToArray();
+            WMGalleryRepository.SyncScopeDiff(conn, tx, WMGalleryRepository.MobileScope, before, aggregates);
+            return Task.CompletedTask;
+        }, ct).ConfigureAwait(false);
+    }
+
+    private async Task<MobileGalleryRecord[]> UpdateGalleriesAsync(Func<MobileGalleryRecord[], MobileGalleryRecord[]> change, CancellationToken ct)
+    {
+        await EnsureMigratedAsync(ct).ConfigureAwait(false);
+        return await database.WriteAsync((conn, tx, _) =>
+        {
+            var beforeAggregates = WMGalleryRepository.ReadAll(conn, tx, WMGalleryRepository.MobileScope);
+            var current = beforeAggregates.Count == 0
+                ? [DefaultGallery()]
+                : beforeAggregates.Select(FromAggregate).ToArray();
+            var after = change(current);
+            var nextAggregates = after.Select(ToAggregate).ToArray();
+            WMGalleryRepository.SyncScopeDiff(conn, tx, WMGalleryRepository.MobileScope, beforeAggregates, nextAggregates);
+            return Task.FromResult(after);
+        }, ct).ConfigureAwait(false);
+    }
 
     public Task<MobileGalleryRecord> CreateGalleryAsync(string name, CancellationToken ct = default) => WriteAsync(async () =>
     {
         var gallery = new MobileGalleryRecord(Guid.NewGuid().ToString("N"), Name(name), [], [], []);
-        await store.UpdateAsync(items => [.. items, gallery], ct).ConfigureAwait(false);
+        await UpdateGalleriesAsync(items => [.. items, gallery], ct).ConfigureAwait(false);
         return gallery;
     }, ct);
 
@@ -41,11 +105,11 @@ public sealed class MobileGalleryCatalog
     public Task<MobileGalleryRecord[]> DeleteGalleryAsync(string galleryId, IMobileGalleryStorageService? storage, CancellationToken ct = default) =>
         WriteAsync(async () =>
         {
-            var before = await store.ReadAsync(ct).ConfigureAwait(false);
+            var before = await ReadAsync(ct).ConfigureAwait(false);
             var removed = Find(before, galleryId);
             var after = before.Where(gallery => gallery.Id != galleryId).ToArray();
             if (!after.Any(gallery => gallery.ExternalVolume is null)) after = [DefaultGallery(), .. after];
-            await store.WriteAsync(after, ct).ConfigureAwait(false);
+            await WriteGalleriesAsync(after, ct).ConfigureAwait(false);
             foreach (var file in removed.ImportedFiles) CleanPrivateCopy(file, after);
             foreach (var folder in removed.Folders.Concat(removed.ExternalVolume is { } volume ? [volume] : []))
                 await ReleaseIfUnusedAsync(folder.RootUriOrPath, after, storage).ConfigureAwait(false);
@@ -63,14 +127,14 @@ public sealed class MobileGalleryCatalog
     public Task<MobileGalleryRecord[]> RemoveFolderAsync(string galleryId, string rootUriOrPath, IMobileGalleryStorageService? storage, CancellationToken ct = default) =>
         WriteAsync(async () =>
         {
-            var before = await store.ReadAsync(ct).ConfigureAwait(false);
+            var before = await ReadAsync(ct).ConfigureAwait(false);
             var gallery = RequireLocal(Find(before, galleryId));
             if (!gallery.Folders.Any(folder => Paths.Equals(folder.RootUriOrPath, rootUriOrPath))) return before;
             var after = Replace(before, gallery with
             {
                 Folders = gallery.Folders.Where(folder => !Paths.Equals(folder.RootUriOrPath, rootUriOrPath)).ToArray()
             });
-            await store.WriteAsync(after, ct).ConfigureAwait(false);
+            await WriteGalleriesAsync(after, ct).ConfigureAwait(false);
             await ReleaseIfUnusedAsync(rootUriOrPath, after, storage).ConfigureAwait(false);
             return after;
         }, ct);
@@ -79,7 +143,7 @@ public sealed class MobileGalleryCatalog
         string galleryId, IReadOnlyList<IWMPhotoImportSource> sources, CancellationToken ct = default) =>
         WriteAsync(async () =>
         {
-            var before = await store.ReadAsync(ct).ConfigureAwait(false);
+            var before = await ReadAsync(ct).ConfigureAwait(false);
             var gallery = RequireLocal(Find(before, galleryId));
             var created = new List<string>();
             var imported = new Dictionary<string, MobilePhotoEntry>(Paths);
@@ -105,7 +169,7 @@ public sealed class MobileGalleryCatalog
                     imported[path] = FromLocalPath(path);
                 }
                 var after = AddImports(before, gallery, imported.Values);
-                await store.WriteAsync(after, ct).ConfigureAwait(false);
+                await WriteGalleriesAsync(after, ct).ConfigureAwait(false);
                 return (after, imported.Values.ToArray());
             }
             catch
@@ -118,12 +182,12 @@ public sealed class MobileGalleryCatalog
     internal Task<MobileGalleryRecord> RegisterLocalCopiesAsync(string? galleryId, string newGalleryName,
         IReadOnlyList<string> paths, CancellationToken ct) => WriteAsync(async () =>
     {
-        var before = await store.ReadAsync(ct).ConfigureAwait(false);
+        var before = await ReadAsync(ct).ConfigureAwait(false);
         var gallery = galleryId is null
             ? new MobileGalleryRecord(Guid.NewGuid().ToString("N"), Name(newGalleryName), [], [], [])
             : RequireLocal(Find(before, galleryId));
         var after = AddImports(galleryId is null ? [.. before, gallery] : before, gallery, paths.Select(FromLocalPath));
-        await store.WriteAsync(after, ct).ConfigureAwait(false);
+        await WriteGalleriesAsync(after, ct).ConfigureAwait(false);
         return Find(after, gallery.Id);
     }, ct);
 
@@ -131,7 +195,7 @@ public sealed class MobileGalleryCatalog
         string galleryId, IReadOnlyList<MobilePhotoEntry> entries, CancellationToken ct = default,
         bool preserveOriginals = false) => WriteAsync(async () =>
     {
-        var before = await store.ReadAsync(ct).ConfigureAwait(false);
+        var before = await ReadAsync(ct).ConfigureAwait(false);
         var gallery = RequireLocal(Find(before, galleryId));
         var removed = entries.Select(entry => entry.SourceUriOrPath).ToHashSet(Paths);
         var after = Replace(before, gallery with
@@ -139,7 +203,7 @@ public sealed class MobileGalleryCatalog
             ImportedFiles = gallery.ImportedFiles.Where(path => !removed.Contains(path)).ToArray(),
             ExcludedEntryIds = gallery.ExcludedEntryIds.Concat(entries.SelectMany(EntryKeys)).Distinct(StringComparer.Ordinal).ToArray()
         });
-        await store.WriteAsync(after, ct).ConfigureAwait(false);
+        await WriteGalleriesAsync(after, ct).ConfigureAwait(false);
         if (!preserveOriginals)
             foreach (var path in gallery.ImportedFiles.Where(removed.Contains)) CleanPrivateCopy(path, after);
         return after;
@@ -149,11 +213,11 @@ public sealed class MobileGalleryCatalog
         WriteAsync(async () =>
         {
             var removed = entries.Select(entry => entry.SourceUriOrPath).ToHashSet(Paths);
-            var before = await store.ReadAsync(ct).ConfigureAwait(false);
+            var before = await ReadAsync(ct).ConfigureAwait(false);
             var after = before.Select(gallery => gallery.ImportedFiles.Any(removed.Contains)
                 ? gallery with { ImportedFiles = gallery.ImportedFiles.Where(path => !removed.Contains(path)).ToArray() }
                 : gallery).ToArray();
-            await store.WriteAsync(after, ct).ConfigureAwait(false);
+            await WriteGalleriesAsync(after, ct).ConfigureAwait(false);
             foreach (var path in removed) CleanPrivateCopy(path, after);
             return after;
         }, ct);
@@ -161,13 +225,13 @@ public sealed class MobileGalleryCatalog
     public Task<MobileGalleryRecord> UpsertExternalGalleryAsync(MobileStorageVolume volume, CancellationToken ct = default) =>
         WriteAsync(async () =>
         {
-            var before = await store.ReadAsync(ct).ConfigureAwait(false);
+            var before = await ReadAsync(ct).ConfigureAwait(false);
             var existing = before.FirstOrDefault(item => item.ExternalVolume?.Id == volume.Id);
             var persisted = Persist(volume with { IsReadOnly = true });
             var item = existing is null
                 ? new MobileGalleryRecord("external:" + volume.Id, volume.DisplayName, [], [], [], persisted, [])
                 : existing with { Name = volume.DisplayName, ExternalVolume = persisted };
-            await store.WriteAsync(existing is null ? [.. before, item] : Replace(before, item), ct).ConfigureAwait(false);
+            await WriteGalleriesAsync(existing is null ? [.. before, item] : Replace(before, item), ct).ConfigureAwait(false);
             return item;
         }, ct);
 
@@ -189,6 +253,65 @@ public sealed class MobileGalleryCatalog
             return new MobilePhotoEntry(ExternalEntryId(volume.Id, file.RelativePath), name, file.RelativePath, "",
                 file.FileSize, file.ModifiedUnixMs, file.CreatedUnixMs, MobilePhotoExtensions.NormalizeExtension(name), true, volume.Id);
         }).ToArray();
+    }
+
+    private static WMGalleryAggregate ToAggregate(MobileGalleryRecord gallery, int index)
+    {
+        var nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var folders = (gallery.Folders ?? [])
+            .Select((folder, i) => new WMGalleryFolderRow(
+                folder.RootUriOrPath,
+                JsonSerializer.Serialize(folder, MobileJsonContext.Default.MobilePersistedVolume),
+                i))
+            .ToArray();
+
+        var files = (gallery.ImportedFiles ?? [])
+            .Select((path, i) => new WMGalleryFileRow(path, i, nowMs))
+            .ToArray();
+
+        var excluded = gallery.ExcludedEntryIds ?? [];
+        var extJson = gallery.ExternalVolume is null
+            ? null
+            : JsonSerializer.Serialize(gallery.ExternalVolume, MobileJsonContext.Default.MobilePersistedVolume);
+        var inventory = (gallery.ExternalInventory ?? [])
+            .Select(item => new WMGalleryExternalInventoryRow(item.RelativePath, item.FileSize, item.ModifiedUnixMs, item.CreatedUnixMs))
+            .ToArray();
+
+        return new WMGalleryAggregate(
+            gallery.Id,
+            WMGalleryRepository.MobileScope,
+            gallery.Name,
+            index,
+            gallery.ExternalVolume is not null,
+            gallery.ExternalVolume?.Id,
+            extJson,
+            folders,
+            files,
+            excluded,
+            inventory);
+    }
+
+    private static MobileGalleryRecord FromAggregate(WMGalleryAggregate aggregate)
+    {
+        var folders = aggregate.Folders
+            .Select(row => string.IsNullOrWhiteSpace(row.VolumeJson)
+                ? new MobilePersistedVolume(row.FolderPath, Path.GetFileName(row.FolderPath), row.FolderPath, MobileStorageVolumeKind.Internal, false, false)
+                : JsonSerializer.Deserialize(row.VolumeJson, MobileJsonContext.Default.MobilePersistedVolume)
+                    ?? new MobilePersistedVolume(row.FolderPath, Path.GetFileName(row.FolderPath), row.FolderPath, MobileStorageVolumeKind.Internal, false, false))
+            .ToArray();
+
+        var files = aggregate.Files.Select(f => f.FilePath).ToArray();
+        var excluded = aggregate.Excluded.ToArray();
+        MobilePersistedVolume? extVolume = null;
+        MobileExternalFileSnapshot[]? extInventory = null;
+        if (aggregate.IsExternal && !string.IsNullOrWhiteSpace(aggregate.ExternalJson))
+        {
+            extVolume = JsonSerializer.Deserialize(aggregate.ExternalJson, MobileJsonContext.Default.MobilePersistedVolume);
+            extInventory = aggregate.ExternalInventory
+                .Select(item => new MobileExternalFileSnapshot(item.RelativePath, item.FileSize, item.ModifiedUnixMs, item.CreatedUnixMs))
+                .ToArray();
+        }
+        return new MobileGalleryRecord(aggregate.Id, aggregate.Name, folders, files, excluded, extVolume, extInventory);
     }
 
     internal static string NormalizeRelative(string path) => path.Replace('\\', '/');
@@ -269,7 +392,7 @@ public sealed class MobileGalleryCatalog
     internal Task ReleaseUnusedFolderAsync(string rootUri, IMobileGalleryStorageService storage, CancellationToken ct) =>
         WriteAsync(async () =>
         {
-            await ReleaseIfUnusedAsync(rootUri, await store.ReadAsync(ct).ConfigureAwait(false), storage).ConfigureAwait(false);
+            await ReleaseIfUnusedAsync(rootUri, await ReadAsync(ct).ConfigureAwait(false), storage).ConfigureAwait(false);
             return true;
         }, ct);
 
@@ -290,7 +413,7 @@ public sealed class MobileGalleryCatalog
     }
 
     private Task<MobileGalleryRecord[]> ChangeAsync(string id, Func<MobileGalleryRecord, MobileGalleryRecord> change, CancellationToken ct) =>
-        WriteAsync(() => store.UpdateAsync(items => Replace(items, change(Find(items, id))), ct), ct);
+        WriteAsync(() => UpdateGalleriesAsync(items => Replace(items, change(Find(items, id))), ct), ct);
 
     private async Task<T> WriteAsync<T>(Func<Task<T>> change, CancellationToken ct)
     {

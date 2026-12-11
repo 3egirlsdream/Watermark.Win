@@ -1,17 +1,88 @@
+using System.Globalization;
+using System.Text.Json;
 using Watermark.MobileUI.Serialization;
 using Watermark.Razor.Workspace;
 using Watermark.Shared.Models;
+using Watermark.Shared.Storage;
 
 namespace Watermark.MobileUI.Export;
 
-public sealed class MobileExportPreferencesStore(string rootDir)
+public sealed class MobileExportPreferencesStore
 {
-    private readonly MobileAtomicJsonStore<MobileExportPreferencesRecord> store = new(
-        Path.Combine(rootDir, "mobile-export-preferences.json"), MobileJsonContext.Default.MobileExportPreferencesRecord,
-        () => new("", 92, "default", 4096, nameof(WMExportDestinationKind.PlatformDefault)));
+    private const string SettingsNs = "mobile_export";
+    private readonly string legacyPath;
+    private readonly WMSqliteDatabase database;
 
-    public Task<MobileExportPreferencesRecord> ReadAsync(CancellationToken ct = default) => store.ReadAsync(ct);
-    public Task WriteAsync(MobileExportPreferencesRecord record, CancellationToken ct = default) => store.WriteAsync(record, ct);
+    public MobileExportPreferencesStore(string rootDir)
+    {
+        var fullRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(rootDir));
+        legacyPath = Path.Combine(fullRoot, "mobile-export-preferences.json");
+        database = WMDatabaseRegistry.ForRoot(fullRoot);
+    }
+
+    private Task EnsureMigratedAsync(CancellationToken ct = default) =>
+        WMLegacyMigrationHelper.RunOnceAsync(
+            database,
+            "legacy:mobile-export:" + legacyPath,
+            legacyPath,
+            () => File.Exists(legacyPath),
+            (conn, tx) =>
+            {
+                try
+                {
+                    var text = File.ReadAllText(legacyPath);
+                    var legacy = JsonSerializer.Deserialize(text, MobileJsonContext.Default.MobileExportPreferencesRecord);
+                    if (legacy is null) return 0;
+                    WriteCore(conn, tx, legacy);
+                    return 1;
+                }
+                catch
+                {
+                    return 0;
+                }
+            },
+            () => WMLegacyMigrationHelper.TryDeleteWithCompanions(legacyPath),
+            ct);
+
+    public async Task<MobileExportPreferencesRecord> ReadAsync(CancellationToken ct = default)
+    {
+        await EnsureMigratedAsync(ct).ConfigureAwait(false);
+        return await database.ReadAsync((conn, _) =>
+        {
+            var prefs = WMSettingsStore.GetNamespace(conn, null, SettingsNs);
+            if (prefs.Count == 0)
+            {
+                return Task.FromResult(new MobileExportPreferencesRecord(
+                    "", 92, "default", 4096, nameof(WMExportDestinationKind.PlatformDefault)));
+            }
+            return Task.FromResult(new MobileExportPreferencesRecord(
+                prefs.GetValueOrDefault("format") ?? "",
+                int.TryParse(prefs.GetValueOrDefault("jpeg_quality"), CultureInfo.InvariantCulture, out var q) ? q : 92,
+                prefs.GetValueOrDefault("size_preset") ?? "default",
+                int.TryParse(prefs.GetValueOrDefault("custom_long_edge"), CultureInfo.InvariantCulture, out var edge) ? edge : 4096,
+                prefs.GetValueOrDefault("destination_kind") ?? nameof(WMExportDestinationKind.PlatformDefault)));
+        }, ct).ConfigureAwait(false);
+    }
+
+    public async Task WriteAsync(MobileExportPreferencesRecord record, CancellationToken ct = default)
+    {
+        await EnsureMigratedAsync(ct).ConfigureAwait(false);
+        await database.WriteAsync((conn, tx, _) =>
+        {
+            WriteCore(conn, tx, record);
+            return Task.CompletedTask;
+        }, ct).ConfigureAwait(false);
+    }
+
+    private static void WriteCore(Microsoft.Data.Sqlite.SqliteConnection conn, Microsoft.Data.Sqlite.SqliteTransaction tx, MobileExportPreferencesRecord record) =>
+        WMSettingsStore.SetBatch(conn, tx, SettingsNs,
+        [
+            new("format", record.Format ?? ""),
+            new("jpeg_quality", record.JpegQuality.ToString(CultureInfo.InvariantCulture)),
+            new("size_preset", record.SizePreset ?? "default"),
+            new("custom_long_edge", record.CustomLongEdge.ToString(CultureInfo.InvariantCulture)),
+            new("destination_kind", record.DestinationKind ?? nameof(WMExportDestinationKind.PlatformDefault))
+        ]);
 
     internal static WMExportDraft Apply(MobileExportPreferencesRecord preferences, MobileExportCapabilities capabilities)
     {

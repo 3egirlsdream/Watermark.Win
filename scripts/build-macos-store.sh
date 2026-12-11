@@ -62,50 +62,61 @@ xcrun actool --platform macosx --minimum-deployment-target 12.0 --target-device 
     --app-icon appicon --output-partial-info-plist "$work/icons.plist" --compile "$resources" "$catalog"
 test -s "$resources/Assets.car"
 for rid in osx-arm64 osx-x64; do
-    payload="$resources/$rid"
-    dotnet publish Watermark.Avalonia/Watermark.Avalonia.csproj -c Release -f net10.0 -r "$rid" --self-contained true \
-        -p:MacDistributionChannel=AppStore -p:DebugType=None \
-        --artifacts-path "$work/build-$rid" -o "$payload" "${@:4}"
-    runtime_config=("$payload/"*.runtimeconfig.json)
-    rm -f "$payload/createdump" "$payload/$(basename "${runtime_config[0]}" .runtimeconfig.json)"
+    payload="$work/payload-$rid"
+    log="$work/publish-$rid.log"
+    dotnet publish Watermark.Avalonia/Watermark.Avalonia.csproj -c Release -f net10.0 -r "$rid" \
+        -p:PublishAot=true -p:MacDistributionChannel=AppStore -p:DebugType=None -m:1 \
+        --artifacts-path "$work/build-$rid" -o "$payload" "${@:4}" 2>&1 | tee "$log"
+    unexpected=$(grep -E 'warning IL[0-9]{4}:' "$log" | grep -v "warning IL2104: Assembly 'SkiaSharp'" || true)
+    if [[ -n "$unexpected" ]]; then
+        printf 'Unexpected Native AOT or trimming warnings:\n%s\n' "$unexpected" >&2
+        exit 1
+    fi
+    rm -rf "$payload/Litograph.dSYM"
+    test -x "$payload/Litograph"
     test -s "$payload/libLitographStoreKit.dylib"
     test -s "$payload/runtimes/$rid/native/libWatermark.Imaging.Native.dylib"
 done
-python3 - "$contents" <<'PY'
+lipo -create "$work/payload-osx-arm64/Litograph" "$work/payload-osx-x64/Litograph" -output "$contents/MacOS/Litograph"
+lipo "$contents/MacOS/Litograph" -verify_arch arm64 x86_64
+chmod 755 "$contents/MacOS/Litograph"
+if [[ -f "$work/payload-osx-arm64/THIRD-PARTY-NOTICES" ]]; then
+    cp "$work/payload-osx-arm64/THIRD-PARTY-NOTICES" "$resources/THIRD-PARTY-NOTICES"
+fi
+if [[ -d "$work/payload-osx-arm64/licenses" ]]; then
+    ditto "$work/payload-osx-arm64/licenses" "$resources/licenses"
+fi
+python3 - "$work" "$contents/Frameworks" <<'PY'
 from pathlib import Path
-import os, sys, subprocess
-c = Path(sys.argv[1])
+import subprocess, sys
+work, frameworks = Path(sys.argv[1]), Path(sys.argv[2])
 libs = {}
 for arch, rid in [('arm64', 'osx-arm64'), ('x86_64', 'osx-x64')]:
-    root = c/'Resources'/rid
+    root = work / f'payload-{rid}'
     for f in root.rglob('*.dylib'):
         group = libs.setdefault(f.name, {})
         if arch in group: raise ValueError(f'Duplicate library {f}')
         group[arch] = f
-for name, slices in libs.items():
+for name, slices in sorted(libs.items()):
     if len(slices) != 2: raise ValueError(f'Missing architecture for {name}')
-    target = c/'Frameworks'/name
+    target = frameworks / name
     # Some NuGet dylibs already contain both architectures.
     extracted = []
     for arch, f in slices.items():
-        if len(subprocess.check_output(['lipo','-archs',f],text=True).split()) > 1:
+        if len(subprocess.check_output(['lipo', '-archs', f], text=True).split()) > 1:
             thin = f.with_suffix('.thin')
-            subprocess.run(['lipo',f,'-thin',arch,'-output',thin],check=True)
+            subprocess.run(['lipo', f, '-thin', arch, '-output', thin], check=True)
             extracted.append(thin)
         else: extracted.append(f)
-    subprocess.run(['lipo','-create',*extracted,'-output',target],check=True)
-    subprocess.run(['lipo',target,'-verify_arch','arm64','x86_64'],check=True)
+    subprocess.run(['lipo', '-create', *extracted, '-output', target], check=True)
+    subprocess.run(['lipo', target, '-verify_arch', 'arm64', 'x86_64'], check=True)
     for f in slices.values():
         f.with_suffix('.thin').unlink(missing_ok=True)
-        f.unlink()
-        f.symlink_to(os.path.relpath(target,f.parent))
 PY
-# The launcher shares the website hostfxr entry point. Discover the managed
-# entry assembly from publish so bundle naming changes cannot split the hosts.
-config=("$resources/osx-arm64/"*.runtimeconfig.json)
-assembly=$(basename "${config[0]}" .runtimeconfig.json).dll
-sed -E "s/@\"(Watermark.Avalonia|Litograph)\.dll\"/@\"$assembly\"/" scripts/release/MacLauncher.m > "$work/launcher.m"
-clang -arch arm64 -arch x86_64 -mmacosx-version-min=12.0 -fobjc-arc -framework Foundation "$work/launcher.m" -o "$contents/MacOS/Litograph"
+for lib in libAvaloniaNative.dylib libSkiaSharp.dylib libHarfBuzzSharp.dylib libWatermarkMacChrome.dylib libWatermark.Imaging.Native.dylib libLitographStoreKit.dylib; do
+    test -s "$contents/Frameworks/$lib"
+    lipo "$contents/Frameworks/$lib" -verify_arch arm64 x86_64
+done
 xattr -cr "$app"
 for lib in "$contents/Frameworks/"*.dylib; do codesign --force --timestamp --sign "$identity" "$lib"; done
 codesign --force --timestamp --entitlements scripts/release/MacStoreEntitlements.plist --sign "$identity" "$app"

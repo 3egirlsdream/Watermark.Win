@@ -63,7 +63,11 @@ public sealed partial class PhotoWorkspaceWindow
     {
         var wasVisible = libraryPage.IsVisible;
         if (!wasVisible && section is null) return;
-        if (section.HasValue) DismissTour();
+        if (section.HasValue)
+        {
+            DismissTour();
+            ClosePhotoOverlays();
+        }
         HideAssetHover();
         StopMediaPaneAnimation();
         var focused = FocusManager?.GetFocusedElement() as Control;

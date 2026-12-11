@@ -1,7 +1,5 @@
 #nullable enable
 
-using Microsoft.JSInterop;
-
 namespace Watermark.Razor.Workspace;
 
 /// <summary>
@@ -13,9 +11,6 @@ public sealed class WMObjectUrlRegistry : IWMObjectUrlRegistry
 {
     private readonly IWMObjectUrlBackend backend;
     private readonly IWMWorkspacePerformanceCounters metrics;
-
-    public WMObjectUrlRegistry(IJSRuntime jsRuntime, IWMWorkspacePerformanceCounters metrics)
-        : this(new WMJavaScriptObjectUrlBackend(jsRuntime), metrics) { }
 
     public WMObjectUrlRegistry(IWMObjectUrlBackend backend, IWMWorkspacePerformanceCounters metrics)
     {
@@ -180,7 +175,6 @@ public sealed class WMObjectUrlRegistry : IWMObjectUrlRegistry
     private async Task RevokeAsync(string url)
     {
         try { await backend.RevokeAsync(url); }
-        catch (JSDisconnectedException) { }
-        catch (TaskCanceledException) { }
+        catch (OperationCanceledException) { }
     }
 }

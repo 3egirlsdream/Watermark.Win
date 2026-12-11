@@ -89,9 +89,31 @@ public static partial class NativeDesktopIdentity
     }
     private static string PersistedId()
     {
-        var folder = Path.Combine(NativeApplicationPaths.DataRoot, ".sys"); Directory.CreateDirectory(folder);
-        var path = Path.Combine(folder, "device-id");
-        if (File.Exists(path) && File.ReadAllText(path).Trim() is { Length: > 0 } existing) return existing;
-        var id = Guid.NewGuid().ToString("N"); File.WriteAllText(path, id); return id;
+        var db = Watermark.Shared.Storage.WMDatabaseRegistry.ForRoot(NativeApplicationPaths.DataRoot);
+        var folder = Path.Combine(NativeApplicationPaths.DataRoot, ".sys");
+        var legacyPath = Path.Combine(folder, "device-id");
+        Watermark.Shared.Storage.WMLegacyMigrationHelper.RunOnce(
+            db,
+            "legacy:.sys/device-id",
+            legacyPath,
+            () => File.Exists(legacyPath),
+            (conn, tx) =>
+            {
+                var existing = File.ReadAllText(legacyPath).Trim();
+                if (existing.Length == 0) return 0;
+                Watermark.Shared.Storage.WMSettingsStore.SetString(conn, tx, "identity", "desktop_fallback_id", existing);
+                return 1;
+            },
+            () =>
+            {
+                Watermark.Shared.Storage.WMLegacyMigrationHelper.TryDeleteFile(legacyPath);
+                Watermark.Shared.Storage.WMLegacyMigrationHelper.TryDeleteDirectoryIfEmpty(folder);
+            });
+
+        if (Watermark.Shared.Storage.WMSettingsStore.GetString(db, "identity", "desktop_fallback_id") is { Length: > 0 } saved)
+            return saved;
+        var id = Guid.NewGuid().ToString("N");
+        Watermark.Shared.Storage.WMSettingsStore.SetString(db, "identity", "desktop_fallback_id", id);
+        return id;
     }
 }

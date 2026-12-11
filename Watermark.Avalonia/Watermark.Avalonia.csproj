@@ -22,6 +22,7 @@
   <!-- Match the macOS app bundle executable name so local runs and published payloads use Litograph. -->
   <PropertyGroup Condition="$(RuntimeIdentifier.StartsWith('osx-')) Or ('$(RuntimeIdentifier)' == '' And $([MSBuild]::IsOSPlatform('osx')))">
     <AssemblyName>Litograph</AssemblyName>
+    <WatermarkMacDesktop>true</WatermarkMacDesktop>
   </PropertyGroup>
   <PropertyGroup Condition="'$(MacDistributionChannel)' == 'AppStore'">
     <DefineConstants>$(DefineConstants);WM_MAC_APP_STORE</DefineConstants>
@@ -30,8 +31,12 @@
     <DefineConstants>$(DefineConstants);WATERMARK_NATIVE_AOT</DefineConstants>
     <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
     <IlcOptimizationPreference>Speed</IlcOptimizationPreference>
-    <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
+    <BuiltInComInteropSupport Condition="'$(WatermarkWindowsDesktop)' == 'true'">true</BuiltInComInteropSupport>
   </PropertyGroup>
+  <ItemGroup Condition="'$(PublishAot)' == 'true' And '$(WatermarkMacDesktop)' == 'true'">
+    <LinkerArg Include="-Wl,-rpath,@executable_path/../Frameworks" />
+    <LinkerArg Include="-Wl,-rpath,@executable_path" />
+  </ItemGroup>
   <ItemGroup Condition="'$(MacDistributionChannel)' == 'AppStore'">
     <Compile Remove="Platforms/MacOS/MacSideloadUpdate.cs" />
   </ItemGroup>
@@ -55,6 +60,7 @@
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.1" />
     <PackageReference Include="Avalonia.Controls.ColorPicker" Version="12.2.1" />
     <PackageReference Include="BitMiracle.LibJpeg.NET" Version="1.5.324" />
+    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="2.1.14" />
     <PackageReference Include="System.IO.Hashing" Version="10.0.7" />
     <ProjectReference Include="../Watermark.Editor/Watermark.Editor.csproj" />
     <ProjectReference Include="../Watermark.Workspace/Watermark.Workspace.csproj" />

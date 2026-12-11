@@ -23,7 +23,9 @@ public sealed record MobileSystemAlbumCacheAlbum(string Id, string Name, int Pho
 [JsonSerializable(typeof(MobileGalleryRecord[]))]
 [JsonSerializable(typeof(MobilePhotoBrowserStateRecord))]
 [JsonSerializable(typeof(MobileExportPreferencesRecord))]
+[JsonSerializable(typeof(MobilePersistedVolume))]
 [JsonSerializable(typeof(MobilePersistedVolume[]))]
+[JsonSerializable(typeof(MobilePhotoEntry[]))]
 [JsonSerializable(typeof(MobileSystemAlbumSettingsRecord))]
 [JsonSerializable(typeof(MobileSystemAlbumCacheRecord))]
 public partial class MobileJsonContext : JsonSerializerContext;

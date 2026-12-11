@@ -71,8 +71,7 @@ public sealed class DesktopPhotoBrowserTests
             var gallery = PhotoGallery.Create("分组图库") with { Folders = [folder] };
             var other = PhotoGallery.Create("其他图库") with { Files = [seed] };
             await new PhotoGalleryCatalog(settings).UpdateAsync(_ => [gallery, other]);
-            await new AtomicGalleryJson<PhotoBrowserState>(Path.Combine(settings, "browser.json"), PhotoBrowserJson.Default.PhotoBrowserState,
-                PhotoBrowserState.Empty).UpdateAsync(state => state.WithListPreferences($"Gallery:{gallery.Id}",
+            await new DesktopPhotoBrowserStore(settings).UpdateAsync(state => state.WithListPreferences($"Gallery:{gallery.Id}",
                     _ => new(Ordering: new(PhotoSort.Name, Group: group))));
 
             window = new PhotoWorkspaceWindow(workingRoot: root.FullName);

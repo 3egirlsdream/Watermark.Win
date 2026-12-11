@@ -162,7 +162,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         var galleryCache = Path.Combine(workingRoot ?? NativeApplicationPaths.DataRoot, "Cache", WMCacheMaintenanceService.GalleryThumbnailsFolder);
         galleryThumbnailStore = new(galleryCache);
         photoMetadata = new(Path.Combine(galleryCache, "metadata-v1.json"));
-        browserStore = new(Path.Combine(galleriesRoot, "browser.json"), PhotoBrowserJson.Default.PhotoBrowserState, PhotoBrowserState.Empty);
+        browserStore = new(galleriesRoot);
         ephemeralSession = workingRoot is null;
         pickGalleryFolders = galleryFolderPicker ?? PickGalleryFoldersAsync;
         photoPickers=photoPickerFactory??((title,multiple)=>NativePhotoPicker.ForWindow(this,title,multiple));
@@ -316,6 +316,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         root.Children.Add(At(mediaSplitter, 1));
 
         ConfigurePhotoBrowser();
+        ConfigurePhotoViewerAndGallery();
         mediaPane.ImportRequested += async () => await RunAsync(ImportAsync);
         mediaPane.Selected += async id => await RunAsync(() => SelectAssetAsync(id));
         mediaPane.Toggled += async id => await RunAsync(() => ToggleAssetAsync(id));
@@ -323,7 +324,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         mediaPane.SelectAllRequested += async () => await RunAsync(() => SetAllMediaSelectionAsync(true));
         mediaPane.ClearSelectionRequested += async () => await RunAsync(() => SetAllMediaSelectionAsync(false));
         mediaPane.RemoveSelectedRequested += async () => await RunAsync(RemoveSelectedMediaAsync);
-        mediaPane.Activated += async id => { if (galleryMode && imageTool is null && GalleryRecipe(id) is null) await RunAsync(() => EditGalleryPhotosAsync([id])); };
+        mediaPane.Activated += id => OpenPhotoViewer(id);
         mediaPane.CreateMediaCommands = id => ShowingGalleryFiles ? CreateGalleryCommands(id) : CreateAssetCommands(id);
         mediaPane.MenuClosed += HideAssetHover;
         var stage = workspaceStage = new Grid { Background = StudioTheme.WorkspaceStage, ClipToBounds = true };
@@ -507,6 +508,8 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         appliedCanvas.DeleteRequested += async id => await RunAsync(() => DeleteAppliedLayerAsync(id));
         appliedCanvas.SaveRequested += async () => await RunAsync(SaveActiveTemplateAsync);
         overlayRoot = new Grid(); overlayRoot.Children.Add(root);
+        overlayRoot.Children.Add(photoViewerOverlay);
+        overlayRoot.Children.Add(quickLookOverlay);
         overlayRoot.Children.Add(importProgressOverlay);
         overlayRoot.Children.Add(tourOverlay);
         overlayRoot.Children.Add(toast); Content = overlayRoot;
@@ -609,6 +612,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
                 volumeTimer.Stop();
                 externalCopy?.Cancel();
                 await browserSave;
+                ClosePhotoOverlays();
                 galleryLoad?.Cancel();
                 mediaPane.ClearThumbnails();
                 galleryThumbnails.Dispose();
@@ -1175,7 +1179,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         compare.IsEnabled = !galleryMode && CanUseMediaCommands(state);
         removeMedia.IsEnabled = ShowingGalleryFiles ? !IsExternal && checkedPaths.Any(mediaPane.InFilter) : compare.IsEnabled && state.Media.Any(media => media.IsSelected && mediaPane.InFilter(media.Id));
         cancel.IsEnabled = state.CanCancel;
-        cancel.IsVisible = cancel.IsEnabled && !libraryPage.IsVisible;
+        cancel.IsVisible = cancel.IsEnabled && !libraryPage.IsVisible && !photoViewerOverlay.IsVisible;
         exportFrame.IsEnabled = !appliedSession.IsBusy;
         foreach (var control in blockedWhileApplying) control.IsEnabled = !appliedSession.IsBusy && !appliedLayers.IsBusy && appliedAssetEditor is null;
         caption.IsVisible = state.PreviewUrl is null && !IsEditingLibraryTemplate;
@@ -1395,7 +1399,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
 
     private async void HandleWorkspaceShortcut(object? sender, KeyEventArgs e)
     {
-        if (e.Handled) return;
+        if (e.Handled || IsPhotoOverlayOpen) return;
         if (externalDialog is not null || galleryNameOpen || galleryManager is not null || choosingImportGallery || closed || closing || libraryPage.IsVisible || editingApplied || appliedSession.IsBusy || appliedLayers.IsBusy
             || exportDialog is { IsVisible: true }
             || directTemplateExitDialog is { IsOpen: true } || posterAssignmentDialog is { IsOpen: true }

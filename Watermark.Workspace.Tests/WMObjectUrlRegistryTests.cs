@@ -1,4 +1,3 @@
-using Microsoft.JSInterop;
 using Watermark.Razor.Workspace;
 using Xunit;
 
@@ -134,31 +133,22 @@ public sealed class WMObjectUrlRegistryTests
         return await registry.PublishAsync(owner, version, content, "image/png");
     }
 
-    private sealed class RecordingJsRuntime : IJSRuntime
+    private sealed class RecordingJsRuntime : IWMObjectUrlBackend
     {
         private int next;
         public List<string> Revoked { get; } = [];
 
-        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) =>
-            InvokeAsync<TValue>(identifier, CancellationToken.None, args);
+        public ValueTask<string> CreateAsync(Stream content, string mimeType, CancellationToken token) =>
+            ValueTask.FromResult($"blob:{Interlocked.Increment(ref next)}");
 
-        public ValueTask<TValue> InvokeAsync<TValue>(
-            string identifier,
-            CancellationToken cancellationToken,
-            object?[]? args)
+        public ValueTask RevokeAsync(string url)
         {
-            if (identifier == "watermarkObjectUrls.createFromStream")
-                return ValueTask.FromResult((TValue)(object)$"blob:{Interlocked.Increment(ref next)}");
-            if (identifier == "watermarkObjectUrls.revoke")
-            {
-                Revoked.Add((string)args![0]!);
-                return ValueTask.FromResult(default(TValue)!);
-            }
-            throw new InvalidOperationException(identifier);
+            Revoked.Add(url);
+            return ValueTask.CompletedTask;
         }
     }
 
-    private sealed class DelayedFirstJsRuntime : IJSRuntime
+    private sealed class DelayedFirstJsRuntime : IWMObjectUrlBackend
     {
         private int next;
         public TaskCompletionSource FirstStarted { get; } =
@@ -167,30 +157,21 @@ public sealed class WMObjectUrlRegistryTests
             new(TaskCreationOptions.RunContinuationsAsynchronously);
         public List<string> Revoked { get; } = [];
 
-        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) =>
-            InvokeAsync<TValue>(identifier, CancellationToken.None, args);
-
-        public async ValueTask<TValue> InvokeAsync<TValue>(
-            string identifier,
-            CancellationToken cancellationToken,
-            object?[]? args)
+        public async ValueTask<string> CreateAsync(Stream content, string mimeType, CancellationToken token)
         {
-            if (identifier == "watermarkObjectUrls.createFromStream")
+            var call = Interlocked.Increment(ref next);
+            if (call == 1)
             {
-                var call = Interlocked.Increment(ref next);
-                if (call == 1)
-                {
-                    FirstStarted.SetResult();
-                    await ReleaseFirst.Task.WaitAsync(cancellationToken);
-                }
-                return (TValue)(object)$"blob:{call}";
+                FirstStarted.SetResult();
+                await ReleaseFirst.Task.WaitAsync(token);
             }
-            if (identifier == "watermarkObjectUrls.revoke")
-            {
-                Revoked.Add((string)args![0]!);
-                return default!;
-            }
-            throw new InvalidOperationException(identifier);
+            return $"blob:{call}";
+        }
+
+        public ValueTask RevokeAsync(string url)
+        {
+            Revoked.Add(url);
+            return ValueTask.CompletedTask;
         }
     }
 }

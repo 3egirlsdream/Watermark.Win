@@ -222,12 +222,14 @@ public sealed partial class MobileProfileAccountTests
         await using var f = await ApplicationFixture.CreateAsync(); await f.View.Privacy.PendingStartup;
         var (id, _) = await LegacyTemplateDraftAsync(f); Assert.True(await f.Workspace.OpenAsync(id));
         await using var draft = await WMNativeTemplateDraftSession.OpenAsync(f.Workspace, f.Templates);
-        var path = Path.Combine(f.Workspace.Sessions.GetSessionDirectory(id), "manifest.json"); var bytes = await File.ReadAllBytesAsync(path);
-        File.Delete(path); Directory.CreateDirectory(path); var reported = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously); var reports = 0;
+        var sessions = (WMWorkspaceSessionStore)f.Workspace.Sessions;
+        var shouldFail = true;
+        sessions.SaveFailureInjectorForTesting = _ => shouldFail ? new IOException("模拟写入失败") : null;
+        var reported = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously); var reports = 0;
         draft.Failed += message => { reports++; reported.TrySetResult(message); };
         draft.Editor.Mutate("名称", () => draft.Editor.Draft.Name = "写入重试保留");
         Assert.Contains("草稿保存失败", await reported.Task.WaitAsync(TimeSpan.FromSeconds(10))); Assert.Equal(1, reports);
-        Directory.Delete(path); await File.WriteAllBytesAsync(path, bytes); await draft.FlushAsync();
+        shouldFail = false; sessions.SaveFailureInjectorForTesting = null; await draft.FlushAsync();
         var manifest = (await f.Workspace.Sessions.OpenAsync(id)).Session!;
         Assert.Equal("写入重试保留", WMTemplateEditorState.Restore(draft.Document, manifest.TemplateDraft!.EditorState).Draft.Name); Assert.Equal(1, reports);
     }

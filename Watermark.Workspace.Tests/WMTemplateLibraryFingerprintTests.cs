@@ -1,4 +1,3 @@
-using Microsoft.JSInterop;
 using Watermark.Razor.Workspace;
 using Watermark.Shared.Models;
 using Xunit;
@@ -156,16 +155,18 @@ public sealed class WMTemplateLibraryFingerprintTests
         public Task<byte[]> SplitImages(List<string> images, bool horizon, bool preview) => throw new NotSupportedException();
     }
 
-    private sealed class RecordingBackend : IJSRuntime
+    private sealed class RecordingBackend : IWMObjectUrlBackend
     {
         private int next;
         public List<string> Revoked { get; } = [];
-        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) => InvokeAsync<TValue>(identifier, CancellationToken.None, args);
-        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken token, object?[]? args)
+
+        public ValueTask<string> CreateAsync(Stream content, string mimeType, CancellationToken token) =>
+            ValueTask.FromResult($"blob:fingerprint-{Interlocked.Increment(ref next)}");
+
+        public ValueTask RevokeAsync(string url)
         {
-            if (identifier == "watermarkObjectUrls.createFromStream") return ValueTask.FromResult((TValue)(object)$"blob:fingerprint-{Interlocked.Increment(ref next)}");
-            if (identifier == "watermarkObjectUrls.revoke") { Revoked.Add((string)args![0]!); return ValueTask.FromResult(default(TValue)!); }
-            throw new InvalidOperationException(identifier);
+            Revoked.Add(url);
+            return ValueTask.CompletedTask;
         }
     }
 }

@@ -85,6 +85,7 @@
     <StyleInclude Source="avares://Watermark.NativeUI/Assets/FKFinder/FKButtonStyles.axaml" />
     <StyleInclude Source="avares://Watermark.NativeUI/Assets/FKFinder/FKComponentStyles.axaml" />
     <StyleInclude Source="avares://Watermark.NativeUI/Assets/FKFinder/FKDialogStyles.axaml" />
+    <StyleInclude Source="avares://Watermark.NativeUI/Assets/FKFinder/FKGalleryStyles.axaml" />
     <StyleInclude Source="avares://Watermark.NativeUI/Controls/InspectorSlider.axaml" />
     <StyleInclude Source="avares://Watermark.NativeUI/Controls/PreferencesStyles.axaml" />
     <StyleInclude Source="avares://Watermark.NativeUI/Controls/DesktopAccount.axaml" />

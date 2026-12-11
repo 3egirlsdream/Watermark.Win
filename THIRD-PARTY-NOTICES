@@ -119,3 +119,10 @@ Source: https://github.com/pyrocat101/Fujifilm-LUTs/tree/c687686384bbe6983c7d20d
 The 65-point ProPhoto RGB (D50, gamma 1.8) photo tables derive from the
 FUJIFILM GFX ETERNA 55 V1.00 LUTs. The embedded grids include the conversion
 from sRGB to ProPhoto and back. See Assets/FilmLooks/Fujifilm/generate.py.
+
+SQLite — embedded relational database engine
+License: Public Domain (https://www.sqlite.org/copyright.html)
+
+SQLitePCLRaw — Portable Class Library bindings and e_sqlite3 native bundles
+Copyright (c) 2014-2024 SourceGear, LLC
+License: Apache-2.0 (https://github.com/ericsink/SQLitePCL.raw)

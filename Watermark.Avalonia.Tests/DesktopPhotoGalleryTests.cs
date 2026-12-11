@@ -83,6 +83,11 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
                 window.MouseDown(point, MouseButton.Left);
                 window.MouseUp(point, MouseButton.Left);
             }
+            var viewer = window.GetVisualDescendants().OfType<DesktopPhotoViewerOverlay>().Single();
+            await Until(() => viewer.IsVisible);
+            var editFromViewer = viewer.GetVisualDescendants().OfType<Button>()
+                .Single(b => AutomationProperties.GetAutomationId(b) == "photo-viewer-edit-watermark");
+            Click(editFromViewer);
             var back = Named<Button>(window, "返回图库");
             await Until(() => back.IsEffectivelyVisible && back.IsEffectivelyEnabled && !tabs.IsEffectivelyVisible);
             window.UpdateLayout();

@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 
 namespace Watermark.Avalonia.Galleries;
 
-internal static class GalleryFileActions
+internal static partial class GalleryFileActions
 {
     internal static string TrashName => OperatingSystem.IsMacOS() ? "废纸篓" : "回收站";
 
@@ -20,8 +20,8 @@ internal static class GalleryFileActions
         else throw new PlatformNotSupportedException();
     }
 
-    [DllImport("libWatermarkMacChrome", EntryPoint = "WMTrashFile")]
-    private static extern int TrashMacFile([MarshalAs(UnmanagedType.LPUTF8Str)] string path);
+    [LibraryImport("libWatermarkMacChrome", EntryPoint = "WMTrashFile", StringMarshalling = StringMarshalling.Utf8)]
+    private static partial int TrashMacFile(string path);
 
     internal static string RenamedPath(string source, string name)
     {
@@ -101,6 +101,6 @@ internal static class GalleryFileActions
     [DllImport("shell32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
     private static extern int SHOpenWithDialog(nint owner, ref OpenAsInfo info);
 
-    [DllImport("libWatermarkMacChrome", EntryPoint = "WMChooseApplication")]
-    private static extern int ChooseMacApplication([MarshalAs(UnmanagedType.LPUTF8Str)] string path);
+    [LibraryImport("libWatermarkMacChrome", EntryPoint = "WMChooseApplication", StringMarshalling = StringMarshalling.Utf8)]
+    private static partial int ChooseMacApplication(string path);
 }

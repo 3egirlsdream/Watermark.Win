@@ -15,7 +15,7 @@ public sealed partial class PhotoWorkspaceWindow
         if (!ShowingGalleryFiles) return SelectWorkspacePhotoAsync(id);
         if (!galleryMode) return EditGalleryPhotosAsync([id], selection: checkedPaths.ToArray());
         currentPath = id;
-        if (GalleryRecipe(id) is not null) return OpenImageToolAsync(true, pathsOverride: [id]);
+        if (!mediaPane.IsGalleryView && GalleryRecipe(id) is not null) return OpenImageToolAsync(true, pathsOverride: [id]);
         PresentGalleryFiles();
         return Task.CompletedTask;
     }
@@ -41,6 +41,7 @@ public sealed partial class PhotoWorkspaceWindow
         if (openingGalleryPhotos || !CanUseAssetCommands(host.Controller.State)) return;
         if (IsEditingLibraryTemplate && !await ConfirmCloseDirectTemplateEditorAsync()) return;
         DismissTour();
+        ClosePhotoOverlays();
         HideAssetHover();
         StopMediaPaneAnimation();
         galleryMode = true;
@@ -65,6 +66,7 @@ public sealed partial class PhotoWorkspaceWindow
             ? (tab, mediaPane.CaptureScrollPosition(currentPath)) : null;
         var width = mediaPaneHost.Bounds.Width;
         StopMediaPaneAnimation();
+        ClosePhotoOverlays();
         galleryMode = false;
         enteredEditor = true;
         mediaPaneVisible = true;
@@ -108,7 +110,11 @@ public sealed partial class PhotoWorkspaceWindow
         Grid.SetColumnSpan(assetHoverLayer, browsing ? 3 : 1);
         galleryToolbar.IsVisible = browsing;
         UpdateExternalActions();
-        if (imageTool is null) mediaPane.ShowGalleryColumns = browsing;
+        if (imageTool is null)
+        {
+            mediaPane.ShowGalleryColumns = browsing;
+            mediaPane.AllowGalleryView = browsing;
+        }
         galleryOverview.IsVisible = ShowingGalleryOverview;
         (imageTool?.Inputs ?? mediaPane).IsVisible = mediaPaneHost.IsVisible = visible && (browsing || mediaPaneVisible);
         mediaSplitter.IsEnabled = true;

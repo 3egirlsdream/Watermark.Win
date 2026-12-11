@@ -1,6 +1,7 @@
 using System.Runtime.ExceptionServices;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Foundation;
 using PhotosUI;
 using UIKit;
@@ -10,6 +11,7 @@ using Watermark.MobileUI.Platform;
 using Watermark.MobileUI.Serialization;
 using Watermark.Razor.Workspace;
 using Watermark.Shared.Models;
+using Watermark.Shared.Storage;
 
 namespace Watermark.Avalonia.Mobile;
 
@@ -19,16 +21,73 @@ internal sealed class IOSGalleryStorageService : IMobileGalleryStorageService, I
     private const string GalleryPrefix = "ios-gallery://";
     private readonly IOSPlatformServices platform;
     private readonly MobileStagingCache cache;
-    private readonly string bookmarkDirectory;
-    private readonly MobileAtomicJsonStore<MobilePersistedVolume[]> volumes;
+    private readonly string legacyBookmarkDirectory;
+    private readonly string legacyVolumesPath;
+    private readonly WMSqliteDatabase database;
     private static string TemporaryRoot => Path.Combine(Path.GetTempPath(), "litograph-native-transfers");
 
     public IOSGalleryStorageService(IOSPlatformServices platform, MobileStagingCache cache)
     {
         this.platform = platform;
         this.cache = cache;
-        bookmarkDirectory = Path.Combine(Global.AppPath.BasePath, "gallery-bookmarks");
-        volumes = new(Path.Combine(bookmarkDirectory, "volumes.json"), MobileJsonContext.Default.MobilePersistedVolumeArray, () => []);
+        legacyBookmarkDirectory = Path.Combine(Global.AppPath.BasePath, "gallery-bookmarks");
+        legacyVolumesPath = Path.Combine(legacyBookmarkDirectory, "volumes.json");
+        database = WMDatabaseRegistry.Default;
+    }
+
+    private void EnsureLegacyVolumesMigrated()
+    {
+        WMLegacyMigrationHelper.RunOnce(
+            database,
+            "legacy:ios-volumes:" + legacyVolumesPath,
+            legacyVolumesPath,
+            () => File.Exists(legacyVolumesPath) || (Directory.Exists(legacyBookmarkDirectory) && Directory.EnumerateFiles(legacyBookmarkDirectory, "*.bookmark").Any()),
+            (conn, tx) =>
+            {
+                var count = 0;
+                var nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                if (File.Exists(legacyVolumesPath))
+                {
+                    try
+                    {
+                        var text = File.ReadAllText(legacyVolumesPath);
+                        var items = JsonSerializer.Deserialize(text, MobileJsonContext.Default.MobilePersistedVolumeArray) ?? [];
+                        foreach (var item in items)
+                        {
+                            var bookmarkFile = Path.Combine(legacyBookmarkDirectory, item.Id + ".bookmark");
+                            var blob = File.Exists(bookmarkFile) ? File.ReadAllBytes(bookmarkFile) : null;
+                            WMSqliteDatabase.ExecuteNonQuery(
+                                conn,
+                                tx,
+                                """
+                                INSERT OR REPLACE INTO platform_volumes(id, display_name, root_uri_or_path, kind, is_removable, is_read_only, bookmark_blob, updated_at_ms)
+                                VALUES($id, $name, $root, $kind, $rem, $ro, $blob, $ts);
+                                """,
+                                ("$id", item.Id),
+                                ("$name", item.DisplayName),
+                                ("$root", item.RootUriOrPath),
+                                ("$kind", (int)item.Kind),
+                                ("$rem", item.IsRemovable ? 1 : 0),
+                                ("$ro", item.IsReadOnly ? 1 : 0),
+                                ("$blob", blob),
+                                ("$ts", nowMs));
+                            count++;
+                        }
+                    }
+                    catch { }
+                }
+                return count;
+            },
+            () =>
+            {
+                WMLegacyMigrationHelper.TryDeleteWithCompanions(legacyVolumesPath);
+                if (Directory.Exists(legacyBookmarkDirectory))
+                {
+                    foreach (var file in Directory.EnumerateFiles(legacyBookmarkDirectory, "*.bookmark"))
+                        WMLegacyMigrationHelper.TryDeleteFile(file);
+                    WMLegacyMigrationHelper.TryDeleteDirectoryIfEmpty(legacyBookmarkDirectory);
+                }
+            });
     }
 
     public event Action? VolumesChanged;
@@ -36,23 +95,43 @@ internal sealed class IOSGalleryStorageService : IMobileGalleryStorageService, I
 
     public async Task<IReadOnlyList<MobileStorageVolume>> GetExternalVolumesAsync(CancellationToken ct = default)
     {
-        var saved = await volumes.ReadAsync(ct).ConfigureAwait(false);
+        EnsureLegacyVolumesMigrated();
+        var saved = await database.ReadAsync((conn, _) => Task.FromResult(WMSqliteDatabase.QueryList(
+            conn,
+            null,
+            """
+            SELECT id, display_name, root_uri_or_path, kind, is_removable, is_read_only, bookmark_blob
+            FROM platform_volumes
+            WHERE is_removable = 1 OR is_read_only = 1;
+            """,
+            static r => (
+                Volume: new MobilePersistedVolume(
+                    r.GetString(0),
+                    r.GetString(1),
+                    r.GetString(2),
+                    (MobileStorageVolumeKind)r.GetInt32(3),
+                    r.GetInt32(4) != 0,
+                    r.GetInt32(5) != 0),
+                Bookmark: r.IsDBNull(6) ? null : (byte[])r.GetValue(6)))), ct).ConfigureAwait(false);
+
         return await Task.Run<IReadOnlyList<MobileStorageVolume>>(() =>
         {
-            var result = new List<MobileStorageVolume>(saved.Length);
-            foreach (var item in saved)
+            var result = new List<MobileStorageVolume>(saved.Count);
+            foreach (var (item, bookmark) in saved)
             {
                 ct.ThrowIfCancellationRequested();
-                if (!item.IsRemovable && !item.IsReadOnly) continue;
                 var online = false;
-                try
+                if (bookmark is { Length: > 0 })
                 {
-                    using var scope = OpenBookmark(item.Id);
-                    online = scope.Url.Path is { } path && Directory.Exists(path);
+                    try
+                    {
+                        using var scope = ScopedFolder.Open(bookmark);
+                        online = scope.Url.Path is { } path && Directory.Exists(path);
+                    }
+                    catch (IOException) { }
+                    catch (NSErrorException) { }
+                    catch (UnauthorizedAccessException) { }
                 }
-                catch (IOException) { }
-                catch (NSErrorException) { }
-                catch (UnauthorizedAccessException) { }
                 result.Add(new(item.Id, item.DisplayName, item.RootUriOrPath, item.Kind, item.IsRemovable, item.IsReadOnly, online));
             }
             return result;
@@ -83,18 +162,42 @@ internal sealed class IOSGalleryStorageService : IMobileGalleryStorageService, I
                     value is NSString uuid && scope.Url.TryGetResource(NSUrl.VolumeURLKey, out var rootResource) &&
                     rootResource is NSUrl { Path: { } volumePath }
                     ? FolderId($"{uuid}/{Path.GetRelativePath(volumePath, path)}") : legacyId;
-                var id = File.Exists(BookmarkPath(legacyId)) ? legacyId : identity;
+                EnsureLegacyVolumesMigrated();
+                var id = BookmarkExists(legacyId) ? legacyId : identity;
                 var isPrivate = IsPrivatePath(path);
                 var kind = removable ? MobileStorageVolumeKind.UsbExternal
                     : isPrivate ? MobileStorageVolumeKind.Internal : MobileStorageVolumeKind.DocumentTree;
                 var root = BookmarkPrefix + id;
                 var data = folder.Bookmark;
-                var staged = await MobileFileTransfers.CopyAtomicallyAsync(_ => Task.FromResult<Stream>(new MemoryStream(data, writable: false)),
-                    bookmarkDirectory, id + "." + Guid.NewGuid().ToString("N"), data.Length, token);
-                try { File.Move(staged, BookmarkPath(id), overwrite: true); }
-                finally { File.Delete(staged); }
                 var persisted = new MobilePersistedVolume(id, folder.DisplayName, root, kind, removable, !isPrivate || removable);
-                await volumes.UpdateAsync(items => [.. items.Where(item => item.Id != id), persisted], token);
+                var nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                await database.WriteAsync((conn, tx, _) =>
+                {
+                    WMSqliteDatabase.ExecuteNonQuery(
+                        conn,
+                        tx,
+                        """
+                        INSERT INTO platform_volumes(id, display_name, root_uri_or_path, kind, is_removable, is_read_only, bookmark_blob, updated_at_ms)
+                        VALUES($id, $name, $root, $kind, $rem, $ro, $blob, $ts)
+                        ON CONFLICT(id) DO UPDATE SET
+                            display_name = excluded.display_name,
+                            root_uri_or_path = excluded.root_uri_or_path,
+                            kind = excluded.kind,
+                            is_removable = excluded.is_removable,
+                            is_read_only = excluded.is_read_only,
+                            bookmark_blob = excluded.bookmark_blob,
+                            updated_at_ms = excluded.updated_at_ms;
+                        """,
+                        ("$id", persisted.Id),
+                        ("$name", persisted.DisplayName),
+                        ("$root", persisted.RootUriOrPath),
+                        ("$kind", (int)persisted.Kind),
+                        ("$rem", persisted.IsRemovable ? 1 : 0),
+                        ("$ro", persisted.IsReadOnly ? 1 : 0),
+                        ("$blob", data),
+                        ("$ts", nowMs));
+                    return Task.CompletedTask;
+                }, token).ConfigureAwait(false);
                 NotifyVolumesChanged();
                 return new(id, folder.DisplayName, root, kind, removable, persisted.IsReadOnly, true);
             }
@@ -190,19 +293,45 @@ internal sealed class IOSGalleryStorageService : IMobileGalleryStorageService, I
         ct.ThrowIfCancellationRequested();
         if (!rootUriOrPath.StartsWith(BookmarkPrefix, StringComparison.Ordinal)) return;
         var id = rootUriOrPath[BookmarkPrefix.Length..];
-        var path = BookmarkPath(id);
-        await volumes.UpdateAsync(items => [.. items.Where(item => item.Id != id)], ct).ConfigureAwait(false);
-        File.Delete(path);
+        ValidateBookmarkId(id);
+        EnsureLegacyVolumesMigrated();
+        await database.WriteAsync((conn, tx, _) =>
+        {
+            WMSqliteDatabase.ExecuteNonQuery(conn, tx, "DELETE FROM platform_volumes WHERE id = $id;", ("$id", id));
+            return Task.CompletedTask;
+        }, ct).ConfigureAwait(false);
         NotifyVolumesChanged();
     }
 
-    private ScopedFolder.Access OpenBookmark(string id) => ScopedFolder.Open(File.ReadAllBytes(BookmarkPath(id)));
+    private bool BookmarkExists(string id)
+    {
+        ValidateBookmarkId(id);
+        return database.Read(conn => WMSqliteDatabase.QueryInt64(
+            conn,
+            null,
+            "SELECT COUNT(1) FROM platform_volumes WHERE id = $id AND bookmark_blob IS NOT NULL;",
+            ("$id", id)) > 0);
+    }
 
-    private string BookmarkPath(string id)
+    private ScopedFolder.Access OpenBookmark(string id)
+    {
+        ValidateBookmarkId(id);
+        EnsureLegacyVolumesMigrated();
+        var blob = database.Read(conn => WMSqliteDatabase.QuerySingleOrDefault(
+            conn,
+            null,
+            "SELECT bookmark_blob FROM platform_volumes WHERE id = $id;",
+            static r => r.IsDBNull(0) ? null : (byte[])r.GetValue(0),
+            ("$id", id)));
+        if (blob is not { Length: > 0 })
+            throw new FileNotFoundException("目录书签不存在。", id);
+        return ScopedFolder.Open(blob);
+    }
+
+    private static void ValidateBookmarkId(string id)
     {
         if (id.Length != 32 || id.Any(character => !char.IsAsciiHexDigit(character)))
             throw new InvalidDataException("目录书签标识无效。");
-        return Path.Combine(bookmarkDirectory, id + ".bookmark");
     }
 
     private (ScopedFolder.Access Scope, NSUrl File) OpenGalleryFile(string locator)

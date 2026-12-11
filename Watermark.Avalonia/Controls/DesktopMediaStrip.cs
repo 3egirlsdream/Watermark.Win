@@ -32,17 +32,27 @@ public sealed record DesktopAssetRow(string Id, string DisplayName, bool IsSelec
     };
 }
 
-/// <summary>FKFinder-styled persistent file browser with Grid/List view toggle, adaptive status bar.</summary>
+/// <summary>FKFinder-styled persistent file browser with Grid/List/Gallery view toggle, adaptive status bar.</summary>
 public sealed partial class DesktopMediaStrip : UserControl
 {
     private readonly FastFileList files = new();
+    private readonly DesktopPhotoGalleryView galleryView = new() { IsVisible = false };
     private readonly TextBlock count = Label("0 张", 11, StudioTheme.InkMuted);
     private readonly TextBlock emptyTitle = Label("暂无素材", 13, StudioTheme.InkSecondary, FontWeight.SemiBold);
     private readonly TextBlock emptyHint = Label("将图片拖到这里，或点击底部导入按钮。", 11, StudioTheme.InkMuted);
     private readonly StackPanel emptyState;
+    private readonly GallerySkeletonView galleryLoadingState;
     private readonly DesktopPhotoListHeader listColumnHeader;
     private readonly Button gridModeButton;
     private readonly Button listModeButton;
+    private readonly Button galleryModeButton;
+    private PhotoBrowserViewMode viewMode = PhotoBrowserViewMode.Grid;
+    private PhotoBrowserViewMode lastNonGalleryMode = PhotoBrowserViewMode.Grid;
+    private bool allowGalleryView = true;
+    private string? lastCurrentId;
+    private Func<DesktopAssetRow, NativePreviewBitmapCache.Lease?>? lastAcquireThumb;
+    private Func<DesktopAssetRow, CancellationToken, Task<NativePreviewBitmapCache.Lease?>>? lastLoadThumb;
+    private Func<string, bool>? lastHasWatermark;
     private readonly Button selectAll;
     private readonly Button clearSelection;
     private readonly Button removeSelected;
@@ -91,8 +101,10 @@ public sealed partial class DesktopMediaStrip : UserControl
         set { importButton.IsEnabled = !value; removeSelected.IsEnabled = !value && clearSelection.IsEnabled; }
     }
     public Button ImportButton => importButton;
+    public DesktopPhotoGalleryView GalleryView => galleryView;
     public void AddBrowserOverview(Control overview) => viewport.Children.Add(overview);
     public Control MediaViewport => viewport;
+    public event Action<PhotoBrowserViewMode>? ViewModeChanged;
     public event Action? ImportRequested;
     public event Action<string>? Selected;
     public event Action<string>? Activated;
@@ -112,7 +124,11 @@ public sealed partial class DesktopMediaStrip : UserControl
     public Func<string, IReadOnlyList<Control>>? CreateMediaCommands
     {
         get => files.CreateMediaCommands;
-        set => files.CreateMediaCommands = value;
+        set
+        {
+            files.CreateMediaCommands = value;
+            galleryView.CreateMediaCommands = value;
+        }
     }
 
     public DesktopMediaStrip()
@@ -125,11 +141,22 @@ public sealed partial class DesktopMediaStrip : UserControl
         files.HoverEnded += () => HoverEnded?.Invoke();
         files.MenuClosed += () => MenuClosed?.Invoke();
 
-        // FKFinder segmented Grid / List view mode toggle
-        gridModeButton = CreateViewModeButton("网格视图", "squares-four", () => SetListView(false));
-        listModeButton = CreateViewModeButton("列表视图", "list", () => SetListView(true));
+        galleryView.PhotoSelected += id =>
+        {
+            lastCurrentId = id;
+            Selected?.Invoke(id);
+        };
+        galleryView.PhotoActivated += id => Activated?.Invoke(id);
+        galleryView.InfoRequested += () => InfoRequested?.Invoke();
+        galleryView.ExitGalleryRequested += () => SetViewMode(lastNonGalleryMode, notify: true);
+
+        // FKFinder segmented Grid / List / Gallery view mode toggle
+        gridModeButton = CreateViewModeButton("网格视图", "squares-four", () => SetViewMode(PhotoBrowserViewMode.Grid, notify: true));
+        listModeButton = CreateViewModeButton("列表视图", "list", () => SetViewMode(PhotoBrowserViewMode.List, notify: true));
+        galleryModeButton = CreateViewModeButton("画廊视图", "film-strip", () => SetViewMode(PhotoBrowserViewMode.Gallery, notify: true));
         AutomationProperties.SetAutomationId(gridModeButton, "desktop-media-view-grid");
         AutomationProperties.SetAutomationId(listModeButton, "desktop-media-view-list");
+        AutomationProperties.SetAutomationId(galleryModeButton, "desktop-media-view-gallery");
         var viewModeTrack = new Border
         {
             Classes = { "fk-segmented-track" },
@@ -137,7 +164,7 @@ public sealed partial class DesktopMediaStrip : UserControl
             {
                 Orientation = Orientation.Horizontal,
                 Spacing = 2,
-                Children = { gridModeButton, listModeButton }
+                Children = { gridModeButton, listModeButton, galleryModeButton }
             }
         };
 
@@ -199,6 +226,14 @@ public sealed partial class DesktopMediaStrip : UserControl
             Children = { emptyMedallion, emptyTitle, emptyHint }
         };
 
+        galleryLoadingState = new GallerySkeletonView
+        {
+            Mode = GallerySkeletonMode.GalleryView,
+            StripHeight = galleryView.StripHeight,
+            IsVisible = false
+        };
+        galleryView.StripHeightCommitted += h => galleryLoadingState.StripHeight = h;
+
         Scroller = new ScrollViewer
         {
             Content = files,
@@ -211,7 +246,7 @@ public sealed partial class DesktopMediaStrip : UserControl
         viewport = new Grid
         {
             Background = StudioTheme.CardSurface,
-            Children = { Scroller, emptyState }
+            Children = { Scroller, galleryView, galleryLoadingState, emptyState }
         };
         Grid.SetRow(viewport, 1);
 
@@ -256,23 +291,88 @@ public sealed partial class DesktopMediaStrip : UserControl
         Present([], null, _ => null);
     }
 
-    public bool IsListView
+    public PhotoBrowserViewMode ViewMode
     {
-        get => files.IsListView;
-        set => SetListView(value);
+        get => viewMode;
+        set => SetViewMode(value, notify: false);
     }
 
-    private void SetListView(bool listView)
+    public bool AllowGalleryView
     {
-        if (listView != files.IsListView)
+        get => allowGalleryView;
+        set
+        {
+            if (allowGalleryView == value) return;
+            allowGalleryView = value;
+            galleryModeButton.IsVisible = value && !toolInputs;
+            ApplyActiveViewSurface(animateGallery: false);
+        }
+    }
+
+    public bool IsGalleryView => allowGalleryView && viewMode == PhotoBrowserViewMode.Gallery;
+
+    public bool IsListView
+    {
+        get => EffectiveViewMode == PhotoBrowserViewMode.List;
+        set => SetViewMode(value ? PhotoBrowserViewMode.List : PhotoBrowserViewMode.Grid, notify: false);
+    }
+
+    private PhotoBrowserViewMode EffectiveViewMode =>
+        !allowGalleryView && viewMode == PhotoBrowserViewMode.Gallery ? lastNonGalleryMode : viewMode;
+
+    public void SetViewMode(PhotoBrowserViewMode mode, bool notify)
+    {
+        if (!allowGalleryView && mode == PhotoBrowserViewMode.Gallery) mode = lastNonGalleryMode;
+        var previousEffective = EffectiveViewMode;
+        var changed = viewMode != mode;
+        viewMode = mode;
+        if (mode != PhotoBrowserViewMode.Gallery) lastNonGalleryMode = mode;
+        ApplyActiveViewSurface(animateGallery: notify && previousEffective != PhotoBrowserViewMode.Gallery && EffectiveViewMode == PhotoBrowserViewMode.Gallery);
+        if (changed && notify) ViewModeChanged?.Invoke(mode);
+    }
+
+    private void ApplyActiveViewSurface(bool animateGallery)
+    {
+        var effective = EffectiveViewMode;
+        var isList = effective == PhotoBrowserViewMode.List;
+        var isGallery = effective == PhotoBrowserViewMode.Gallery;
+
+        if (isList != files.IsListView)
         {
             CommitAppearance();
             listColumnHeader.ResetInteraction();
-            if (listView) body.Children.Insert(0, listColumnHeader);
+            if (isList) body.Children.Insert(0, listColumnHeader);
             else body.Children.Remove(listColumnHeader);
         }
-        if (listView) photoViewPopup.IsOpen = false;
-        files.IsListView = listView;
+        else if (!isList && body.Children.Contains(listColumnHeader))
+        {
+            body.Children.Remove(listColumnHeader);
+        }
+
+        if (isList || isGallery) photoViewPopup.IsOpen = false;
+        files.IsListView = isList;
+
+        var wasGallery = galleryView.IsVisible;
+        Scroller.IsVisible = !isGallery;
+        galleryView.IsVisible = isGallery && files.VisibleRows.Count > 0;
+        galleryLoadingState.IsVisible = isGallery && loadingGallery && files.VisibleRows.Count == 0;
+        if (isGallery)
+        {
+            SyncGalleryView();
+            if (animateGallery || (!wasGallery && galleryView.IsVisible))
+            {
+                galleryView.AnimateEntrance();
+                galleryView.FocusFilmstrip();
+            }
+        }
+        else if (wasGallery)
+        {
+            var anchor = galleryView.CurrentPhotoId;
+            galleryView.ReleaseStageContent();
+            if (anchor is not null && files.ContainsVisibleId(anchor))
+                files.RestoreScrollPosition(new ScrollPosition(anchor, 0, 0));
+        }
+
         var pad = Bounds.Width < 390 ? 12 : 16;
         UpdateStatusLayout(Bounds.Width - pad);
         UpdateThumbnailResolution();
@@ -281,8 +381,28 @@ public sealed partial class DesktopMediaStrip : UserControl
 
     private void UpdateViewModeVisuals()
     {
-        gridModeButton.Classes.Set("active", !files.IsListView);
-        listModeButton.Classes.Set("active", files.IsListView);
+        var effective = EffectiveViewMode;
+        gridModeButton.Classes.Set("active", effective == PhotoBrowserViewMode.Grid);
+        listModeButton.Classes.Set("active", effective == PhotoBrowserViewMode.List);
+        galleryModeButton.Classes.Set("active", effective == PhotoBrowserViewMode.Gallery);
+        galleryModeButton.IsVisible = allowGalleryView && !toolInputs && !(statusLayout?.Collapsed ?? false);
+    }
+
+    private void SyncGalleryView()
+    {
+        if (!IsGalleryView)
+        {
+            galleryLoadingState.IsVisible = false;
+            return;
+        }
+        var visible = files.VisibleRows;
+        galleryView.IsVisible = visible.Count > 0;
+        galleryLoadingState.StripHeight = galleryView.StripHeight;
+        galleryLoadingState.IsVisible = loadingGallery && visible.Count == 0;
+        if (galleryView.IsVisible)
+            galleryView.Present(visible, lastCurrentId, lastAcquireThumb, lastLoadThumb, lastHasWatermark);
+        else
+            galleryView.ReleaseStageContent();
     }
 
     public void Present(IReadOnlyList<WMWorkspaceMedia> media, string? currentId, Func<WMWorkspaceMedia, IImage?> thumbnail,
@@ -290,8 +410,11 @@ public sealed partial class DesktopMediaStrip : UserControl
         Func<WMWorkspaceMedia, NativePreviewBitmapCache.Lease?>? acquireThumbnail = null)
     {
         var rows = WorkspaceRows(media);
-        files.Present(rows, currentId, row => thumbnail(row.WorkspaceMedia!), hasWatermark,
-            acquireThumbnail is null ? null : row => acquireThumbnail(row.WorkspaceMedia!));
+        lastCurrentId = currentId;
+        lastAcquireThumb = acquireThumbnail is null ? null : row => acquireThumbnail(row.WorkspaceMedia!);
+        lastLoadThumb = null;
+        lastHasWatermark = hasWatermark;
+        files.Present(rows, currentId, row => thumbnail(row.WorkspaceMedia!), hasWatermark, lastAcquireThumb);
         UpdateCounts(media.Count(m => m.IsSelected), media.Count);
         RefreshOpenFilterPanel();
     }
@@ -301,6 +424,10 @@ public sealed partial class DesktopMediaStrip : UserControl
         Func<DesktopAssetRow, CancellationToken, Task<NativePreviewBitmapCache.Lease?>> load,
         Func<DesktopAssetRow, NativePreviewBitmapCache.Lease?> cached)
     {
+        lastCurrentId = currentId;
+        lastAcquireThumb = cached;
+        lastLoadThumb = load;
+        lastHasWatermark = hasWatermark;
         files.Present(WorkspaceRows(media, previewUrls), currentId, _ => null, hasWatermark, cached, load);
         UpdateCounts(media.Count(m => m.IsSelected), media.Count);
         RefreshOpenFilterPanel();
@@ -330,6 +457,10 @@ public sealed partial class DesktopMediaStrip : UserControl
         Func<DesktopAssetRow, int, CancellationToken, Task<NativePreviewBitmapCache.Lease?>>? loadCached,
         PhotoListSnapshot? snapshot = null)
     {
+        lastCurrentId = currentId;
+        lastAcquireThumb = cached;
+        lastLoadThumb = load;
+        lastHasWatermark = hasWatermark;
         files.Present(rows, currentId, _ => null, hasWatermark, cached, load, selection.Contains, loadCached, snapshot);
         UpdateCounts(selection.Count, rows.Count);
         RefreshOpenFilterPanel();
@@ -344,6 +475,7 @@ public sealed partial class DesktopMediaStrip : UserControl
         loadingGallery = loading;
         files.SetGalleryLoading(loading);
         emptyState.IsVisible = !loadingGallery && files.VisibleRows.Count == 0;
+        SyncGalleryView();
     }
 
     public void SetEmptyMessage(string title, string hint)
@@ -368,6 +500,7 @@ public sealed partial class DesktopMediaStrip : UserControl
         emptyTitle.Text = noMatches ? "没有符合条件的图片" : sourceEmptyTitle;
         emptyHint.Text = noMatches ? "打开底部筛选面板，调整或清除条件。" : sourceEmptyHint;
         emptyState.IsVisible = !loadingGallery && visible == 0;
+        SyncGalleryView();
     }
 
     public void CloseMenus()
@@ -378,10 +511,15 @@ public sealed partial class DesktopMediaStrip : UserControl
         sortBy.ContextMenu?.Close();
         groupBy.IsDropDownOpen = false;
         photoViewPopup.IsOpen = false;
+        galleryView.ClosePopups();
         CommitAppearance();
         files.CloseMenus();
     }
-    public void ClearThumbnails() => files.ClearThumbnails();
+    public void ClearThumbnails()
+    {
+        files.ClearThumbnails();
+        galleryView.ReleaseStageContent();
+    }
 
     private void ConfigureSortMenu()
     {
@@ -446,6 +584,7 @@ public sealed partial class DesktopMediaStrip : UserControl
             listColumnHeader.UpdateSort();
         }
         finally { syncingOptions = false; }
+        SyncGalleryView();
     }
 
     public void SetColumnPreferences(PhotoListColumnPreferences preferences, PhotoListOptions defaultOrdering)
@@ -459,6 +598,7 @@ public sealed partial class DesktopMediaStrip : UserControl
     {
         infoVisible = visible;
         UpdateInfoButtonVisual();
+        galleryView.SetInfoVisible(visible);
     }
 
     private static Button CreateViewModeButton(string name, string iconName, Action action)

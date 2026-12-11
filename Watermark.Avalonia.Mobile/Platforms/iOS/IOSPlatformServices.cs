@@ -186,8 +186,17 @@ internal static class IOSIdentity
         var identifier = UIDevice.CurrentDevice.IdentifierForVendor?.AsString();
         if (string.IsNullOrWhiteSpace(identifier))
         {
-            const string key = "Watermark.DeviceIdentifier"; identifier = NSUserDefaults.StandardUserDefaults.StringForKey(key);
-            if (string.IsNullOrWhiteSpace(identifier)) { identifier = Guid.NewGuid().ToString("N"); NSUserDefaults.StandardUserDefaults.SetString(identifier, key); }
+            var db = Watermark.Shared.Storage.WMDatabaseRegistry.Default;
+            identifier = Watermark.Shared.Storage.WMSettingsStore.GetString(db, "identity", "ios_fallback_id");
+            if (string.IsNullOrWhiteSpace(identifier))
+            {
+                const string legacyKey = "Watermark.DeviceIdentifier";
+                var legacy = NSUserDefaults.StandardUserDefaults.StringForKey(legacyKey);
+                identifier = string.IsNullOrWhiteSpace(legacy) ? Guid.NewGuid().ToString("N") : legacy;
+                Watermark.Shared.Storage.WMSettingsStore.SetString(db, "identity", "ios_fallback_id", identifier);
+                if (!string.IsNullOrWhiteSpace(legacy))
+                    NSUserDefaults.StandardUserDefaults.RemoveObject(legacyKey);
+            }
         }
         return Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(identifier.Replace("-", "", StringComparison.Ordinal) + "CATLNMSL")).Replace("-", "", StringComparison.Ordinal);
     }

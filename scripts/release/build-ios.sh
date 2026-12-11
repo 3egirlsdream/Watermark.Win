@@ -70,8 +70,13 @@ rm "$work/distribution.p12"
 umask 022
 
 # Keep native AOT objects and the trimmed assemblies in the same fresh build.
+ios_aot_args=()
+if [[ "${USE_IOS_NATIVE_AOT:-false}" == "true" ]]; then
+    ios_aot_args=(-p:UseIOSNativeAot=true)
+fi
 dotnet publish "$project/Watermark.Avalonia.Mobile.csproj" \
     -f net10.0-ios -p:WatermarkMobilePlatform=ios -c Release -r ios-arm64 -m:1 \
+    "${ios_aot_args[@]}" \
     --artifacts-path "$root/$build_work/artifacts" \
     -p:AppBundleDir="$bundle_dir/Watermark.Avalonia.Mobile.app" -p:PublishDir="$bundle_dir/" \
     -p:Version="$version" -p:ApplicationVersion="$build" -p:BuildIpa=true -p:EnableCodeSigning=true -p:IpaPackagePath="$ipa" \

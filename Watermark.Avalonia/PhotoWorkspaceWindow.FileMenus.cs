@@ -160,10 +160,7 @@ public sealed partial class PhotoWorkspaceWindow
     {
         var multiple = removalPaths.Length > 1;
         var bar = new Grid { ColumnDefinitions = new("*,*,*,*"), ColumnSpacing = 4, MinWidth = multiple ? 236 : 228 };
-        if (OperatingSystem.IsMacOS())
-            Add("快速查看", "快速查看", "eye", () => { GalleryFileActions.Launch("/usr/bin/qlmanage", "-p", paths[0]); return Task.CompletedTask; }, paths.Length == 1);
-        else
-            Add("打开", "用默认应用打开", "arrow-square-out", () => { GalleryFileActions.Open(paths[0]); return Task.CompletedTask; }, paths.Length == 1);
+        Add("快速查看", "快速查看 (Space)", "eye", () => { OpenQuickLookForPhoto(paths[0]); return Task.CompletedTask; }, paths.Length == 1);
         Add("复制", "复制文件到剪贴板", "copy", () => CopyOriginalFilesAsync(paths), paths.Length > 0);
         Add("重命名", "重命名文件", "pencil", () => RenameOriginalAsync(paths[0]), paths.Length == 1 && !ProtectedFile(paths[0]));
         Add(multiple ? "全部移除" : "移除", removeTip, "minus-square", remove, canRemove);

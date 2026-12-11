@@ -3,11 +3,12 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Watermark.Shared.Storage;
 
 namespace Watermark.Razor.Workspace;
 
 /// <summary>
-/// Session-local persistent artifact index with atomic writes and LRU cleanup of render cache files.
+/// Session-local persistent artifact index backed by SQLite with indexed LRU cleanup.
 /// Poster and derived media files are owned by the session and remain available for history.
 /// </summary>
 public sealed partial class WMArtifactCache : IWMArtifactCache
@@ -15,10 +16,10 @@ public sealed partial class WMArtifactCache : IWMArtifactCache
     private const int SchemaVersion = 1;
     private const string ArtifactDirectoryName = "artifacts";
     private const string IndexFileName = "cache-index.json";
-    private static readonly ConcurrentDictionary<string, SemaphoreSlim> IndexLocks =
-        new(StringComparer.Ordinal);
+    private const string LayoutFingerprintPrefix = "__layout__:";
     private static readonly ConcurrentDictionary<string, int> ActiveLeases =
         new(StringComparer.Ordinal);
+
     [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, WriteIndented = true)]
     [JsonSerializable(typeof(CacheIndex))]
     private sealed partial class CacheJsonContext : JsonSerializerContext
@@ -31,29 +32,53 @@ public sealed partial class WMArtifactCache : IWMArtifactCache
         CancellationToken cancellationToken = default)
     {
         var context = Context(sessionDirectory, fingerprint);
-        var indexLock = IndexLocks.GetOrAdd(context.IndexPath, _ => new SemaphoreSlim(1, 1));
-        await indexLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            var index = await LoadAsync(context.IndexPath, cancellationToken).ConfigureAwait(false);
-            if (!index.Entries.TryGetValue(fingerprint, out var stored)) return null;
-            var path = ResolveIndexedPath(context.SessionRoot, stored.RelativePath);
-            if (!IsValid(path, stored.Length))
-            {
-                index.Entries.Remove(fingerprint);
-                await SaveAsync(context.IndexPath, index, cancellationToken).ConfigureAwait(false);
-                return null;
-            }
+        var db = WMDatabaseRegistry.ForRoot(context.SessionRoot);
+        await EnsureLegacyIndexMigratedAsync(db, context, cancellationToken).ConfigureAwait(false);
 
-            var touched = stored with { LastAccessUtc = DateTime.UtcNow };
-            index.Entries[fingerprint] = touched;
-            await SaveAsync(context.IndexPath, index, cancellationToken).ConfigureAwait(false);
-            return ToPublic(fingerprint, path, touched);
-        }
-        finally
+        var row = await db.ReadAsync((conn, _) => Task.FromResult(WMSqliteDatabase.QuerySingleOrDefault(
+            conn,
+            null,
+            """
+            SELECT relative_path, file_length, last_access_ms
+            FROM artifact_cache_entries
+            WHERE session_root = $root AND fingerprint = $fp;
+            """,
+            static r => (RelativePath: r.GetString(0), Length: r.GetInt64(1), LastAccessMs: r.GetInt64(2)),
+            ("$root", context.SessionRoot),
+            ("$fp", fingerprint))), cancellationToken).ConfigureAwait(false);
+
+        if (row == default) return null;
+        var path = ResolveIndexedPath(context.SessionRoot, row.RelativePath);
+        if (!IsValid(path, row.Length))
         {
-            indexLock.Release();
+            await db.WriteAsync((conn, tx, _) =>
+            {
+                WMSqliteDatabase.ExecuteNonQuery(
+                    conn,
+                    tx,
+                    "DELETE FROM artifact_cache_entries WHERE session_root = $root AND fingerprint = $fp;",
+                    ("$root", context.SessionRoot),
+                    ("$fp", fingerprint));
+                return Task.CompletedTask;
+            }, cancellationToken).ConfigureAwait(false);
+            return null;
         }
+
+        var touchedUtc = DateTime.UtcNow;
+        var touchedMs = new DateTimeOffset(touchedUtc, TimeSpan.Zero).ToUnixTimeMilliseconds();
+        await db.WriteAsync((conn, tx, _) =>
+        {
+            WMSqliteDatabase.ExecuteNonQuery(
+                conn,
+                tx,
+                "UPDATE artifact_cache_entries SET last_access_ms = $ts WHERE session_root = $root AND fingerprint = $fp;",
+                ("$ts", touchedMs),
+                ("$root", context.SessionRoot),
+                ("$fp", fingerprint));
+            return Task.CompletedTask;
+        }, cancellationToken).ConfigureAwait(false);
+
+        return new WMArtifactCacheEntry(fingerprint, path, row.Length, touchedUtc);
     }
 
     public async Task<WMArtifactCacheEntry> CommitAsync(
@@ -69,25 +94,41 @@ public sealed partial class WMArtifactCache : IWMArtifactCache
         if (!File.Exists(fullPath) || new FileInfo(fullPath).Length <= 0)
             throw new InvalidDataException("不能缓存不存在或为空的产物。");
 
-        var indexLock = IndexLocks.GetOrAdd(context.IndexPath, _ => new SemaphoreSlim(1, 1));
-        await indexLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
+        var db = WMDatabaseRegistry.ForRoot(context.SessionRoot);
+        await EnsureLegacyIndexMigratedAsync(db, context, cancellationToken).ConfigureAwait(false);
+
+        var info = new FileInfo(fullPath);
+        var relativePath = Path.GetRelativePath(context.SessionRoot, fullPath);
+        var evictable = IsEvictable(context.SessionRoot, fullPath) ? 1 : 0;
+        var nowUtc = DateTime.UtcNow;
+        var nowMs = new DateTimeOffset(nowUtc, TimeSpan.Zero).ToUnixTimeMilliseconds();
+
+        await db.WriteAsync((conn, tx, _) =>
         {
-            var info = new FileInfo(fullPath);
-            var index = await LoadAsync(context.IndexPath, cancellationToken).ConfigureAwait(false);
-            var stored = new StoredEntry(
-                Path.GetRelativePath(context.SessionRoot, fullPath),
-                info.Length,
-                DateTime.UtcNow);
-            index.Entries[fingerprint] = stored;
-            TrimLocked(context, index, Math.Max(1, budgetBytes), fingerprint);
-            await SaveAsync(context.IndexPath, index, cancellationToken).ConfigureAwait(false);
-            return ToPublic(fingerprint, fullPath, stored);
-        }
-        finally
-        {
-            indexLock.Release();
-        }
+            WMSqliteDatabase.ExecuteNonQuery(
+                conn,
+                tx,
+                """
+                INSERT INTO artifact_cache_entries(session_root, fingerprint, relative_path, file_length, is_evictable, last_access_ms, layout_json)
+                VALUES($root, $fp, $rel, $len, $evict, $ts, NULL)
+                ON CONFLICT(session_root, fingerprint) DO UPDATE SET
+                    relative_path = excluded.relative_path,
+                    file_length = excluded.file_length,
+                    is_evictable = excluded.is_evictable,
+                    last_access_ms = excluded.last_access_ms;
+                """,
+                ("$root", context.SessionRoot),
+                ("$fp", fingerprint),
+                ("$rel", relativePath),
+                ("$len", info.Length),
+                ("$evict", evictable),
+                ("$ts", nowMs));
+
+            TrimInTransaction(conn, tx, context, Math.Max(1, budgetBytes), fingerprint);
+            return Task.CompletedTask;
+        }, cancellationToken).ConfigureAwait(false);
+
+        return new WMArtifactCacheEntry(fingerprint, fullPath, info.Length, nowUtc);
     }
 
     public IDisposable AcquireLease(string sessionDirectory, string fingerprint)
@@ -103,59 +144,269 @@ public sealed partial class WMArtifactCache : IWMArtifactCache
         CancellationToken cancellationToken = default)
     {
         var context = Context(sessionDirectory, "trim");
-        var indexLock = IndexLocks.GetOrAdd(context.IndexPath, _ => new SemaphoreSlim(1, 1));
-        await indexLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
+        var db = WMDatabaseRegistry.ForRoot(context.SessionRoot);
+        await EnsureLegacyIndexMigratedAsync(db, context, cancellationToken).ConfigureAwait(false);
+
+        await db.WriteAsync((conn, tx, _) =>
         {
-            var index = await LoadAsync(context.IndexPath, cancellationToken).ConfigureAwait(false);
-            TrimLocked(context, index, Math.Max(1, budgetBytes), protectedFingerprint: null);
-            await SaveAsync(context.IndexPath, index, cancellationToken).ConfigureAwait(false);
-        }
-        finally
-        {
-            indexLock.Release();
-        }
+            TrimInTransaction(conn, tx, context, Math.Max(1, budgetBytes), protectedFingerprint: null);
+            return Task.CompletedTask;
+        }, cancellationToken).ConfigureAwait(false);
     }
 
-    private static void TrimLocked(
+    internal static void DeleteSessionEntries(string sessionDirectory)
+    {
+        if (string.IsNullOrWhiteSpace(sessionDirectory)) return;
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(sessionDirectory));
+        var db = WMDatabaseRegistry.ForRoot(root);
+        db.Write((conn, tx) =>
+        {
+            WMSqliteDatabase.ExecuteNonQuery(
+                conn,
+                tx,
+                "DELETE FROM artifact_cache_entries WHERE session_root = $root;",
+                ("$root", root));
+        });
+    }
+
+    internal static string? TryReadLayoutJson(string imagePath)
+    {
+        if (string.IsNullOrWhiteSpace(imagePath)) return null;
+        var fullImagePath = Path.GetFullPath(imagePath);
+        var (sessionRoot, relativePath) = ResolveLayoutKey(fullImagePath);
+        var db = WMDatabaseRegistry.ForRoot(sessionRoot);
+        var layoutFp = LayoutFingerprintPrefix + relativePath;
+
+        var legacyLayoutFile = fullImagePath + ".layout.json";
+        if (File.Exists(legacyLayoutFile))
+        {
+            WMLegacyMigrationHelper.RunOnce(
+                db,
+                "legacy:layout:" + fullImagePath,
+                legacyLayoutFile,
+                () => File.Exists(legacyLayoutFile),
+                (conn, tx) =>
+                {
+                    try
+                    {
+                        var json = File.ReadAllText(legacyLayoutFile);
+                        if (string.IsNullOrWhiteSpace(json)) return 0;
+                        UpsertLayoutRow(conn, tx, sessionRoot, layoutFp, relativePath, json);
+                        return 1;
+                    }
+                    catch
+                    {
+                        return 0;
+                    }
+                },
+                () => WMLegacyMigrationHelper.TryDeleteFile(legacyLayoutFile));
+        }
+
+        return db.Read(conn => WMSqliteDatabase.QueryString(
+            conn,
+            null,
+            """
+            SELECT layout_json FROM artifact_cache_entries
+            WHERE session_root = $root AND fingerprint = $fp AND layout_json IS NOT NULL;
+            """,
+            ("$root", sessionRoot),
+            ("$fp", layoutFp)));
+    }
+
+    internal static Task SaveLayoutJsonAsync(string imagePath, string layoutJson, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(imagePath);
+        var fullImagePath = Path.GetFullPath(imagePath);
+        var (sessionRoot, relativePath) = ResolveLayoutKey(fullImagePath);
+        var db = WMDatabaseRegistry.ForRoot(sessionRoot);
+        var layoutFp = LayoutFingerprintPrefix + relativePath;
+        return db.WriteAsync((conn, tx, _) =>
+        {
+            UpsertLayoutRow(conn, tx, sessionRoot, layoutFp, relativePath, layoutJson);
+            return Task.CompletedTask;
+        }, cancellationToken);
+    }
+
+    internal static void DeleteLayoutJson(string imagePath)
+    {
+        if (string.IsNullOrWhiteSpace(imagePath)) return;
+        var fullImagePath = Path.GetFullPath(imagePath);
+        var (sessionRoot, relativePath) = ResolveLayoutKey(fullImagePath);
+        var db = WMDatabaseRegistry.ForRoot(sessionRoot);
+        var layoutFp = LayoutFingerprintPrefix + relativePath;
+        db.Write((conn, tx) =>
+        {
+            WMSqliteDatabase.ExecuteNonQuery(
+                conn,
+                tx,
+                "DELETE FROM artifact_cache_entries WHERE session_root = $root AND fingerprint = $fp;",
+                ("$root", sessionRoot),
+                ("$fp", layoutFp));
+        });
+        WMLegacyMigrationHelper.TryDeleteFile(fullImagePath + ".layout.json");
+    }
+
+    private static void UpsertLayoutRow(
+        Microsoft.Data.Sqlite.SqliteConnection conn,
+        Microsoft.Data.Sqlite.SqliteTransaction tx,
+        string sessionRoot,
+        string layoutFingerprint,
+        string relativePath,
+        string layoutJson)
+    {
+        var nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        WMSqliteDatabase.ExecuteNonQuery(
+            conn,
+            tx,
+            """
+            INSERT INTO artifact_cache_entries(session_root, fingerprint, relative_path, file_length, is_evictable, last_access_ms, layout_json)
+            VALUES($root, $fp, $rel, 0, 0, $ts, $json)
+            ON CONFLICT(session_root, fingerprint) DO UPDATE SET
+                relative_path = excluded.relative_path,
+                last_access_ms = excluded.last_access_ms,
+                layout_json = excluded.layout_json;
+            """,
+            ("$root", sessionRoot),
+            ("$fp", layoutFingerprint),
+            ("$rel", relativePath),
+            ("$ts", nowMs),
+            ("$json", layoutJson));
+    }
+
+    private static (string SessionRoot, string RelativePath) ResolveLayoutKey(string fullImagePath)
+    {
+        var dir = Path.GetDirectoryName(fullImagePath) ?? fullImagePath;
+        var parent = Path.GetDirectoryName(dir);
+        if (parent is not null && string.Equals(Path.GetFileName(dir), ArtifactDirectoryName, StringComparison.OrdinalIgnoreCase))
+        {
+            var root = Path.TrimEndingDirectorySeparator(parent);
+            return (root, Path.GetRelativePath(root, fullImagePath));
+        }
+        var grandParent = parent is null ? null : Path.GetDirectoryName(parent);
+        if (grandParent is not null && string.Equals(Path.GetFileName(parent), ArtifactDirectoryName, StringComparison.OrdinalIgnoreCase))
+        {
+            var root = Path.TrimEndingDirectorySeparator(grandParent);
+            return (root, Path.GetRelativePath(root, fullImagePath));
+        }
+        var normalizedDir = Path.TrimEndingDirectorySeparator(dir);
+        return (normalizedDir, Path.GetFileName(fullImagePath));
+    }
+
+    private static void TrimInTransaction(
+        Microsoft.Data.Sqlite.SqliteConnection conn,
+        Microsoft.Data.Sqlite.SqliteTransaction tx,
         CacheContext context,
-        CacheIndex index,
         long budgetBytes,
         string? protectedFingerprint)
     {
-        var posterDirectory = GetPosterOutputDirectory(context.SessionRoot);
-        var derivedDirectory = GetDerivedMediaOutputDirectory(context.SessionRoot);
-        var evictable = new List<(string Fingerprint, string Path, StoredEntry Entry)>();
-        foreach (var pair in index.Entries.ToArray())
+        // Indexed LRU scan: uses idx_artifact_lru(session_root, is_evictable, last_access_ms ASC)
+        var candidates = WMSqliteDatabase.QueryList(
+            conn,
+            tx,
+            """
+            SELECT fingerprint, relative_path, file_length
+            FROM artifact_cache_entries
+            WHERE session_root = $root AND is_evictable = 1
+            ORDER BY last_access_ms ASC;
+            """,
+            static r => (Fingerprint: r.GetString(0), RelativePath: r.GetString(1), Length: r.GetInt64(2)),
+            ("$root", context.SessionRoot));
+
+        var valid = new List<(string Fingerprint, string RelativePath, string Path, long Length)>(candidates.Count);
+        long total = 0;
+
+        foreach (var item in candidates)
         {
-            var path = ResolveIndexedPath(context.SessionRoot, pair.Value.RelativePath);
-            if (!IsValid(path, pair.Value.Length))
+            var path = ResolveIndexedPath(context.SessionRoot, item.RelativePath);
+            if (!IsValid(path, item.Length))
             {
-                index.Entries.Remove(pair.Key);
+                DeleteEntryAndLayout(conn, tx, context.SessionRoot, item.Fingerprint, item.RelativePath);
                 continue;
             }
-
-            var directory = Path.GetDirectoryName(path);
-            // These directories have always held session products, including files in older indexes.
-            if (string.Equals(directory, posterDirectory, StringComparison.OrdinalIgnoreCase)
-                || string.Equals(directory, derivedDirectory, StringComparison.OrdinalIgnoreCase))
-                continue;
-
-            evictable.Add((pair.Key, path, pair.Value));
+            valid.Add((item.Fingerprint, item.RelativePath, path, item.Length));
+            total += item.Length;
         }
 
-        var total = evictable.Sum(item => item.Entry.Length);
-        foreach (var (fingerprint, path, entry) in evictable.OrderBy(item => item.Entry.LastAccessUtc))
+        foreach (var item in valid)
         {
             if (total <= budgetBytes) break;
-            if (string.Equals(fingerprint, protectedFingerprint, StringComparison.Ordinal)
-                || ActiveLeases.ContainsKey(LeaseKey(context.IndexPath, fingerprint)))
+            if (string.Equals(item.Fingerprint, protectedFingerprint, StringComparison.Ordinal)
+                || ActiveLeases.ContainsKey(LeaseKey(context.SessionRoot, item.Fingerprint)))
                 continue;
 
-            if (!TryDelete(path)) continue;
-            index.Entries.Remove(fingerprint);
-            total -= entry.Length;
+            if (!TryDelete(item.Path)) continue;
+            DeleteEntryAndLayout(conn, tx, context.SessionRoot, item.Fingerprint, item.RelativePath);
+            total -= item.Length;
         }
+    }
+
+    private static void DeleteEntryAndLayout(
+        Microsoft.Data.Sqlite.SqliteConnection conn,
+        Microsoft.Data.Sqlite.SqliteTransaction tx,
+        string sessionRoot,
+        string fingerprint,
+        string relativePath)
+    {
+        WMSqliteDatabase.ExecuteNonQuery(
+            conn,
+            tx,
+            "DELETE FROM artifact_cache_entries WHERE session_root = $root AND fingerprint IN ($fp, $layoutFp);",
+            ("$root", sessionRoot),
+            ("$fp", fingerprint),
+            ("$layoutFp", LayoutFingerprintPrefix + relativePath));
+    }
+
+    private static Task EnsureLegacyIndexMigratedAsync(
+        WMSqliteDatabase db,
+        CacheContext context,
+        CancellationToken cancellationToken)
+    {
+        var indexPath = Path.Combine(context.SessionRoot, ArtifactDirectoryName, IndexFileName);
+        return WMLegacyMigrationHelper.RunOnceAsync(
+            db,
+            "legacy:artifact-cache:" + context.SessionRoot,
+            indexPath,
+            () => File.Exists(indexPath),
+            (conn, tx) =>
+            {
+                try
+                {
+                    var text = File.ReadAllText(indexPath);
+                    var index = JsonSerializer.Deserialize(text, CacheJsonContext.Default.CacheIndex);
+                    if (index is not { Version: SchemaVersion, Entries: not null }) return 0;
+                    var count = 0;
+                    foreach (var (fp, entry) in index.Entries)
+                    {
+                        if (string.IsNullOrWhiteSpace(fp) || string.IsNullOrWhiteSpace(entry.RelativePath)) continue;
+                        var fullPath = ResolveIndexedPath(context.SessionRoot, entry.RelativePath);
+                        var evictable = IsEvictable(context.SessionRoot, fullPath) ? 1 : 0;
+                        var ts = new DateTimeOffset(
+                            entry.LastAccessUtc.Kind == DateTimeKind.Utc ? entry.LastAccessUtc : entry.LastAccessUtc.ToUniversalTime(),
+                            TimeSpan.Zero).ToUnixTimeMilliseconds();
+                        WMSqliteDatabase.ExecuteNonQuery(
+                            conn,
+                            tx,
+                            """
+                            INSERT OR IGNORE INTO artifact_cache_entries(session_root, fingerprint, relative_path, file_length, is_evictable, last_access_ms, layout_json)
+                            VALUES($root, $fp, $rel, $len, $evict, $ts, NULL);
+                            """,
+                            ("$root", context.SessionRoot),
+                            ("$fp", fp),
+                            ("$rel", entry.RelativePath),
+                            ("$len", entry.Length),
+                            ("$evict", evictable),
+                            ("$ts", ts));
+                        count++;
+                    }
+                    return count;
+                }
+                catch
+                {
+                    return 0;
+                }
+            },
+            () => WMLegacyMigrationHelper.TryDeleteWithCompanions(indexPath),
+            cancellationToken);
     }
 
     internal static string GetPosterOutputDirectory(string sessionRoot) =>
@@ -164,78 +415,19 @@ public sealed partial class WMArtifactCache : IWMArtifactCache
     internal static string GetDerivedMediaOutputDirectory(string sessionRoot) =>
         Path.Combine(sessionRoot, ArtifactDirectoryName, "derived");
 
-    private static async Task<CacheIndex> LoadAsync(
-        string indexPath,
-        CancellationToken cancellationToken)
+    private static bool IsEvictable(string sessionRoot, string fullPath)
     {
-        if (!File.Exists(indexPath)) return new CacheIndex();
-        try
-        {
-            await using var stream = new FileStream(
-                indexPath,
-                FileMode.Open,
-                FileAccess.Read,
-                FileShare.Read,
-                64 * 1024,
-                FileOptions.Asynchronous | FileOptions.SequentialScan);
-            var index = await JsonSerializer.DeserializeAsync(
-                stream,
-                CacheJsonContext.Default.CacheIndex,
-                cancellationToken).ConfigureAwait(false);
-            return index is { Version: SchemaVersion, Entries: not null }
-                ? index
-                : new CacheIndex();
-        }
-        catch (JsonException)
-        {
-            return new CacheIndex();
-        }
-        catch (IOException)
-        {
-            return new CacheIndex();
-        }
-    }
-
-    private static async Task SaveAsync(
-        string indexPath,
-        CacheIndex index,
-        CancellationToken cancellationToken)
-    {
-        var directory = Path.GetDirectoryName(indexPath)!;
-        Directory.CreateDirectory(directory);
-        var temporary = indexPath + $".{Guid.NewGuid():N}.tmp";
-        try
-        {
-            await using (var stream = new FileStream(
-                             temporary,
-                             FileMode.CreateNew,
-                             FileAccess.Write,
-                             FileShare.None,
-                             64 * 1024,
-                             FileOptions.Asynchronous | FileOptions.SequentialScan))
-            {
-                await JsonSerializer.SerializeAsync(
-                    stream,
-                    index,
-                    CacheJsonContext.Default.CacheIndex,
-                    cancellationToken).ConfigureAwait(false);
-                await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
-            }
-            File.Move(temporary, indexPath, true);
-        }
-        finally
-        {
-            TryDelete(temporary);
-        }
+        var directory = Path.GetDirectoryName(fullPath);
+        return !string.Equals(directory, GetPosterOutputDirectory(sessionRoot), StringComparison.OrdinalIgnoreCase)
+               && !string.Equals(directory, GetDerivedMediaOutputDirectory(sessionRoot), StringComparison.OrdinalIgnoreCase);
     }
 
     private static CacheContext Context(string sessionDirectory, string fingerprint)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sessionDirectory);
         ArgumentException.ThrowIfNullOrWhiteSpace(fingerprint);
-        var root = Path.GetFullPath(sessionDirectory);
-        var indexPath = Path.Combine(root, ArtifactDirectoryName, IndexFileName);
-        return new CacheContext(root, indexPath, LeaseKey(indexPath, fingerprint));
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(sessionDirectory));
+        return new CacheContext(root, LeaseKey(root, fingerprint));
     }
 
     private static string ResolveIndexedPath(string sessionRoot, string relativePath)
@@ -286,14 +478,8 @@ public sealed partial class WMArtifactCache : IWMArtifactCache
         }
     }
 
-    private static string LeaseKey(string indexPath, string fingerprint) =>
-        $"{Path.GetFullPath(indexPath)}\n{fingerprint}";
-
-    private static WMArtifactCacheEntry ToPublic(
-        string fingerprint,
-        string path,
-        StoredEntry stored) =>
-        new(fingerprint, path, stored.Length, stored.LastAccessUtc);
+    private static string LeaseKey(string sessionRoot, string fingerprint) =>
+        $"{sessionRoot}\n{fingerprint}";
 
     private sealed class ArtifactLease(string key) : IDisposable
     {
@@ -325,7 +511,6 @@ public sealed partial class WMArtifactCache : IWMArtifactCache
 
     private sealed record CacheContext(
         string SessionRoot,
-        string IndexPath,
         string LeaseKey);
 
     private sealed class CacheIndex

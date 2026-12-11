@@ -127,8 +127,7 @@ public sealed class GalleryLutWorkflowTests
             remove.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             gallery.CloseMenus();
 
-            var store = new AtomicGalleryJson<PhotoBrowserState>(Path.Combine(root.FullName, "Galleries", "browser.json"),
-                PhotoBrowserJson.Default.PhotoBrowserState, PhotoBrowserState.Empty);
+            var store = new DesktopPhotoBrowserStore(Path.Combine(root.FullName, "Galleries"));
             using var saveTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
             while ((await store.ReadAsync()).ColorEdits.ContainsKey(paths[0])) await Task.Delay(15, saveTimeout.Token);
             Assert.Equal(paths[1], Assert.Single((await store.ReadAsync()).ColorEdits).Key);

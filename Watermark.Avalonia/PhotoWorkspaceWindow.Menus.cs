@@ -79,7 +79,12 @@ public sealed partial class PhotoWorkspaceWindow
         ClearMediaSelection: () => RunFromMenu(() => SetAllMediaSelectionAsync(false)),
         ToggleMediaPane: () => RunSyncFromMenu(ToggleMediaPane),
         ResetWorkspaceLayout: () => RunSyncFromMenu(ResetWorkspaceLayout),
-        ReturnToMainWorkspace: () => RunFromMenu(async () => { if (imageTool is not null) await LeaveImageToolAsync(); else if (libraryPage.IsVisible) ShowLibrary(false); }, allowTool: true),
+        ReturnToMainWorkspace: () => RunFromMenu(async () =>
+        {
+            if (photoViewerOverlay.IsVisible) photoViewerOverlay.Close();
+            else if (imageTool is not null) await LeaveImageToolAsync();
+            else if (libraryPage.IsVisible) ShowLibrary(false);
+        }, allowTool: true),
         ToggleFullScreen: () => RunSyncFromMenu(ToggleFullScreen),
         MinimizeWindow: () =>
         {
@@ -244,13 +249,15 @@ public sealed partial class PhotoWorkspaceWindow
         viewMenu.Items.Add(new Separator());
         returnToMainMenuItem = MoreCommand("返回主界面", "arrow-left", async () =>
         {
-            if (imageTool is not null) await LeaveImageToolAsync(); else ShowLibrary(false);
+            if (photoViewerOverlay.IsVisible) photoViewerOverlay.Close();
+            else if (imageTool is not null) await LeaveImageToolAsync();
+            else ShowLibrary(false);
         });
         viewMenu.Items.Add(returnToMainMenuItem);
         viewMenu.Opening += (_, _) =>
         {
             if (returnToMainMenuItem is not null)
-                returnToMainMenuItem.IsEnabled = libraryPage.IsVisible || imageTool is not null;
+                returnToMainMenuItem.IsEnabled = photoViewerOverlay.IsVisible || libraryPage.IsVisible || imageTool is not null;
         };
         AddTitleBarMenu(menusPanel, "视图", "desktop-titlebar-menu-view", viewMenu);
 
@@ -350,16 +357,27 @@ public sealed partial class PhotoWorkspaceWindow
     private void HandleTitleBarBack()
     {
         if (closed || closing) return;
+        if (photoViewerOverlay.IsVisible)
+        {
+            photoViewerOverlay.Close();
+            return;
+        }
         if (libraryPage.IsVisible) ShowLibrary(false);
     }
 
     private void UpdateTitleBarNavigation()
     {
-        var fullScreenMode = libraryPage.IsVisible;
+        var viewingPhoto = photoViewerOverlay.IsVisible;
+        var fullScreenMode = libraryPage.IsVisible || viewingPhoto;
         var editingCollage = IsEditingCollage;
         if (titleBarMenusPanel is not null) titleBarMenusPanel.IsVisible = !fullScreenMode;
         if (titleBarBackStrip is not null) titleBarBackStrip.IsVisible = fullScreenMode;
-        if (titleBarPageTitle is not null) titleBarPageTitle.Text = libraryPage.CurrentTitle;
+        if (titleBarPageTitle is not null) titleBarPageTitle.Text = viewingPhoto ? "图片预览" : libraryPage.CurrentTitle;
+        if (titleBarBackButton is not null)
+        {
+            AutomationProperties.SetName(titleBarBackButton, viewingPhoto ? "退出看图" : "返回主界面");
+            ToolTip.SetTip(titleBarBackButton, viewingPhoto ? "返回 (Esc)" : "返回主界面");
+        }
         if (collageExitButton is not null && collageExitLabel is not null)
         {
             collageExitButton.IsVisible = editingCollage && !fullScreenMode;

@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Watermark.Shared.Enums;
 using Watermark.Shared.Models;
+using Watermark.Shared.Storage;
 
 namespace Watermark.Razor.Workspace;
 
@@ -45,8 +46,9 @@ public sealed partial class WMPendingMembershipStore : IWMPendingMembershipStore
     {
     }
 
-    private readonly SemaphoreSlim gate = new(1, 1);
-    private readonly string path;
+    private const string MigrationKeyPrefix = "legacy:pending-membership:";
+    private readonly string legacyPath;
+    private readonly WMSqliteDatabase database;
 
     public WMPendingMembershipStore()
         : this(Path.Combine(Global.AppPath.BasePath, "sys", "pending-membership.json"))
@@ -55,7 +57,8 @@ public sealed partial class WMPendingMembershipStore : IWMPendingMembershipStore
 
     public WMPendingMembershipStore(string path)
     {
-        this.path = path;
+        legacyPath = Path.GetFullPath(path);
+        database = WMDatabaseRegistry.ForRoot(legacyPath);
     }
 
     public async Task<WMPendingMembershipOrder?> GetAsync(
@@ -63,17 +66,21 @@ public sealed partial class WMPendingMembershipStore : IWMPendingMembershipStore
         CancellationToken token = default)
     {
         if (string.IsNullOrWhiteSpace(userId)) return null;
-        await gate.WaitAsync(token).ConfigureAwait(false);
-        try
+        await EnsureMigratedAsync(token).ConfigureAwait(false);
+        return await database.ReadAsync((conn, _) =>
         {
-            var state = await ReadAsync(token).ConfigureAwait(false);
-            return state.Orders.FirstOrDefault(order =>
-                string.Equals(order.UserId, userId, StringComparison.Ordinal));
-        }
-        finally
-        {
-            gate.Release();
-        }
+            var row = WMSqliteDatabase.QuerySingleOrDefault(
+                conn,
+                null,
+                "SELECT user_id, out_trade_no, plan_id, created_at_ms FROM pending_membership_orders WHERE user_id = $uid;",
+                static r => new WMPendingMembershipOrder(
+                    r.GetString(0),
+                    r.GetString(1),
+                    r.GetString(2),
+                    FromStoredTimestamp(r.GetInt64(3))),
+                ("$uid", userId));
+            return Task.FromResult(row);
+        }, token).ConfigureAwait(false);
     }
 
     public async Task SaveAsync(WMPendingMembershipOrder order, CancellationToken token = default)
@@ -82,18 +89,27 @@ public sealed partial class WMPendingMembershipStore : IWMPendingMembershipStore
         if (string.IsNullOrWhiteSpace(order.UserId) || string.IsNullOrWhiteSpace(order.OutTradeNo))
             throw new ArgumentException("待确认会员订单缺少用户或订单号。", nameof(order));
 
-        await gate.WaitAsync(token).ConfigureAwait(false);
-        try
+        await EnsureMigratedAsync(token).ConfigureAwait(false);
+        var createdTicks = ToStoredTimestamp(order.CreatedAtUtc);
+        await database.WriteAsync((conn, tx, _) =>
         {
-            var state = await ReadAsync(token).ConfigureAwait(false);
-            state.Orders.RemoveAll(item => string.Equals(item.UserId, order.UserId, StringComparison.Ordinal));
-            state.Orders.Add(order);
-            await WriteAsync(state, token).ConfigureAwait(false);
-        }
-        finally
-        {
-            gate.Release();
-        }
+            WMSqliteDatabase.ExecuteNonQuery(
+                conn,
+                tx,
+                """
+                INSERT INTO pending_membership_orders(user_id, out_trade_no, plan_id, created_at_ms)
+                VALUES($uid, $trade, $plan, $created)
+                ON CONFLICT(user_id) DO UPDATE SET
+                    out_trade_no = excluded.out_trade_no,
+                    plan_id = excluded.plan_id,
+                    created_at_ms = excluded.created_at_ms;
+                """,
+                ("$uid", order.UserId),
+                ("$trade", order.OutTradeNo),
+                ("$plan", order.PlanId),
+                ("$created", createdTicks));
+            return Task.CompletedTask;
+        }, token).ConfigureAwait(false);
     }
 
     public async Task DeleteAsync(
@@ -102,68 +118,71 @@ public sealed partial class WMPendingMembershipStore : IWMPendingMembershipStore
         CancellationToken token = default)
     {
         if (string.IsNullOrWhiteSpace(userId) || string.IsNullOrWhiteSpace(outTradeNo)) return;
-        await gate.WaitAsync(token).ConfigureAwait(false);
-        try
+        await EnsureMigratedAsync(token).ConfigureAwait(false);
+        await database.WriteAsync((conn, tx, _) =>
         {
-            var state = await ReadAsync(token).ConfigureAwait(false);
-            var removed = state.Orders.RemoveAll(order =>
-                string.Equals(order.UserId, userId, StringComparison.Ordinal)
-                && string.Equals(order.OutTradeNo, outTradeNo, StringComparison.Ordinal)) > 0;
-            if (!removed) return;
-            if (state.Orders.Count == 0)
-            {
-                if (File.Exists(path)) File.Delete(path);
-                return;
-            }
-            await WriteAsync(state, token).ConfigureAwait(false);
-        }
-        finally
-        {
-            gate.Release();
-        }
+            WMSqliteDatabase.ExecuteNonQuery(
+                conn,
+                tx,
+                "DELETE FROM pending_membership_orders WHERE user_id = $uid AND out_trade_no = $trade;",
+                ("$uid", userId),
+                ("$trade", outTradeNo));
+            return Task.CompletedTask;
+        }, token).ConfigureAwait(false);
     }
 
-    private async Task<PendingMembershipState> ReadAsync(CancellationToken token)
-    {
-        try
-        {
-            if (!File.Exists(path)) return new PendingMembershipState();
-            await using var stream = new FileStream(
-                path, FileMode.Open, FileAccess.Read, FileShare.Read,
-                16 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
-            return await JsonSerializer.DeserializeAsync(stream, MembershipJsonContext.Default.PendingMembershipState, token)
-                       .ConfigureAwait(false)
-                   ?? new PendingMembershipState();
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
-        {
-            return new PendingMembershipState();
-        }
-    }
-
-    private async Task WriteAsync(PendingMembershipState state, CancellationToken token)
-    {
-        var directory = Path.GetDirectoryName(path)
-                        ?? throw new InvalidOperationException("待确认订单存储路径无效。");
-        Directory.CreateDirectory(directory);
-        var temporary = $"{path}.{Guid.NewGuid():N}.tmp";
-        try
-        {
-            await using (var stream = new FileStream(
-                             temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None,
-                             16 * 1024, FileOptions.Asynchronous | FileOptions.WriteThrough))
+    private Task EnsureMigratedAsync(CancellationToken token) =>
+        WMLegacyMigrationHelper.RunOnceAsync(
+            database,
+            MigrationKeyPrefix + legacyPath,
+            legacyPath,
+            () => File.Exists(legacyPath),
+            (conn, tx) =>
             {
-                await JsonSerializer.SerializeAsync(stream, state, MembershipJsonContext.Default.PendingMembershipState, token).ConfigureAwait(false);
-                await stream.FlushAsync(token).ConfigureAwait(false);
-            }
-            File.Move(temporary, path, true);
-        }
-        finally
-        {
-            try { if (File.Exists(temporary)) File.Delete(temporary); }
-            catch { }
-        }
-    }
+                try
+                {
+                    var text = File.ReadAllText(legacyPath);
+                    var state = JsonSerializer.Deserialize(text, MembershipJsonContext.Default.PendingMembershipState);
+                    if (state?.Orders is null || state.Orders.Count == 0) return 0;
+                    var count = 0;
+                    foreach (var order in state.Orders)
+                    {
+                        if (string.IsNullOrWhiteSpace(order.UserId) || string.IsNullOrWhiteSpace(order.OutTradeNo)) continue;
+                        var createdTicks = ToStoredTimestamp(order.CreatedAtUtc);
+                        WMSqliteDatabase.ExecuteNonQuery(
+                            conn,
+                            tx,
+                            """
+                            INSERT OR REPLACE INTO pending_membership_orders(user_id, out_trade_no, plan_id, created_at_ms)
+                            VALUES($uid, $trade, $plan, $created);
+                            """,
+                            ("$uid", order.UserId),
+                            ("$trade", order.OutTradeNo),
+                            ("$plan", order.PlanId ?? string.Empty),
+                            ("$created", createdTicks));
+                        count++;
+                    }
+                    return count;
+                }
+                catch
+                {
+                    return 0;
+                }
+            },
+            () =>
+            {
+                WMLegacyMigrationHelper.TryDeleteWithCompanions(legacyPath);
+                WMLegacyMigrationHelper.TryDeleteDirectoryIfEmpty(Path.GetDirectoryName(legacyPath));
+            },
+            token);
+
+    private static long ToStoredTimestamp(DateTime dt) =>
+        (dt.Kind == DateTimeKind.Utc ? dt : dt.ToUniversalTime()).Ticks;
+
+    private static DateTime FromStoredTimestamp(long value) =>
+        value >= 10_000_000_000_000_000L
+            ? new DateTime(value, DateTimeKind.Utc)
+            : DateTimeOffset.FromUnixTimeMilliseconds(value).UtcDateTime;
 
     private sealed class PendingMembershipState
     {

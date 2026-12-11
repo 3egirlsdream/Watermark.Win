@@ -1,17 +1,83 @@
+using System.Globalization;
+using System.Text.Json;
+using Microsoft.Data.Sqlite;
 using Watermark.Avalonia.Controls;
 using Watermark.MobileUI.Platform;
 using Watermark.MobileUI.Serialization;
+using Watermark.Shared.Storage;
 
 namespace Watermark.MobileUI.Gallery;
 
-public sealed class MobilePhotoBrowserStateStore(string rootDir)
+public sealed class MobilePhotoBrowserStateStore
 {
+    private const string SettingsNs = "mobile_browser";
     private static readonly MobilePhotoNoteRecord EmptyNote = new(false, 0, []);
-    private readonly MobileAtomicJsonStore<MobilePhotoBrowserStateRecord> store = new(
-        Path.Combine(rootDir, "mobile-browser-state.json"), MobileJsonContext.Default.MobilePhotoBrowserStateRecord,
-        () => new(null, 3, nameof(PhotoSort.Added), false, nameof(PhotoGroup.None), [], []));
+    private readonly string legacyPath;
+    private readonly WMSqliteDatabase database;
 
-    public Task<MobilePhotoBrowserStateRecord> ReadAsync(CancellationToken ct = default) => store.ReadAsync(ct);
+    public MobilePhotoBrowserStateStore(string rootDir)
+    {
+        var fullRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(rootDir));
+        legacyPath = Path.Combine(fullRoot, "mobile-browser-state.json");
+        database = WMDatabaseRegistry.ForRoot(fullRoot);
+    }
+
+    internal Task EnsureMigratedAsync(CancellationToken ct = default) =>
+        WMLegacyMigrationHelper.RunOnceAsync(
+            database,
+            "legacy:mobile-browser:" + legacyPath,
+            legacyPath,
+            () => File.Exists(legacyPath),
+            (conn, tx) =>
+            {
+                try
+                {
+                    var text = File.ReadAllText(legacyPath);
+                    var legacy = JsonSerializer.Deserialize(text, MobileJsonContext.Default.MobilePhotoBrowserStateRecord);
+                    if (legacy is null) return 0;
+
+                    WMSettingsStore.SetBatch(conn, tx, SettingsNs,
+                    [
+                        new("active_gallery_id", legacy.ActiveGalleryId ?? ""),
+                        new("grid_columns", legacy.GridColumns.ToString(CultureInfo.InvariantCulture)),
+                        new("sort_field", string.IsNullOrWhiteSpace(legacy.SortField) ? nameof(PhotoSort.Added) : legacy.SortField),
+                        new("sort_descending", legacy.SortDescending.ToString()),
+                        new("group_field", string.IsNullOrWhiteSpace(legacy.GroupField) ? nameof(PhotoGroup.None) : legacy.GroupField)
+                    ]);
+
+                    var count = 1;
+                    if (legacy.Notes is not null)
+                    {
+                        foreach (var (key, note) in legacy.Notes)
+                        {
+                            WMPhotoBrowserRepository.UpsertNote(conn, tx, WMPhotoBrowserRepository.MobileScope, ToRow(key, note));
+                            count++;
+                        }
+                    }
+                    if (legacy.ExternalCheckedByVolume is not null)
+                    {
+                        foreach (var (volume, paths) in legacy.ExternalCheckedByVolume)
+                        {
+                            WMPhotoBrowserRepository.SetExternalChecks(conn, tx, WMPhotoBrowserRepository.MobileScope, volume, paths);
+                            count++;
+                        }
+                    }
+                    return count;
+                }
+                catch
+                {
+                    return 0;
+                }
+            },
+            () => WMLegacyMigrationHelper.TryDeleteWithCompanions(legacyPath),
+            ct);
+
+    public async Task<MobilePhotoBrowserStateRecord> ReadAsync(CancellationToken ct = default)
+    {
+        await EnsureMigratedAsync(ct).ConfigureAwait(false);
+        return await database.ReadAsync((conn, _) => Task.FromResult(ReadSnapshot(conn, null)), ct).ConfigureAwait(false);
+    }
+
     public static string GetNoteKey(MobilePhotoEntry entry) =>
         entry.IsExternal && entry.VolumeId is { } volume ? MobileGalleryCatalog.ExternalEntryId(volume, entry.RelativePath) : entry.EntryId;
 
@@ -42,44 +108,71 @@ public sealed class MobilePhotoBrowserStateStore(string rootDir)
     public Task<MobilePhotoBrowserStateRecord> SaveColorRecipeAsync(MobilePhotoEntry entry, string? json, CancellationToken ct = default) =>
         UpdateNoteAsync(entry, note => note with { ColorRecipeJson = json }, ct);
 
-    public async Task<string?> GetColorRecipe(MobilePhotoEntry entry, CancellationToken ct = default) =>
-        GetNote(await ReadAsync(ct).ConfigureAwait(false), entry).ColorRecipeJson;
-
-    public Task<MobilePhotoBrowserStateRecord> SetActiveGalleryAsync(string galleryId, CancellationToken ct = default) =>
-        store.UpdateAsync(state => state with { ActiveGalleryId = galleryId }, ct);
-
-    public Task<MobilePhotoBrowserStateRecord> SetViewOptionsAsync(int gridColumns, PhotoListOptions options, CancellationToken ct = default)
+    public async Task<string?> GetColorRecipe(MobilePhotoEntry entry, CancellationToken ct = default)
     {
-        if (gridColumns is not (0 or 3 or 4)) throw new ArgumentOutOfRangeException(nameof(gridColumns));
-        return store.UpdateAsync(state => state with
-        {
-            GridColumns = gridColumns, SortField = options.Sort.ToString(),
-            SortDescending = options.Descending, GroupField = options.Group.ToString()
-        }, ct);
+        await EnsureMigratedAsync(ct).ConfigureAwait(false);
+        var key = GetNoteKey(entry);
+        return await database.ReadAsync((conn, _) =>
+            Task.FromResult(WMPhotoBrowserRepository.ReadNote(conn, null, WMPhotoBrowserRepository.MobileScope, key)?.ColorRecipeJson), ct).ConfigureAwait(false);
     }
 
-    public Task<MobilePhotoBrowserStateRecord> SetExternalCheckedAsync(MobilePhotoEntry entry, bool checkedValue, CancellationToken ct = default)
+    public async Task<MobilePhotoBrowserStateRecord> SetActiveGalleryAsync(string galleryId, CancellationToken ct = default)
+    {
+        await EnsureMigratedAsync(ct).ConfigureAwait(false);
+        return await database.WriteAsync((conn, tx, _) =>
+        {
+            WMSettingsStore.SetString(conn, tx, SettingsNs, "active_gallery_id", galleryId ?? "");
+            return Task.FromResult(ReadSnapshot(conn, tx));
+        }, ct).ConfigureAwait(false);
+    }
+
+    public async Task<MobilePhotoBrowserStateRecord> SetViewOptionsAsync(int gridColumns, PhotoListOptions options, CancellationToken ct = default)
+    {
+        if (gridColumns is not (0 or 3 or 4)) throw new ArgumentOutOfRangeException(nameof(gridColumns));
+        await EnsureMigratedAsync(ct).ConfigureAwait(false);
+        return await database.WriteAsync((conn, tx, _) =>
+        {
+            WMSettingsStore.SetBatch(conn, tx, SettingsNs,
+            [
+                new("grid_columns", gridColumns.ToString(CultureInfo.InvariantCulture)),
+                new("sort_field", options.Sort.ToString()),
+                new("sort_descending", options.Descending.ToString()),
+                new("group_field", options.Group.ToString())
+            ]);
+            return Task.FromResult(ReadSnapshot(conn, tx));
+        }, ct).ConfigureAwait(false);
+    }
+
+    public async Task<MobilePhotoBrowserStateRecord> SetExternalCheckedAsync(MobilePhotoEntry entry, bool checkedValue, CancellationToken ct = default)
     {
         if (!entry.IsExternal || entry.VolumeId is not { } volume) throw new ArgumentException("请选择外置照片。", nameof(entry));
         var path = MobileGalleryCatalog.NormalizeRelative(entry.RelativePath);
-        return store.UpdateAsync(state =>
+        await EnsureMigratedAsync(ct).ConfigureAwait(false);
+        return await database.WriteAsync((conn, tx, _) =>
         {
-            var selected = state.ExternalCheckedByVolume.GetValueOrDefault(volume) ?? [];
-            state.ExternalCheckedByVolume[volume] = checkedValue
-                ? selected.Append(path).Distinct(StringComparer.Ordinal).ToArray()
-                : selected.Where(value => value != path).ToArray();
-            return state;
-        }, ct);
+            WMPhotoBrowserRepository.SetExternalCheckItem(conn, tx, WMPhotoBrowserRepository.MobileScope, volume, path, checkedValue);
+            return Task.FromResult(ReadSnapshot(conn, tx));
+        }, ct).ConfigureAwait(false);
     }
 
-    internal Task<MobilePhotoBrowserStateRecord> SetExternalCheckedAsync(string volume, IEnumerable<string> paths, CancellationToken ct) =>
-        store.UpdateAsync(state =>
+    internal async Task<MobilePhotoBrowserStateRecord> SetExternalCheckedAsync(string volume, IEnumerable<string> paths, CancellationToken ct)
+    {
+        await EnsureMigratedAsync(ct).ConfigureAwait(false);
+        var normalized = paths.Select(MobileGalleryCatalog.NormalizeRelative).Distinct(StringComparer.Ordinal).ToArray();
+        return await database.WriteAsync((conn, tx, _) =>
         {
-            state.ExternalCheckedByVolume[volume] = paths.Select(MobileGalleryCatalog.NormalizeRelative).Distinct(StringComparer.Ordinal).ToArray();
-            return state;
-        }, ct);
+            WMPhotoBrowserRepository.SetExternalChecks(conn, tx, WMPhotoBrowserRepository.MobileScope, volume, normalized);
+            return Task.FromResult(ReadSnapshot(conn, tx));
+        }, ct).ConfigureAwait(false);
+    }
 
-    public async Task<string[]> GetAllTags(CancellationToken ct = default) => GetAllTags(await ReadAsync(ct).ConfigureAwait(false));
+    public async Task<string[]> GetAllTags(CancellationToken ct = default)
+    {
+        await EnsureMigratedAsync(ct).ConfigureAwait(false);
+        return await database.ReadAsync((conn, _) =>
+            Task.FromResult(WMPhotoBrowserRepository.GetDistinctTags(conn, null, WMPhotoBrowserRepository.MobileScope)), ct).ConfigureAwait(false);
+    }
+
     public static string[] GetAllTags(MobilePhotoBrowserStateRecord state) => state.Notes.Values.SelectMany(note => note.Tags)
         .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.CurrentCultureIgnoreCase).ToArray();
 
@@ -87,11 +180,48 @@ public sealed class MobilePhotoBrowserStateStore(string rootDir)
         Func<MobilePhotoNoteRecord, MobilePhotoNoteRecord> update, CancellationToken ct) =>
         UpdateNotesAsync([entry], update, ct);
 
-    internal Task<MobilePhotoBrowserStateRecord> UpdateNotesAsync(IReadOnlyList<MobilePhotoEntry> entries,
-        Func<MobilePhotoNoteRecord, MobilePhotoNoteRecord> update, CancellationToken ct) => store.UpdateAsync(state =>
+    internal async Task<MobilePhotoBrowserStateRecord> UpdateNotesAsync(IReadOnlyList<MobilePhotoEntry> entries,
+        Func<MobilePhotoNoteRecord, MobilePhotoNoteRecord> update, CancellationToken ct)
     {
-        foreach (var key in entries.Select(GetNoteKey).Distinct(StringComparer.Ordinal))
-            state.Notes[key] = update(state.Notes.GetValueOrDefault(key) ?? EmptyNote);
-        return state;
-    }, ct);
+        await EnsureMigratedAsync(ct).ConfigureAwait(false);
+        var keys = entries.Select(GetNoteKey).Distinct(StringComparer.Ordinal).ToArray();
+        return await database.WriteAsync((conn, tx, _) =>
+        {
+            foreach (var key in keys)
+            {
+                var currentRow = WMPhotoBrowserRepository.ReadNote(conn, tx, WMPhotoBrowserRepository.MobileScope, key);
+                var current = currentRow is null ? EmptyNote : FromRow(currentRow);
+                var updated = update(current);
+                WMPhotoBrowserRepository.UpsertNote(conn, tx, WMPhotoBrowserRepository.MobileScope, ToRow(key, updated));
+            }
+            return Task.FromResult(ReadSnapshot(conn, tx));
+        }, ct).ConfigureAwait(false);
+    }
+
+    private static MobilePhotoBrowserStateRecord ReadSnapshot(SqliteConnection conn, SqliteTransaction? tx)
+    {
+        var prefs = WMSettingsStore.GetNamespace(conn, tx, SettingsNs);
+        var activeGalleryId = prefs.GetValueOrDefault("active_gallery_id");
+        if (string.IsNullOrEmpty(activeGalleryId)) activeGalleryId = null;
+        var gridColumns = int.TryParse(prefs.GetValueOrDefault("grid_columns"), CultureInfo.InvariantCulture, out var cols) ? cols : 3;
+        var sortField = prefs.GetValueOrDefault("sort_field");
+        if (string.IsNullOrWhiteSpace(sortField)) sortField = nameof(PhotoSort.Added);
+        var sortDesc = bool.TryParse(prefs.GetValueOrDefault("sort_descending"), out var desc) && desc;
+        var groupField = prefs.GetValueOrDefault("group_field");
+        if (string.IsNullOrWhiteSpace(groupField)) groupField = nameof(PhotoGroup.None);
+
+        var noteRows = WMPhotoBrowserRepository.ReadAllNotes(conn, tx, WMPhotoBrowserRepository.MobileScope, StringComparer.Ordinal);
+        var notes = new Dictionary<string, MobilePhotoNoteRecord>(noteRows.Count, StringComparer.Ordinal);
+        foreach (var (key, row) in noteRows)
+            notes[key] = FromRow(row);
+
+        var externalChecks = WMPhotoBrowserRepository.ReadAllExternalChecks(conn, tx, WMPhotoBrowserRepository.MobileScope);
+        return new MobilePhotoBrowserStateRecord(activeGalleryId, gridColumns, sortField, sortDesc, groupField, notes, externalChecks);
+    }
+
+    private static WMPhotoNoteRow ToRow(string key, MobilePhotoNoteRecord note) =>
+        new(key, note.Favorite, note.Rating, null, string.Empty, string.Empty, note.ColorRecipeJson, note.Tags ?? []);
+
+    private static MobilePhotoNoteRecord FromRow(WMPhotoNoteRow row) =>
+        new(row.Favorite, row.Rating, row.Tags, row.ColorRecipeJson);
 }

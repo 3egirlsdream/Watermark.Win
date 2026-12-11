@@ -9,6 +9,10 @@ on:
       build_number:
         required: true
         type: string
+      native_aot:
+        description: Build experimental iOS Native AOT IPA
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -41,6 +45,7 @@ jobs:
           WATERMARK_IOS_WWDR_G3_BASE64: ${{ vars.WATERMARK_IOS_WWDR_G3_BASE64 }}
           RELEASE_VERSION: ${{ inputs.version }}
           RELEASE_BUILD: ${{ inputs.build_number }}
+          USE_IOS_NATIVE_AOT: ${{ inputs.native_aot }}
         run: bash scripts/release/build-ios.sh artifacts/ios "$RELEASE_VERSION" "$RELEASE_BUILD"
       - uses: actions/upload-artifact@v4
         with:

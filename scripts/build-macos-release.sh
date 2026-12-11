@@ -65,41 +65,86 @@ umask 022
 requirement='identifier "com.top.thankful.watermark.andorid" and anchor apple generic and certificate leaf[subject.OU] = "AXBYDPHN88" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists'
 archive() { /usr/bin/ditto -c -k --norsrc --noextattr --keepParent "$1" "$2"; }
 
+stage_payload() {
+    local rid=$1 dest=$2
+    if [[ -n "$payload_root" ]]; then
+        ditto "$payload_root/$rid" "$dest"
+    else
+        local log="$work/publish-$rid.log"
+        dotnet publish Watermark.Avalonia/Watermark.Avalonia.csproj -c Release -f net10.0 -r "$rid" \
+            -p:PublishAot=true -p:MacDistributionChannel=Direct -p:DebugType=None -m:1 -o "$dest" 2>&1 | tee "$log"
+        local unexpected
+        unexpected=$(grep -E 'warning IL[0-9]{4}:' "$log" | grep -v "warning IL2104: Assembly 'SkiaSharp'" || true)
+        if [[ -n "$unexpected" ]]; then
+            printf 'Unexpected Native AOT or trimming warnings:\n%s\n' "$unexpected" >&2
+            return 1
+        fi
+    fi
+    rm -rf "$dest/Litograph.dSYM"
+}
+
 package_arch() {
     local rid=$1 arch=$2 suffix=$3
     local app="$work/$rid/Litograph.app"
-    local resources="$app/Contents/Resources"
-    local payload="$resources/$rid"
+    local contents="$app/Contents"
+    local resources="$contents/Resources"
+    local frameworks="$contents/Frameworks"
+    local payload="$work/payload-$rid"
     local zip="$out/Litograph-$version-macos$suffix.zip"
     local dmg="$out/Litograph-$version-macos$suffix.dmg"
-    mkdir -p "$resources" "$app/Contents/MacOS"
-    cp scripts/release/MacInfo.plist "$app/Contents/Info.plist"
-    plutil -replace CFBundleShortVersionString -string "$version" "$app/Contents/Info.plist"
+    mkdir -p "$resources" "$contents/MacOS" "$frameworks"
+    cp scripts/release/MacInfo.plist "$contents/Info.plist"
+    plutil -replace CFBundleShortVersionString -string "$version" "$contents/Info.plist"
     # The old Catalyst build number was 11. Full checkout history supplies a
     # monotonically increasing build number independent of the Actions run number.
-    plutil -replace CFBundleVersion -string "$(git rev-list --count HEAD)" "$app/Contents/Info.plist"
+    plutil -replace CFBundleVersion -string "$(git rev-list --count HEAD)" "$contents/Info.plist"
     cp Watermark.Avalonia/Assets/app-macos.icns "$resources/appicon.icns"
     cp scripts/release/apply-update.sh "$resources/"
 
-    if [[ -n "$payload_root" ]]; then
-        ditto "$payload_root/$rid" "$payload"
-    else
-        dotnet publish Watermark.Avalonia/Watermark.Avalonia.csproj -c Release -f net10.0 -r "$rid" \
-            --self-contained true -p:MacDistributionChannel=Direct -p:DebugType=None -o "$payload"
+    stage_payload "$rid" "$payload"
+    test -x "$payload/Litograph"
+    lipo "$payload/Litograph" -verify_arch "$arch"
+    cp "$payload/Litograph" "$contents/MacOS/Litograph"
+    chmod 755 "$contents/MacOS/Litograph"
+    if [[ -f "$payload/THIRD-PARTY-NOTICES" ]]; then
+        cp "$payload/THIRD-PARTY-NOTICES" "$resources/THIRD-PARTY-NOTICES"
+    fi
+    if [[ -d "$payload/licenses" ]]; then
+        ditto "$payload/licenses" "$resources/licenses"
     fi
 
-    local sign=(--force --timestamp --options runtime --sign "$app_identity" ${keychain_args[@]+"${keychain_args[@]}"})
-    for library in libhostfxr.dylib libcoreclr.dylib libWatermarkMacChrome.dylib "runtimes/$rid/native/libWatermark.Imaging.Native.dylib"; do
-        lipo "$payload/$library" -verify_arch "$arch"
+    python3 - "$payload" "$frameworks" "$arch" <<'PY'
+from pathlib import Path
+import shutil, subprocess, sys
+src, dst, arch = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
+seen = set()
+for lib in sorted(src.rglob('*.dylib')):
+    if lib.name in seen:
+        raise ValueError(f'Duplicate library {lib}')
+    seen.add(lib.name)
+    target = dst / lib.name
+    archs = subprocess.check_output(['lipo', '-archs', lib], text=True).split()
+    if len(archs) > 1:
+        subprocess.run(['lipo', lib, '-thin', arch, '-output', target], check=True)
+    else:
+        shutil.copy2(lib, target)
+    subprocess.run(['lipo', target, '-verify_arch', arch], check=True)
+PY
+
+    for library in libAvaloniaNative.dylib libSkiaSharp.dylib libHarfBuzzSharp.dylib libWatermarkMacChrome.dylib libWatermark.Imaging.Native.dylib; do
+        test -s "$frameworks/$library"
+        lipo "$frameworks/$library" -verify_arch "$arch"
     done
-    while IFS= read -r -d '' file; do
-        if [[ $(file -b "$file") == *Mach-O* ]]; then codesign "${sign[@]}" "$file"; fi
-    done < <(find "$payload" -type f -print0)
-    clang -arch "$arch" -mmacosx-version-min=12.0 -fobjc-arc -framework Foundation \
-        scripts/release/MacLauncher.m -o "$app/Contents/MacOS/Litograph"
+
+    local sign=(--force --timestamp --options runtime --sign "$app_identity" ${keychain_args[@]+"${keychain_args[@]}"})
+    for lib in "$frameworks/"*.dylib; do
+        codesign "${sign[@]}" "$lib"
+    done
     codesign "${sign[@]}" --entitlements scripts/release/MacEntitlements.plist "$app"
     codesign --verify --all-architectures --deep --strict -R "=$requirement" "$app"
-    test "$(/usr/bin/arch -"$arch" "$app/Contents/MacOS/Litograph" --version)" = "$version"
+    test "$(/usr/bin/arch -"$arch" "$contents/MacOS/Litograph" --version)" = "$version"
+    mkdir -p "$work/smoke-$rid"
+    /usr/bin/arch -"$arch" "$contents/MacOS/Litograph" --verify-native-aot "$work/smoke-$rid/report.json"
 
     archive "$app" "$work/notarize-$rid.zip"
     notarize "$work/notarize-$rid.zip"
@@ -147,19 +192,33 @@ package_arch osx-x64 x86_64 '-intel'
 universal="$work/universal/Litograph.app"
 mkdir -p "$work/universal"
 ditto "$work/osx-arm64/Litograph.app" "$universal"
-ditto "$work/osx-x64/Litograph.app/Contents/Resources/osx-x64" "$universal/Contents/Resources/osx-x64"
-clang -arch arm64 -arch x86_64 -mmacosx-version-min=12.0 -fobjc-arc -framework Foundation \
-    scripts/release/MacLauncher.m -o "$universal/Contents/MacOS/Litograph"
-while IFS= read -r -d '' file; do
-    if [[ $(file -b "$file") == *Mach-O* ]]; then
-        codesign --force --timestamp --options runtime --sign "$app_identity" ${keychain_args[@]+"${keychain_args[@]}"} "$file"
-    fi
-done < <(find "$universal" -type f -print0)
+lipo -create "$work/osx-arm64/Litograph.app/Contents/MacOS/Litograph" \
+    "$work/osx-x64/Litograph.app/Contents/MacOS/Litograph" \
+    -output "$universal/Contents/MacOS/Litograph"
+lipo "$universal/Contents/MacOS/Litograph" -verify_arch arm64 x86_64
+python3 - "$work/osx-arm64/Litograph.app/Contents/Frameworks" "$work/osx-x64/Litograph.app/Contents/Frameworks" "$universal/Contents/Frameworks" <<'PY'
+from pathlib import Path
+import subprocess, sys
+arm_dir, x64_dir, out_dir = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
+arm_libs = {p.name: p for p in arm_dir.glob('*.dylib')}
+x64_libs = {p.name: p for p in x64_dir.glob('*.dylib')}
+if set(arm_libs) != set(x64_libs):
+    raise ValueError(f'Mismatched dylib sets: {set(arm_libs) ^ set(x64_libs)}')
+for name in sorted(arm_libs):
+    target = out_dir / name
+    subprocess.run(['lipo', '-create', arm_libs[name], x64_libs[name], '-output', target], check=True)
+    subprocess.run(['lipo', target, '-verify_arch', 'arm64', 'x86_64'], check=True)
+PY
+for lib in "$universal/Contents/Frameworks/"*.dylib; do
+    codesign --force --timestamp --options runtime --sign "$app_identity" ${keychain_args[@]+"${keychain_args[@]}"} "$lib"
+done
 codesign --force --timestamp --options runtime --sign "$app_identity" ${keychain_args[@]+"${keychain_args[@]}"} \
     --entitlements scripts/release/MacEntitlements.plist "$universal"
 codesign --verify --all-architectures --deep --strict -R "=$requirement" "$universal"
 for arch in arm64 x86_64; do
     test "$(/usr/bin/arch -"$arch" "$universal/Contents/MacOS/Litograph" --version)" = "$version"
+    mkdir -p "$work/smoke-universal-$arch"
+    /usr/bin/arch -"$arch" "$universal/Contents/MacOS/Litograph" --verify-native-aot "$work/smoke-universal-$arch/report.json"
 done
 archive "$universal" "$work/notarize-universal.zip"
 notarize "$work/notarize-universal.zip"

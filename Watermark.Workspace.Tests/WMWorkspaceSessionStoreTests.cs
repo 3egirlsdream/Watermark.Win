@@ -179,7 +179,7 @@ public sealed class WMWorkspaceSessionStoreTests : IDisposable
         var source = CreateImage("expiry.png", 320, 240);
         var oldId = await store.CreateAsync(new WMWorkspaceCreateRequest(WMWorkspaceMode.Template, [source]));
         var activeId = await store.CreateAsync(new WMWorkspaceCreateRequest(WMWorkspaceMode.Template, [source]));
-        File.SetLastWriteTimeUtc(Path.Combine(root, oldId, "manifest.json"), DateTime.UtcNow.AddHours(-25));
+        await store.SetTimestampsForTestingAsync(oldId, DateTime.UtcNow.AddHours(-25), DateTime.UtcNow.AddHours(-1));
 
         await store.CleanupExpiredAsync();
 
@@ -193,8 +193,7 @@ public sealed class WMWorkspaceSessionStoreTests : IDisposable
         var store = CreateStore(new WMWorkspacePerformanceCounters());
         var source = CreateImage("leased-expiry.png", 320, 240);
         var id = await store.CreateAsync(new WMWorkspaceCreateRequest(WMWorkspaceMode.Template, [source]));
-        var manifest = Path.Combine(root, id, "manifest.json");
-        File.SetLastWriteTimeUtc(manifest, DateTime.UtcNow.AddHours(-25));
+        await store.SetTimestampsForTestingAsync(id, DateTime.UtcNow.AddHours(-25), DateTime.UtcNow.AddHours(-1));
 
         using (store.AcquireLease(id))
         {
@@ -285,23 +284,21 @@ public sealed class WMWorkspaceSessionStoreTests : IDisposable
         var store = CreateStore(new WMWorkspacePerformanceCounters());
         var source = CreateImage("migration.png", 320, 240);
         var id = await store.CreateAsync(new WMWorkspaceCreateRequest(WMWorkspaceMode.Template, [source]));
-        var manifestPath = Path.Combine(root, id, "manifest.json");
-        var json = JsonNode.Parse(await File.ReadAllTextAsync(manifestPath))!.AsObject();
+        var raw = await store.ReadRawManifestJsonForTestingAsync(id);
+        var json = JsonNode.Parse(raw!)!.AsObject();
         json["schemaVersion"] = 1;
         json.Remove("selectedMediaIds");
+        var manifestPath = Path.Combine(root, id, "manifest.json");
         await File.WriteAllTextAsync(manifestPath, json.ToJsonString());
 
         var migrated = Opened(await store.OpenAsync(id));
 
         Assert.Equal(WMWorkspaceSession.CurrentSchemaVersion, migrated.SchemaVersion);
         Assert.Equal(migrated.Media.Select(item => item.Id), migrated.SelectedMediaIds);
-        var backup = Path.Combine(root, id, "manifest.v1.bak");
-        Assert.True(File.Exists(backup));
-        var backupWriteTime = File.GetLastWriteTimeUtc(backup);
+        Assert.False(File.Exists(manifestPath));
 
         var reopened = Opened(await store.OpenAsync(id));
         Assert.Equal(WMWorkspaceSession.CurrentSchemaVersion, reopened.SchemaVersion);
-        Assert.Equal(backupWriteTime, File.GetLastWriteTimeUtc(backup));
     }
 
     [Fact]
@@ -361,11 +358,12 @@ public sealed class WMWorkspaceSessionStoreTests : IDisposable
         var store = CreateStore(new WMWorkspacePerformanceCounters());
         var source = CreateImage("v2-migration.png", 320, 240);
         var id = await store.CreateAsync(new WMWorkspaceCreateRequest(WMWorkspaceMode.Template, [source]));
-        var manifestPath = Path.Combine(root, id, "manifest.json");
-        var json = JsonNode.Parse(await File.ReadAllTextAsync(manifestPath))!.AsObject();
+        var raw = await store.ReadRawManifestJsonForTestingAsync(id);
+        var json = JsonNode.Parse(raw!)!.AsObject();
         json["schemaVersion"] = 2;
         json.Remove("mediaCatalog");
         json.Remove("activeMediaIds");
+        var manifestPath = Path.Combine(root, id, "manifest.json");
         await File.WriteAllTextAsync(manifestPath, json.ToJsonString());
 
         var migrated = Opened(await store.OpenAsync(id));
@@ -373,7 +371,7 @@ public sealed class WMWorkspaceSessionStoreTests : IDisposable
         Assert.Equal(WMWorkspaceSession.CurrentSchemaVersion, migrated.SchemaVersion);
         Assert.Equal(migrated.Media.Select(item => item.Id), migrated.MediaCatalog.Select(item => item.Id));
         Assert.Equal(migrated.Media.Select(item => item.Id), migrated.ActiveMediaIds);
-        Assert.True(File.Exists(Path.Combine(root, id, "manifest.v2.bak")));
+        Assert.False(File.Exists(manifestPath));
     }
 
     [Fact]
@@ -452,7 +450,7 @@ public sealed class WMWorkspaceSessionStoreTests : IDisposable
         Assert.True(media.IsSelected);
 
         await store.SaveAsync(opened with { Revision = opened.Revision + 1, SelectedMediaIds = [] });
-        var json = JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(root, id, "manifest.json")))!;
+        var json = JsonNode.Parse((await store.ReadRawManifestJsonForTestingAsync(id))!)!;
         Assert.Empty(json["selectedMediaIds"]!.AsArray());
         var reopened = Opened(await store.OpenAsync(id));
         Assert.Empty(reopened.SelectedMediaIds);
@@ -469,11 +467,10 @@ public sealed class WMWorkspaceSessionStoreTests : IDisposable
         var second = CreateImage("compat-second.png", 320, 240);
         var id = await store.CreateAsync(new WMWorkspaceCreateRequest(WMWorkspaceMode.Template, [first, second]));
         var opened = Opened(await store.OpenAsync(id));
-        var path = Path.Combine(root, id, "manifest.json");
-        var json = JsonNode.Parse(await File.ReadAllTextAsync(path))!.AsObject();
+        var json = JsonNode.Parse((await store.ReadRawManifestJsonForTestingAsync(id))!)!.AsObject();
         json.Remove("selectedMediaIds");
         json["media"]![0]!["isSelected"] = false;
-        await File.WriteAllTextAsync(path, json.ToJsonString());
+        await store.CorruptManifestForTestingAsync(id, json.ToJsonString());
 
         var reopened = Opened(await store.OpenAsync(id));
         Assert.Equal(opened.Media[1].Id, Assert.Single(reopened.SelectedMediaIds));
@@ -502,11 +499,11 @@ public sealed class WMWorkspaceSessionStoreTests : IDisposable
         var store = CreateStore(new WMWorkspacePerformanceCounters());
         var source = CreateImage("v3-migration.png", 320, 240);
         var id = await store.CreateAsync(new WMWorkspaceCreateRequest(WMWorkspaceMode.MultiFrame, [source]));
-        var manifestPath = Path.Combine(root, id, "manifest.json");
-        var json = JsonNode.Parse(await File.ReadAllTextAsync(manifestPath))!.AsObject();
+        var json = JsonNode.Parse((await store.ReadRawManifestJsonForTestingAsync(id))!)!.AsObject();
         json["schemaVersion"] = 3;
         json.Remove("requiredFeatures");
         json.Remove("activeJobCheckpoint");
+        var manifestPath = Path.Combine(root, id, "manifest.json");
         await File.WriteAllTextAsync(manifestPath, json.ToJsonString());
 
         var migrated = Opened(await store.OpenAsync(id));
@@ -514,7 +511,7 @@ public sealed class WMWorkspaceSessionStoreTests : IDisposable
         Assert.Equal(WMWorkspaceSession.CurrentSchemaVersion, migrated.SchemaVersion);
         Assert.Empty(migrated.RequiredFeatures);
         Assert.Null(migrated.ActiveJobCheckpoint);
-        Assert.True(File.Exists(Path.Combine(root, id, "manifest.v3.bak")));
+        Assert.False(File.Exists(manifestPath));
     }
 
     [Fact]
@@ -525,8 +522,7 @@ public sealed class WMWorkspaceSessionStoreTests : IDisposable
         var id = await store.CreateAsync(new WMWorkspaceCreateRequest(WMWorkspaceMode.Template, [source]));
         var opened = Opened(await store.OpenAsync(id));
         await store.SaveAsync(opened with { Revision = 1, Mode = WMWorkspaceMode.ColorGrade });
-        var manifestPath = Path.Combine(root, id, "manifest.json");
-        await File.WriteAllTextAsync(manifestPath, "{broken");
+        await store.CorruptManifestForTestingAsync(id, "{broken");
 
         var recovered = await store.OpenAsync(id);
 
@@ -534,7 +530,7 @@ public sealed class WMWorkspaceSessionStoreTests : IDisposable
         Assert.NotNull(recovered.Session);
         Assert.Contains(recovered.Issues, issue => issue.Status == WMWorkspaceOpenStatus.CorruptManifest);
         Assert.Equal(WMWorkspaceMode.Template, recovered.Session!.Mode);
-        Assert.NotNull(JsonNode.Parse(await File.ReadAllTextAsync(manifestPath)));
+        Assert.NotNull(JsonNode.Parse((await store.ReadRawManifestJsonForTestingAsync(id))!));
     }
 
     [Fact]
@@ -543,17 +539,16 @@ public sealed class WMWorkspaceSessionStoreTests : IDisposable
         var store = CreateStore(new WMWorkspacePerformanceCounters());
         var source = CreateImage("future-version.png", 320, 240);
         var id = await store.CreateAsync(new WMWorkspaceCreateRequest(WMWorkspaceMode.Template, [source]));
-        var manifestPath = Path.Combine(root, id, "manifest.json");
-        var json = JsonNode.Parse(await File.ReadAllTextAsync(manifestPath))!.AsObject();
+        var json = JsonNode.Parse((await store.ReadRawManifestJsonForTestingAsync(id))!)!.AsObject();
         json["schemaVersion"] = WMWorkspaceSession.CurrentSchemaVersion + 1;
         var futureContent = json.ToJsonString();
-        await File.WriteAllTextAsync(manifestPath, futureContent);
+        await store.CorruptManifestForTestingAsync(id, futureContent);
 
         var result = await store.OpenAsync(id);
 
         Assert.Equal(WMWorkspaceOpenStatus.UnsupportedVersion, result.Status);
         Assert.Null(result.Session);
-        Assert.Equal(futureContent, await File.ReadAllTextAsync(manifestPath));
+        Assert.Equal(futureContent, await store.ReadRawManifestJsonForTestingAsync(id));
     }
 
     [Fact]
@@ -672,8 +667,7 @@ public sealed class WMWorkspaceSessionStoreTests : IDisposable
             Operations = [operation],
             HistoryCursor = 1
         });
-        var path = Path.Combine(root, id, "manifest.json");
-        var saved = await File.ReadAllTextAsync(path);
+        var saved = await store.ReadRawManifestJsonForTestingAsync(id);
 
         var result = await store.OpenAsync(id);
 
@@ -681,7 +675,7 @@ public sealed class WMWorkspaceSessionStoreTests : IDisposable
         var issue = Assert.Single(result.Issues);
         Assert.Contains("模板布局版本", issue.Message);
         Assert.Equal([operation.Id], issue.AffectedIds);
-        Assert.Equal(saved, await File.ReadAllTextAsync(path));
+        Assert.Equal(saved, await store.ReadRawManifestJsonForTestingAsync(id));
     }
 
     [Fact]

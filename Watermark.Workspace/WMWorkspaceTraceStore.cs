@@ -8,13 +8,14 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using Watermark.Shared.Models;
+using Watermark.Shared.Storage;
 
 namespace Watermark.Razor.Workspace;
 
 public sealed class WMWorkspaceTraceStore : IWMWorkspaceTraceStore
 {
-    private const long MaximumTraceBytes = 2L * 1024 * 1024;
-    private const long MaximumLogBytes = 4L * 1024 * 1024;
+    private const int MaximumTraceRows = 4000;
+    private const int MaximumLogRows = 8000;
     private const int MaximumReports = 5;
     private static readonly Regex WindowsPathPattern = new(
         @"(?<![A-Za-z0-9])[A-Za-z]:\\(?:[^\s\""'<>|]+\\?)+",
@@ -31,10 +32,12 @@ public sealed class WMWorkspaceTraceStore : IWMWorkspaceTraceStore
     private static readonly Regex AccountPattern = new(
         @"(?i)\b(user[-_]?id|user[-_]?name|account[-_]?id|account[-_]?name)\b\s*[:=]\s*[^\s,;]+|账号\s*[:：=]\s*[^\s,，;；]+",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
-    private readonly SemaphoreSlim gate = new(1, 1);
+
     private readonly string directory;
-    private readonly string tracePath;
-    private readonly string logPath;
+    private readonly string rootKey;
+    private readonly string legacyTracePath;
+    private readonly string legacyLogPath;
+    private readonly WMSqliteDatabase database;
 
     public WMWorkspaceTraceStore()
         : this(Path.Combine(Global.AppPath.BasePath, "Cache", "diagnostics"))
@@ -43,9 +46,11 @@ public sealed class WMWorkspaceTraceStore : IWMWorkspaceTraceStore
 
     public WMWorkspaceTraceStore(string directory)
     {
-        this.directory = directory;
-        tracePath = Path.Combine(directory, "workspace-trace.jsonl");
-        logPath = Path.Combine(directory, "application-log.jsonl");
+        this.directory = Path.GetFullPath(directory);
+        rootKey = Path.TrimEndingDirectorySeparator(this.directory);
+        legacyTracePath = Path.Combine(this.directory, "workspace-trace.jsonl");
+        legacyLogPath = Path.Combine(this.directory, "application-log.jsonl");
+        database = WMDatabaseRegistry.ForRoot(this.directory);
     }
 
     public async Task RecordLogAsync(
@@ -54,22 +59,51 @@ public sealed class WMWorkspaceTraceStore : IWMWorkspaceTraceStore
     {
         ArgumentNullException.ThrowIfNull(logEvent);
         var safe = Sanitize(logEvent);
-        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
+        await EnsureLegacyMigratedAsync(cancellationToken).ConfigureAwait(false);
+        var json = JsonSerializer.Serialize(safe, WMWorkspaceTraceJsonContext.Default.WMDiagnosticLogEvent);
+        var ts = ToUnixMs(safe.TimestampUtc);
+
+        await database.WriteAsync((conn, tx, _) =>
         {
-            Directory.CreateDirectory(directory);
-            if (File.Exists(logPath) && new FileInfo(logPath).Length >= MaximumLogBytes)
-                await TrimAsync(logPath, cancellationToken).ConfigureAwait(false);
-            await File.AppendAllTextAsync(
-                logPath,
-                JsonSerializer.Serialize(safe, WMWorkspaceTraceJsonContext.Default.WMDiagnosticLogEvent) + Environment.NewLine,
-                Encoding.UTF8,
-                cancellationToken).ConfigureAwait(false);
-        }
-        finally
-        {
-            gate.Release();
-        }
+            WMSqliteDatabase.ExecuteNonQuery(
+                conn,
+                tx,
+                """
+                INSERT INTO diagnostic_logs(root_key, timestamp_ms, level, category, event_name, payload_json)
+                VALUES($root, $ts, $level, $cat, $ev, $json);
+                """,
+                ("$root", rootKey),
+                ("$ts", ts),
+                ("$level", (int)safe.Level),
+                ("$cat", safe.Category),
+                ("$ev", safe.EventName),
+                ("$json", json));
+
+            // Indexed ring trim using idx_diag_logs_root_id(root_key, id DESC)
+            var count = WMSqliteDatabase.QueryInt64(
+                conn,
+                tx,
+                "SELECT COUNT(1) FROM diagnostic_logs WHERE root_key = $root;",
+                ("$root", rootKey));
+            if (count > MaximumLogRows)
+            {
+                WMSqliteDatabase.ExecuteNonQuery(
+                    conn,
+                    tx,
+                    """
+                    DELETE FROM diagnostic_logs
+                    WHERE root_key = $root AND id <= (
+                        SELECT id FROM diagnostic_logs
+                        WHERE root_key = $root
+                        ORDER BY id DESC
+                        LIMIT 1 OFFSET $keep
+                    );
+                    """,
+                    ("$root", rootKey),
+                    ("$keep", MaximumLogRows / 2));
+            }
+            return Task.CompletedTask;
+        }, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task RecordAsync(
@@ -78,66 +112,92 @@ public sealed class WMWorkspaceTraceStore : IWMWorkspaceTraceStore
     {
         ArgumentNullException.ThrowIfNull(traceEvent);
         var safe = Sanitize(traceEvent);
-        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
+        await EnsureLegacyMigratedAsync(cancellationToken).ConfigureAwait(false);
+        var json = JsonSerializer.Serialize(safe, WMWorkspaceTraceJsonContext.Default.WMWorkspaceTraceEvent);
+        var ts = ToUnixMs(safe.TimestampUtc);
+
+        await database.WriteAsync((conn, tx, _) =>
         {
-            Directory.CreateDirectory(directory);
-            if (File.Exists(tracePath) && new FileInfo(tracePath).Length >= MaximumTraceBytes)
-                await TrimAsync(tracePath, cancellationToken).ConfigureAwait(false);
-            await File.AppendAllTextAsync(
-                tracePath,
-                JsonSerializer.Serialize(safe, WMWorkspaceTraceJsonContext.Default.WMWorkspaceTraceEvent) + Environment.NewLine,
-                Encoding.UTF8,
-                cancellationToken).ConfigureAwait(false);
-        }
-        finally
-        {
-            gate.Release();
-        }
+            WMSqliteDatabase.ExecuteNonQuery(
+                conn,
+                tx,
+                """
+                INSERT INTO diagnostic_traces(root_key, timestamp_ms, event_name, canceled, cache_hit, payload_json)
+                VALUES($root, $ts, $ev, $canceled, $hit, $json);
+                """,
+                ("$root", rootKey),
+                ("$ts", ts),
+                ("$ev", safe.EventName),
+                ("$canceled", safe.Canceled ? 1 : 0),
+                ("$hit", safe.CacheHit ? 1 : 0),
+                ("$json", json));
+
+            var count = WMSqliteDatabase.QueryInt64(
+                conn,
+                tx,
+                "SELECT COUNT(1) FROM diagnostic_traces WHERE root_key = $root;",
+                ("$root", rootKey));
+            if (count > MaximumTraceRows)
+            {
+                WMSqliteDatabase.ExecuteNonQuery(
+                    conn,
+                    tx,
+                    """
+                    DELETE FROM diagnostic_traces
+                    WHERE root_key = $root AND id <= (
+                        SELECT id FROM diagnostic_traces
+                        WHERE root_key = $root
+                        ORDER BY id DESC
+                        LIMIT 1 OFFSET $keep
+                    );
+                    """,
+                    ("$root", rootKey),
+                    ("$keep", MaximumTraceRows / 2));
+            }
+            return Task.CompletedTask;
+        }, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<IReadOnlyList<WMWorkspaceTraceEvent>> ReadLatestAsync(
         int take = 100,
         CancellationToken cancellationToken = default)
     {
-        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            if (!File.Exists(tracePath)) return [];
-            var lines = await File.ReadAllLinesAsync(tracePath, cancellationToken).ConfigureAwait(false);
-            return lines.Reverse()
-                .Select(TryDeserialize)
-                .Where(item => item is not null)
-                .Take(Math.Clamp(take, 1, 500))
-                .Cast<WMWorkspaceTraceEvent>()
-                .ToArray();
-        }
-        finally
-        {
-            gate.Release();
-        }
+        await EnsureLegacyMigratedAsync(cancellationToken).ConfigureAwait(false);
+        var limit = Math.Clamp(take, 1, 500);
+        var rows = await database.ReadAsync((conn, _) => Task.FromResult(WMSqliteDatabase.QueryList(
+            conn,
+            null,
+            "SELECT payload_json FROM diagnostic_traces WHERE root_key = $root ORDER BY id DESC LIMIT $limit;",
+            static r => r.GetString(0),
+            ("$root", rootKey),
+            ("$limit", limit))), cancellationToken).ConfigureAwait(false);
+
+        return rows
+            .Select(TryDeserialize)
+            .Where(item => item is not null)
+            .Cast<WMWorkspaceTraceEvent>()
+            .ToArray();
     }
 
     public async Task<IReadOnlyList<WMDiagnosticLogEvent>> ReadLatestLogsAsync(
         int take = 200,
         CancellationToken cancellationToken = default)
     {
-        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            if (!File.Exists(logPath)) return [];
-            var lines = await File.ReadAllLinesAsync(logPath, cancellationToken).ConfigureAwait(false);
-            return lines.Reverse()
-                .Select(TryDeserializeLog)
-                .Where(item => item is not null)
-                .Take(Math.Clamp(take, 1, 1000))
-                .Cast<WMDiagnosticLogEvent>()
-                .ToArray();
-        }
-        finally
-        {
-            gate.Release();
-        }
+        await EnsureLegacyMigratedAsync(cancellationToken).ConfigureAwait(false);
+        var limit = Math.Clamp(take, 1, 1000);
+        var rows = await database.ReadAsync((conn, _) => Task.FromResult(WMSqliteDatabase.QueryList(
+            conn,
+            null,
+            "SELECT payload_json FROM diagnostic_logs WHERE root_key = $root ORDER BY id DESC LIMIT $limit;",
+            static r => r.GetString(0),
+            ("$root", rootKey),
+            ("$limit", limit))), cancellationToken).ConfigureAwait(false);
+
+        return rows
+            .Select(TryDeserializeLog)
+            .Where(item => item is not null)
+            .Cast<WMDiagnosticLogEvent>()
+            .ToArray();
     }
 
     public async Task<string> CreateReportAsync(
@@ -201,20 +261,20 @@ public sealed class WMWorkspaceTraceStore : IWMWorkspaceTraceStore
 
     public async Task ClearAsync(CancellationToken cancellationToken = default)
     {
-        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
+        await EnsureLegacyMigratedAsync(cancellationToken).ConfigureAwait(false);
+        await database.WriteAsync((conn, tx, _) =>
         {
-            TryDelete(tracePath);
-            TryDelete(logPath);
-            if (Directory.Exists(directory))
-            {
-                foreach (var path in Directory.EnumerateFiles(directory, "litograph-diagnostics-*.json"))
-                    TryDelete(path);
-            }
-        }
-        finally
+            WMSqliteDatabase.ExecuteNonQuery(conn, tx, "DELETE FROM diagnostic_traces WHERE root_key = $root;", ("$root", rootKey));
+            WMSqliteDatabase.ExecuteNonQuery(conn, tx, "DELETE FROM diagnostic_logs WHERE root_key = $root;", ("$root", rootKey));
+            return Task.CompletedTask;
+        }, cancellationToken).ConfigureAwait(false);
+
+        TryDelete(legacyTracePath);
+        TryDelete(legacyLogPath);
+        if (Directory.Exists(directory))
         {
-            gate.Release();
+            foreach (var path in Directory.EnumerateFiles(directory, "litograph-diagnostics-*.json"))
+                TryDelete(path);
         }
     }
 
@@ -224,20 +284,92 @@ public sealed class WMWorkspaceTraceStore : IWMWorkspaceTraceStore
         return Convert.ToHexString(hash.AsSpan(0, 8));
     }
 
-    private async Task TrimAsync(string path, CancellationToken cancellationToken)
+    private async Task EnsureLegacyMigratedAsync(CancellationToken cancellationToken)
     {
-        var lines = await File.ReadAllLinesAsync(path, cancellationToken).ConfigureAwait(false);
-        var keep = lines.Skip(lines.Length / 2).ToArray();
-        var temporary = path + $".{Guid.NewGuid():N}.tmp";
-        try
-        {
-            await File.WriteAllLinesAsync(temporary, keep, Encoding.UTF8, cancellationToken).ConfigureAwait(false);
-            File.Move(temporary, path, true);
-        }
-        finally
-        {
-            try { if (File.Exists(temporary)) File.Delete(temporary); } catch { }
-        }
+        await WMLegacyMigrationHelper.RunOnceAsync(
+            database,
+            "legacy:diag-trace:" + rootKey,
+            legacyTracePath,
+            () => File.Exists(legacyTracePath),
+            (conn, tx) =>
+            {
+                var count = 0;
+                try
+                {
+                    foreach (var line in File.ReadLines(legacyTracePath))
+                    {
+                        var item = TryDeserialize(line);
+                        if (item is null) continue;
+                        var safe = Sanitize(item);
+                        WMSqliteDatabase.ExecuteNonQuery(
+                            conn,
+                            tx,
+                            """
+                            INSERT INTO diagnostic_traces(root_key, timestamp_ms, event_name, canceled, cache_hit, payload_json)
+                            VALUES($root, $ts, $ev, $canceled, $hit, $json);
+                            """,
+                            ("$root", rootKey),
+                            ("$ts", ToUnixMs(safe.TimestampUtc)),
+                            ("$ev", safe.EventName),
+                            ("$canceled", safe.Canceled ? 1 : 0),
+                            ("$hit", safe.CacheHit ? 1 : 0),
+                            ("$json", JsonSerializer.Serialize(safe, WMWorkspaceTraceJsonContext.Default.WMWorkspaceTraceEvent)));
+                        count++;
+                    }
+                }
+                catch
+                {
+                }
+                return count;
+            },
+            () => WMLegacyMigrationHelper.TryDeleteWithCompanions(legacyTracePath),
+            cancellationToken).ConfigureAwait(false);
+
+        await WMLegacyMigrationHelper.RunOnceAsync(
+            database,
+            "legacy:diag-log:" + rootKey,
+            legacyLogPath,
+            () => File.Exists(legacyLogPath),
+            (conn, tx) =>
+            {
+                var count = 0;
+                try
+                {
+                    foreach (var line in File.ReadLines(legacyLogPath))
+                    {
+                        var item = TryDeserializeLog(line);
+                        if (item is null) continue;
+                        var safe = Sanitize(item);
+                        WMSqliteDatabase.ExecuteNonQuery(
+                            conn,
+                            tx,
+                            """
+                            INSERT INTO diagnostic_logs(root_key, timestamp_ms, level, category, event_name, payload_json)
+                            VALUES($root, $ts, $level, $cat, $ev, $json);
+                            """,
+                            ("$root", rootKey),
+                            ("$ts", ToUnixMs(safe.TimestampUtc)),
+                            ("$level", (int)safe.Level),
+                            ("$cat", safe.Category),
+                            ("$ev", safe.EventName),
+                            ("$json", JsonSerializer.Serialize(safe, WMWorkspaceTraceJsonContext.Default.WMDiagnosticLogEvent)));
+                        count++;
+                    }
+                }
+                catch
+                {
+                }
+                return count;
+            },
+            () => WMLegacyMigrationHelper.TryDeleteWithCompanions(legacyLogPath),
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    private static long ToUnixMs(DateTime dt)
+    {
+        if (dt == default) return DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var utc = dt.Kind == DateTimeKind.Utc ? dt : dt.ToUniversalTime();
+        return new DateTimeOffset(utc, TimeSpan.Zero).ToUnixTimeMilliseconds();
     }
 
     private static WMWorkspaceTraceEvent Sanitize(WMWorkspaceTraceEvent value) => value with

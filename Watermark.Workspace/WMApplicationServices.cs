@@ -473,6 +473,8 @@ public sealed class WMCacheMaintenanceService(
                     await sessions.CleanupExpiredAsync(token).ConfigureAwait(false);
                     DeleteDirectory(Path.Combine(paths.BasePath, "Cache", "template-previews"));
                     DeleteDirectory(Path.Combine(paths.BasePath, "Cache", GalleryThumbnailsFolder));
+                    await Watermark.Shared.Storage.WMDatabaseRegistry.ForRoot(paths.BasePath)
+                        .ClearTemporaryCacheAsync(token).ConfigureAwait(false);
                     break;
                 case WMCacheArea.MarketPreviews:
                     DeleteDirectory(paths.MarketFolder);

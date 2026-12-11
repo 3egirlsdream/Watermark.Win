@@ -4,6 +4,7 @@ using System.Text.Json;
 using SkiaSharp;
 using Watermark.Avalonia.Controls;
 using Watermark.Shared.Models;
+using Watermark.Shared.Storage;
 
 namespace Watermark.Avalonia.Galleries;
 
@@ -36,7 +37,10 @@ internal sealed class GalleryMetadataIndex
     private static readonly Dictionary<string, string> NoTags = [];
     private readonly Queue<Entry> recent = new();
     private readonly ConcurrentDictionary<string, Entry> entries = new(StringComparer.Ordinal);
-    private readonly AtomicGalleryJson<Dictionary<string, GalleryPhotoMetadata>>? store;
+    private readonly ConcurrentDictionary<string, byte> dirtyKeys = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, byte> removedKeys = new(StringComparer.Ordinal);
+    private readonly WMSqliteDatabase? database;
+    private readonly string? legacyCachePath;
     private readonly Lazy<Task>? restore;
     private readonly SemaphoreSlim cacheWriter = new(1);
     private long accessOrder;
@@ -45,7 +49,8 @@ internal sealed class GalleryMetadataIndex
     public GalleryMetadataIndex(string? cachePath = null)
     {
         if (cachePath is null) return;
-        store = new(cachePath, PhotoBrowserJson.Default.GalleryMetadataEntries, () => new(StringComparer.Ordinal));
+        legacyCachePath = Path.GetFullPath(cachePath);
+        database = WMDatabaseRegistry.ForRoot(Path.GetDirectoryName(legacyCachePath)!);
         restore = new(RestoreFromDiskAsync);
     }
 
@@ -53,45 +58,186 @@ internal sealed class GalleryMetadataIndex
 
     private async Task RestoreFromDiskAsync()
     {
+        if (database is null || legacyCachePath is null) return;
         try
         {
-            var cached = await store!.ReadAsync().ConfigureAwait(false);
-            foreach (var (key, summary) in cached.Take(InactiveSummaryLimit))
-                if (summary?.Photo is not null) entries.TryAdd(key, new() { Summary = summary });
+            await WMLegacyMigrationHelper.RunOnceAsync(
+                database,
+                "legacy:desktop-metadata:" + legacyCachePath,
+                legacyCachePath,
+                () => File.Exists(legacyCachePath),
+                (conn, tx) =>
+                {
+                    try
+                    {
+                        var text = File.ReadAllText(legacyCachePath);
+                        var cached = JsonSerializer.Deserialize(text, PhotoBrowserJson.Default.GalleryMetadataEntries);
+                        if (cached is null || cached.Count == 0) return 0;
+                        var count = 0;
+                        var order = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                        foreach (var (key, summary) in cached.Take(InactiveSummaryLimit))
+                        {
+                            if (summary?.Photo is null) continue;
+                            UpsertMetadataRow(conn, tx, key, summary, order - count);
+                            count++;
+                        }
+                        return count;
+                    }
+                    catch
+                    {
+                        return 0;
+                    }
+                },
+                () => WMLegacyMigrationHelper.TryDeleteWithCompanions(legacyCachePath)).ConfigureAwait(false);
+
+            var rows = await database.ReadAsync((conn, _) => Task.FromResult(WMSqliteDatabase.QueryList(
+                conn,
+                null,
+                "SELECT cache_key, summary_json, last_used_order FROM photo_metadata_cache ORDER BY last_used_order DESC LIMIT $limit;",
+                static r => (Key: r.GetString(0), Json: r.GetString(1), LastUsed: r.GetInt64(2)),
+                ("$limit", InactiveSummaryLimit)))).ConfigureAwait(false);
+
+            long maxOrder = 0;
+            foreach (var (key, json, lastUsed) in rows)
+            {
+                if (lastUsed > maxOrder) maxOrder = lastUsed;
+                try
+                {
+                    var summary = JsonSerializer.Deserialize(json, PhotoBrowserJson.Default.GalleryPhotoMetadata);
+                    if (summary?.Photo is not null)
+                        entries.TryAdd(key, new() { Summary = summary, LastUse = lastUsed });
+                }
+                catch (JsonException) { }
+            }
+            if (maxOrder > 0) Interlocked.Exchange(ref accessOrder, Math.Max(Volatile.Read(ref accessOrder), maxOrder));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException) { }
     }
 
-    public Task PersistAsync(CancellationToken token) => store is null || Volatile.Read(ref revision) == Volatile.Read(ref storedRevision)
+    public Task PersistAsync(CancellationToken token) => database is null || Volatile.Read(ref revision) == Volatile.Read(ref storedRevision)
         ? Task.CompletedTask : Task.Run(() => PersistToDiskAsync(token), token);
 
     private async Task PersistToDiskAsync(CancellationToken token)
     {
+        if (database is null) return;
         await RestoreAsync().ConfigureAwait(false);
         await cacheWriter.WaitAsync(token).ConfigureAwait(false);
         try
         {
             var current = Volatile.Read(ref revision);
             if (current == storedRevision) return;
-            var snapshot = new Dictionary<string, GalleryPhotoMetadata>(StringComparer.Ordinal);
-            foreach (var (key, entry) in entries.OrderByDescending(pair => Volatile.Read(ref pair.Value.LastUse)))
+
+            var toUpsert = new List<(string Key, GalleryPhotoMetadata Summary, long LastUse)>();
+            foreach (var key in dirtyKeys.Keys.ToArray())
             {
-                if (Volatile.Read(ref entry.Summary) is { } summary) snapshot.Add(key, summary);
-                if (snapshot.Count >= InactiveSummaryLimit) break;
+                if (dirtyKeys.TryRemove(key, out _) && entries.TryGetValue(key, out var entry) && Volatile.Read(ref entry.Summary) is { } summary)
+                {
+                    toUpsert.Add((key, summary, Volatile.Read(ref entry.LastUse)));
+                }
             }
-            token.ThrowIfCancellationRequested();
-            await store!.UpdateAsync(_ => snapshot).ConfigureAwait(false);
+
+            var toDelete = new List<string>();
+            foreach (var key in removedKeys.Keys.ToArray())
+            {
+                if (removedKeys.TryRemove(key, out _) && !entries.ContainsKey(key))
+                {
+                    toDelete.Add(key);
+                }
+            }
+
+            if (toUpsert.Count > 0 || toDelete.Count > 0)
+            {
+                token.ThrowIfCancellationRequested();
+                await database.WriteAsync((conn, tx, _) =>
+                {
+                    foreach (var key in toDelete)
+                    {
+                        WMSqliteDatabase.ExecuteNonQuery(
+                            conn,
+                            tx,
+                            "DELETE FROM photo_metadata_cache WHERE cache_key = $k;",
+                            ("$k", key));
+                    }
+
+                    foreach (var (key, summary, lastUse) in toUpsert)
+                    {
+                        UpsertMetadataRow(conn, tx, key, summary, lastUse);
+                    }
+
+                    // Indexed LRU trim via idx_photo_meta_lru(last_used_order DESC)
+                    WMSqliteDatabase.ExecuteNonQuery(
+                        conn,
+                        tx,
+                        """
+                        DELETE FROM photo_metadata_cache
+                        WHERE cache_key NOT IN (
+                            SELECT cache_key FROM photo_metadata_cache ORDER BY last_used_order DESC LIMIT $limit
+                        );
+                        """,
+                        ("$limit", InactiveSummaryLimit));
+                    return Task.CompletedTask;
+                }, token).ConfigureAwait(false);
+            }
+
             Volatile.Write(ref storedRevision, current);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException) { }
         finally { cacheWriter.Release(); }
     }
 
+    private static void UpsertMetadataRow(
+        Microsoft.Data.Sqlite.SqliteConnection conn,
+        Microsoft.Data.Sqlite.SqliteTransaction tx,
+        string key,
+        GalleryPhotoMetadata summary,
+        long lastUsedOrder)
+    {
+        var compact = summary with { Exif = NoTags };
+        var json = JsonSerializer.Serialize(compact, PhotoBrowserJson.Default.GalleryPhotoMetadata);
+        long? takenMs = compact.Photo.DateTimeOriginal?.ToUnixTimeMilliseconds();
+        var nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        WMSqliteDatabase.ExecuteNonQuery(
+            conn,
+            tx,
+            """
+            INSERT INTO photo_metadata_cache(cache_key, file_path, taken_at_ms, camera_model, width, height, duration_ms, place, embedded_rating, summary_json, last_used_order, updated_at_ms)
+            VALUES($key, NULL, $taken, $cam, $w, $h, $dur, $place, $rating, $json, $ord, $ts)
+            ON CONFLICT(cache_key) DO UPDATE SET
+                taken_at_ms = excluded.taken_at_ms,
+                camera_model = excluded.camera_model,
+                width = excluded.width,
+                height = excluded.height,
+                duration_ms = excluded.duration_ms,
+                place = excluded.place,
+                embedded_rating = excluded.embedded_rating,
+                summary_json = excluded.summary_json,
+                last_used_order = excluded.last_used_order,
+                updated_at_ms = excluded.updated_at_ms;
+            """,
+            ("$key", key),
+            ("$taken", takenMs),
+            ("$cam", compact.Photo.Model),
+            ("$w", compact.Photo.Width),
+            ("$h", compact.Photo.Height),
+            ("$dur", compact.DurationMs),
+            ("$place", compact.Place),
+            ("$rating", compact.EmbeddedNotes.Rating),
+            ("$json", json),
+            ("$ord", lastUsedOrder),
+            ("$ts", nowMs));
+    }
+
     public int Count => entries.Count;
     public void Clear()
     {
-        foreach (var entry in entries.Values) Volatile.Write(ref entry.Details, null);
+        foreach (var pair in entries)
+        {
+            Volatile.Write(ref pair.Value.Details, null);
+            removedKeys[pair.Key] = 1;
+        }
         entries.Clear();
+        dirtyKeys.Clear();
+        Interlocked.Increment(ref revision);
         lock (recent) recent.Clear();
     }
     public void RemoveWhere(Func<string, bool> predicate)
@@ -102,6 +248,8 @@ internal sealed class GalleryMetadataIndex
             if (predicate(key) && entries.TryRemove(key, out var entry))
             {
                 Volatile.Write(ref entry.Details, null);
+                dirtyKeys.TryRemove(key, out _);
+                removedKeys[key] = 1;
                 (removed ??= []).Add(entry);
             }
         }
@@ -147,6 +295,8 @@ internal sealed class GalleryMetadataIndex
             if (Volatile.Read(ref entry.Details) is { } full) return full;
             var data = ReadFile(file.Path, token);
             Volatile.Write(ref entry.Summary, data with { Exif = NoTags });
+            removedKeys.TryRemove(file.Row.ThumbnailKey!, out _);
+            dirtyKeys[file.Row.ThumbnailKey!] = 1;
             Interlocked.Increment(ref revision);
             // Sorting a large folder needs only compact fields; keep full EXIF for recent selections.
             lock (recent)

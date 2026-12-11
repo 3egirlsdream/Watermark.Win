@@ -20,7 +20,8 @@ public sealed class WMArtifactCacheTests : IDisposable
         Assert.Equal(Path.GetFullPath(path), committed.FilePath);
         Assert.Equal(32, committed.Length);
         Assert.Equal(committed.FilePath, cached!.FilePath);
-        Assert.True(File.Exists(Path.Combine(root, "artifacts", "cache-index.json")));
+        Assert.False(File.Exists(Path.Combine(root, "artifacts", "cache-index.json")));
+        Assert.True(File.Exists(Watermark.Shared.Storage.WMDatabaseRegistry.ForRoot(root).DatabasePath));
         Assert.Empty(Directory.EnumerateFiles(root, "*.tmp", SearchOption.AllDirectories));
 
         File.Delete(path);

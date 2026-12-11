@@ -57,7 +57,15 @@ public sealed partial class DesktopMediaStrip
     }
     public int ThumbnailPixels => files.ThumbnailPixels;
     public bool IsThumbnailViewportMoving => files.IsViewportMoving;
-    public Func<bool>? ReducePhotoMotion { get => files.ReduceMotion; set => files.ReduceMotion = value; }
+    public Func<bool>? ReducePhotoMotion
+    {
+        get => files.ReduceMotion;
+        set
+        {
+            files.ReduceMotion = value;
+            galleryView.ReduceMotion = value;
+        }
+    }
 
     private Control CreatePhotoViewPicker()
     {
@@ -151,7 +159,7 @@ public sealed partial class DesktopMediaStrip
         // Use the FKFinder status-bar gesture as well as its popup. Trackpad deltas can be fractional.
         Scroller.AddHandler(PointerWheelChangedEvent, (_, e) =>
         {
-            if (IsListView || e.KeyModifiers != KeyModifiers.Control || Math.Abs(e.Delta.Y) <= Math.Abs(e.Delta.X)) return;
+            if (EffectiveViewMode != PhotoBrowserViewMode.Grid || e.KeyModifiers != KeyModifiers.Control || Math.Abs(e.Delta.Y) <= Math.Abs(e.Delta.X)) return;
             photoSize.Value = Math.Clamp(photoSize.Value + e.Delta.Y * 12, photoSize.Minimum, photoSize.Maximum);
             wheelCommit.Stop();
             wheelCommit.Start();
@@ -293,7 +301,13 @@ public sealed partial class DesktopMediaStrip
     private void UpdateThumbnailResolution()
     {
         var scale = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
-        var pixels = Math.Round(IsListView ? 48 * scale : savedAppearance.Size * (savedAppearance.Compact ? 1.8 : 1) * scale);
+        var mode = EffectiveViewMode;
+        var pixels = Math.Round(mode switch
+        {
+            PhotoBrowserViewMode.List => 48 * scale,
+            PhotoBrowserViewMode.Gallery => Math.Max(72, galleryView.StripHeight - 40) * 1.4 * scale,
+            _ => savedAppearance.Size * (savedAppearance.Compact ? 1.8 : 1) * scale
+        });
         files.SetThumbnailPixels(pixels <= 160 ? 160 : pixels <= 320 ? 320 : pixels <= 640 ? 640 : 960);
     }
 

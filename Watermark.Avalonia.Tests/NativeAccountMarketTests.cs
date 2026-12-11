@@ -10,7 +10,6 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Microsoft.Extensions.DependencyInjection;
 using System.Reflection;
-using Masa.Blazor;
 using Watermark.Avalonia.Controls;
 using Watermark.Razor.Workspace;
 using Watermark.Shared.Models;
@@ -42,8 +41,9 @@ public sealed partial class NativeAccountMarketTests
         await using var library = new WMNativeTemplateLibraryHost(root);
         var services = new ServiceCollection(); services.AddSingleton<APIHelper>();
         services.AddSingleton(DispatchProxy.Create<IClientInstance, NoCallsProxy>());
-        services.AddSingleton(DispatchProxy.Create<IPopupService, NoCallsProxy>());
         services.AddSingleton(library.Store); services.AddSingleton(library.Library);
+        services.AddSingleton<Func<string, string, Task<bool>>>((_, _) => Task.FromResult(true));
+        services.AddSingleton<Func<Task>>(() => Task.CompletedTask);
         services.AddScoped<IWMAccountService, WMAccountService>(); services.AddScoped<IWMTemplateMarketplaceService, WMTemplateMarketplaceService>();
         using var provider = services.BuildServiceProvider(); using var scope = provider.CreateScope();
         Assert.IsType<WMAccountService>(scope.ServiceProvider.GetRequiredService<IWMAccountService>());

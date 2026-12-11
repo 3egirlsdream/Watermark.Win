@@ -38,15 +38,13 @@ public sealed class NativeRecoveryTests : IDisposable
         Assert.Null(await host.RecoverIfCurrentAsync(request, previous));
         Assert.Same(current, host.Controller.State.Recovery);
         Assert.Equal(second, host.Controller.State.SessionId);
-        Assert.True(File.Exists(Manifest(first)));
-        Assert.True(File.Exists(Manifest(second)));
+        Assert.NotNull(await ((WMWorkspaceSessionStore)host.Sessions).ReadRawManifestJsonForTestingAsync(first));
+        Assert.NotNull(await ((WMWorkspaceSessionStore)host.Sessions).ReadRawManifestJsonForTestingAsync(second));
 
         async Task<string> OpenBrokenAsync()
         {
             var id = await host.CreateAsync();
-            await File.WriteAllTextAsync(Manifest(id), "{broken");
-            var backup = Path.Combine(root, "sessions", id, "manifest.lastgood.bak");
-            if (File.Exists(backup)) File.Delete(backup);
+            await ((WMWorkspaceSessionStore)host.Sessions).CorruptManifestForTestingAsync(id, "{broken", clearBackup: true);
             Assert.False(await host.OpenAsync(id));
             return id;
         }
@@ -191,23 +189,25 @@ public sealed class NativeRecoveryTests : IDisposable
     {
         await using var host = await HostAsync(); var id = host.Controller.State.SessionId!;
         await host.Controller.SetModeAsync(WMWorkspaceMode.MultiFrame);
-        await File.WriteAllTextAsync(Manifest(id), "{broken");
+        var sessionsStore = (WMWorkspaceSessionStore)host.Sessions;
+        await sessionsStore.CorruptManifestForTestingAsync(id, "{broken");
         Assert.True(await host.OpenAsync(id));
         Assert.Contains(host.Controller.State.Recovery!.Issues, issue => issue.Status == WMWorkspaceOpenStatus.CorruptManifest);
         Assert.Equal(2, host.Controller.State.Media.Count);
         Assert.True(await host.RecoverAsync(Request(host, WMWorkspaceRecoveryAction.RestoreBackup)));
-        Assert.Null(host.Controller.State.Recovery); Assert.NotNull(JsonNode.Parse(await File.ReadAllTextAsync(Manifest(id))));
+        Assert.Null(host.Controller.State.Recovery); Assert.NotNull(JsonNode.Parse((await sessionsStore.ReadRawManifestJsonForTestingAsync(id))!));
     }
     [Fact]
     public async Task FutureVersion_RemainsListedAndIsNeverModifiedOrDiscardedByOpening()
     {
         await using var host = await HostAsync(); var id = host.Controller.State.SessionId!;
-        var json = JsonNode.Parse(await File.ReadAllTextAsync(Manifest(id)))!; json["schemaVersion"] = WMWorkspaceSession.CurrentSchemaVersion + 1;
-        var content = json.ToJsonString(); await File.WriteAllTextAsync(Manifest(id), content);
+        var sessionsStore = (WMWorkspaceSessionStore)host.Sessions;
+        var json = JsonNode.Parse((await sessionsStore.ReadRawManifestJsonForTestingAsync(id))!)!; json["schemaVersion"] = WMWorkspaceSession.CurrentSchemaVersion + 1;
+        var content = json.ToJsonString(); await sessionsStore.CorruptManifestForTestingAsync(id, content);
         Assert.False(await host.OpenAsync(id)); Assert.Equal(WMWorkspaceOpenStatus.UnsupportedVersion, host.Controller.State.Recovery!.Status);
         Assert.Empty(Assert.Single(host.Controller.State.Recovery.Issues).AvailableActions);
         var recent = Assert.Single(await host.Sessions.ListRecentEntriesAsync()); Assert.Equal(WMWorkspaceOpenStatus.UnsupportedVersion, recent.Status);
-        Assert.Equal(content, await File.ReadAllTextAsync(Manifest(id)));
+        Assert.Equal(content, await sessionsStore.ReadRawManifestJsonForTestingAsync(id));
         Directory.CreateDirectory(Path.Combine(root, "sessions", ".diagnostics"));
         Directory.SetCreationTimeUtc(Path.Combine(root, "sessions", ".diagnostics"), DateTime.UtcNow.AddDays(-2));
         await host.Sessions.CleanupExpiredAsync(); Assert.True(Directory.Exists(Path.Combine(root, "sessions", ".diagnostics")));
@@ -221,8 +221,9 @@ public sealed class NativeRecoveryTests : IDisposable
         {
             await WaitAsync(() => typeof(PhotoWorkspaceWindow).GetField("initialized", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window) is true);
             await host.Controller.ImportMediaAsync([Photo("red.png", SKColors.Red)]);
-            var id = host.Controller.State.SessionId!; await File.WriteAllTextAsync(Manifest(id), "{broken");
-            var backup = Path.Combine(root, "sessions", id, "manifest.lastgood.bak"); if (File.Exists(backup)) File.Delete(backup);
+            var id = host.Controller.State.SessionId!;
+            var sessionsStore = (WMWorkspaceSessionStore)host.Sessions;
+            await sessionsStore.CorruptManifestForTestingAsync(id, "{broken", clearBackup: true);
             Assert.False(await host.OpenAsync(id));
             await WaitAsync(() => window.GetVisualDescendants().OfType<WorkspaceRecoveryControls>().Single().IsVisible);
             var recovery = window.GetVisualDescendants().OfType<WorkspaceRecoveryControls>().Single();
@@ -236,7 +237,7 @@ public sealed class NativeRecoveryTests : IDisposable
             Assert.Equal("放弃这个会话", confirm.GetVisualDescendants().OfType<FKDialogTitleBar>().Single().Title);
             Click(Button(confirm, "取消"));
             await WaitAsync(() => recovery.IsEnabled);
-            Assert.True(File.Exists(Manifest(id)));
+            Assert.NotNull(await ((WMWorkspaceSessionStore)host.Sessions).ReadRawManifestJsonForTestingAsync(id));
             Click(Button(recovery, "放弃这个会话"));
             Click(Button(await RecoveryConfirmation(window), "确定"));
             await WaitAsync(() => host.Controller.State.SessionId != id && host.Controller.State.Recovery is null && !recovery.IsVisible);
@@ -259,9 +260,7 @@ public sealed class NativeRecoveryTests : IDisposable
             await host.Controller.ImportMediaAsync([Photo("red.png", SKColors.Red)]);
             var id = host.Controller.State.SessionId!;
             discardedSession = id;
-            await File.WriteAllTextAsync(Manifest(id), "{broken");
-            var backup = Path.Combine(sessions, id, "manifest.lastgood.bak");
-            if (File.Exists(backup)) File.Delete(backup);
+            await ((WMWorkspaceSessionStore)host.Sessions).CorruptManifestForTestingAsync(id, "{broken", clearBackup: true);
             Assert.False(await host.OpenAsync(id));
             var recovery = window.GetVisualDescendants().OfType<WorkspaceRecoveryControls>().Single();
             await WaitAsync(() => recovery.IsVisible);
@@ -274,7 +273,7 @@ public sealed class NativeRecoveryTests : IDisposable
             Assert.Equal(1, queued);
             Assert.False(Directory.Exists(Path.Combine(sessions, id)));
             Assert.True(File.Exists(Path.Combine(root, "red.png")));
-            Assert.Single(Directory.EnumerateFiles(sessions, "manifest.json", SearchOption.AllDirectories));
+            Assert.Equal(1, await ((WMWorkspaceSessionStore)host.Sessions).CountSessionsForTestingAsync());
         }
         finally
         {
@@ -346,13 +345,14 @@ public sealed class NativeRecoveryTests : IDisposable
 
             var draft = await previous.Sessions.CreateAsync(new WMWorkspaceCreateRequest(WMWorkspaceMode.TemplateDesign, [], "startup-draft"));
             var future = await previous.Sessions.CreateEmptyAsync();
-            var manifest = JsonNode.Parse(await File.ReadAllTextAsync(Manifest(future)))!;
+            var prevStore = (WMWorkspaceSessionStore)previous.Sessions;
+            var manifest = JsonNode.Parse((await prevStore.ReadRawManifestJsonForTestingAsync(future))!)!;
             manifest["schemaVersion"] = WMWorkspaceSession.CurrentSchemaVersion + 1;
-            await File.WriteAllTextAsync(Manifest(future), manifest.ToJsonString());
+            await prevStore.CorruptManifestForTestingAsync(future, manifest.ToJsonString());
             var now = DateTime.UtcNow;
-            Directory.SetLastWriteTimeUtc(previous.Sessions.GetSessionDirectory(savedId), now.AddMinutes(-2));
-            Directory.SetLastWriteTimeUtc(previous.Sessions.GetSessionDirectory(draft), now.AddMinutes(-1));
-            Directory.SetLastWriteTimeUtc(previous.Sessions.GetSessionDirectory(future), now);
+            await prevStore.SetTimestampsForTestingAsync(savedId, now.AddMinutes(-2), now.AddHours(24));
+            await prevStore.SetTimestampsForTestingAsync(draft, now.AddMinutes(-1), now.AddHours(24));
+            await prevStore.SetTimestampsForTestingAsync(future, now, now.AddHours(24));
         }
 
         var window = new PhotoWorkspaceWindow(workingRoot: sessionsRoot);
@@ -387,10 +387,11 @@ public sealed class NativeRecoveryTests : IDisposable
         await using (var previous = new WMNativeWorkspaceHost(sessionsRoot))
         {
             future = await previous.Sessions.CreateEmptyAsync();
-            var manifest = JsonNode.Parse(await File.ReadAllTextAsync(Manifest(future)))!;
+            var prevStore = (WMWorkspaceSessionStore)previous.Sessions;
+            var manifest = JsonNode.Parse((await prevStore.ReadRawManifestJsonForTestingAsync(future))!)!;
             manifest["schemaVersion"] = WMWorkspaceSession.CurrentSchemaVersion + 1;
             contents = manifest.ToJsonString();
-            await File.WriteAllTextAsync(Manifest(future), contents);
+            await prevStore.CorruptManifestForTestingAsync(future, contents);
         }
 
         var window = new PhotoWorkspaceWindow(workingRoot: sessionsRoot);
@@ -404,8 +405,9 @@ public sealed class NativeRecoveryTests : IDisposable
             Assert.Empty(state.Media);
             Assert.Empty(state.History);
             Assert.Null(state.Recovery);
-            Assert.Equal(contents, await File.ReadAllTextAsync(Manifest(future)));
-            Assert.Equal(2, Directory.EnumerateFiles(sessionsRoot, "manifest.json", SearchOption.AllDirectories).Count());
+            var sessionsStore = (WMWorkspaceSessionStore)WorkbenchHost(window).Sessions;
+            Assert.Equal(contents, await sessionsStore.ReadRawManifestJsonForTestingAsync(future));
+            Assert.Equal(2, await sessionsStore.CountSessionsForTestingAsync());
         }
         finally { window.Close(); await WaitAsync(() => !window.IsVisible); }
     }

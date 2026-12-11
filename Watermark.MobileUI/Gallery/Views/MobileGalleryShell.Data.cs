@@ -11,8 +11,11 @@ public sealed partial class MobileGalleryShell
     private async Task InitializeAsync()
     {
         var token = lifetime.Token;
-        galleries = await catalog.ReadAsync(token);
-        state = await preferences.ReadAsync(token);
+        var galleriesTask = catalog.ReadAsync(token);
+        var stateTask = preferences.ReadAsync(token);
+        await Task.WhenAll(galleriesTask, stateTask);
+        galleries = galleriesTask.Result;
+        state = stateTask.Result;
         ordering = new(Parse(state.SortField, PhotoSort.Added), state.SortDescending, Parse(state.GroupField, PhotoGroup.None));
         active = state.ActiveGalleryId is { } id && (galleries.Any(item => item.Id == id) ||
             id == Favorites || id.StartsWith(TagPrefix, StringComparison.Ordinal)) ? id : galleries[0].Id;

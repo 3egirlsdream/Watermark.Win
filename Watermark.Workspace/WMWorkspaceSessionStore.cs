@@ -3,6 +3,7 @@
 using System.Text.Json;
 using System.Collections.Concurrent;
 using Watermark.Shared.Models;
+using Watermark.Shared.Storage;
 
 namespace Watermark.Razor.Workspace;
 
@@ -19,6 +20,8 @@ public sealed class WMWorkspaceSessionStore : IWMWorkspaceSessionStore
     private readonly WMImageImportService importer;
     private readonly IWMExecutionProfileProvider executionProfiles;
     private readonly string root;
+    private readonly string rootKey;
+    private readonly WMSqliteDatabase database;
     private readonly bool watermarkOnly;
 
     public WMWorkspaceSessionStore(
@@ -36,9 +39,11 @@ public sealed class WMWorkspaceSessionStore : IWMWorkspaceSessionStore
     {
         this.importer = importer;
         this.executionProfiles = executionProfiles;
-        this.root = root;
+        this.root = Path.GetFullPath(root);
+        rootKey = Path.TrimEndingDirectorySeparator(this.root);
+        database = WMDatabaseRegistry.ForRoot(this.root);
         this.watermarkOnly = watermarkOnly;
-        Directory.CreateDirectory(root);
+        Directory.CreateDirectory(this.root);
     }
 
     public IDisposable AcquireLease(string sessionId)
@@ -206,24 +211,24 @@ public sealed class WMWorkspaceSessionStore : IWMWorkspaceSessionStore
     {
         ValidateSessionId(sessionId);
         var path = ManifestPath(sessionId);
-        if (!File.Exists(path))
-            return new WMWorkspaceOpenResult(WMWorkspaceOpenStatus.Missing, null, []);
+        await EnsureLegacySessionMigratedAsync(sessionId, token).ConfigureAwait(false);
 
         WMWorkspaceSession? session;
         var restoredBackup = false;
         try
         {
-            // MoveFileEx cannot replace an open destination on Windows, even when
-            // its reader grants delete sharing. Reuse the writer's manifest lock
-            // until the read (and any backup recovery) has released its handle.
             var manifestLock = ManifestLocks.GetOrAdd(path, _ => new SemaphoreSlim(1, 1));
             await manifestLock.WaitAsync(token).ConfigureAwait(false);
             try
             {
-                session = await ReadManifestAsync(path, token).ConfigureAwait(false);
+                var stored = await ReadStoredRowAsync(sessionId, token).ConfigureAwait(false);
+                if (stored is null)
+                    return new WMWorkspaceOpenResult(WMWorkspaceOpenStatus.Missing, null, []);
+
+                session = DeserializeSession(stored.ManifestJson);
                 if (session is null)
                 {
-                    (session, restoredBackup) = await TryRestoreBackupAsync(path, token).ConfigureAwait(false);
+                    (session, restoredBackup) = await TryRestoreBackupFromRowAsync(sessionId, stored, token).ConfigureAwait(false);
                     if (session is null)
                         return new WMWorkspaceOpenResult(
                             WMWorkspaceOpenStatus.CorruptManifest,
@@ -413,12 +418,14 @@ public sealed class WMWorkspaceSessionStore : IWMWorkspaceSessionStore
     public async Task SaveAsync(WMWorkspaceSession session, CancellationToken token = default)
     {
         ValidateSessionId(session.Id);
+        await EnsureLegacySessionMigratedAsync(session.Id, token).ConfigureAwait(false);
         var path = ManifestPath(session.Id);
         var saveLock = ManifestLocks.GetOrAdd(path, _ => new SemaphoreSlim(1, 1));
         await saveLock.WaitAsync(token).ConfigureAwait(false);
         try
         {
-            var persisted = await ReadManifestAsync(path, token).ConfigureAwait(false);
+            var stored = await ReadStoredRowAsync(session.Id, token).ConfigureAwait(false);
+            var persisted = stored is null ? null : DeserializeSession(stored.ManifestJson);
             if (persisted is { SchemaVersion: >= WMWorkspaceSession.CurrentSchemaVersion }
                 && session.Revision <= persisted.Revision)
                 throw new WMStaleSessionRevisionException(session.Id, session.Revision, persisted.Revision);
@@ -431,34 +438,51 @@ public sealed class WMWorkspaceSessionStore : IWMWorkspaceSessionStore
         }
     }
 
+    internal Func<string, Exception?>? SaveFailureInjectorForTesting { get; set; }
+
     private async Task SaveCoreAsync(WMWorkspaceSession session, CancellationToken token)
     {
+        if (SaveFailureInjectorForTesting?.Invoke(session.Id) is { } injected)
+            throw injected;
+
         var directory = SessionDirectory(session.Id);
         Directory.CreateDirectory(directory);
-        var path = ManifestPath(session.Id);
-        var temporary = path + $".{Guid.NewGuid():N}.tmp";
+        var nowUtc = DateTime.UtcNow;
         var persisted = session with
         {
-            UpdatedAtUtc = DateTime.UtcNow,
-            ExpiresAtUtc = DateTime.UtcNow.AddHours(24)
+            UpdatedAtUtc = nowUtc,
+            ExpiresAtUtc = nowUtc.AddHours(24)
         };
-        try
+        var json = JsonSerializer.Serialize(persisted, Json.WMWorkspaceSession);
+        var updatedMs = new DateTimeOffset(nowUtc, TimeSpan.Zero).ToUnixTimeMilliseconds();
+        var expiresMs = new DateTimeOffset(persisted.ExpiresAtUtc, TimeSpan.Zero).ToUnixTimeMilliseconds();
+
+        await database.WriteAsync((conn, tx, _) =>
         {
-            await using (var stream = new FileStream(
-                             temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None,
-                             64 * 1024, FileOptions.Asynchronous))
-            {
-                await JsonSerializer.SerializeAsync(stream, persisted, Json.WMWorkspaceSession, token).ConfigureAwait(false);
-                await stream.FlushAsync(token).ConfigureAwait(false);
-            }
-            if (File.Exists(path))
-                File.Copy(path, Path.Combine(directory, LastGoodManifestFileName), overwrite: true);
-            File.Move(temporary, path, true);
-        }
-        finally
-        {
-            TryDeleteFile(temporary);
-        }
+            WMSqliteDatabase.ExecuteNonQuery(
+                conn,
+                tx,
+                """
+                INSERT INTO workspace_sessions(session_id, root_key, mode, template_id, expires_at_ms, updated_at_ms, manifest_json, last_good_json)
+                VALUES($id, $root, $mode, $tpl, $exp, $upd, $json, NULL)
+                ON CONFLICT(session_id) DO UPDATE SET
+                    root_key = excluded.root_key,
+                    mode = excluded.mode,
+                    template_id = excluded.template_id,
+                    expires_at_ms = excluded.expires_at_ms,
+                    updated_at_ms = excluded.updated_at_ms,
+                    last_good_json = workspace_sessions.manifest_json,
+                    manifest_json = excluded.manifest_json;
+                """,
+                ("$id", persisted.Id),
+                ("$root", rootKey),
+                ("$mode", (int)persisted.Mode),
+                ("$tpl", persisted.TemplateId),
+                ("$exp", expiresMs),
+                ("$upd", updatedMs),
+                ("$json", json));
+            return Task.CompletedTask;
+        }, token).ConfigureAwait(false);
     }
 
     public async Task DeleteAsync(string sessionId)
@@ -467,18 +491,45 @@ public sealed class WMWorkspaceSessionStore : IWMWorkspaceSessionStore
         var path = ManifestPath(sessionId);
         var sessionLock = ManifestLocks.GetOrAdd(path, _ => new SemaphoreSlim(1, 1));
         await sessionLock.WaitAsync().ConfigureAwait(false);
-        try { TryDeleteDirectory(SessionDirectory(sessionId)); }
+        try
+        {
+            await database.WriteAsync((conn, tx, _) =>
+            {
+                WMSqliteDatabase.ExecuteNonQuery(
+                    conn,
+                    tx,
+                    "DELETE FROM workspace_sessions WHERE session_id = $id;",
+                    ("$id", sessionId));
+                return Task.CompletedTask;
+            }).ConfigureAwait(false);
+            WMArtifactCache.DeleteSessionEntries(SessionDirectory(sessionId));
+            TryDeleteDirectory(SessionDirectory(sessionId));
+        }
         finally { sessionLock.Release(); }
     }
 
     public async Task<WMWorkspaceSession?> FindTemplateDesignAsync(string templateId, CancellationToken token = default)
     {
         await CleanupExpiredAsync(token).ConfigureAwait(false);
-        foreach (var directory in new DirectoryInfo(root).EnumerateDirectories().Where(item => IsSessionId(item.Name)).OrderByDescending(item => item.LastWriteTimeUtc))
+        var ids = await database.ReadAsync((conn, _) => Task.FromResult(WMSqliteDatabase.QueryList(
+            conn,
+            null,
+            """
+            SELECT session_id FROM workspace_sessions
+            WHERE root_key = $root AND mode = $mode AND template_id = $tpl
+            ORDER BY updated_at_ms DESC;
+            """,
+            static r => r.GetString(0),
+            ("$root", rootKey),
+            ("$mode", (int)WMWorkspaceMode.TemplateDesign),
+            ("$tpl", templateId))), token).ConfigureAwait(false);
+
+        foreach (var id in ids)
         {
             token.ThrowIfCancellationRequested();
-            var opened = await OpenAsync(directory.Name, token).ConfigureAwait(false);
-            if (opened.IsOpened && opened.Session is { Mode: WMWorkspaceMode.TemplateDesign } candidate && candidate.TemplateId == templateId) return candidate;
+            var opened = await OpenAsync(id, token).ConfigureAwait(false);
+            if (opened.IsOpened && opened.Session is { Mode: WMWorkspaceMode.TemplateDesign } candidate && candidate.TemplateId == templateId)
+                return candidate;
         }
         return null;
     }
@@ -488,16 +539,25 @@ public sealed class WMWorkspaceSessionStore : IWMWorkspaceSessionStore
         CancellationToken token = default)
     {
         await CleanupExpiredAsync(token).ConfigureAwait(false);
+        var limit = Math.Clamp(take, 1, 20);
+        var ids = await database.ReadAsync((conn, _) => Task.FromResult(WMSqliteDatabase.QueryList(
+            conn,
+            null,
+            """
+            SELECT session_id FROM workspace_sessions
+            WHERE root_key = $root
+            ORDER BY updated_at_ms DESC;
+            """,
+            static r => r.GetString(0),
+            ("$root", rootKey))), token).ConfigureAwait(false);
+
         var sessions = new List<WMWorkspaceSession>();
-        foreach (var directory in new DirectoryInfo(root)
-                     .EnumerateDirectories()
-                     .Where(item => IsSessionId(item.Name))
-                     .OrderByDescending(item => item.LastWriteTimeUtc))
+        foreach (var id in ids)
         {
             token.ThrowIfCancellationRequested();
-            var opened = await OpenAsync(directory.Name, token).ConfigureAwait(false);
+            var opened = await OpenAsync(id, token).ConfigureAwait(false);
             if (opened.IsOpened) sessions.Add(opened.Session!);
-            if (sessions.Count >= Math.Clamp(take, 1, 20)) break;
+            if (sessions.Count >= limit) break;
         }
         return sessions;
     }
@@ -505,48 +565,94 @@ public sealed class WMWorkspaceSessionStore : IWMWorkspaceSessionStore
     public async Task<IReadOnlyList<WMWorkspaceRecentEntry>> ListRecentEntriesAsync(int take = 20, CancellationToken token = default)
     {
         await CleanupExpiredAsync(token).ConfigureAwait(false);
+        var limit = Math.Clamp(take, 1, 20);
+        var rows = await database.ReadAsync((conn, _) => Task.FromResult(WMSqliteDatabase.QueryList(
+            conn,
+            null,
+            """
+            SELECT session_id, updated_at_ms FROM workspace_sessions
+            WHERE root_key = $root
+            ORDER BY updated_at_ms DESC;
+            """,
+            static r => (Id: r.GetString(0), UpdatedMs: r.GetInt64(1)),
+            ("$root", rootKey))), token).ConfigureAwait(false);
+
         var entries = new List<WMWorkspaceRecentEntry>();
-        foreach (var directory in new DirectoryInfo(root).EnumerateDirectories()
-                     .Where(item => IsSessionId(item.Name)).OrderByDescending(item => item.LastWriteTimeUtc))
+        foreach (var (id, updatedMs) in rows)
         {
             token.ThrowIfCancellationRequested();
-            var result = await OpenAsync(directory.Name, token).ConfigureAwait(false);
+            var result = await OpenAsync(id, token).ConfigureAwait(false);
             if (result.Status == WMWorkspaceOpenStatus.Missing) continue;
-            entries.Add(WMWorkspaceRecentEntry.FromResult(directory.Name, result, directory.LastWriteTimeUtc));
-            if (entries.Count >= Math.Clamp(take, 1, 20)) break;
+            var updatedUtc = DateTimeOffset.FromUnixTimeMilliseconds(updatedMs).UtcDateTime;
+            entries.Add(WMWorkspaceRecentEntry.FromResult(id, result, updatedUtc));
+            if (entries.Count >= limit) break;
         }
         return entries;
     }
 
-    public Task CleanupExpiredAsync(CancellationToken token = default)
+    public async Task CleanupExpiredAsync(CancellationToken token = default)
     {
-        if (!Directory.Exists(root)) return Task.CompletedTask;
+        await EnsureAllLegacySessionsMigratedAsync(token).ConfigureAwait(false);
+
+        var nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var expiredIds = await database.ReadAsync((conn, _) => Task.FromResult(WMSqliteDatabase.QueryList(
+            conn,
+            null,
+            "SELECT session_id FROM workspace_sessions WHERE root_key = $root AND expires_at_ms <= $now;",
+            static r => r.GetString(0),
+            ("$root", rootKey),
+            ("$now", nowMs))), token).ConfigureAwait(false);
+
+        var removable = expiredIds
+            .Where(id => !ActiveSessionLeases.ContainsKey(ManifestPath(id)))
+            .ToArray();
+
+        if (removable.Length > 0)
+        {
+            await database.WriteAsync((conn, tx, _) =>
+            {
+                foreach (var id in removable)
+                {
+                    WMSqliteDatabase.ExecuteNonQuery(
+                        conn,
+                        tx,
+                        "DELETE FROM workspace_sessions WHERE session_id = $id;",
+                        ("$id", id));
+                }
+                return Task.CompletedTask;
+            }, token).ConfigureAwait(false);
+
+            foreach (var id in removable)
+            {
+                WMArtifactCache.DeleteSessionEntries(SessionDirectory(id));
+                TryDeleteDirectory(SessionDirectory(id));
+            }
+        }
+
+        if (!Directory.Exists(root)) return;
+        var activeInDb = (await database.ReadAsync((conn, _) => Task.FromResult(WMSqliteDatabase.QueryList(
+            conn,
+            null,
+            "SELECT session_id FROM workspace_sessions WHERE root_key = $root;",
+            static r => r.GetString(0),
+            ("$root", rootKey))), token).ConfigureAwait(false)).ToHashSet(StringComparer.Ordinal);
+
         foreach (var directory in new DirectoryInfo(root).EnumerateDirectories())
         {
             if (!IsSessionId(directory.Name)) continue;
             token.ThrowIfCancellationRequested();
             try
             {
-                var manifest = Path.Combine(directory.FullName, ManifestFileName);
-                if (!File.Exists(manifest)
+                if (!activeInDb.Contains(directory.Name)
+                    && !ActiveSessionLeases.ContainsKey(ManifestPath(directory.Name))
                     && directory.CreationTimeUtc < DateTime.UtcNow.AddHours(-24))
                 {
                     TryDeleteDirectory(directory.FullName);
-                    continue;
                 }
-                if (!ActiveSessionLeases.ContainsKey(manifest)
-                    && File.Exists(manifest)
-                    && File.GetLastWriteTimeUtc(manifest) < DateTime.UtcNow.AddHours(-24))
-                    TryDeleteDirectory(directory.FullName);
             }
-            catch (IOException)
-            {
-            }
-            catch (UnauthorizedAccessException)
-            {
-            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
         }
-        return Task.CompletedTask;
     }
 
     private sealed class SessionLease(string manifestPath) : IDisposable
@@ -602,13 +708,10 @@ public sealed class WMWorkspaceSessionStore : IWMWorkspaceSessionStore
         await sessionLock.WaitAsync(token).ConfigureAwait(false);
         try
         {
-            var current = await ReadManifestAsync(manifestPath, token).ConfigureAwait(false);
+            var stored = await ReadStoredRowAsync(session.Id, token).ConfigureAwait(false);
+            var current = stored is null ? null : DeserializeSession(stored.ManifestJson);
             if (current is { SchemaVersion: WMWorkspaceSession.CurrentSchemaVersion }) return current;
 
-            var sourceSchema = Math.Clamp(session.SchemaVersion, 1, 4);
-            var backup = Path.Combine(
-                Path.GetDirectoryName(manifestPath)!, $"manifest.v{sourceSchema}.bak");
-            if (!File.Exists(backup)) File.Copy(manifestPath, backup, overwrite: false);
             var baselineOperations = session.SchemaVersion == 1
                 ? new List<WMImageOperation>()
                 : session.Operations.ToList();
@@ -697,18 +800,22 @@ public sealed class WMWorkspaceSessionStore : IWMWorkspaceSessionStore
         }
     }
 
-    private static async Task<WMWorkspaceSession?> ReadManifestAsync(
-        string path,
-        CancellationToken token)
+    private sealed record StoredSessionRow(string ManifestJson, string? LastGoodJson);
+
+    private Task<StoredSessionRow?> ReadStoredRowAsync(string sessionId, CancellationToken token) =>
+        database.ReadAsync((conn, _) => Task.FromResult(WMSqliteDatabase.QuerySingleOrDefault(
+            conn,
+            null,
+            "SELECT manifest_json, last_good_json FROM workspace_sessions WHERE session_id = $id;",
+            static r => new StoredSessionRow(r.GetString(0), r.IsDBNull(1) ? null : r.GetString(1)),
+            ("$id", sessionId))), token);
+
+    private static WMWorkspaceSession? DeserializeSession(string? json)
     {
-        if (!File.Exists(path)) return null;
-        await using var stream = new FileStream(
-            path, FileMode.Open, FileAccess.Read, FileShare.Read,
-            64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        if (string.IsNullOrWhiteSpace(json)) return null;
         try
         {
-            var deserialized = await JsonSerializer.DeserializeAsync(stream, Json.WMWorkspaceSession, token)
-                .ConfigureAwait(false);
+            var deserialized = JsonSerializer.Deserialize(json, Json.WMWorkspaceSession);
             return deserialized is null ? null : CoalesceDeserializedDefaults(deserialized);
         }
         catch (JsonException)
@@ -717,36 +824,167 @@ public sealed class WMWorkspaceSessionStore : IWMWorkspaceSessionStore
         }
     }
 
-    private static async Task<(WMWorkspaceSession? Session, bool Restored)> TryRestoreBackupAsync(
-        string manifestPath,
+    private async Task<(WMWorkspaceSession? Session, bool Restored)> TryRestoreBackupFromRowAsync(
+        string sessionId,
+        StoredSessionRow row,
         CancellationToken token)
     {
-        var directory = Path.GetDirectoryName(manifestPath)!;
-        var candidates = new[]
+        if (string.IsNullOrWhiteSpace(row.LastGoodJson)) return (null, false);
+        var backup = DeserializeSession(row.LastGoodJson);
+        if (backup is null || backup.SchemaVersion > WMWorkspaceSession.CurrentSchemaVersion) return (null, false);
+        await database.WriteAsync((conn, tx, _) =>
         {
-            Path.Combine(directory, LastGoodManifestFileName),
+            WMSqliteDatabase.ExecuteNonQuery(
+                conn,
+                tx,
+                "UPDATE workspace_sessions SET manifest_json = $json WHERE session_id = $id;",
+                ("$json", row.LastGoodJson),
+                ("$id", sessionId));
+            return Task.CompletedTask;
+        }, token).ConfigureAwait(false);
+        return (backup, true);
+    }
+
+    private async Task EnsureAllLegacySessionsMigratedAsync(CancellationToken token)
+    {
+        if (!Directory.Exists(root)) return;
+        foreach (var directory in new DirectoryInfo(root).EnumerateDirectories())
+        {
+            if (!IsSessionId(directory.Name)) continue;
+            token.ThrowIfCancellationRequested();
+            if (File.Exists(Path.Combine(directory.FullName, ManifestFileName))
+                || File.Exists(Path.Combine(directory.FullName, LastGoodManifestFileName)))
+            {
+                await EnsureLegacySessionMigratedAsync(directory.Name, token).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private async Task EnsureLegacySessionMigratedAsync(string sessionId, CancellationToken token)
+    {
+        var directory = SessionDirectory(sessionId);
+        var manifestPath = Path.Combine(directory, ManifestFileName);
+        var lastGoodPath = Path.Combine(directory, LastGoodManifestFileName);
+        string[] legacyBackups =
+        [
+            lastGoodPath,
+            Path.Combine(directory, "manifest.v4.bak"),
             Path.Combine(directory, "manifest.v3.bak"),
             Path.Combine(directory, "manifest.v2.bak"),
             Path.Combine(directory, "manifest.v1.bak")
-        };
-        foreach (var candidate in candidates)
+        ];
+
+        if (!File.Exists(manifestPath) && !legacyBackups.Any(File.Exists)) return;
+
+        string? manifestText = null;
+        string? lastGoodText = null;
+        var updatedUtc = DateTime.UtcNow;
+        if (File.Exists(manifestPath))
         {
-            var backup = await ReadManifestAsync(candidate, token).ConfigureAwait(false);
-            if (backup is null || backup.SchemaVersion > WMWorkspaceSession.CurrentSchemaVersion) continue;
-            var temporary = manifestPath + $".{Guid.NewGuid():N}.recovery.tmp";
-            try
+            manifestText = await File.ReadAllTextAsync(manifestPath, token).ConfigureAwait(false);
+            updatedUtc = File.GetLastWriteTimeUtc(manifestPath);
+        }
+        foreach (var candidate in legacyBackups)
+        {
+            if (!File.Exists(candidate)) continue;
+            var candidateText = await File.ReadAllTextAsync(candidate, token).ConfigureAwait(false);
+            if (DeserializeSession(candidateText) is not null)
             {
-                File.Copy(candidate, temporary, overwrite: false);
-                File.Move(temporary, manifestPath, true);
-                return (backup, true);
-            }
-            finally
-            {
-                TryDeleteFile(temporary);
+                lastGoodText = candidateText;
+                if (manifestText is null)
+                    updatedUtc = File.GetLastWriteTimeUtc(candidate);
+                break;
             }
         }
-        return (null, false);
+
+        var parsed = DeserializeSession(manifestText) ?? DeserializeSession(lastGoodText);
+        var mode = (int)(parsed?.Mode ?? WMWorkspaceMode.Template);
+        var templateId = parsed?.TemplateId;
+        var updatedMs = new DateTimeOffset(updatedUtc.Kind == DateTimeKind.Utc ? updatedUtc : updatedUtc.ToUniversalTime(), TimeSpan.Zero).ToUnixTimeMilliseconds();
+        var expiresMs = new DateTimeOffset(updatedUtc.AddHours(24), TimeSpan.Zero).ToUnixTimeMilliseconds();
+        var effectiveManifest = manifestText ?? lastGoodText ?? string.Empty;
+
+        await database.WriteAsync((conn, tx, _) =>
+        {
+            WMSqliteDatabase.ExecuteNonQuery(
+                conn,
+                tx,
+                """
+                INSERT INTO workspace_sessions(session_id, root_key, mode, template_id, expires_at_ms, updated_at_ms, manifest_json, last_good_json)
+                VALUES($id, $root, $mode, $tpl, $exp, $upd, $manifest, $backup)
+                ON CONFLICT(session_id) DO UPDATE SET
+                    root_key = excluded.root_key,
+                    mode = excluded.mode,
+                    template_id = excluded.template_id,
+                    expires_at_ms = excluded.expires_at_ms,
+                    updated_at_ms = excluded.updated_at_ms,
+                    manifest_json = excluded.manifest_json,
+                    last_good_json = COALESCE(excluded.last_good_json, workspace_sessions.last_good_json);
+                """,
+                ("$id", sessionId),
+                ("$root", rootKey),
+                ("$mode", mode),
+                ("$tpl", templateId),
+                ("$exp", expiresMs),
+                ("$upd", updatedMs),
+                ("$manifest", effectiveManifest),
+                ("$backup", lastGoodText));
+            return Task.CompletedTask;
+        }, token).ConfigureAwait(false);
+
+        WMLegacyMigrationHelper.TryDeleteFile(manifestPath);
+        foreach (var candidate in legacyBackups)
+            WMLegacyMigrationHelper.TryDeleteFile(candidate);
     }
+
+    internal async Task CorruptManifestForTestingAsync(string sessionId, string rawPayload, bool clearBackup = false, CancellationToken token = default)
+    {
+        ValidateSessionId(sessionId);
+        await database.WriteAsync((conn, tx, _) =>
+        {
+            WMSqliteDatabase.ExecuteNonQuery(
+                conn,
+                tx,
+                clearBackup
+                    ? "UPDATE workspace_sessions SET manifest_json = $raw, last_good_json = NULL WHERE session_id = $id;"
+                    : "UPDATE workspace_sessions SET manifest_json = $raw WHERE session_id = $id;",
+                ("$raw", rawPayload),
+                ("$id", sessionId));
+            return Task.CompletedTask;
+        }, token).ConfigureAwait(false);
+    }
+
+    internal Task<long> CountSessionsForTestingAsync(CancellationToken token = default) =>
+        database.ReadAsync((conn, _) => Task.FromResult(WMSqliteDatabase.QueryInt64(
+            conn,
+            null,
+            "SELECT COUNT(1) FROM workspace_sessions WHERE root_key = $root;",
+            ("$root", rootKey))), token);
+
+    internal async Task SetTimestampsForTestingAsync(string sessionId, DateTime updatedUtc, DateTime expiresUtc, CancellationToken token = default)
+    {
+        ValidateSessionId(sessionId);
+        var updatedMs = new DateTimeOffset(updatedUtc.ToUniversalTime(), TimeSpan.Zero).ToUnixTimeMilliseconds();
+        var expiresMs = new DateTimeOffset(expiresUtc.ToUniversalTime(), TimeSpan.Zero).ToUnixTimeMilliseconds();
+        await database.WriteAsync((conn, tx, _) =>
+        {
+            WMSqliteDatabase.ExecuteNonQuery(
+                conn,
+                tx,
+                "UPDATE workspace_sessions SET updated_at_ms = $upd, expires_at_ms = $exp WHERE session_id = $id;",
+                ("$upd", updatedMs),
+                ("$exp", expiresMs),
+                ("$id", sessionId));
+            return Task.CompletedTask;
+        }, token).ConfigureAwait(false);
+    }
+
+    internal Task<string?> ReadRawManifestJsonForTestingAsync(string sessionId, CancellationToken token = default) =>
+        database.ReadAsync((conn, _) => Task.FromResult(WMSqliteDatabase.QueryString(
+            conn,
+            null,
+            "SELECT manifest_json FROM workspace_sessions WHERE session_id = $id;",
+            ("$id", sessionId))), token);
 
     private static WMWorkspaceSession CoalesceDeserializedDefaults(WMWorkspaceSession session)
         => session with

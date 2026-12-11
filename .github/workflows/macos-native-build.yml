@@ -36,13 +36,26 @@ jobs:
       - name: Publish desktop host with the freshly built imaging library
         env:
           SIDELOAD: ${{ inputs.sideload }}
+          ARCH: ${{ inputs.architecture == 'x64' && 'x86_64' || 'arm64' }}
         run: |
           args=(--self-contained false)
           if [[ "$SIDELOAD" == true ]]; then
-            args=(--self-contained true -p:MacDistributionChannel=Direct -p:DebugType=None)
+            args=(-p:PublishAot=true -p:MacDistributionChannel=Direct -p:DebugType=None)
           fi
+          log=$(mktemp)
+          set -o pipefail
           dotnet publish Watermark.Avalonia/Watermark.Avalonia.csproj -c Release -f net10.0 \
-            -r "$RID" "${args[@]}" -o "artifacts/payload/$RID" -m:1
+            -r "$RID" "${args[@]}" -o "artifacts/payload/$RID" -m:1 2>&1 | tee "$log"
+          if [[ "$SIDELOAD" == true ]]; then
+            unexpected=$(grep -E 'warning IL[0-9]{4}:' "$log" | grep -v "warning IL2104: Assembly 'SkiaSharp'" || true)
+            if [[ -n "$unexpected" ]]; then
+              echo "Unexpected Native AOT or trimming warnings:" >&2
+              echo "$unexpected" >&2
+              exit 1
+            fi
+            rm -rf "artifacts/payload/$RID/Litograph.dSYM"
+            lipo "artifacts/payload/$RID/Litograph" -verify_arch "$ARCH"
+          fi
           cmp "native/artifacts/$RID/libWatermark.Imaging.Native.dylib" \
             "artifacts/payload/$RID/runtimes/$RID/native/libWatermark.Imaging.Native.dylib"
           COPYFILE_DISABLE=1 tar -C artifacts/payload -cf "$RID.tar" "$RID"

@@ -374,7 +374,7 @@ public sealed class WMWorkspacePreviewService(
                         version, fingerprint, cached.FilePath, "image/png", width, height,
                         CacheHit: true, TemplateLayout: cachedLayout);
                 TryDelete(cached.FilePath);
-                TryDelete(LayoutPath(cached.FilePath));
+                WMArtifactCache.DeleteLayoutJson(cached.FilePath);
             }
 
             var sourcePath = plan.BaseArtifact.PreviewPath is { Length: > 0 } proxy && File.Exists(proxy)
@@ -421,7 +421,7 @@ public sealed class WMWorkspacePreviewService(
         catch
         {
             TryDelete(outputPath);
-            TryDelete(LayoutPath(outputPath));
+            WMArtifactCache.DeleteLayoutJson(outputPath);
             throw;
         }
         finally
@@ -591,36 +591,25 @@ public sealed class WMWorkspacePreviewService(
         try { if (File.Exists(path)) File.Delete(path); } catch { }
     }
 
-    private static string LayoutPath(string imagePath) => imagePath + ".layout.json";
-
     private static WMTemplateLayoutSnapshot? ReadLayout(string imagePath)
     {
         try
         {
-            var path = LayoutPath(imagePath);
-            return File.Exists(path)
-                ? JsonSerializer.Deserialize(File.ReadAllText(path), WMWorkspaceOperationJsonContext.Default.WMTemplateLayoutSnapshot)
-                : null;
+            var json = WMArtifactCache.TryReadLayoutJson(imagePath);
+            return string.IsNullOrWhiteSpace(json)
+                ? null
+                : JsonSerializer.Deserialize(json, WMWorkspaceOperationJsonContext.Default.WMTemplateLayoutSnapshot);
         }
         catch { return null; }
     }
 
-    private static async Task WriteLayoutAsync(
+    private static Task WriteLayoutAsync(
         string imagePath,
         WMTemplateLayoutSnapshot layout,
         CancellationToken cancellationToken)
     {
-        var path = LayoutPath(imagePath);
-        var temporary = path + $".{Guid.NewGuid():N}.tmp";
-        try
-        {
-            await File.WriteAllTextAsync(
-                temporary,
-                JsonSerializer.Serialize(layout, WMWorkspaceOperationJsonContext.Default.WMTemplateLayoutSnapshot),
-                cancellationToken).ConfigureAwait(false);
-            File.Move(temporary, path, true);
-        }
-        finally { TryDelete(temporary); }
+        var json = JsonSerializer.Serialize(layout, WMWorkspaceOperationJsonContext.Default.WMTemplateLayoutSnapshot);
+        return WMArtifactCache.SaveLayoutJsonAsync(imagePath, json, cancellationToken);
     }
 
     private static string MimeFromPath(string path) => Path.GetExtension(path).ToLowerInvariant() switch

@@ -43,7 +43,7 @@ public sealed partial class DesktopMediaStrip
     private StackPanel moreActionsSection = null!;
     private TextBlock moreActionsHeading = null!;
     private Grid moreFileActionsGrid = null!;
-    private (bool Collapsed, bool InlineLayout, bool FullPreview, bool Overflow, bool NarrowPad, bool Steps, bool List)? statusLayout;
+    private (bool Collapsed, bool InlineLayout, bool FullPreview, bool Overflow, bool NarrowPad, bool Steps, PhotoBrowserViewMode Mode)? statusLayout;
 
     private Border CreateStatusBar(Border modes)
     {
@@ -196,6 +196,9 @@ public sealed partial class DesktopMediaStrip
     public void UseToolInputs()
     {
         toolInputs = true;
+        allowGalleryView = false;
+        galleryModeButton.IsVisible = false;
+        if (viewMode == PhotoBrowserViewMode.Gallery) SetViewMode(lastNonGalleryMode, notify: false);
         status.ColumnDefinitions = new("*,Auto");
         foreach (var child in status.Children) child.IsVisible = child == count || child == viewModes;
         Grid.SetColumn(count, 0);
@@ -205,18 +208,20 @@ public sealed partial class DesktopMediaStrip
     private void UpdateStatusLayout(double width)
     {
         if (toolInputs) return;
+        var mode = EffectiveViewMode;
+        var isGrid = mode == PhotoBrowserViewMode.Grid;
         var narrowPad = width < 390;
         var compactFilter = width < 230;
         filterLabel.IsVisible = !compactFilter;
         filterButton.Padding = new Thickness(compactFilter ? 5 : 8, 0);
         var collapsed = width < CollapsedStatusWidth;
         var expandedWidth = collapsed ? width : width - 57;
-        var inlineLayout = !collapsed && !IsListView && expandedWidth >= 590;
-        var fullPreview = !collapsed && !IsListView && expandedWidth >= 805;
-        var overflow = collapsed || expandedWidth < (IsListView ? 600 : 1120);
+        var inlineLayout = !collapsed && isGrid && expandedWidth >= 590;
+        var fullPreview = !collapsed && isGrid && expandedWidth >= 805;
+        var overflow = collapsed || expandedWidth < (!isGrid ? 620 : 1140);
         var steps = !collapsed && expandedWidth >= 280;
-        if (statusLayout == (collapsed, inlineLayout, fullPreview, overflow, narrowPad, steps, IsListView)) return;
-        statusLayout = (collapsed, inlineLayout, fullPreview, overflow, narrowPad, steps, IsListView);
+        if (statusLayout == (collapsed, inlineLayout, fullPreview, overflow, narrowPad, steps, mode)) return;
+        statusLayout = (collapsed, inlineLayout, fullPreview, overflow, narrowPad, steps, mode);
 
         if (photoViewPopup.IsOpen) photoViewPopup.IsOpen = false;
         if (morePopup.IsOpen) morePopup.IsOpen = false;
@@ -234,7 +239,7 @@ public sealed partial class DesktopMediaStrip
 
         // In collapsed mode, host the photo view controls directly inside the unified feature panel.
         MovePreviewContent(collapsed);
-        var showMorePreview = collapsed && !IsListView;
+        var showMorePreview = collapsed && isGrid;
         morePreviewSlot.IsVisible = showMorePreview;
         moreOrderingSection.IsVisible = overflow;
         moreActionsSection.IsVisible = overflow;
@@ -270,7 +275,7 @@ public sealed partial class DesktopMediaStrip
         ordering.IsVisible = !collapsed && !overflow;
         if (orderingDivider is not null) orderingDivider.IsVisible = !collapsed && !overflow;
         if (actionsDivider is not null) actionsDivider.IsVisible = !collapsed;
-        previewTools.IsVisible = !collapsed && !IsListView;
+        previewTools.IsVisible = !collapsed && isGrid;
         fileActions.IsVisible = !collapsed;
         selectionActions.IsVisible = !collapsed && !overflow;
         moreHost.IsVisible = overflow;
@@ -298,6 +303,7 @@ public sealed partial class DesktopMediaStrip
             Place(moreHost, 9);
         }
         zoom.Width = fullPreview ? 202 : 174;
+        UpdateViewModeVisuals();
         UpdateMoreButtonVisual();
 
         void MoveChoice(Control control, bool inline, int column, Border popupSlot)

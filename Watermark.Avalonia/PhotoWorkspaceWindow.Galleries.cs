@@ -262,6 +262,7 @@ public sealed partial class PhotoWorkspaceWindow
         }
         if (previous?.Kind != activeTab?.Kind || previous?.Id != activeTab?.Id)
         {
+            ClosePhotoOverlays();
             galleryLoad?.Cancel();
             enrichment?.Cancel();
             inspectedFile = null;
@@ -432,10 +433,9 @@ public sealed partial class PhotoWorkspaceWindow
             if (gallery is null) markedPaths = updatedMarks ?? MarkedPaths(tab);
             // A refresh after returning from the editor keeps the full gallery on screen.
             var publishIntermediate = !keepCurrentRows && mediaPane.Options.Group == PhotoGroup.None;
+            var metadataRestore = photoMetadata.RestoreAsync();
             var snapshots = gallery is not null ? GalleryFileLoader.LoadAsync(gallery, load.Token, publishIntermediate)
                 : GalleryFileLoader.LoadMarkedFilesAsync(markedPaths, load.Token, publishIntermediate);
-            await photoMetadata.RestoreAsync();
-            load.Token.ThrowIfCancellationRequested();
             await foreach (var snapshot in snapshots)
             {
                 if (load.IsCancellationRequested || closed || closing) return;
@@ -454,6 +454,8 @@ public sealed partial class PhotoWorkspaceWindow
                 }
                 last = snapshot;
             }
+            await metadataRestore;
+            load.Token.ThrowIfCancellationRequested();
             var files = last?.Files ?? [];
             if (gallery?.External is { } source)
             {
@@ -480,6 +482,10 @@ public sealed partial class PhotoWorkspaceWindow
             if (projection is not null || !ReferenceEquals(publishedIntermediate, files) ||
                 !ReferenceEquals(presentedFiles, files) || lostCurrent || checkedPaths.Count != previousCount)
                 PresentGalleryFiles(projection, reuseEqualRows: keepCurrentRows);
+            // Primary photo list is now on screen; clear loading placeholder immediately before background persistence/enrichment.
+            mediaPane.SetGalleryLoading(false);
+            galleryStatus.Text = last?.Unavailable.Length > 0 ? $"{last.Unavailable.Length} 个来源无法读取" : "";
+            ToolTip.SetTip(galleryStatus, last?.Unavailable.Length > 0 ? string.Join(Environment.NewLine, last.Unavailable.Take(20)) : null);
             if (checkedPaths.Count != previousCount) await RememberChecksAsync();
             load.Token.ThrowIfCancellationRequested();
             if (gallery?.External is not null) await RememberExternalInventoryAsync(gallery, files, load.Token);
@@ -490,8 +496,6 @@ public sealed partial class PhotoWorkspaceWindow
             photoMetadata.TrimInactive(files.Select(f => f.Row.ThumbnailKey!).ToHashSet(StringComparer.Ordinal));
             await photoMetadata.PersistAsync(load.Token);
             load.Token.ThrowIfCancellationRequested();
-            galleryStatus.Text = last?.Unavailable.Length > 0 ? $"{last.Unavailable.Length} 个来源无法读取" : "";
-            ToolTip.SetTip(galleryStatus, last?.Unavailable.Length > 0 ? string.Join(Environment.NewLine, last.Unavailable.Take(20)) : null);
         }
         catch (OperationCanceledException) when (load.IsCancellationRequested) { }
         finally
@@ -544,6 +548,7 @@ public sealed partial class PhotoWorkspaceWindow
         }
         removeMedia.IsEnabled = !IsExternal && checkedPaths.Any(mediaPane.InFilter);
         SyncPhotoDetails();
+        SyncOpenPhotoOverlays();
         if (galleryMode && IsGalleryTourActive) SyncTourWithWorkspaceState();
     }
 
@@ -672,6 +677,7 @@ public sealed partial class PhotoWorkspaceWindow
             var activePaths = isActive ? indexedGalleryFiles.Keys.ToHashSet(PhotoGalleryCatalog.Paths) : null;
 
             HideAssetHover();
+            ClosePhotoOverlays();
             galleryTabs.CloseMenus();
             mediaPane.CloseMenus();
 
