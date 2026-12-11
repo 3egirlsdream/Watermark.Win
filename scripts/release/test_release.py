@@ -242,6 +242,12 @@ class BackendUploadTests(unittest.TestCase):
             self.grant["key"] = "Litograph.dmg"
             with self.assertRaisesRegex(ValueError, "destination"):
                 issue()
+            self.grant["key"] = "Litograph-intel.dmg"
+            self.grant["downloadUrl"] = publish.CDN + "Litograph-intel.dmg"
+            self.policy["scope"] = "oomusic:Litograph-intel.dmg"
+            post.return_value = self.grant_response()
+            self.assertEqual(
+                publish.upload_grant("macos", "website-intel", self.version, 8, "Litograph-intel.dmg"), self.grant)
 
 class GitHubPublicationTests(unittest.TestCase):
     def test_release_requires_the_android_package_before_publishing(self):

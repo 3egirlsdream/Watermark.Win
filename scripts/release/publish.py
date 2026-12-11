@@ -102,7 +102,7 @@ def upload_grant(platform, artifact, version, size, key):
     encoded = grant["token"].rsplit(":", 1)[-1]
     policy = json.loads(base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4)))
     if (policy.get("scope") != "oomusic:" + key or policy.get("isPrefixalScope", 0) != 0
-            or policy.get("fsizeLimit") != size or policy.get("insertOnly") != int(artifact != "website")
+            or policy.get("fsizeLimit") != size or policy.get("insertOnly") != int(not artifact.startswith("website"))
             or policy.get("deadline", 0) <= time.time()):
         raise ValueError(f"Backend returned an unexpected upload policy for {key}")
     return grant
@@ -127,7 +127,7 @@ def upload(platform, artifact, version, key, path, expected):
         response = requests.post(grant["uploadUrl"], data=form, headers={"Content-Type": form.content_type},
                                  timeout=(30, 600), allow_redirects=False)
     # A retried create-only PUT can return 614. Only accept it after verifying the actual file.
-    if response.status_code != 614 or artifact == "website":
+    if response.status_code != 614 or artifact.startswith("website"):
         response.raise_for_status()
         result = response.json()
         if result.get("key") != key or result.get("hash") != expected:
