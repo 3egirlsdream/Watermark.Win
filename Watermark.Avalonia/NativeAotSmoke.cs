@@ -18,6 +18,12 @@ internal static class NativeAotSmoke
         Require(!RuntimeFeature.IsDynamicCodeSupported && !JsonSerializer.IsReflectionEnabledByDefault,
             "Native AOT must run with JSON reflection disabled.");
         var root = Path.GetDirectoryName(Path.GetFullPath(reportPath))!;
+        var appDataRoot = Path.Combine(root, "app-data");
+        Directory.CreateDirectory(appDataRoot);
+        var priorPaths = CaptureAppPaths();
+        ApplyAppPaths(appDataRoot);
+        try
+        {
         await VerifySqliteStorageAndMigrationAsync(Path.Combine(root, "sqlite-smoke"));
         var templates = Path.Combine(root, "templates");
         var sessions = Path.Combine(root, "sessions");
@@ -109,6 +115,69 @@ internal static class NativeAotSmoke
         await File.WriteAllTextAsync(reportPath, """
             {"nativeAot":true,"jsonReflection":false,"sqliteUnified":true,"sqliteMigration":true,"sqliteIndexed":true,"templateRoundTrip":true,"workspaceReopen":true,"batchJpeg":true,"diagnosticReport":true}
             """);
+        }
+        finally
+        {
+            WMDatabaseRegistry.ReleaseAll();
+            RestoreAppPaths(priorPaths);
+        }
+    }
+
+    private sealed record AppPathSnapshot(
+        string BasePath,
+        string TemplatesFolder,
+        string ThumbnailFolder,
+        string LogoesFolder,
+        string OutputFolder,
+        string MarketFolder,
+        string FontFolder,
+        string PresetsFolder);
+
+    private static AppPathSnapshot CaptureAppPaths()
+    {
+        var paths = Global.AppPath;
+        return new AppPathSnapshot(
+            paths.BasePath,
+            paths.TemplatesFolder,
+            paths.ThumbnailFolder,
+            paths.LogoesFolder,
+            paths.OutputFolder,
+            paths.MarketFolder,
+            paths.FontFolder,
+            paths.PresetsFolder);
+    }
+
+    private static void ApplyAppPaths(string dataRoot)
+    {
+        string Folder(string name)
+        {
+            var path = Path.Combine(dataRoot, name);
+            Directory.CreateDirectory(path);
+            return path + Path.DirectorySeparatorChar;
+        }
+
+        var paths = Global.AppPath;
+        paths.BasePath = dataRoot + Path.DirectorySeparatorChar;
+        paths.TemplatesFolder = Folder("Templates");
+        paths.ThumbnailFolder = Folder("Thumbnails");
+        paths.LogoesFolder = Folder("Logoes");
+        paths.OutputFolder = Folder("Output");
+        paths.MarketFolder = Folder("Market");
+        paths.FontFolder = Folder("fonts");
+        paths.PresetsFolder = Folder(Path.Combine("Presets", "color"));
+    }
+
+    private static void RestoreAppPaths(AppPathSnapshot snapshot)
+    {
+        var paths = Global.AppPath;
+        paths.BasePath = snapshot.BasePath;
+        paths.TemplatesFolder = snapshot.TemplatesFolder;
+        paths.ThumbnailFolder = snapshot.ThumbnailFolder;
+        paths.LogoesFolder = snapshot.LogoesFolder;
+        paths.OutputFolder = snapshot.OutputFolder;
+        paths.MarketFolder = snapshot.MarketFolder;
+        paths.FontFolder = snapshot.FontFolder;
+        paths.PresetsFolder = snapshot.PresetsFolder;
     }
 
     private static async Task VerifySqliteStorageAndMigrationAsync(string smokeRoot)

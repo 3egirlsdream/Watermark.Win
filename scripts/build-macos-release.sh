@@ -145,6 +145,7 @@ PY
     test "$(/usr/bin/arch -"$arch" "$contents/MacOS/Litograph" --version)" = "$version"
     mkdir -p "$work/smoke-$rid"
     /usr/bin/arch -"$arch" "$contents/MacOS/Litograph" --verify-native-aot "$work/smoke-$rid/report.json"
+    codesign --verify --all-architectures --deep --strict -R "=$requirement" "$app"
 
     archive "$app" "$work/notarize-$rid.zip"
     notarize "$work/notarize-$rid.zip"
@@ -220,6 +221,7 @@ for arch in arm64 x86_64; do
     mkdir -p "$work/smoke-universal-$arch"
     /usr/bin/arch -"$arch" "$universal/Contents/MacOS/Litograph" --verify-native-aot "$work/smoke-universal-$arch/report.json"
 done
+codesign --verify --all-architectures --deep --strict -R "=$requirement" "$universal"
 archive "$universal" "$work/notarize-universal.zip"
 notarize "$work/notarize-universal.zip"
 xcrun stapler staple "$universal"
