@@ -75,20 +75,24 @@ jobs:
           --force
 
       - name: Restore
-        run: dotnet restore Watermark.Web/Watermark.Web/Watermark.Web.csproj
+        run: dotnet restore Watermark.Web/Watermark.Web/Watermark.Web.csproj -r linux-x64
 
       - name: Publish Watermark.Web
         run: >-
           dotnet publish Watermark.Web/Watermark.Web/Watermark.Web.csproj
           --configuration Release
           --no-restore
+          --runtime linux-x64
+          --self-contained false
           --output "${{ runner.temp }}/markweb/published"
           /p:UseAppHost=false
+          /p:WatermarkWebHost=true
+          /p:DebugType=None
+          /p:DebugSymbols=false
 
-      # SkiaSharp ships ~240 MB of per-architecture PDBs in its NuGet package. The site runs
-      # in a Linux container, so macOS/Windows native assets are dead weight as well. Both
-      # would otherwise push the deploy upload close to the job timeout.
-      - name: Remove debug symbols and foreign platform assets
+      # Publish for linux-x64 excludes the SkiaSharp PDBs and macOS/Windows native assets.
+      # Keep a guard so an accidental change cannot push the upload back over the timeout.
+      - name: Trim unexpected publish output
         run: |
           set -euo pipefail
           published="${{ runner.temp }}/markweb/published"
