@@ -397,6 +397,7 @@ public sealed partial class PhotoWorkspaceWindow
             return;
         }
         SyncGalleryTabs();
+        if (galleryOverview.IsVisible) BuildGalleryCards();
         presentedFiles = null;
         if (activeTab is { Kind: not GalleryTabKind.Gallery } tab)
         {

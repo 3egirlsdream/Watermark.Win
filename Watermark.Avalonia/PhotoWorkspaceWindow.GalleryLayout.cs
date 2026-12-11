@@ -108,14 +108,13 @@ public sealed partial class PhotoWorkspaceWindow
         var visible = !libraryPage.IsVisible;
         Grid.SetColumn(assetHoverLayer, browsing ? 0 : 2);
         Grid.SetColumnSpan(assetHoverLayer, browsing ? 3 : 1);
-        galleryToolbar.IsVisible = browsing;
         UpdateExternalActions();
         if (imageTool is null)
         {
             mediaPane.ShowGalleryColumns = browsing;
             mediaPane.AllowGalleryView = browsing;
         }
-        galleryOverview.IsVisible = ShowingGalleryOverview;
+        SyncGalleryOverviewChrome();
         (imageTool?.Inputs ?? mediaPane).IsVisible = mediaPaneHost.IsVisible = visible && (browsing || mediaPaneVisible);
         mediaSplitter.IsEnabled = true;
         mediaSplitter.IsVisible = visible && !browsing && mediaPaneVisible;

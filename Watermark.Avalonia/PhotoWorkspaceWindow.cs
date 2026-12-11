@@ -614,6 +614,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
                 await browserSave;
                 ClosePhotoOverlays();
                 galleryLoad?.Cancel();
+                ClearGalleryOverviewPreviews();
                 mediaPane.ClearThumbnails();
                 galleryThumbnails.Dispose();
                 Content = null;

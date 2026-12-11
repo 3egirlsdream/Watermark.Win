@@ -86,9 +86,9 @@ public sealed partial class PhotoWorkspaceWindow
         return
         [
             new("gallery", "设置图库", "选择照片图库",
-                local is null ? "点击页签旁的「＋」新建本地图库。"
-                    : $"可以从「{local.Name}」开始，也可以点击其他本地图库页签，或用「＋」新建图库。",
-                () => galleryTabGroup, local is null ? "新建图库" : "打开图库",
+                local is null ? "点击「新建图库」创建本地图库。"
+                    : $"可以从「{local.Name}」开始，也可以点击其他图库文件夹，或点击「新建图库」。",
+                () => ShowingGalleryOverview ? galleryCards : galleryTabGroup, local is null ? "新建图库" : "打开图库",
                 () => RunAsync(local is null ? CreateGalleryAsync : () => OpenGalleryAsync(local))),
             new("folder", "选择文件夹", "为图库选择来源文件夹",
                 "选择存放照片的文件夹。轻影会在图库中列出其中的照片，原图保留在原位置。",

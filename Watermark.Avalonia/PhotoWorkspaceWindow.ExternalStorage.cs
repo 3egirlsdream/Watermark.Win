@@ -253,8 +253,8 @@ public sealed partial class PhotoWorkspaceWindow
             SyncGalleryTabs();
             UpdateExternalActions();
             BuildVolumeCards();
-            galleryOverview.IsVisible = ShowingGalleryOverview;
-            if (ShowingGalleryOverview) BuildGalleryCards();
+            SyncGalleryOverviewChrome();
+            if (galleryOverview.IsVisible) BuildGalleryCards();
             if (changedActive) await ReloadGalleryAsync();
             else if (activeTab is { Kind: not GalleryTabKind.Gallery }) await ReloadGalleryAsync();
             if (force || inserted.Length == 0) return;

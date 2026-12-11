@@ -106,6 +106,14 @@
                             <span>图库选片</span>
                         </button>
                         <button type="button" class="wm-stage-tab" role="tab" aria-selected="false"
+                                data-hero-tab="home"
+                                data-hero-src="images/home/app-gallery-home-hover.gif"
+                                data-hero-alt="轻影图库首页磨砂相册悬停展开预览动画"
+                                data-hero-caption="图库首页以 3D 磨砂文件夹汇集所有图库、收藏、标签与外置卷，鼠标悬停即可扇形展开预览照片。">
+                            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" /></svg>
+                            <span>图库首页</span>
+                        </button>
+                        <button type="button" class="wm-stage-tab" role="tab" aria-selected="false"
                                 data-hero-tab="watermark"
                                 data-hero-src="images/home/app-watermark-workbench.webp"
                                 data-hero-alt="轻影主界面水印编辑截图"
@@ -193,13 +201,19 @@
                         <h2>照片多了，<br />也能很快理清</h2>
                     </div>
                     <p class="wm-section-lead">
-                        按拍摄项目建多个图库，像浏览器标签页一样随时切换。收藏夹和常用标签会自动挂在顶部，配合缩放滑块和筛选条件，几百上千张原片也能很快筛完。
+                        按拍摄项目建多个图库，首页以磨砂文件夹汇集图库、收藏与标签，鼠标悬停即可扇形展开预览照片；点开后像浏览器页签一样随时切换，配合缩放滑块和筛选条件，几百上千张原片也能很快筛完。
                     </p>
                 </div>
 
                 <div class="wm-showcase-switcher" data-reveal>
                     <div class="wm-subtabs" role="tablist" aria-label="选片界面切换">
                         <button type="button" class="wm-subtab is-active" role="tab" aria-selected="true"
+                                data-swap-target="culling-img"
+                                data-swap-src="images/home/app-gallery-home-hover.gif"
+                                data-swap-caption="图库首页以 3D 磨砂文件夹汇集本地图库、离线外置卷、收藏与标签，鼠标悬停即可扇形展开预览照片。">
+                            图库首页预览
+                        </button>
+                        <button type="button" class="wm-subtab" role="tab" aria-selected="false"
                                 data-swap-target="culling-img"
                                 data-swap-src="images/home/app-gallery-workspace.webp"
                                 data-swap-caption="顶部图库页签与标签快捷栏，配合网格浏览和右侧直方图、评级详情。">
@@ -214,11 +228,11 @@
                     </div>
 
                     <figure class="wm-window-frame">
-                        <button type="button" class="wm-zoom-trigger" data-lightbox-src="images/home/app-gallery-workspace.webp" data-lightbox-caption="顶部图库页签与标签快捷栏，配合网格浏览和右侧直方图、评级详情。">
-                            <img id="culling-img" src="images/home/app-gallery-workspace.webp" alt="轻影多图库与多条件筛选界面" loading="lazy" width="1920" height="1200" />
+                        <button type="button" class="wm-zoom-trigger" data-lightbox-src="images/home/app-gallery-home-hover.gif" data-lightbox-caption="图库首页以 3D 磨砂文件夹汇集本地图库、离线外置卷、收藏与标签，鼠标悬停即可扇形展开预览照片。">
+                            <img id="culling-img" src="images/home/app-gallery-home-hover.gif" alt="轻影图库首页磨砂相册悬停展开预览动画" loading="lazy" width="1140" height="700" />
                             <span class="wm-zoom-hint">查看大图</span>
                         </button>
-                        <figcaption id="culling-img-caption">顶部图库页签与标签快捷栏，配合网格浏览和右侧直方图、评级详情。</figcaption>
+                        <figcaption id="culling-img-caption">图库首页以 3D 磨砂文件夹汇集本地图库、离线外置卷、收藏与标签，鼠标悬停即可扇形展开预览照片。</figcaption>
                     </figure>
                 </div>
 
@@ -227,8 +241,8 @@
                         <span class="wm-icon-chip wm-chip-blue">
                             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" /></svg>
                         </span>
-                        <h3>多图库页签与顶部标签</h3>
-                        <p>关联本地文件夹建立持久化图库，随时切换；「我的收藏」和照片标签会同步出现在顶部栏，点一下就能直达。</p>
+                        <h3>磨砂相册首页与多图库页签</h3>
+                        <p>首页以立体磨砂文件夹汇集本地图库、离线外置卷、我的收藏与标签，悬停即扇形展开预览照片；点开后像浏览器页签一样随时切换。</p>
                     </article>
                     <article class="wm-feature-card" data-reveal>
                         <span class="wm-icon-chip wm-chip-violet">

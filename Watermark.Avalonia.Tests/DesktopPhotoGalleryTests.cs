@@ -742,16 +742,15 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
             var refresh = Named<Button>(window, "刷新");
             var add = Named<Button>(window, "新建图库");
             await Until(() => refresh.IsEffectivelyEnabled && tabs.Items.Count == 2);
-            AssertTagLayout();
 
             await catalog.UpdateAsync(all => [.. all, PhotoGallery.Create("工作")]);
             Click(refresh);
             await Until(() => tabs.Items.Count == 3);
             Assert.Null(tabs.SelectedItem);
-            AssertTagLayout();
 
             tabs.SelectedIndex = 0;
-            await Until(() => !Named<Button>(window, "打开图库 旅行").IsEffectivelyVisible);
+            await Until(() => !Named<Button>(window, "打开图库 旅行").IsEffectivelyVisible && tabs.IsEffectivelyVisible);
+            AssertTagLayout();
             using var bitmap = new SKBitmap(8, 8);
             using var png = bitmap.Encode(SKEncodedImageFormat.Png, 90);
             File.WriteAllBytes(Path.Combine(folder, "new.png"), png.ToArray());
@@ -759,6 +758,7 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
             await Until(() => window.GetVisualDescendants().OfType<Button>().Any(b => AutomationProperties.GetName(b) == "new.png"));
             Assert.Equal(gallery.Id, Assert.IsType<GalleryTab>(tabs.SelectedItem).Id);
             Assert.True(tabs.IsEffectivelyVisible);
+            AssertTagLayout();
 
             void AssertTagLayout()
             {
@@ -791,12 +791,15 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
         {
             var tabs = Named<TabStrip>(window, "图库");
             var add = window.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetAutomationId(b) == "gallery-add-tab");
+            await Until(() => tabs.Items.Count == galleries.Length + 1);
+            // Open the first gallery so the gallery tab toolbar is visible (home overview hides the tab bar).
+            tabs.SelectedIndex = 0;
+            await Until(() => tabs.IsEffectivelyVisible && tabs.GetVisualDescendants().OfType<ScrollViewer>().Any());
             var scroll = tabs.GetVisualDescendants().OfType<ScrollViewer>().Single();
-            await Until(() => tabs.Items.Count == galleries.Length + 1 && scroll.Extent.Width > scroll.Viewport.Width);
+            await Until(() => scroll.Extent.Width > scroll.Viewport.Width);
             var addX = add.TranslatePoint(default, window)!.Value.X;
             var import = window.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetAutomationId(b) == "gallery-import");
             Assert.True(addX + add.Bounds.Width <= import.TranslatePoint(default, window)!.Value.X);
-            Assert.Null(tabs.SelectedItem);
             scroll.Offset = new Vector(scroll.Extent.Width, 0);
             window.UpdateLayout();
             var last = Assert.IsType<TabStripItem>(tabs.ContainerFromIndex(galleries.Length - 1));
@@ -1047,7 +1050,7 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
 
             await Until(() => tabs.Items.Count == 3);
             tabs.SelectedIndex = 0;
-            await Until(() => thumbCache.Count >= 2);
+            await Until(() => tabs.IsEffectivelyVisible && tabs.ContainerFromIndex(1) is TabStripItem && thumbCache.Count >= 2);
 
             // Right-clicking an inactive tab opens its context menu without switching the active tab,
             // and clicking "编辑" opens the gallery maintenance dialog pre-selected to that gallery.
@@ -1081,8 +1084,11 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<DesktopConfirmDialog>(), d => d.IsOpen);
             Assert.Null(tabs.SelectedItem);
             Assert.Equal(galleryB.Id, Assert.Single(tabs.Items.OfType<GalleryTab>(), t => t.Kind == GalleryTabKind.Gallery).Id);
-            Assert.Equal(0, thumbCache.Count);
-            Assert.Equal(0, thumbCache.ResidentBytes);
+            // Detached gallery A's thumbnails must be released; only remaining gallery B's overview preview may populate.
+            var infoA = new FileInfo(fileA);
+            var keyA = $"{infoA.FullName}|{infoA.Length}|{infoA.LastWriteTimeUtc.Ticks}";
+            Assert.Null(thumbCache.TryAcquireCachedPhoto(keyA, 160));
+            Assert.InRange(thumbCache.Count, 0, 1);
             Assert.Equal(0, metadataCache.Count);
             Assert.Empty(host.Controller.State.Media);
             Assert.False(File.Exists(managedImport));

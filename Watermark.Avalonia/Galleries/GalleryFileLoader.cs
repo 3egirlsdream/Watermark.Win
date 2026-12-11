@@ -35,6 +35,90 @@ internal static class GalleryFileLoader
     public static IAsyncEnumerable<GallerySnapshot> LoadMarkedFilesAsync(string[] paths, CancellationToken cancellation,
         bool publishIntermediate = true) => LoadAsync(paths, [], [], false, publishIntermediate, cancellation);
 
+    /// <summary>Lazily samples up to <paramref name="limit"/> photo files for overview folder previews without scanning full directories.</summary>
+    public static GalleryFile[] SamplePreviewFiles(PhotoGallery gallery, int limit, bool offline, CancellationToken cancellation = default)
+    {
+        if (limit <= 0 || cancellation.IsCancellationRequested) return [];
+        var results = new List<GalleryFile>(limit);
+        var seen = new HashSet<string>(PhotoGalleryCatalog.Paths);
+
+        if (gallery.External is { } external)
+        {
+            if (external.Inventory.Length > 0)
+            {
+                foreach (var item in external.Inventory)
+                {
+                    if (cancellation.IsCancellationRequested || results.Count >= limit) break;
+                    try
+                    {
+                        var fullPath = ExternalGallery.Resolve(external.RelativeBase, item.RelativePath);
+                        if (!IsPhoto(fullPath) || !seen.Add(fullPath)) continue;
+                        if (!offline && !File.Exists(fullPath)) continue;
+                        results.Add(new(fullPath, item.Length, item.Modified, Path.GetDirectoryName(fullPath), false, item.Created));
+                    }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+                }
+                if (results.Count > 0 || offline) return results.ToArray();
+            }
+            if (offline) return [];
+            EnumerateFolders(external.Roots, recursive: true, volumeRoot: external.Volume.Root, excluded: [], seen, results, limit, cancellation);
+            return results.ToArray();
+        }
+
+        var excluded = gallery.Excluded.ToHashSet(PhotoGalleryCatalog.Paths);
+        foreach (var path in gallery.Files)
+        {
+            if (cancellation.IsCancellationRequested || results.Count >= limit) break;
+            if (!IsPhoto(path) || excluded.Contains(path) || !seen.Add(path)) continue;
+            try
+            {
+                var info = new FileInfo(path);
+                if (!info.Exists) continue;
+                results.Add(new(info.FullName, info.Length, info.LastWriteTimeUtc.Ticks, null, true, info.CreationTimeUtc.Ticks));
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+
+        if (results.Count < limit && gallery.Folders.Length > 0)
+            EnumerateFolders(gallery.Folders, recursive: false, volumeRoot: null, excluded, seen, results, limit, cancellation);
+
+        return results.ToArray();
+    }
+
+    private static void EnumerateFolders(string[] folders, bool recursive, string? volumeRoot, HashSet<string> excluded,
+        HashSet<string> seen, List<GalleryFile> results, int limit, CancellationToken token)
+    {
+        foreach (var folder in folders)
+        {
+            if (token.IsCancellationRequested || results.Count >= limit) break;
+            try
+            {
+                if (recursive) ExternalGallery.RequirePhysicalPath(folder, volumeRoot);
+                var entries = new FileSystemEnumerable<GalleryFile>(folder,
+                    (ref FileSystemEntry e) => new(e.ToFullPath(), e.Length, e.LastWriteTimeUtc.UtcTicks, folder, false, e.CreationTimeUtc.UtcTicks),
+                    new EnumerationOptions
+                    {
+                        IgnoreInaccessible = true,
+                        RecurseSubdirectories = recursive,
+                        AttributesToSkip = recursive ? SkippedAttributes | FileAttributes.ReparsePoint : SkippedAttributes
+                    })
+                {
+                    ShouldRecursePredicate = (ref FileSystemEntry e) =>
+                        !token.IsCancellationRequested && (e.Attributes & (SkippedAttributes | FileAttributes.ReparsePoint)) == 0 && !SystemEntry(e.FileName),
+                    ShouldIncludePredicate = (ref FileSystemEntry e) =>
+                        !token.IsCancellationRequested && !e.IsDirectory && (!recursive || !SystemEntry(e.FileName)) && IsPhoto(e.FileName.ToString())
+                };
+                foreach (var file in entries)
+                {
+                    if (token.IsCancellationRequested || results.Count >= limit) break;
+                    if (excluded.Contains(file.Path) || !seen.Add(file.Path)) continue;
+                    results.Add(file);
+                }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
     private static async IAsyncEnumerable<GallerySnapshot> LoadAsync(string[] paths, string[] folders, string[] exclusions, bool imported,
         bool publishIntermediate,
         [EnumeratorCancellation] CancellationToken cancellation = default, string? volumeRoot = null)

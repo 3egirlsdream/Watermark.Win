@@ -272,12 +272,13 @@ public sealed partial class DesktopMediaStrip : UserControl
             RowDefinitions = new RowDefinitions("Auto,*,Auto"),
             Children = { viewport, footer }
         };
-        Content = new Border
+        rootBorder = new Border
         {
             Background = StudioTheme.CardSurface,
             ClipToBounds = true,
             Child = body
         };
+        Content = rootBorder;
 
         AutomationProperties.SetAutomationId(this, "desktop-media-strip");
         AutomationProperties.SetAutomationId(footer, "desktop-media-status");
@@ -289,6 +290,27 @@ public sealed partial class DesktopMediaStrip : UserControl
         SetOptions(Options);
         UpdateViewModeVisuals();
         Present([], null, _ => null);
+    }
+
+    private readonly Border rootBorder;
+    private bool overviewActive;
+
+    public bool OverviewActive
+    {
+        get => overviewActive;
+        set
+        {
+            if (overviewActive == value) return;
+            overviewActive = value;
+            if (overviewActive) CloseMenus();
+            statusBar.IsVisible = !overviewActive;
+            listColumnHeader.IsVisible = !overviewActive;
+            var surface = overviewActive ? StudioTheme.WindowBackground : StudioTheme.CardSurface;
+            viewport.Background = surface;
+            rootBorder.Background = surface;
+            ApplyActiveViewSurface(animateGallery: false);
+            emptyState.IsVisible = !overviewActive && !loadingGallery && files.VisibleRows.Count == 0;
+        }
     }
 
     public PhotoBrowserViewMode ViewMode
@@ -350,12 +372,13 @@ public sealed partial class DesktopMediaStrip : UserControl
         }
 
         if (isList || isGallery) photoViewPopup.IsOpen = false;
+        listColumnHeader.IsVisible = !overviewActive;
         files.IsListView = isList;
 
         var wasGallery = galleryView.IsVisible;
-        Scroller.IsVisible = !isGallery;
-        galleryView.IsVisible = isGallery && files.VisibleRows.Count > 0;
-        galleryLoadingState.IsVisible = isGallery && loadingGallery && files.VisibleRows.Count == 0;
+        Scroller.IsVisible = !overviewActive && !isGallery;
+        galleryView.IsVisible = !overviewActive && isGallery && files.VisibleRows.Count > 0;
+        galleryLoadingState.IsVisible = !overviewActive && isGallery && loadingGallery && files.VisibleRows.Count == 0;
         if (isGallery)
         {
             SyncGalleryView();
@@ -390,8 +413,9 @@ public sealed partial class DesktopMediaStrip : UserControl
 
     private void SyncGalleryView()
     {
-        if (!IsGalleryView)
+        if (overviewActive || !IsGalleryView)
         {
+            galleryView.IsVisible = false;
             galleryLoadingState.IsVisible = false;
             return;
         }
@@ -474,7 +498,7 @@ public sealed partial class DesktopMediaStrip : UserControl
     {
         loadingGallery = loading;
         files.SetGalleryLoading(loading);
-        emptyState.IsVisible = !loadingGallery && files.VisibleRows.Count == 0;
+        emptyState.IsVisible = !overviewActive && !loadingGallery && files.VisibleRows.Count == 0;
         SyncGalleryView();
     }
 
@@ -499,7 +523,7 @@ public sealed partial class DesktopMediaStrip : UserControl
         var noMatches = filtered && total > 0 && visible == 0;
         emptyTitle.Text = noMatches ? "没有符合条件的图片" : sourceEmptyTitle;
         emptyHint.Text = noMatches ? "打开底部筛选面板，调整或清除条件。" : sourceEmptyHint;
-        emptyState.IsVisible = !loadingGallery && visible == 0;
+        emptyState.IsVisible = !overviewActive && !loadingGallery && visible == 0;
         SyncGalleryView();
     }
 

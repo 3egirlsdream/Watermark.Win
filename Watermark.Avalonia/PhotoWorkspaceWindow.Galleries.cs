@@ -39,9 +39,27 @@ public sealed partial class PhotoWorkspaceWindow
     private readonly Dictionary<string, (long Length, long Modified)> editedFileVersions = [];
     private string? currentPath;
     private CancellationTokenSource? galleryLoad;
-    private readonly WrapPanel galleryCards = new();
-    private readonly TextBlock galleryOverviewCount = new() { FontSize = 11, FontWeight = global::Avalonia.Media.FontWeight.Medium, Foreground = StudioTheme.Accent };
-    private readonly ScrollViewer galleryOverview = new() { Background = StudioTheme.WindowBackground, IsVisible = false };
+    private CancellationTokenSource? galleryOverviewPreviewLoad;
+    private readonly List<NativePreviewBitmapCache.Lease> galleryOverviewLeases = [];
+    private string? galleryCardsSignature;
+    private bool galleriesLoaded;
+    private bool fullBrowserHydrated;
+    private HomeBrowserSummary? homeBrowserSummary;
+    private Task? browserHydrationTask;
+    private readonly WrapPanel galleryCards = new() { ClipToBounds = false, ItemSpacing = 12, LineSpacing = 14 };
+    private readonly TextBlock galleryOverviewCount = new()
+    {
+        FontSize = 13,
+        FontFamily = new global::Avalonia.Media.FontFamily("SFMono-Regular,Menlo,Consolas,monospace"),
+        Foreground = StudioTheme.InkMuted,
+        VerticalAlignment = VerticalAlignment.Bottom,
+        Margin = new Thickness(0, 0, 0, 3)
+    };
+    private readonly ScrollViewer galleryOverview = new()
+    {
+        Background = StudioTheme.WindowBackground,
+        IsVisible = false
+    };
     private readonly Grid galleryToolbar = new() { ColumnDefinitions = new("*,Auto,Auto,Auto"), ColumnSpacing = 6,
         Margin = new Thickness(10, 3), IsEnabled = false };
     private Button galleryImport = null!;
@@ -50,7 +68,7 @@ public sealed partial class PhotoWorkspaceWindow
     private Button galleryReturn = null!;
     private bool galleryMode = true;
     private bool ShowingGalleryFiles => galleryMode || activeTab is not null;
-    private bool ShowingGalleryOverview => galleryMode && activeTab is null && (galleries.Length > 0 || volumes.Length > 0);
+    private bool ShowingGalleryOverview => galleryMode && activeTab is null && (!galleriesLoaded || galleries.Length > 0 || volumes.Length > 0 || HomeTagLibrary().Length > 0);
     private bool updatingGalleryTabs;
     private bool openingGalleryPhotos;
     private bool detachingGallery;
@@ -82,55 +100,53 @@ public sealed partial class PhotoWorkspaceWindow
 
     private Control CreateGalleryPane()
     {
-        var overviewBadge = new Border
+        var overviewCreateButton = ToolbarCommand("plus", "新建图库", CreateGalleryAsync);
+        AutomationProperties.SetName(overviewCreateButton, "首页新建图库");
+        AutomationProperties.SetAutomationId(overviewCreateButton, "gallery-overview-create");
+        overviewCreateButton.VerticalAlignment = VerticalAlignment.Center;
+        var overviewHeaderLeft = new StackPanel
         {
-            Background = StudioTheme.AccentSoft,
-            CornerRadius = new CornerRadius(999),
-            Padding = new Thickness(9, 2),
+            Orientation = Orientation.Horizontal,
+            Spacing = 12,
             VerticalAlignment = VerticalAlignment.Center,
-            Child = galleryOverviewCount
-        };
-        var overviewHeader = new StackPanel
-        {
-            Spacing = 4,
             Children =
             {
-                new StackPanel
-                {
-                    Orientation = Orientation.Horizontal,
-                    Spacing = 10,
-                    Children =
-                    {
-                        new TextBlock
-                        {
-                            Text = "照片图库",
-                            FontSize = 20,
-                            FontWeight = FontWeight.SemiBold,
-                            Foreground = StudioTheme.InkPrimary,
-                            VerticalAlignment = VerticalAlignment.Center
-                        },
-                        overviewBadge
-                    }
-                },
                 new TextBlock
                 {
-                    Text = "选择一个图库开始浏览与筛选照片，也可点击页签旁的「＋」新建图库。",
-                    FontSize = 12,
-                    Foreground = StudioTheme.InkMuted
-                }
+                    Text = "照片图库",
+                    FontSize = 22,
+                    FontWeight = FontWeight.SemiBold,
+                    Foreground = StudioTheme.InkPrimary,
+                    VerticalAlignment = VerticalAlignment.Bottom
+                },
+                galleryOverviewCount
             }
         };
+        var overviewHeader = new Grid
+        {
+            ColumnDefinitions = new("*,Auto"),
+            ColumnSpacing = 12,
+            Children = { overviewHeaderLeft, At(overviewCreateButton, 1) }
+        };
         InitializeExternalStorageChrome();
+        galleriesSectionTitle.Foreground = StudioTheme.InkPrimary;
         var galleriesSection = new StackPanel
         {
-            Spacing = 10,
+            Spacing = 14,
+            ClipToBounds = false,
             Children = { galleriesSectionTitle, galleryCards }
         };
         galleryOverview.Content = new StackPanel
         {
-            Spacing = 20,
-            Margin = new Thickness(28, 24),
+            Spacing = 24,
+            Margin = new Thickness(28, 24, 28, 36),
+            ClipToBounds = false,
             Children = { overviewHeader, externalVolumesSection, galleriesSection }
+        };
+        galleryOverview.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == IsVisibleProperty && !galleryOverview.IsVisible)
+                ClearGalleryOverviewPreviews();
         };
         if (OperatingSystem.IsWindows())
         {
@@ -152,14 +168,19 @@ public sealed partial class PhotoWorkspaceWindow
         AutomationProperties.SetAutomationId(galleryImport, "gallery-import");
         galleryImport.MinHeight = galleryImport.Height = 24;
         galleryImport.IsEnabled = false;
+        var homeButton = GalleryIconButton("arrow-left", "返回图库首页", "gallery-home", () =>
+        {
+            SetGalleryOptions(galleries, null);
+            return Task.CompletedTask;
+        }, 24);
         var add = GalleryIconButton("plus", "新建图库", "gallery-add-tab", CreateGalleryAsync, 24);
         galleryTabGroup = new Grid
         {
-            ColumnDefinitions = new("*,Auto"),
+            ColumnDefinitions = new("Auto,*,Auto"),
             ColumnSpacing = 4,
             HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Center,
-            Children = { galleryTabs, At(add, 1) }
+            Children = { homeButton, At(galleryTabs, 1), At(add, 2) }
         };
         galleryToolbar.Children.Add(galleryTabGroup);
         galleryToolbar.Children.Add(At(new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center,
@@ -281,119 +302,312 @@ public sealed partial class PhotoWorkspaceWindow
         galleryAddFolder.IsEnabled = activeGallery is { External: null };
         UpdateExternalActions();
         galleryManager?.SetGalleries(options, galleryManager.SelectedGallery?.Id);
-        galleryOverview.IsVisible = ShowingGalleryOverview;
+        SyncGalleryOverviewChrome();
         if (galleryOverview.IsVisible) BuildGalleryCards();
+    }
+
+    private void SyncGalleryOverviewChrome()
+    {
+        var browsing = galleryMode && imageTool is null;
+        var overview = browsing && ShowingGalleryOverview && !libraryPage.IsVisible;
+        galleryOverview.IsVisible = overview;
+        mediaPane.OverviewActive = overview;
+        galleryToolbar.IsVisible = browsing && !overview;
+    }
+
+    private string[] HomeTagLibrary() =>
+        fullBrowserHydrated ? browser.TagLibrary : (homeBrowserSummary?.TagLibrary ?? browser.TagLibrary);
+
+    private string[] HomeMarkedPaths(GalleryTab tab)
+    {
+        if (fullBrowserHydrated) return MarkedPaths(tab);
+        if (homeBrowserSummary is not { } summary) return [];
+        var rawKeys = tab.Kind == GalleryTabKind.Favorites
+            ? summary.FavoriteKeys
+            : summary.TagKeys.TryGetValue(tab.Id, out var keys) ? keys : [];
+        return rawKeys.Select(PathForNote).OfType<string>().Distinct(PhotoGalleryCatalog.Paths).ToArray();
     }
 
     private void SyncGalleryTabs()
     {
         updatingGalleryTabs = true;
-        try { galleryTabs.UpdateTabs(galleries, browser.TagLibrary, activeTab, Offline); }
+        try { galleryTabs.UpdateTabs(galleries, HomeTagLibrary(), activeTab, Offline); }
         finally { updatingGalleryTabs = false; }
+    }
+
+    private void ClearGalleryOverviewPreviews()
+    {
+        galleryOverviewPreviewLoad?.Cancel();
+        galleryOverviewPreviewLoad?.Dispose();
+        galleryOverviewPreviewLoad = null;
+        foreach (var lease in galleryOverviewLeases)
+            lease.Dispose();
+        galleryOverviewLeases.Clear();
+        galleryCardsSignature = null;
+    }
+
+    private string ComputeGalleryCardsSignature()
+    {
+        var sb = new System.Text.StringBuilder();
+        foreach (var g in galleries)
+        {
+            sb.Append(g.Id).Append('|').Append(g.Name).Append('|')
+              .Append(g.Folders.Length).Append('|').Append(string.Join(";", g.Folders)).Append('|')
+              .Append(g.Files.Length).Append('|').Append(string.Join(";", g.Files.Take(3))).Append('|')
+              .Append(g.Excluded.Length).Append('|');
+            if (g.External is { } ext)
+                sb.Append(ext.Volume.Id).Append('|').Append(ext.Volume.Root).Append('|')
+                  .Append(ext.Inventory.Length).Append('|').Append(Offline(g));
+            sb.Append('\n');
+        }
+        var favs = HomeMarkedPaths(GalleryTab.Favorites);
+        sb.Append("FAV|").Append(favs.Length).Append('|').Append(string.Join(";", favs.Take(3))).Append('\n');
+        foreach (var tag in HomeTagLibrary())
+        {
+            var tagPaths = HomeMarkedPaths(GalleryTab.FromTag(tag));
+            sb.Append("TAG|").Append(tag).Append('|').Append(tagPaths.Length).Append('|').Append(string.Join(";", tagPaths.Take(3))).Append('\n');
+        }
+        return sb.ToString();
     }
 
     private void BuildGalleryCards()
     {
-        galleryOverviewCount.Text = $"{galleries.Length} 个图库";
+        if (!galleriesLoaded) return;
+
+        var tags = HomeTagLibrary();
+        var totalFolders = galleries.Length + 1 + tags.Length;
+        var signature = ComputeGalleryCardsSignature();
+        if (galleryCardsSignature == signature && galleryCards.Children.Count == totalFolders)
+            return;
+
+        ClearGalleryOverviewPreviews();
+        galleryCardsSignature = signature;
+        galleryOverviewCount.Text = $"/ {totalFolders:00}";
         galleryCards.Children.Clear();
-        foreach (var gallery in galleries)
+
+        var previewCts = new CancellationTokenSource();
+        galleryOverviewPreviewLoad = previewCts;
+        var folderIndex = 0;
+
+        for (var i = 0; i < galleries.Length; i++)
         {
+            var gallery = galleries[i];
             var isExternal = gallery.External is not null;
             var isOffline = Offline(gallery);
-            var icon = new PhosphorIcon(isExternal ? "hard-drive" : "images") { Width = 20, Height = 20, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-            TextElement.SetForeground(icon, !isExternal ? StudioTheme.Accent : isOffline ? StudioTheme.Warning : StudioTheme.Success);
-            var medallion = new Border
-            {
-                Width = 40, Height = 40,
-                CornerRadius = StudioTheme.RadiusLg,
-                Background = !isExternal ? StudioTheme.AccentSoft : isOffline ? StudioTheme.WarningSoft : StudioTheme.SuccessSoft,
-                VerticalAlignment = VerticalAlignment.Center,
-                Child = icon
-            };
-            var name = new TextBlock
-            {
-                Text = gallery.Name,
-                FontSize = 14,
-                FontWeight = FontWeight.SemiBold,
-                Foreground = StudioTheme.InkPrimary,
-                TextTrimming = TextTrimming.CharacterEllipsis,
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            Control trailing;
-            if (isExternal)
-            {
-                trailing = new Border
-                {
-                    Background = isOffline ? StudioTheme.WarningSoft : StudioTheme.SuccessSoft,
-                    CornerRadius = new CornerRadius(999),
-                    Padding = new Thickness(7, 2),
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Child = new TextBlock
-                    {
-                        Text = isOffline ? "离线" : "已连接",
-                        FontSize = 10.5,
-                        FontWeight = FontWeight.Medium,
-                        Foreground = isOffline ? StudioTheme.Warning : StudioTheme.Success
-                    }
-                };
-            }
-            else
-            {
-                var chevron = new PhosphorIcon("caret-right") { Width = 14, Height = 14, VerticalAlignment = VerticalAlignment.Center };
-                TextElement.SetForeground(chevron, StudioTheme.InkSubtle);
-                trailing = chevron;
-            }
-            var titleRow = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 6, Children = { name, At(trailing, 1) } };
 
-            var stats = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                Spacing = 10,
-                Children =
-                {
-                    Stat("folder", $"{gallery.Folders.Length} 个文件夹"),
-                    Stat("image-square", $"{gallery.Files.Length} 张导入")
-                }
-            };
+            string subtitle;
+            string? statusText = null;
+            Color? statusFg = null;
+            Color? statusBg = null;
             if (gallery.External is { } external)
             {
-                stats.Children.Clear();
                 var volumeLabel = external.EffectiveSubfolders.Length > 1
                     ? $"{external.Volume.Name} · {external.EffectiveSubfolders.Length} 个文件夹"
                     : external.Volume.Name;
-                stats.Children.Add(Stat("hard-drive", volumeLabel));
-                stats.Children.Add(Stat("image-square", $"{external.Inventory.Length} 张"));
+                subtitle = $"{volumeLabel} · {external.Inventory.Length} 张";
+                statusText = isOffline ? "离线" : "已连接";
+                statusFg = isOffline ? Color.Parse("#B45309") : Color.Parse("#15803D");
+                statusBg = isOffline ? Color.FromArgb(30, 245, 158, 11) : Color.FromArgb(26, 22, 163, 74);
             }
-            var text = new StackPanel { Spacing = 6, VerticalAlignment = VerticalAlignment.Center, Children = { titleRow, stats } };
-            var content = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 12, Children = { medallion, At(text, 1) } };
-            var card = new Button
+            else
             {
-                Content = content,
-                Width = 252,
-                Margin = new Thickness(0, 0, 12, 12),
-                Padding = new Thickness(14, 13),
-                Classes = { "gallery-overview-card" }
-            };
-            AutomationProperties.SetName(card, $"打开图库 {gallery.Name}");
-            card.Click += async (_, _) => await RunAsync(() => OpenGalleryAsync(gallery));
+                subtitle = $"{gallery.Folders.Length} 个文件夹 · {gallery.Files.Length} 张导入";
+            }
+
+            var codeTag = isExternal ? (isOffline ? "OFFLINE" : "DRIVE") : "GALLERY";
+            var initialItem = CreateOverviewFolderItem(
+                gallery.Id, gallery.Name, subtitle, $"{++folderIndex:00} / {codeTag}",
+                statusText, statusFg, statusBg);
+
+            var folderControl = CreateOverviewFolderControl(initialItem);
+            var card = CreateOverviewFolderButton(folderControl, $"打开图库 {gallery.Name}", () => OpenGalleryAsync(gallery));
             galleryCards.Children.Add(card);
+
+            _ = LoadGalleryOverviewPreviewAsync(gallery, isOffline, folderControl, initialItem, previewCts);
         }
 
-        static StackPanel Stat(string iconName, string label)
+        // Favorites folder ("我的收藏")
         {
-            var glyph = new PhosphorIcon(iconName) { Width = 12, Height = 12, VerticalAlignment = VerticalAlignment.Center };
-            TextElement.SetForeground(glyph, StudioTheme.InkSubtle);
-            return new StackPanel
+            var favPaths = HomeMarkedPaths(GalleryTab.Favorites);
+            var favItem = CreateOverviewFolderItem(
+                "__favorites__",
+                "我的收藏",
+                favPaths.Length > 0 ? $"{favPaths.Length} 张收藏" : "暂无收藏",
+                $"{++folderIndex:00} / FAVORITES",
+                "收藏",
+                Color.Parse("#D1344B"),
+                Color.FromArgb(24, 209, 52, 75));
+            var favControl = CreateOverviewFolderControl(favItem);
+            var favCard = CreateOverviewFolderButton(favControl, "打开图库 我的收藏", () => OpenGalleryTabAsync(GalleryTab.Favorites));
+            galleryCards.Children.Add(favCard);
+            if (favPaths.Length > 0)
+                _ = LoadPathsOverviewPreviewAsync(favPaths, favControl, favItem, previewCts);
+        }
+
+        // Tag folders
+        foreach (var tag in tags)
+        {
+            var tagTab = GalleryTab.FromTag(tag);
+            var tagPaths = HomeMarkedPaths(tagTab);
+            var tagItem = CreateOverviewFolderItem(
+                $"__tag__:{tag}",
+                tag,
+                tagPaths.Length > 0 ? $"{tagPaths.Length} 张照片" : "暂无照片",
+                $"{++folderIndex:00} / TAG",
+                "标签",
+                StudioTheme.AccentColor,
+                Color.FromArgb(24, 36, 99, 212));
+            var tagControl = CreateOverviewFolderControl(tagItem);
+            var tagCard = CreateOverviewFolderButton(tagControl, $"打开标签 {tag}", () => OpenGalleryTabAsync(tagTab));
+            galleryCards.Children.Add(tagCard);
+            if (tagPaths.Length > 0)
+                _ = LoadPathsOverviewPreviewAsync(tagPaths, tagControl, tagItem, previewCts);
+        }
+    }
+
+    private static FrostedFolderItem CreateOverviewFolderItem(
+        string id, string name, string subtitle, string code, string? statusText, Color? statusFg, Color? statusBg) => new()
+    {
+        Id = id,
+        Name = name,
+        Subtitle = subtitle,
+        Code = code,
+        StatusText = statusText,
+        StatusForeground = statusFg,
+        StatusBackground = statusBg,
+        Cards =
+        [
+            FrostedFolderCard.CreateArchivalPlaceholder(0),
+            FrostedFolderCard.CreateArchivalPlaceholder(1),
+            FrostedFolderCard.CreateArchivalPlaceholder(2)
+        ]
+    };
+
+    private FrostedFolderControl CreateOverviewFolderControl(FrostedFolderItem item) => new()
+    {
+        Item = item,
+        FolderSize = 188,
+        BlurAmount = 11,
+        Spread = 1.0,
+        ViewMode = FrostedFolderViewMode.Tilted,
+        FolderTheme = FrostedFolderTheme.Warm,
+        ReduceMotion = () => OperatingSystem.IsMacOS() && Platforms.MacOS.MacWindowChrome.PrefersReducedMotion,
+        HorizontalAlignment = HorizontalAlignment.Stretch
+    };
+
+    private Button CreateOverviewFolderButton(FrostedFolderControl folderControl, string automationName, Func<Task> onClick)
+    {
+        var card = new Button
+        {
+            Content = folderControl,
+            Width = 256,
+            Classes = { "gallery-frosted-folder" }
+        };
+        AutomationProperties.SetName(card, automationName);
+        card.Click += async (_, _) => await RunAsync(onClick);
+        return card;
+    }
+
+    private Task LoadGalleryOverviewPreviewAsync(
+        PhotoGallery gallery, bool isOffline, FrostedFolderControl control, FrostedFolderItem baseItem, CancellationTokenSource previewCts) =>
+        LoadOverviewSamplesAsync(
+            token => GalleryFileLoader.SamplePreviewFiles(gallery, 3, isOffline, token),
+            cacheOnly: isOffline,
+            control,
+            baseItem,
+            previewCts);
+
+    private Task LoadPathsOverviewPreviewAsync(
+        string[] paths, FrostedFolderControl control, FrostedFolderItem baseItem, CancellationTokenSource previewCts) =>
+        LoadOverviewSamplesAsync(
+            token => SampleExistingPaths(paths, 3, token),
+            cacheOnly: false,
+            control,
+            baseItem,
+            previewCts);
+
+    private static GalleryFile[] SampleExistingPaths(string[] paths, int limit, CancellationToken token)
+    {
+        var results = new List<GalleryFile>(limit);
+        foreach (var path in paths)
+        {
+            if (token.IsCancellationRequested || results.Count >= limit) break;
+            if (!GalleryFileLoader.IsPhoto(path)) continue;
+            try
             {
-                Orientation = Orientation.Horizontal,
-                Spacing = 4,
-                VerticalAlignment = VerticalAlignment.Center,
-                Children =
+                var info = new FileInfo(path);
+                if (!info.Exists) continue;
+                results.Add(new(info.FullName, info.Length, info.LastWriteTimeUtc.Ticks, null, false, info.CreationTimeUtc.Ticks));
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+        return results.ToArray();
+    }
+
+    private async Task LoadOverviewSamplesAsync(
+        Func<CancellationToken, GalleryFile[]> sampleFiles, bool cacheOnly, FrostedFolderControl control, FrostedFolderItem baseItem, CancellationTokenSource previewCts)
+    {
+        var token = previewCts.Token;
+        const int previewCount = 3;
+        const int previewEdge = 320;
+        var acquired = new List<NativePreviewBitmapCache.Lease>(previewCount);
+        try
+        {
+            var samples = await Task.Run(() => sampleFiles(token), token);
+            if (samples.Length == 0 || token.IsCancellationRequested || closed || closing || !galleryOverview.IsVisible)
+                return;
+
+            var cards = new List<FrostedFolderCard>(previewCount);
+            foreach (var file in samples)
+            {
+                if (token.IsCancellationRequested || closed || closing) break;
+                var row = file.Row;
+                if (row.ThumbnailKey is null) continue;
+                var version = GalleryPhotoVersion(row);
+                var lease = await galleryThumbnails.AcquireDecodedPhotoAsync(
+                    row.ThumbnailKey,
+                    () => galleryThumbnailStore.Load(row.Id, version, previewEdge, token, cacheOnly: cacheOnly),
+                    previewEdge,
+                    token);
+                if (lease is null) continue;
+                acquired.Add(lease);
+                cards.Add(new FrostedFolderCard
                 {
-                    glyph,
-                    new TextBlock { Text = label, FontSize = 11.5, Foreground = StudioTheme.InkMuted, VerticalAlignment = VerticalAlignment.Center }
-                }
+                    Title = Path.GetFileName(file.Path),
+                    Bitmap = lease.Bitmap
+                });
+            }
+
+            if (cards.Count == 0 || token.IsCancellationRequested || closed || closing || !galleryOverview.IsVisible
+                || !ReferenceEquals(galleryOverviewPreviewLoad, previewCts))
+            {
+                foreach (var lease in acquired) lease.Dispose();
+                return;
+            }
+
+            while (cards.Count < previewCount)
+                cards.Add(FrostedFolderCard.CreateArchivalPlaceholder(cards.Count));
+
+            galleryOverviewLeases.AddRange(acquired);
+            acquired.Clear();
+
+            control.Item = new FrostedFolderItem
+            {
+                Id = baseItem.Id,
+                Name = baseItem.Name,
+                Subtitle = baseItem.Subtitle,
+                Code = baseItem.Code,
+                StatusText = baseItem.StatusText,
+                StatusForeground = baseItem.StatusForeground,
+                StatusBackground = baseItem.StatusBackground,
+                Cards = cards
             };
+        }
+        catch (OperationCanceledException) { }
+        catch (ObjectDisposedException) { }
+        finally
+        {
+            foreach (var lease in acquired) lease.Dispose();
         }
     }
 
@@ -402,6 +616,8 @@ public sealed partial class PhotoWorkspaceWindow
     private async Task OpenGalleryTabAsync(GalleryTab tab)
     {
         if (openingGalleryPhotos || !galleryMode) return;
+        await EnsureBrowserHydratedAsync(CancellationToken.None);
+        if (closed || closing || !galleryMode) return;
         SetGalleryOptions(galleries, tab);
         await ReloadGalleryAsync();
     }
@@ -514,7 +730,7 @@ public sealed partial class PhotoWorkspaceWindow
         if (!ShowingGalleryFiles) return;
         // On a tab switch clear the old rows before applying the destination's preferences.
         if (galleryFiles.Length > 0) SyncPhotoListPreferences();
-        galleryOverview.IsVisible = ShowingGalleryOverview;
+        SyncGalleryOverviewChrome();
         if (snapshot is not null || !ReferenceEquals(presentedFiles, galleryFiles))
         {
             var rows = snapshot?.Rows ?? BuildGalleryRows(galleryFiles);

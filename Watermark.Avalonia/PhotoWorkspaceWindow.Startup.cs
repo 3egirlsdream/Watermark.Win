@@ -1,3 +1,4 @@
+using Avalonia.Threading;
 using Microsoft.Data.Sqlite;
 using Watermark.Avalonia.Galleries;
 using Watermark.Razor.Workspace;
@@ -16,51 +17,47 @@ public sealed partial class PhotoWorkspaceWindow
         var token = startup.Token;
         try
         {
-            // Kick off all startup I/O concurrently on background threads instead of waiting serially.
-            var settingsTask = loadInstalledSettings ? LoadSettingsSafeAsync(token) : Task.CompletedTask;
-            var browserTask = ReadBrowserSafeAsync(token);
+            // Phase 1: Ultra-fast initial home load — read only gallery definitions and a lightweight
+            // favorite/tag summary without competing against workspace creation, full notes, or templates.
             var galleriesTask = ReadGalleriesSafeAsync(token);
-            var hostTask = host.CreateAsync(token);
+            var homeSummaryTask = ReadHomeSummarySafeAsync(token);
 
-            // Render the home gallery tabs and cards as soon as browser + galleries load (before workspace/volume scan).
-            await Task.WhenAll(browserTask, galleriesTask);
+            await Task.WhenAll(galleriesTask, homeSummaryTask);
             token.ThrowIfCancellationRequested();
 
-            if (browserTask.Result is { } loadedBrowser)
+            homeBrowserSummary = homeSummaryTask.Result;
+            if (homeBrowserSummary is { } summary)
             {
-                browser = loadedBrowser;
-                photoListScopeInitialized = false;
-                SyncPhotoListPreferences();
-                mediaPane.SetAppearance(browser.Grid ?? new());
-                mediaPane.GalleryView.SetStripHeight(browser.GalleryStripHeight);
-                mediaPane.SetViewMode(browser.ViewMode, notify: false);
-                details.SetKnownTags(browser.TagLibrary);
-                details.SetMode(browser.Histogram);
-                details.SetSections(browser.CollapsedSections);
-                LayoutPhotoDetails();
+                browser = browser with
+                {
+                    TagLibrary = summary.TagLibrary,
+                    HasSeenStartupTour = summary.HasSeenStartupTour
+                };
             }
 
-            if (galleriesTask.Result is { } loadedGalleries)
-            {
-                SetGalleryOptions(loadedGalleries, null);
-            }
+            galleriesLoaded = true;
+            SetGalleryOptions(galleriesTask.Result ?? galleries, null);
+            if (getTemplate is null && ShowingGalleryOverview)
+                mediaPane.IsEnabled = true;
 
-            // Pre-warm persisted photo metadata cache in the background before the first album click.
-            _ = photoMetadata.RestoreAsync();
-
-            // Paint home screen immediately while session creation and settings finish in parallel.
+            // Yield one render pass so the home folders paint immediately before Phase 2 background hydration.
             if (getTemplate is null)
-            {
-                PresentGalleryFiles();
-                Refresh();
-            }
+                await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Render);
+            token.ThrowIfCancellationRequested();
 
-            await Task.WhenAll(settingsTask, hostTask);
+            // Phase 2: Hydrate full persisted browser state, settings, and workspace host in parallel.
+            var hydration = EnsureBrowserHydratedAsync(token);
+            var settingsTask = loadInstalledSettings ? LoadSettingsSafeAsync(token) : Task.CompletedTask;
+            var hostTask = host.CreateAsync(token);
+
+            await Task.WhenAll(hydration, settingsTask, hostTask);
             token.ThrowIfCancellationRequested();
 
             initialized = true;
-            if (getTemplate is not null) EnterWatermarkWorkspace(refresh: false);
-            PresentGalleryFiles();
+            if (getTemplate is not null)
+                EnterWatermarkWorkspace(refresh: false);
+            if (!ShowingGalleryOverview)
+                PresentGalleryFiles();
             Refresh();
 
             if (ShowStartupTour && !browser.HasSeenStartupTour && galleryMode && !libraryPage.IsVisible)
@@ -69,7 +66,13 @@ public sealed partial class PhotoWorkspaceWindow
                 UpdateBrowser(state => state with { HasSeenStartupTour = true });
             }
 
-            // Refresh removable/external storage volumes without blocking initial home screen paint.
+            // Phase 3: Defer heavy non-home startup work slightly on interactive launches so initial
+            // mouse hover and 3D folder animations stay completely stutter-free.
+            if (loadInstalledSettings)
+                await Task.Delay(450, token);
+            token.ThrowIfCancellationRequested();
+
+            _ = photoMetadata.RestoreAsync();
             volumeTimer.Start();
             _ = RefreshVolumesOnStartupAsync(token);
 
@@ -93,6 +96,38 @@ public sealed partial class PhotoWorkspaceWindow
         finally { startupWorkspaceLoad = null; }
     }
 
+    private Task EnsureBrowserHydratedAsync(CancellationToken token)
+    {
+        if (fullBrowserHydrated) return Task.CompletedTask;
+        browserHydrationTask ??= HydrateFullBrowserStateAsync(token);
+        return browserHydrationTask;
+    }
+
+    private async Task HydrateFullBrowserStateAsync(CancellationToken token)
+    {
+        var loadedBrowser = await ReadBrowserSafeAsync(token);
+        token.ThrowIfCancellationRequested();
+        if (closed || closing) return;
+
+        if (loadedBrowser is not null)
+        {
+            browser = loadedBrowser;
+            photoListScopeInitialized = false;
+            SyncPhotoListPreferences();
+            mediaPane.SetAppearance(browser.Grid ?? new());
+            mediaPane.GalleryView.SetStripHeight(browser.GalleryStripHeight);
+            mediaPane.SetViewMode(browser.ViewMode, notify: false);
+            details.SetKnownTags(browser.TagLibrary);
+            details.SetMode(browser.Histogram);
+            details.SetSections(browser.CollapsedSections);
+            LayoutPhotoDetails();
+        }
+
+        fullBrowserHydrated = true;
+        SyncGalleryTabs();
+        if (galleryOverview.IsVisible) BuildGalleryCards();
+    }
+
     private async Task LoadSettingsSafeAsync(CancellationToken token)
     {
         try { await application.Settings.LoadAsync(token); }
@@ -101,6 +136,15 @@ public sealed partial class PhotoWorkspaceWindow
         {
             token.ThrowIfCancellationRequested();
             ShowToast($"读取设置失败：{ex.Message}", true);
+        }
+    }
+
+    private async Task<HomeBrowserSummary?> ReadHomeSummarySafeAsync(CancellationToken token)
+    {
+        try { return await browserStore.ReadHomeSummaryAsync(token); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or SqliteException)
+        {
+            return null;
         }
     }
 

@@ -136,6 +136,12 @@ internal sealed record PhotoBrowserState(PhotoListOptions Ordering, bool InfoOpe
     }
 }
 
+internal sealed record HomeBrowserSummary(
+    string[] TagLibrary,
+    string[] FavoriteKeys,
+    IReadOnlyDictionary<string, string[]> TagKeys,
+    bool HasSeenStartupTour);
+
 /// <summary>
 /// SQLite-backed desktop photo browser store with incremental diff writes for notes, tags,
 /// color edits, external selection checks, and list column preferences.
@@ -180,6 +186,48 @@ internal sealed class DesktopPhotoBrowserStore
             },
             () => WMLegacyMigrationHelper.TryDeleteWithCompanions(legacyPath),
             ct);
+
+    /// <summary>Fast partial read for initial home screen paint (tags + favorite/tag keys only, deferring full notes &amp; color edits).</summary>
+    public async Task<HomeBrowserSummary> ReadHomeSummaryAsync(CancellationToken ct = default)
+    {
+        await EnsureMigratedAsync(ct).ConfigureAwait(false);
+        return await database.ReadAsync((conn, _) =>
+        {
+            var seenTour = bool.TryParse(
+                WMSettingsStore.GetString(conn, null, SettingsNs, "has_seen_startup_tour"),
+                out var tour) && tour;
+
+            var favoriteKeys = WMSqliteDatabase.QueryList(
+                conn,
+                null,
+                "SELECT photo_key FROM photo_notes WHERE scope = $scope AND favorite != 0;",
+                static r => r.GetString(0),
+                ("$scope", WMPhotoBrowserRepository.DesktopScope)).ToArray();
+
+            var tagBuckets = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var row in WMSqliteDatabase.QueryList(
+                conn,
+                null,
+                "SELECT photo_key, tag_display FROM photo_tags WHERE scope = $scope ORDER BY tag_display COLLATE NOCASE, sort_order ASC;",
+                static r => (Key: r.GetString(0), Tag: r.GetString(1)),
+                ("$scope", WMPhotoBrowserRepository.DesktopScope)))
+            {
+                if (string.IsNullOrWhiteSpace(row.Tag)) continue;
+                if (!tagBuckets.TryGetValue(row.Tag, out var list))
+                    tagBuckets[row.Tag] = list = [];
+                list.Add(row.Key);
+            }
+
+            var tags = tagBuckets.Keys
+                .Order(StringComparer.CurrentCultureIgnoreCase)
+                .ToArray();
+            var tagKeys = new Dictionary<string, string[]>(tagBuckets.Count, StringComparer.OrdinalIgnoreCase);
+            foreach (var (tag, list) in tagBuckets)
+                tagKeys[tag] = list.Distinct(PhotoGalleryCatalog.Paths).ToArray();
+
+            return Task.FromResult(new HomeBrowserSummary(tags, favoriteKeys, tagKeys, seenTour));
+        }, ct).ConfigureAwait(false);
+    }
 
     public async Task<PhotoBrowserState> ReadAsync(CancellationToken ct = default)
     {

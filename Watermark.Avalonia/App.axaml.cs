@@ -19,6 +19,16 @@ public sealed partial class App : Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
+            if (desktop.Args is { Length: > 0 } args &&
+                Array.Exists(args, static a => string.Equals(a, "--folder-preview", StringComparison.OrdinalIgnoreCase)))
+            {
+                if (OperatingSystem.IsMacOS())
+                    SetMacApplicationIcon();
+                desktop.MainWindow = new FrostedFolderPreviewWindow();
+                base.OnFrameworkInitializationCompleted();
+                return;
+            }
+
             NativeApplicationPaths.Initialize();
             if (OperatingSystem.IsMacOS())
                 SetMacApplicationIcon();
