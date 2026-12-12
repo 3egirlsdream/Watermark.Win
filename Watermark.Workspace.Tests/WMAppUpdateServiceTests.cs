@@ -100,6 +100,30 @@ public sealed class WMAppUpdateServiceTests
         Assert.True((await service.StartUpdateAsync()).Succeeded);
     }
 
+    [Fact]
+    public async Task PeriodicCheckFailure_PreservesPreviouslyDiscoveredUpdate()
+    {
+        var shouldFail = false;
+        var client = new UpdateClient
+        {
+            CheckResponse = () => shouldFail
+                ? Task.FromException<bool>(new InvalidOperationException("网络波动"))
+                : Task.FromResult(true)
+        };
+        var service = new WMAppUpdateService(client);
+
+        var initial = await service.CheckAsync();
+        Assert.True(initial.UpdateAvailable);
+        Assert.Equal("2.0.0", initial.AvailableVersion);
+
+        shouldFail = true;
+        var afterFailure = await service.CheckAsync();
+        Assert.True(afterFailure.UpdateAvailable);
+        Assert.False(afterFailure.HasError);
+        Assert.Equal("2.0.0", afterFailure.AvailableVersion);
+        Assert.True((await service.StartUpdateAsync()).Succeeded);
+    }
+
     private sealed class CancellableUpdateHost : IWMAppUpdateHost
     {
         public bool IsMacAppStore => false;

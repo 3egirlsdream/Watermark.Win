@@ -29,13 +29,20 @@ public sealed class NativeDesktopUpdateHost(
         if (IsMacAppStore) return false;
         var url = APIHelper.HOST + "/api/CloudSync/GetVersion?Client=" + Uri.EscapeDataString(Client);
         var response = query is not null ? await query(url) : await Connections.HttpGetAsync<WMClientVersion>(url, Encoding.UTF8);
-        LinkPath = "";
         if (response?.success != true) throw new InvalidOperationException(response?.message?.content ?? "更新服务暂时不可用。");
         if (!Version.TryParse(response.data?.VERSION, out var available)) throw new InvalidOperationException("更新服务返回了无效的版本信息。");
-        UpdateVersion = response.data!.VERSION; UpdateMessage = response.data.MEMO ?? "";
-        if (available <= GetVersion()) return false;
+        if (available <= GetVersion())
+        {
+            UpdateVersion = response.data!.VERSION;
+            UpdateMessage = response.data.MEMO ?? "";
+            LinkPath = "";
+            return false;
+        }
         if (!Uri.TryCreate(response.data.PATH, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")) throw new InvalidOperationException("更新服务返回了无效的下载地址。");
-        LinkPath = uri.AbsoluteUri; return true;
+        UpdateVersion = response.data!.VERSION;
+        UpdateMessage = response.data.MEMO ?? "";
+        LinkPath = uri.AbsoluteUri;
+        return true;
     }
     public Task Update(Action<long, long> progress) => Update(progress, CancellationToken.None);
 

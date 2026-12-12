@@ -287,6 +287,12 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         actions.Children.Add(exportFrame);
         blockedForRecovery.Add(exportFrame);
 
+        actions.Children.Add(CreateUpdateAvailableControl());
+        blockedForRecovery.Add(updateAvailableFrame);
+        blockedWhileApplying.Add(updateAvailableFrame);
+        application.Updates.Changed += OnUpdateStateChanged;
+        SyncUpdateIndicator();
+
         accountButton = new DesktopAccountMenu(commonImageLoader)
         {
             Margin = new Thickness(2, 0, 0, 0),
@@ -623,7 +629,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
                 await diagnosticsPage.DisposeAsync();
                 await adminPage.DisposeAsync();
                 collagePhotos.ReleaseFiles(); appliedLayout.Dispose(); await appliedSession.DisposeAsync(); appliedLayers.Dispose(); appliedInspector.Dispose(); appliedCanvas.Dispose();
-                this.accounts.Changed -= OnAccountChanged; await marketPage.DisposeAsync();
+                this.accounts.Changed -= OnAccountChanged; application.Updates.Changed -= OnUpdateStateChanged; StopPeriodicUpdateCheck(); await marketPage.DisposeAsync();
                 if (ephemeralSession)
                 {
                     try { await host.Controller.DiscardAsync(); }

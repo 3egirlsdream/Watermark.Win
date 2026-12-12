@@ -875,7 +875,13 @@ public sealed class WMAppUpdateService : IWMAppUpdateService
             }
             return State;
         }
-        SetState(State with { IsChecking = true, Message = "正在检查更新…", HasError = false });
+        var previous = State;
+        SetState(previous with
+        {
+            IsChecking = true,
+            Message = previous.UpdateAvailable ? previous.Message : "正在检查更新…",
+            HasError = false
+        });
         try
         {
             var available = await client.CheckUpdate().ConfigureAwait(false);
@@ -892,21 +898,24 @@ public sealed class WMAppUpdateService : IWMAppUpdateService
         }
         catch (OperationCanceledException)
         {
-            SetState(State with { IsChecking = false });
+            SetState(previous with { IsChecking = false });
             throw;
         }
         catch (Exception ex)
         {
-            SetState(State with
-            {
-                HasChecked = true,
-                IsChecking = false,
-                UpdateAvailable = false,
-                AvailableVersion = null,
-                ReleaseNotes = null,
-                Message = $"检查更新失败：{ex.Message}",
-                HasError = true
-            });
+            if (previous.UpdateAvailable)
+                SetState(previous with { IsChecking = false });
+            else
+                SetState(State with
+                {
+                    HasChecked = true,
+                    IsChecking = false,
+                    UpdateAvailable = false,
+                    AvailableVersion = null,
+                    ReleaseNotes = null,
+                    Message = $"检查更新失败：{ex.Message}",
+                    HasError = true
+                });
         }
         return State;
     }

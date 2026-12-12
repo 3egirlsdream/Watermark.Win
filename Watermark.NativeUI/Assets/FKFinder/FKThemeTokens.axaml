@@ -102,6 +102,11 @@
                     <SolidColorBrush x:Key="ButtonPrimaryForegroundBrush" Color="#FFFFFF"/>
                     <SolidColorBrush x:Key="ButtonDangerForegroundBrush" Color="#FFFFFF"/>
                     <SolidColorBrush x:Key="DangerHoverBrush" Color="#A32E38"/>
+                    <SolidColorBrush x:Key="UpdateActionBrush" Color="#16A34A"/>
+                    <SolidColorBrush x:Key="UpdateActionHoverBrush" Color="#15803D"/>
+                    <SolidColorBrush x:Key="UpdateActionPressedBrush" Color="#166534"/>
+                    <SolidColorBrush x:Key="UpdateActionForegroundBrush" Color="#FFFFFF"/>
+                    <BoxShadows x:Key="UpdateActionShadow">0 2 8 -1 #4816A34A, 0 1 2 0 #2616A34A</BoxShadows>
                     <BoxShadows x:Key="SelectionOutlineShadow">none</BoxShadows>
                     <BoxShadows x:Key="FocusOutlineShadow">inset 0 0 0 2 #2463D4</BoxShadows>
                     <BoxShadows x:Key="PopupShadow">0 8 24 -4 #36000000, 0 2 6 -1 #1E000000</BoxShadows>
@@ -318,6 +323,11 @@
                     <SolidColorBrush x:Key="ButtonPrimaryForegroundBrush" Color="#17253D"/>
                     <SolidColorBrush x:Key="ButtonDangerForegroundBrush" Color="#381A20"/>
                     <SolidColorBrush x:Key="DangerHoverBrush" Color="#FFA6AC"/>
+                    <SolidColorBrush x:Key="UpdateActionBrush" Color="#22A855"/>
+                    <SolidColorBrush x:Key="UpdateActionHoverBrush" Color="#28BE61"/>
+                    <SolidColorBrush x:Key="UpdateActionPressedBrush" Color="#1C8C46"/>
+                    <SolidColorBrush x:Key="UpdateActionForegroundBrush" Color="#FFFFFF"/>
+                    <BoxShadows x:Key="UpdateActionShadow">0 2 10 -1 #6622A855, 0 1 2 0 #38000000</BoxShadows>
                     <BoxShadows x:Key="SelectionOutlineShadow">none</BoxShadows>
                     <BoxShadows x:Key="FocusOutlineShadow">inset 0 0 0 2 #8AB4FF</BoxShadows>
                     <BoxShadows x:Key="PopupShadow">0 8 24 -4 #96000000, 0 2 6 -1 #64000000</BoxShadows>

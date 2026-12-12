@@ -206,6 +206,23 @@
         <Setter Property="Foreground" Value="{DynamicResource ButtonDangerForegroundBrush}"/>
     </Style>
 
+    <Style Selector="Button.update-available, ToggleButton.update-available">
+        <Setter Property="Background" Value="{DynamicResource UpdateActionBrush}"/>
+        <Setter Property="Foreground" Value="{DynamicResource UpdateActionForegroundBrush}"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="CornerRadius" Value="14"/>
+        <Setter Property="HorizontalContentAlignment" Value="Center"/>
+        <Setter Property="Theme" Value="{StaticResource SurfaceButtonTheme}"/>
+    </Style>
+    <Style Selector="Button.update-available:pointerover, ToggleButton.update-available:pointerover">
+        <Setter Property="Background" Value="{DynamicResource UpdateActionHoverBrush}"/>
+        <Setter Property="Foreground" Value="{DynamicResource UpdateActionForegroundBrush}"/>
+    </Style>
+    <Style Selector="Button.update-available:pressed, ToggleButton.update-available:pressed">
+        <Setter Property="Background" Value="{DynamicResource UpdateActionPressedBrush}"/>
+        <Setter Property="Foreground" Value="{DynamicResource UpdateActionForegroundBrush}"/>
+    </Style>
+
     <Style Selector="Button.compact, ToggleButton.compact">
         <Setter Property="Height" Value="28"/>
         <Setter Property="MinHeight" Value="28"/>

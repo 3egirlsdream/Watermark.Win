@@ -389,6 +389,7 @@ public sealed partial class PhotoWorkspaceWindow
         if (imageTool is not null)
         {
             accountButton.IsEnabled = false;
+            updateAvailableFrame.IsEnabled = false;
             foreach (var (button, _) in titleBarMenus)
                 button.IsEnabled = button == primaryMenuFocusTarget || AutomationProperties.GetAutomationId(button) == "desktop-titlebar-menu-view";
         }

@@ -162,6 +162,122 @@ public sealed partial class NativePreferencesTests
         }
     }
 
+    [AvaloniaFact]
+    public async Task DesktopUpdateButton_AppearsInTopRightWhenUpdateAvailableAndOpensUpdateSettings()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "watermark-update-button", Guid.NewGuid().ToString("N"));
+        var external = new External();
+        var updates = new WMAppUpdateService(new NativeDesktopUpdateHost(external, "WatermarkV3", new Version(1, 2, 26), _ =>
+            Task.FromResult(new API<WMClientVersion>
+            {
+                success = true,
+                data = new() { VERSION = "1.2.27", MEMO = "修复已知问题", PATH = "https://example.test/update" }
+            })));
+        var window = StartupUpdateWorkbench(root, updates, external);
+        window.Width = 1080;
+        window.Height = 520;
+        window.Show();
+        try
+        {
+            var updateButton = Assert.Single(window.GetVisualDescendants().OfType<Button>(),
+                button => AutomationProperties.GetAutomationId(button) == "desktop-titlebar-update");
+            Assert.False(updateButton.IsEffectivelyVisible);
+
+            await window.CheckStartupUpdateAsync(TimeSpan.Zero);
+            var toast = Assert.Single(window.GetVisualDescendants().OfType<NativeToast>(), t => t.IsEffectivelyVisible);
+            Click(toast, "忽略");
+            Assert.False(toast.IsVisible);
+
+            window.UpdateLayout();
+            Assert.True(updateButton.IsEffectivelyVisible);
+            Assert.Contains("update-available", updateButton.Classes);
+            Assert.Equal("有新版本", AutomationProperties.GetName(updateButton));
+            Assert.Contains("1.2.27", ToolTip.GetTip(updateButton) as string ?? "", StringComparison.Ordinal);
+
+            var buttonOrigin = updateButton.TranslatePoint(default, window);
+            Assert.NotNull(buttonOrigin);
+            Assert.True(buttonOrigin.Value.X > window.Width / 2);
+            Assert.InRange(buttonOrigin.Value.Y, 0, 44);
+
+            Click(updateButton);
+            var page = Assert.Single(window.GetVisualDescendants().OfType<PreferencesControls>());
+            await page.PendingLoad;
+            Assert.True(page.IsEffectivelyVisible);
+            Assert.True(Button(page, "立即更新").IsEffectivelyVisible);
+        }
+        finally
+        {
+            window.Close();
+            await WaitAsync(() => !window.IsVisible);
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task DesktopPeriodicUpdate_SilentlyChecksEveryEightHoursAndShowsTopRightUpdateButton()
+    {
+        Assert.Equal(TimeSpan.FromHours(8), PhotoWorkspaceWindow.PeriodicUpdateCheckInterval);
+
+        var root = Path.Combine(Path.GetTempPath(), "watermark-periodic-update", Guid.NewGuid().ToString("N"));
+        var external = new External();
+        var callCount = 0;
+        var updates = new WMAppUpdateService(new NativeDesktopUpdateHost(external, "WatermarkV3", new Version(1, 2, 26), _ =>
+        {
+            var current = Interlocked.Increment(ref callCount);
+            return current switch
+            {
+                1 => Task.FromResult(new API<WMClientVersion>
+                {
+                    success = true,
+                    data = new() { VERSION = "1.2.26", PATH = "https://example.test/current" }
+                }),
+                2 => Task.FromException<API<WMClientVersion>>(new InvalidOperationException("offline")),
+                3 => Task.FromResult(new API<WMClientVersion>
+                {
+                    success = true,
+                    data = new() { VERSION = "1.2.28", MEMO = "后台发现新版本", PATH = "https://example.test/update" }
+                }),
+                _ => Task.FromException<API<WMClientVersion>>(new InvalidOperationException("transient offline"))
+            };
+        }));
+        var window = StartupUpdateWorkbench(root, updates, external);
+        window.Show();
+        try
+        {
+            var updateButton = Assert.Single(window.GetVisualDescendants().OfType<Button>(),
+                button => AutomationProperties.GetAutomationId(button) == "desktop-titlebar-update");
+            var toast = Assert.Single(window.GetVisualDescendants().OfType<NativeToast>());
+
+            await window.CheckStartupUpdateAsync(TimeSpan.Zero, TimeSpan.FromMilliseconds(80));
+            Assert.Equal(1, Volatile.Read(ref callCount));
+            Assert.False(updateButton.IsEffectivelyVisible);
+            Assert.False(toast.IsVisible);
+
+            await WaitAsync(() => Volatile.Read(ref callCount) >= 3 && updateButton.IsEffectivelyVisible);
+            Assert.True(updates.State.UpdateAvailable);
+            Assert.Equal("1.2.28", updates.State.AvailableVersion);
+            Assert.Contains("1.2.28", ToolTip.GetTip(updateButton) as string ?? "", StringComparison.Ordinal);
+            Assert.False(toast.IsVisible);
+
+            await WaitAsync(() => Volatile.Read(ref callCount) >= 4);
+            Assert.True(updates.State.UpdateAvailable);
+            Assert.Equal("1.2.28", updates.State.AvailableVersion);
+            Assert.True(updateButton.IsEffectivelyVisible);
+
+            window.Close();
+            await WaitAsync(() => !window.IsVisible);
+            var countAfterClose = Volatile.Read(ref callCount);
+            await Task.Delay(220);
+            Assert.Equal(countAfterClose, Volatile.Read(ref callCount));
+        }
+        finally
+        {
+            if (window.IsVisible) window.Close();
+            await WaitAsync(() => !window.IsVisible);
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+        }
+    }
+
     private static PhotoWorkspaceWindow StartupUpdateWorkbench(string root, IWMAppUpdateService updates, External external) =>
         new(workingRoot: root, libraryRoot: Path.Combine(root, "library"), accounts: new Accounts(),
             applicationServices: new NativeApplicationServices(new Membership(), new Settings(), new Cache(), updates, new Resources(), external));
