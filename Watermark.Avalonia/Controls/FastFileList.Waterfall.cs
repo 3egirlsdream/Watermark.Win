@@ -50,7 +50,7 @@ internal sealed partial class FastFileList
         return Math.Clamp(groups.RowStart(Math.Max(first, missing - 1)), first, end);
     }
 
-    private bool NeedsRatio(DesktopAssetRow row) => row.WorkspaceMedia is null && !row.Offline
+    private bool NeedsRatio(DesktopAssetRow row) => row.WorkspaceMedia is null && !row.Offline && !row.IsSubAlbum
         && row.Facts?.Photo is not { Width: > 0, Height: > 0 } && !thumbnailRatios.ContainsKey(row.ThumbnailKey ?? row.Id);
 
     private async Task ReadBatchAsync(List<DesktopAssetRow> batch, Func<DesktopAssetRow, bool, CancellationToken, Task<double?>> read,

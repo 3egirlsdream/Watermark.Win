@@ -652,7 +652,8 @@ public sealed class FrostedFolderControl : Control
                     using (var rrect = new SKRoundRect(innerRect, 5f))
                         canvas.ClipRoundRect(rrect, antialias: true);
 
-                    using (var placeholder = new SKPaint { Color = new SKColor(241, 241, 238), IsAntialias = true })
+                    var placeholderColor = s.Palette.IsDark ? new SKColor(34, 38, 46) : new SKColor(242, 245, 249);
+                    using (var placeholder = new SKPaint { Color = placeholderColor, IsAntialias = true })
                         canvas.DrawRect(innerRect, placeholder);
 
                     if (ResolveCardImage(card) is { } image)
@@ -880,48 +881,85 @@ public sealed class FrostedFolderControl : Control
         private void DrawLabels(SKCanvas canvas, FrostedFolderItem item)
         {
             var centerX = (float)(s.TileBounds.Width * 0.5);
-            var maxTextWidth = Math.Max(60f, (float)s.TileBounds.Width - 24f);
-            var titleTop = s.StageRect.Bottom + (float)StageBottomGap + 4f;
+            var maxTextWidth = Math.Max(60f, (float)s.TileBounds.Width - 18f);
+            var compact = s.StageRect.Width < 168f;
+            var titleTop = s.StageRect.Bottom + (float)(compact ? 11 : StageBottomGap) + 3f;
+            var titleSize = compact ? 13.2f : 14f;
+            var subSize = compact ? 11.2f : 12f;
+            var etchedLight = !s.Palette.IsDark;
 
-            using (var titleFont = new SKFont(TitleTypeface.Value, 14f) { Subpixel = true, Edging = SKFontEdging.SubpixelAntialias })
-            using (var titlePaint = new SKPaint { Color = ToSkColor(s.Palette.TextPrimary), IsAntialias = true })
+            using var etchedHighlight = etchedLight
+                ? new SKPaint { Color = new SKColor(255, 255, 255, 215), IsAntialias = true }
+                : null;
+
+            using (var titleFont = new SKFont(TitleTypeface.Value, titleSize) { Subpixel = true, Edging = SKFontEdging.SubpixelAntialias })
+            using (var titlePaint = new SKPaint { Color = ToSkColor(s.Palette.TextPrimary).WithAlpha(etchedLight ? (byte)236 : (byte)255), IsAntialias = true })
             {
                 var baseline = titleTop - titleFont.Metrics.Ascent;
                 if (!string.IsNullOrWhiteSpace(item.StatusText))
                 {
-                    using var badgeFont = new SKFont(TitleTypeface.Value, 10.5f) { Subpixel = true, Edging = SKFontEdging.SubpixelAntialias };
+                    using var badgeFont = new SKFont(TitleTypeface.Value, compact ? 10f : 10.5f) { Subpixel = true, Edging = SKFontEdging.SubpixelAntialias };
                     var badgeTextW = badgeFont.MeasureText(item.StatusText);
-                    var badgeW = badgeTextW + 14f;
-                    var badgeH = 18f;
-                    const float gap = 6f;
-                    var titleText = TruncateText(item.Name, titleFont, Math.Max(48f, maxTextWidth - badgeW - gap));
+                    var badgeW = badgeTextW + 13f;
+                    var badgeH = compact ? 17f : 18f;
+                    const float gap = 5.5f;
+                    var titleText = TruncateText(item.Name, titleFont, Math.Max(44f, maxTextWidth - badgeW - gap));
                     var titleW = titleFont.MeasureText(titleText);
                     var totalW = titleW + gap + badgeW;
                     var startX = centerX - totalW * 0.5f;
 
+                    if (etchedHighlight is not null)
+                        canvas.DrawText(titleText, startX, baseline + 0.9f, SKTextAlign.Left, titleFont, etchedHighlight);
                     canvas.DrawText(titleText, startX, baseline, SKTextAlign.Left, titleFont, titlePaint);
 
-                    var badgeRect = new SKRect(startX + titleW + gap, titleTop, startX + totalW, titleTop + badgeH);
-                    var bgColor = ToSkColor(item.StatusBackground ?? s.Palette.ChipBackground);
+                    var badgeY = titleTop + (titleFont.Size - badgeH) * 0.15f;
+                    var badgeRect = new SKRect(startX + titleW + gap, badgeY, startX + totalW, badgeY + badgeH);
+                    var radius = badgeH * 0.5f;
+                    var tintBg = ToSkColor(item.StatusBackground ?? s.Palette.ChipBackground);
                     var fgColor = ToSkColor(item.StatusForeground ?? s.Palette.TextSecondary);
-                    using var badgeBg = new SKPaint { Color = bgColor, IsAntialias = true, Style = SKPaintStyle.Fill };
+
+                    if (etchedLight)
+                    {
+                        DrawRoundRectDropShadow(canvas, badgeRect, radius, new(0, 1.5f, 4f, -0.5f, new SKColor(15, 23, 42, 22)));
+                        using (var glassBase = new SKPaint { Color = new SKColor(255, 255, 255, 198), IsAntialias = true, Style = SKPaintStyle.Fill })
+                            canvas.DrawRoundRect(badgeRect, radius, radius, glassBase);
+                    }
+
+                    using (var badgeBg = new SKPaint { Color = tintBg, IsAntialias = true, Style = SKPaintStyle.Fill })
+                        canvas.DrawRoundRect(badgeRect, radius, radius, badgeBg);
+
+                    if (etchedLight)
+                    {
+                        var innerRim = badgeRect;
+                        innerRim.Inflate(-0.5f, -0.5f);
+                        using (var rim = new SKPaint { Color = new SKColor(255, 255, 255, 235), IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 1f })
+                            canvas.DrawRoundRect(innerRim, Math.Max(1f, radius - 0.5f), Math.Max(1f, radius - 0.5f), rim);
+                        using (var outerTint = new SKPaint { Color = fgColor.WithAlpha(44), IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 0.65f })
+                            canvas.DrawRoundRect(badgeRect, radius, radius, outerTint);
+                    }
+
                     using var badgeFg = new SKPaint { Color = fgColor, IsAntialias = true };
-                    canvas.DrawRoundRect(badgeRect, 9f, 9f, badgeBg);
                     var badgeBaseline = badgeRect.MidY - (badgeFont.Metrics.Ascent + badgeFont.Metrics.Descent) * 0.5f;
+                    if (etchedHighlight is not null)
+                        canvas.DrawText(item.StatusText, badgeRect.MidX, badgeBaseline + 0.6f, SKTextAlign.Center, badgeFont, etchedHighlight);
                     canvas.DrawText(item.StatusText, badgeRect.MidX, badgeBaseline, SKTextAlign.Center, badgeFont, badgeFg);
                 }
                 else
                 {
                     var titleText = TruncateText(item.Name, titleFont, maxTextWidth);
+                    if (etchedHighlight is not null)
+                        canvas.DrawText(titleText, centerX, baseline + 0.9f, SKTextAlign.Center, titleFont, etchedHighlight);
                     canvas.DrawText(titleText, centerX, baseline, SKTextAlign.Center, titleFont, titlePaint);
                 }
             }
 
-            using (var subFont = new SKFont(SubtitleTypeface.Value, 12f) { Subpixel = true, Edging = SKFontEdging.SubpixelAntialias })
-            using (var subPaint = new SKPaint { Color = ToSkColor(s.Palette.TextSecondary), IsAntialias = true })
+            using (var subFont = new SKFont(SubtitleTypeface.Value, subSize) { Subpixel = true, Edging = SKFontEdging.SubpixelAntialias })
+            using (var subPaint = new SKPaint { Color = ToSkColor(s.Palette.TextSecondary).WithAlpha(etchedLight ? (byte)228 : (byte)255), IsAntialias = true })
             {
                 var subText = TruncateText(item.Subtitle, subFont, maxTextWidth);
-                var baseline = titleTop + 20f - subFont.Metrics.Ascent;
+                var baseline = titleTop + (compact ? 18.5f : 20f) - subFont.Metrics.Ascent;
+                if (etchedHighlight is not null)
+                    canvas.DrawText(subText, centerX, baseline + 0.75f, SKTextAlign.Center, subFont, etchedHighlight);
                 canvas.DrawText(subText, centerX, baseline, SKTextAlign.Center, subFont, subPaint);
             }
         }

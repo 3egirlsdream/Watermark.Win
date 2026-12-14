@@ -33,9 +33,14 @@
     <Setter Property="VerticalAlignment" Value="Center" />
     <Setter Property="LineHeight" Value="16.5" />
   </Style>
-  <Style Selector="NumericUpDown.inspector-value /template/ TextBox#PART_TextBox /template/ Border#PART_BorderElement">
+  <Style Selector="NumericUpDown.inspector-value /template/ TextBox#PART_TextBox /template/ Border#PART_BorderElement,
+                   NumericUpDown.inspector-value /template/ TextBox#PART_TextBox:pointerover /template/ Border#PART_BorderElement,
+                   NumericUpDown.inspector-value /template/ TextBox#PART_TextBox:focus /template/ Border#PART_BorderElement,
+                   NumericUpDown.inspector-value /template/ TextBox#PART_TextBox:disabled /template/ Border#PART_BorderElement">
     <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
     <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="BoxShadow" Value="none" />
   </Style>
   <Style Selector="Border.export-quality-frame">
     <Setter Property="BorderBrush" Value="#CFD6DF" />

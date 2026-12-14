@@ -131,10 +131,12 @@
     <Setter Property="Foreground" Value="#2463D4" />
   </Style>
   <Style Selector="NumericUpDown.settings-thread-input /template/ TextBox#PART_TextBox:pointerover /template/ Border#PART_BorderElement,
-                   NumericUpDown.settings-thread-input /template/ TextBox#PART_TextBox:focus /template/ Border#PART_BorderElement">
+                   NumericUpDown.settings-thread-input /template/ TextBox#PART_TextBox:focus /template/ Border#PART_BorderElement,
+                   NumericUpDown.settings-thread-input /template/ TextBox#PART_TextBox:disabled /template/ Border#PART_BorderElement">
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderBrush" Value="Transparent" />
     <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="BoxShadow" Value="none" />
   </Style>
 
   <Style Selector="Button.settings-action controls|PhosphorIcon.settings-row-icon">

@@ -441,6 +441,120 @@ public sealed class DesktopPhotoOrganizationTests
         }
     }
 
+    [AvaloniaFact]
+    public async Task RatingAndColorLabelSyncBidirectionallyWithXmpForLightroomAndCaptureOne()
+    {
+        var root = Directory.CreateTempSubdirectory("wm-xmp-sync-");
+        PhotoWorkspaceWindow? window = null;
+        try
+        {
+            var folder = root.CreateSubdirectory("photos").FullName;
+            var jpgPath = Path.Combine(folder, "imported.jpg");
+            var sidecarPhotoPath = Path.Combine(folder, "from-lr.jpg");
+
+            using (var bmp = new SKBitmap(24, 16))
+            {
+                bmp.Erase(SKColors.SteelBlue);
+                using var data = bmp.Encode(SKEncodedImageFormat.Jpeg, 92);
+                File.WriteAllBytes(jpgPath, data.ToArray());
+                File.WriteAllBytes(sidecarPhotoPath, data.ToArray());
+            }
+
+            // Simulate a photo pre-tagged by Lightroom / Capture One via standard XMP sidecar.
+            File.WriteAllText(WMXmpMetadata.GetPrimarySidecarPath(sidecarPhotoPath), """
+                <?xpacket begin="﻿" id="W5M0MpCehiHzreSzNTczkc9d"?>
+                <x:xmpmeta xmlns:x="adobe:ns:meta/">
+                 <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+                  <rdf:Description rdf:about=""
+                    xmlns:xmp="http://ns.adobe.com/xap/1.0/"
+                    xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/"
+                    xmp:Rating="4"
+                    xmp:Label="Green"
+                    crs:Exposure2012="+0.35"/>
+                 </rdf:RDF>
+                </x:xmpmeta>
+                <?xpacket end="w"?>
+                """);
+
+            // Verify GalleryMetadataIndex picks up external XMP and reacts to subsequent sidecar updates.
+            var metaIndex = new GalleryMetadataIndex();
+            var sidecarInfo = new FileInfo(sidecarPhotoPath);
+            var sidecarFile = new GalleryFile(sidecarPhotoPath, sidecarInfo.Length, sidecarInfo.LastWriteTimeUtc.Ticks, folder, false, sidecarInfo.CreationTimeUtc.Ticks);
+            var initialMeta = metaIndex.Read(sidecarFile, default);
+            Assert.Equal(4, initialMeta.EmbeddedNotes.Rating);
+            Assert.Equal(WMPhotoColorLabel.Green, initialMeta.EmbeddedNotes.ColorLabel);
+
+            var catalog = new PhotoGalleryCatalog(Path.Combine(root.FullName, "Galleries"));
+            await catalog.UpdateAsync(_ => [PhotoGallery.Create("XMP 互通") with { Folders = [folder] }]);
+
+            window = new PhotoWorkspaceWindow(workingRoot: root.FullName) { Width = 1480, Height = 820 };
+            window.Show();
+            var tabs = Named<TabStrip>(window, "图库");
+            await Until(() => tabs.Items.Count == 2);
+            tabs.SelectedIndex = 0;
+            var strip = window.GetVisualDescendants().OfType<DesktopMediaStrip>().Single();
+            await Until(() => strip.VisibleRows.Count == 2 && strip.CreateMediaCommands!(sidecarPhotoPath).Count > 0);
+
+            // Inspect from-lr.jpg: details panel displays external XMP rating (4 stars) and color label (Green).
+            MenuItem Item(string path, string heading) =>
+                strip.CreateMediaCommands!(path).OfType<MenuItem>().Single(m => Equals(m.Header, heading));
+            Item(sidecarPhotoPath, "详细信息").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            var panel = window.GetVisualDescendants().OfType<PhotoDetailsPanel>().Single();
+            await Until(() => panel.GetVisualDescendants().OfType<ToggleButton>().Any(b => AutomationProperties.GetName(b) == "4 星" && b.IsChecked == true)
+                && panel.GetVisualDescendants().OfType<ToggleButton>().Any(b => AutomationProperties.GetName(b) == "颜色：绿色" && b.IsChecked == true));
+
+            // Set imported.jpg to 5 stars + Red via quick marks menu.
+            var quickMarksBar = strip.CreateMediaCommands!(jpgPath).OfType<MenuItem>()
+                .Single(m => AutomationProperties.GetAutomationId(m) == "desktop-media-quick-marks");
+            quickMarksBar.ApplyTemplate();
+            ToggleButton MarkToggle(string name) =>
+                quickMarksBar.GetVisualDescendants().OfType<ToggleButton>().Single(b => AutomationProperties.GetName(b) == name);
+            Click(MarkToggle("5 星"));
+            Click(MarkToggle("颜色：红色"));
+
+            // Filter by Red color label: matches only imported.jpg with both 5 stars and Red label applied.
+            Click(Named<Button>(strip, "筛选"));
+            window.UpdateLayout();
+            var filterPanel = strip.GetVisualDescendants().OfType<Popup>().Single(p => p.IsOpen).Child!;
+            Click(Named<ToggleButton>(filterPanel, "颜色：红色"));
+            Click(Caption(filterPanel, "应用筛选"));
+            await Until(() => strip.VisibleRows.Count == 1
+                && strip.VisibleRows[0].Facts?.Notes is { Rating: 5, ColorLabel: WMPhotoColorLabel.Red });
+            Assert.Equal(jpgPath, strip.VisibleRows.Single().Id);
+
+            // Close window -> flushes background XMP sync queue to disk.
+            window.Close();
+            await Until(() => !window.IsVisible);
+            window = null;
+
+            // Verify embedded XMP in imported.jpg is readable by standard XMP readers.
+            var writtenJpg = WMXmpMetadata.ReadEmbedded(jpgPath);
+            Assert.Equal(5, writtenJpg.Rating);
+            Assert.Equal(WMPhotoColorLabel.Red, writtenJpg.ColorLabel);
+            Assert.Equal("Red", writtenJpg.RawLabel);
+            var readerJpg = new WMMetadataExtractorReader().Read(jpgPath).Metadata;
+            Assert.Equal(5, readerJpg.Rating);
+            Assert.Equal(WMPhotoColorLabel.Red, readerJpg.ColorLabel);
+
+            // Simulate external Lightroom edit to from-lr.xmp (change to 2 stars + Blue) and verify lightweight refresh.
+            File.WriteAllText(WMXmpMetadata.GetPrimarySidecarPath(sidecarPhotoPath), WMXmpMetadata.UpdateXmpXml(
+                File.ReadAllText(WMXmpMetadata.GetPrimarySidecarPath(sidecarPhotoPath)),
+                2,
+                WMPhotoColorLabel.Blue));
+            File.SetLastWriteTimeUtc(WMXmpMetadata.GetPrimarySidecarPath(sidecarPhotoPath), DateTime.UtcNow.AddSeconds(5));
+
+            var refreshedMeta = metaIndex.Read(sidecarFile, default);
+            Assert.Equal(2, refreshedMeta.EmbeddedNotes.Rating);
+            Assert.Equal(WMPhotoColorLabel.Blue, refreshedMeta.EmbeddedNotes.ColorLabel);
+            Assert.Contains("crs:Exposure2012=\"+0.35\"", File.ReadAllText(WMXmpMetadata.GetPrimarySidecarPath(sidecarPhotoPath)));
+        }
+        finally
+        {
+            if (window is not null) { window.Close(); await Until(() => !window.IsVisible); }
+            root.Delete(true);
+        }
+    }
+
     private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
     private static Button Caption(Control parent, string text) => parent.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, text));
     private static T Named<T>(Control parent, string name) where T : Control =>

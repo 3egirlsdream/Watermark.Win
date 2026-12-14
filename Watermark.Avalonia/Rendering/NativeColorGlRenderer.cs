@@ -13,7 +13,7 @@ public sealed record NativeColorGlMetrics(long ShaderCompiles, long SourceUpload
 public sealed unsafe class NativeColorGlRenderer : IDisposable
 {
     private const int Texture2D = 0x0DE1, Texture3D = 0x806F, Texture0 = 0x84C0, Rgba = 0x1908,
-        Rgba8 = 0x8058, Rgba32F = 0x8814, Float = 0x1406, UnsignedByte = 0x1401,
+        Rgba8 = 0x8058, Rgba16F = 0x881A, Rgba32F = 0x8814, Float = 0x1406, HalfFloat = 0x140B, UnsignedByte = 0x1401,
         Framebuffer = 0x8D40, ArrayBuffer = 0x8892;
     private readonly GlInterface gl;
     private readonly bool embedded;
@@ -30,7 +30,10 @@ public sealed unsafe class NativeColorGlRenderer : IDisposable
     private readonly PixelStore pixelStore;
     private readonly BlendSeparate blendSeparate;
     private readonly Dictionary<string, Texture> textures = new(StringComparer.Ordinal);
-    private int sourceTexture, vertexBuffer, vertexArray, program, sourceWidth, sourceHeight;
+    private int sourceTexture, vertexBuffer, vertexArray, program, sourceWidth, sourceHeight, sourceInternalFormat;
+    private int histogramTexture, histogramFramebuffer;
+    private byte[]? histogramBuffer;
+    private const int HistogramWidth = 64, HistogramHeight = 48;
     private string? shaderKey;
     private long shaderCompiles, sourceUploads, allocations, updates, uniforms, frames;
     private bool disposed;
@@ -112,10 +115,26 @@ public sealed unsafe class NativeColorGlRenderer : IDisposable
         pixelStore(0x0CF5, 1); // GL_UNPACK_ALIGNMENT
         fixed (byte* pointer = rgba)
         {
-            if (sourceWidth == width && sourceHeight == height) subImage2D(Texture2D, 0, 0, 0, width, height, Rgba, UnsignedByte, (IntPtr)pointer);
+            if (sourceWidth == width && sourceHeight == height && sourceInternalFormat == Rgba8)
+                subImage2D(Texture2D, 0, 0, 0, width, height, Rgba, UnsignedByte, (IntPtr)pointer);
             else gl.TexImage2D(Texture2D, 0, Rgba8, width, height, 0, Rgba, UnsignedByte, (IntPtr)pointer);
         }
-        sourceWidth = width; sourceHeight = height; sourceUploads++; Check("上传基础图");
+        sourceWidth = width; sourceHeight = height; sourceInternalFormat = Rgba8; sourceUploads++; Check("上传基础图");
+    }
+
+    public void SetSourceHalfFloat(int width, int height, ushort[] rgba16f)
+    {
+        if (width < 1 || height < 1 || width > MaximumTextureSize || height > MaximumTextureSize || rgba16f.Length != checked(width * height * 4))
+            throw new InvalidOperationException("RAW 线性基础图尺寸或像素数据无效。");
+        gl.ActiveTexture(Texture0); gl.BindTexture(Texture2D, sourceTexture); Parameters(Texture2D, false);
+        pixelStore(0x0CF5, 2); // 2-byte aligned RGBA16F
+        fixed (ushort* pointer = rgba16f)
+        {
+            if (sourceWidth == width && sourceHeight == height && sourceInternalFormat == Rgba16F)
+                subImage2D(Texture2D, 0, 0, 0, width, height, Rgba, HalfFloat, (IntPtr)pointer);
+            else gl.TexImage2D(Texture2D, 0, Rgba16F, width, height, 0, Rgba, HalfFloat, (IntPtr)pointer);
+        }
+        sourceWidth = width; sourceHeight = height; sourceInternalFormat = Rgba16F; sourceUploads++; Check("上传 RAW 线性基础图");
     }
 
     public void Draw(int framebuffer, int width, int height, bool premultiplied = true)
@@ -137,6 +156,54 @@ public sealed unsafe class NativeColorGlRenderer : IDisposable
     {
         gl.BindFramebuffer(Framebuffer, framebuffer); gl.Disable(0x0C11); gl.Viewport(0, 0, width, height);
         gl.ClearColor(0, 0, 0, 0); gl.Clear(0x4000);
+    }
+
+    public byte[]? SampleHistogramRgba()
+    {
+        if (disposed || program == 0 || sourceWidth == 0 || sourceHeight == 0) return null;
+        var previous = Integer(0x8CA6);
+        try
+        {
+            if (histogramFramebuffer == 0)
+            {
+                histogramTexture = gl.GenTexture();
+                gl.BindTexture(Texture2D, histogramTexture);
+                Parameters(Texture2D, false);
+                gl.TexImage2D(Texture2D, 0, Rgba8, HistogramWidth, HistogramHeight, 0, Rgba, UnsignedByte, IntPtr.Zero);
+                histogramFramebuffer = gl.GenFramebuffer();
+                gl.BindFramebuffer(Framebuffer, histogramFramebuffer);
+                gl.FramebufferTexture2D(Framebuffer, 0x8CE0, Texture2D, histogramTexture, 0);
+                if (gl.CheckFramebufferStatus(Framebuffer) != 0x8CD5)
+                {
+                    ReleaseHistogramTarget();
+                    return null;
+                }
+                histogramBuffer = new byte[HistogramWidth * HistogramHeight * 4];
+            }
+            gl.BindFramebuffer(Framebuffer, histogramFramebuffer);
+            gl.Disable(0x0B71); gl.Disable(0x0B90); gl.Disable(0x0C11); gl.Disable(0x0B44); gl.Disable(0x0BD0); gl.Disable(0x0BE2);
+            if (!embedded) gl.Disable(0x8DB9);
+            gl.Viewport(0, 0, HistogramWidth, HistogramHeight);
+            gl.UseProgram(program); BindGeometry(); gl.ActiveTexture(Texture0); gl.BindTexture(Texture2D, sourceTexture);
+            gl.DrawArrays(0x0004, 0, 6);
+            pixelStore(0x0D05, 1);
+            fixed (byte* pointer = histogramBuffer!)
+                readPixels(0, 0, HistogramWidth, HistogramHeight, Rgba, UnsignedByte, (IntPtr)pointer);
+            if (getError() != 0) return null;
+            return histogramBuffer;
+        }
+        finally
+        {
+            gl.BindFramebuffer(Framebuffer, previous);
+        }
+    }
+
+    private void ReleaseHistogramTarget()
+    {
+        if (histogramFramebuffer != 0) gl.DeleteFramebuffer(histogramFramebuffer);
+        if (histogramTexture != 0) gl.DeleteTexture(histogramTexture);
+        histogramFramebuffer = histogramTexture = 0;
+        histogramBuffer = null;
     }
 
     public byte[] Validate(WMColorPreviewValidationRequest request)
@@ -163,7 +230,7 @@ public sealed unsafe class NativeColorGlRenderer : IDisposable
             gl.BindFramebuffer(Framebuffer, previous);
             if (framebuffer != 0) gl.DeleteFramebuffer(framebuffer); if (target != 0) gl.DeleteTexture(target);
             // Validation reuses the same shader/texture transport; the next display must upload its own source again.
-            sourceWidth = sourceHeight = 0;
+            sourceWidth = sourceHeight = sourceInternalFormat = 0;
         }
     }
 
@@ -280,7 +347,7 @@ public sealed unsafe class NativeColorGlRenderer : IDisposable
     }
     public void Dispose()
     {
-        if (disposed) return; disposed = true; DeleteProgram();
+        if (disposed) return; disposed = true; DeleteProgram(); ReleaseHistogramTarget();
         if (sourceTexture != 0) gl.DeleteTexture(sourceTexture); if (vertexBuffer != 0) gl.DeleteBuffer(vertexBuffer); if (vertexArray != 0) gl.DeleteVertexArray(vertexArray);
         sourceTexture = vertexBuffer = vertexArray = 0;
     }

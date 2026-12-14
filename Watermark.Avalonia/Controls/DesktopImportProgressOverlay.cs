@@ -375,6 +375,7 @@ public sealed class DesktopImportProgressOverlay : UserControl, IDisposable
         IsVisible = false;
         IsHitTestVisible = false;
         UseLayoutRounding = false;
+        ClipToBounds = false;
         HorizontalAlignment = HorizontalAlignment.Center;
         VerticalAlignment = VerticalAlignment.Bottom;
         Margin = new Thickness(20, 0, 20, 24);

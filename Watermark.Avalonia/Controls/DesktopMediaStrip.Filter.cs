@@ -10,6 +10,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Threading;
+using Watermark.Shared.Models;
 
 namespace Watermark.Avalonia.Controls;
 
@@ -121,6 +122,7 @@ public sealed partial class DesktopMediaStrip
         bool? selectedFavorite = current.Favorite;
         int? selectedRating = current.Rating;
         PhotoPick? selectedPick = current.Pick;
+        WMPhotoColorLabel? selectedColorLabel = current.ColorLabel;
         PhotoShape? selectedShape = current.Shape;
         var selectedTags = new HashSet<string>(current.Tags, StringComparer.OrdinalIgnoreCase);
         var selectedFileTypes = new HashSet<string>(current.FileTypes, StringComparer.OrdinalIgnoreCase);
@@ -251,10 +253,43 @@ public sealed partial class DesktopMediaStrip
         Grid.SetColumn(ratingReadout, 2);
         ratingRowBody.Children.Add(ratingReadout);
 
+        var colorAllButton = SegmentToggle("颜色：全部", new TextBlock { Text = "全部", FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center }, "flt-seg");
+        var colorNoneButton = SegmentToggle("颜色：无", new TextBlock { Text = "无", FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center }, "flt-seg");
+        colorAllButton.Click += (_, _) => { selectedColorLabel = null; syncDraft(); };
+        colorNoneButton.Click += (_, _) => { selectedColorLabel = selectedColorLabel == WMPhotoColorLabel.None ? null : WMPhotoColorLabel.None; syncDraft(); };
+        var colorModeTrack = SegmentedTrack(colorAllButton, colorNoneButton);
+
+        var colorDotButtons = new List<(ToggleButton Button, WMPhotoColorLabel Value)>();
+        var colorDotsStrip = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 3, VerticalAlignment = VerticalAlignment.Center };
+        foreach (var (value, label, _, _) in PhotoColorLabelOptions.Choices)
+        {
+            var colorValue = value;
+            var dot = new Border
+            {
+                Width = 11,
+                Height = 11,
+                CornerRadius = new CornerRadius(5.5),
+                Background = PhotoColorLabelOptions.Brush(colorValue),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            var colorBtn = SegmentToggle($"颜色：{label}", dot, "flt-color");
+            ToolTip.SetTip(colorBtn, $"{label}标签");
+            colorBtn.Click += (_, _) => { selectedColorLabel = selectedColorLabel == colorValue ? null : colorValue; syncDraft(); };
+            colorDotButtons.Add((colorBtn, colorValue));
+            colorDotsStrip.Children.Add(colorBtn);
+        }
+        var colorRowBody = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 8 };
+        colorRowBody.Children.Add(colorModeTrack);
+        Grid.SetColumn(colorDotsStrip, 1);
+        colorDotsStrip.HorizontalAlignment = HorizontalAlignment.Left;
+        colorRowBody.Children.Add(colorDotsStrip);
+
         var marksCard = FilterCard(
             FilterRow("收藏", favoriteTrack, bottomDivider: true),
             FilterRow("选片", pickTrack, bottomDivider: true),
-            FilterRow("评分", ratingRowBody, bottomDivider: false));
+            FilterRow("评分", ratingRowBody, bottomDivider: true),
+            FilterRow("颜色", colorRowBody, bottomDivider: false));
 
         var tagGroup = new MultiSelectChipGroup(
             "标签",
@@ -313,7 +348,8 @@ public sealed partial class DesktopMediaStrip
             selectedTags.ToArray(),
             selectedFileTypes.ToArray(),
             selectedCameras.ToArray(),
-            selectedShape);
+            selectedShape,
+            selectedColorLabel);
 
         void SyncDraftState()
         {
@@ -343,6 +379,19 @@ public sealed partial class DesktopMediaStrip
             }
             ratingReadout.IsVisible = selectedRating is > 0;
             if (selectedRating is > 0) ratingReadout.Text = $"{selectedRating} 星";
+
+            var allColor = selectedColorLabel is null;
+            var noColor = selectedColorLabel == WMPhotoColorLabel.None;
+            colorAllButton.IsChecked = allColor;
+            colorAllButton.Classes.Set("active", allColor);
+            colorNoneButton.IsChecked = noColor;
+            colorNoneButton.Classes.Set("active", noColor);
+            foreach (var (button, value) in colorDotButtons)
+            {
+                var on = selectedColorLabel == value;
+                button.IsChecked = on;
+                button.Classes.Set("active", on);
+            }
 
             tagGroup.SyncSelection();
             fileTypeGroup.SyncSelection();
@@ -398,7 +447,7 @@ public sealed partial class DesktopMediaStrip
             filterButton.Focus();
             if (Filter == next) return;
             files.SetFilter(next);
-            UpdateCounts(files.SourceRows.Count(files.RowSelected), files.SourceRows.Count);
+            UpdateCounts(files.VisibleRows.Count(files.RowSelected), files.SourceRows.Count);
             UpdateFilterButton();
             FilterChanged?.Invoke();
         }
@@ -682,6 +731,7 @@ public sealed partial class DesktopMediaStrip
         if (filter.Favorite.HasValue) count++;
         if (filter.Rating.HasValue) count++;
         if (filter.Pick.HasValue) count++;
+        if (filter.ColorLabel.HasValue) count++;
         if (filter.Tags.Length > 0) count++;
         if (filter.FileTypes.Length > 0) count++;
         if (filter.Cameras.Length > 0) count++;
@@ -901,6 +951,35 @@ public sealed partial class DesktopMediaStrip
             Setters =
             {
                 new Setter(ForegroundProperty, FilterStarActive)
+            }
+        });
+
+        host.Styles.Add(new Style(x => x.OfType<ToggleButton>().Class("flt-color"))
+        {
+            Setters =
+            {
+                new Setter(WidthProperty, 22d),
+                new Setter(HeightProperty, 22d),
+                new Setter(PaddingProperty, new Thickness(0)),
+                new Setter(CornerRadiusProperty, new CornerRadius(11)),
+                new Setter(BorderThicknessProperty, new Thickness(1.5)),
+                new Setter(BorderBrushProperty, Brushes.Transparent),
+                new Setter(BackgroundProperty, Brushes.Transparent)
+            }
+        });
+        host.Styles.Add(new Style(x => x.OfType<ToggleButton>().Class("flt-color").Class(":pointerover"))
+        {
+            Setters =
+            {
+                new Setter(BackgroundProperty, FilterSegmentHover)
+            }
+        });
+        host.Styles.Add(new Style(x => x.OfType<ToggleButton>().Class("flt-color").Class("active"))
+        {
+            Setters =
+            {
+                new Setter(BackgroundProperty, StudioTheme.CardSurface),
+                new Setter(BorderBrushProperty, StudioTheme.InkPrimary)
             }
         });
 

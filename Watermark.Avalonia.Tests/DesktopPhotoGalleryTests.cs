@@ -88,8 +88,10 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
             var editFromViewer = viewer.GetVisualDescendants().OfType<Button>()
                 .Single(b => AutomationProperties.GetAutomationId(b) == "photo-viewer-edit-watermark");
             Click(editFromViewer);
-            var back = Named<Button>(window, "返回图库");
-            await Until(() => back.IsEffectivelyVisible && back.IsEffectivelyEnabled && !tabs.IsEffectivelyVisible);
+            var back = window.GetVisualDescendants().OfType<Button>()
+                .Single(b => AutomationProperties.GetAutomationId(b) == "desktop-titlebar-nav-back");
+            await Until(() => back.IsEffectivelyVisible && back.IsEffectivelyEnabled
+                && AutomationProperties.GetName(back) == "返回图库" && !tabs.IsEffectivelyVisible);
             window.UpdateLayout();
 
             scroller.Offset = default;
@@ -791,12 +793,14 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
         {
             var tabs = Named<TabStrip>(window, "图库");
             var add = window.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetAutomationId(b) == "gallery-add-tab");
+            var load = typeof(PhotoWorkspaceWindow).GetField("galleryLoad", BindingFlags.NonPublic | BindingFlags.Instance)!;
             await Until(() => tabs.Items.Count == galleries.Length + 1);
             // Open the first gallery so the gallery tab toolbar is visible (home overview hides the tab bar).
             tabs.SelectedIndex = 0;
-            await Until(() => tabs.IsEffectivelyVisible && tabs.GetVisualDescendants().OfType<ScrollViewer>().Any());
+            await Until(() => tabs.IsEffectivelyVisible && tabs.IsEffectivelyEnabled && load.GetValue(window) is null && tabs.GetVisualDescendants().OfType<ScrollViewer>().Any());
             var scroll = tabs.GetVisualDescendants().OfType<ScrollViewer>().Single();
             await Until(() => scroll.Extent.Width > scroll.Viewport.Width);
+            window.UpdateLayout();
             var addX = add.TranslatePoint(default, window)!.Value.X;
             var import = window.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetAutomationId(b) == "gallery-import");
             Assert.True(addX + add.Bounds.Width <= import.TranslatePoint(default, window)!.Value.X);

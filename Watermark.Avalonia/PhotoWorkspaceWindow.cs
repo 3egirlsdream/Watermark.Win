@@ -117,7 +117,6 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
     private readonly Border appliedSettings;
     private readonly Border directTemplateHeader;
     private readonly TextBlock directTemplateTitle;
-    private readonly Button directTemplateBack;
     private readonly DesktopAppliedTemplateFooter appliedFooter;
     private bool appliedLayoutActive;
     private bool syncingWorkspaceScope;
@@ -272,10 +271,6 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         removeMedia = MoreCommand("移除选中图片", "trash", RemoveSelectedMediaAsync);
         cancel = ToolbarCommand("stop-circle", "取消任务", CancelWorkspaceJobAsync);
         cancel.IsVisible = false;
-        galleryReturn = ToolbarCommand("images", "返回图库", ReturnToGalleryAsync);
-        AutomationProperties.SetAutomationId(galleryReturn, "desktop-return-to-gallery");
-        galleryReturn.IsVisible = false;
-        actions.Children.Add(galleryReturn);
         actions.Children.Add(cancel);
 
         var exportButton = ToolbarCommand("export", "导出", () => OpenExportDialogAsync(), primary: true);
@@ -342,6 +337,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         previewPane = new DesktopPreviewControls(preview, null, appliedCanvas); emptyPreview = previewPane.EmptyImportButton; caption = previewPane.EmptyCaption;
         previewPane.ImportRequested += async () => await RunAsync(ImportAsync);
         previewPane.ComparisonRequested += async active => await HoldComparisonAsync(active);
+        previewPane.SplitComparisonChanged += active => imageTool?.SetSplitComparison(active);
         previewPane.ExifRequested += async () => await RunAsync(ShowPhotoMetadataAsync);
         previewPane.DesignTemplateRequested += async () => await RunAsync(EditCurrentPhotoTemplateAsync);
         stage.Children.Add(previewPane);
@@ -427,36 +423,10 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
             VerticalAlignment = VerticalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis
         };
-        var directBack = directTemplateBack = new Button
-        {
-            Content = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                Spacing = 3,
-                VerticalAlignment = VerticalAlignment.Center,
-                Children =
-                {
-                    new PhosphorIcon("arrow-left") { Width = 12, Height = 12, VerticalAlignment = VerticalAlignment.Center },
-                    new TextBlock { Text = "返回", FontSize = 11, FontWeight = FontWeight.Medium, VerticalAlignment = VerticalAlignment.Center }
-                }
-            },
-            Height = 24,
-            MinHeight = 24,
-            MinWidth = 46,
-            Padding = new Thickness(7, 0),
-            CornerRadius = StudioTheme.RadiusSm,
-            Classes = { "ghost" },
-            VerticalAlignment = VerticalAlignment.Center
-        };
-        AutomationProperties.SetAutomationId(directBack, "direct-template-exit-top");
-        AutomationProperties.SetName(directBack, "退出模板编辑");
-        directBack.Click += async (_, _) => await RunAsync(ExitDirectTemplateAsync);
-        var directHeaderGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 7 };
+        var directHeaderGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 7 };
         directHeaderGrid.Children.Add(directIcon);
         Grid.SetColumn(directTemplateTitle, 1);
         directHeaderGrid.Children.Add(directTemplateTitle);
-        Grid.SetColumn(directBack, 2);
-        directHeaderGrid.Children.Add(directBack);
         directTemplateHeader = new Border
         {
             Margin = new Thickness(0),
@@ -618,6 +588,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
                 volumeTimer.Stop();
                 externalCopy?.Cancel();
                 await browserSave;
+                if (xmpSync is not null) await xmpSync.FlushAsync();
                 ClosePhotoOverlays();
                 galleryLoad?.Cancel();
                 ClearGalleryOverviewPreviews();
@@ -666,7 +637,8 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
     private Button Command(string icon, string label, Func<Task> command)
     {
         var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
-        content.Children.Add(new PhosphorIcon(icon)); content.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center });
+        content.Children.Add(new PhosphorIcon(icon) { Width = 14, Height = 14, VerticalAlignment = VerticalAlignment.Center });
+        content.Children.Add(new TextBlock { Text = label, LineHeight = 16, VerticalAlignment = VerticalAlignment.Center });
         var button = new Button { Content = content, Classes = { "tool" } };
         AutomationProperties.SetName(button, label);
         button.Click += async (_, _) => await RunAsync(command); return button;
@@ -1146,11 +1118,13 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         {
             if (openingGalleryPhotos || !CanUseAssetCommands(host.Controller.State)) return Task.CompletedTask;
             var visible = mediaPane.VisibleRows;
-            var selection = checkedPaths.Where(path => !mediaPane.InFilter(path)).ToHashSet(PhotoGalleryCatalog.Paths);
-            selection.UnionWith(ids);
+            var visibleMembers = visible.SelectMany(row => row.MemberPaths).ToHashSet(PhotoGalleryCatalog.Paths);
+            var selection = checkedPaths.Where(path => !visibleMembers.Contains(path)).ToHashSet(PhotoGalleryCatalog.Paths);
+            foreach (var id in ids)
+                selection.UnionWith(ExpandRowMemberPaths(id));
             if (!galleryMode && visible.Count > 0)
             {
-                var first = currentPath is not null && mediaPane.InFilter(currentPath) ? currentPath : visible[0].Id;
+                var first = currentPath is not null && mediaPane.InFilter(currentPath) ? ResolvePrimaryPhotoPath(currentPath) : ResolvePrimaryPhotoPath(visible[0].Id);
                 return EditGalleryPhotosAsync([first], selection: selection.ToArray());
             }
             checkedPaths.Clear();
@@ -1431,7 +1405,7 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         if (e.Source is Control source && (source is TextBox or NumericUpDown
             || source.GetVisualAncestors().Any(control => control is TextBox or NumericUpDown))) return;
         if (galleryMode && activeTab is not null && CanUseAssetCommands(host.Controller.State) && e.KeyModifiers == KeyModifiers.None
-            && e.Key is Key.P or Key.X or Key.U or Key.F or (>= Key.D0 and <= Key.D5) or (>= Key.NumPad0 and <= Key.NumPad5))
+            && e.Key is Key.P or Key.X or Key.U or Key.F or (>= Key.D0 and <= Key.D9) or (>= Key.NumPad0 and <= Key.NumPad9))
         {
             if (e.Source is Control editable && editable.GetSelfAndVisualAncestors().Any(v => v is ComboBox or Slider or global::Avalonia.Controls.Primitives.RangeBase)) return;
             e.Handled = true;
@@ -1445,7 +1419,13 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         { e.Handled = true; await RunAsync(() => CopyOriginalFilesAsync(paths)); }
         else if (galleryMode && e.Key == Key.Enter && currentPath is not null && mediaPane.InFilter(currentPath) && e.Source is Control target &&
             target.GetVisualAncestors().Contains(mediaPane.MediaViewport))
-        { e.Handled = true; await RunAsync(() => EditGalleryPhotosAsync(SelectedGalleryPaths())); }
+        {
+            e.Handled = true;
+            if (FindVisibleRow(currentPath) is { IsSubAlbum: true, MergeGroup: { } subGroup })
+                EnterSubAlbum(subGroup);
+            else
+                await RunAsync(() => EditGalleryPhotosAsync(SelectedEditPaths()));
+        }
         else if (command && e.Key == Key.OemBackslash && !e.KeyModifiers.HasFlag(KeyModifiers.Shift))
         { e.Handled = true; ToggleMediaPane(); }
         else if (command && e.Key == Key.O && !e.KeyModifiers.HasFlag(KeyModifiers.Shift))
@@ -1536,7 +1516,6 @@ public sealed partial class PhotoWorkspaceWindow : DesktopChromeWindow
         if ((appliedComponents.IsExpanded || collageSidebar.IsVisible) && editor is { IsTransactionActive: false }) appliedLayers.Present(editor);
         appliedSettings.IsVisible = active && appliedAssetEditor is null;
         directTemplateHeader.IsVisible = active && isDirect;
-        directTemplateBack.IsVisible = !isCollage;
         UpdateSidebarToggleVisual();
         UpdateTitleBarNavigation();
         watermarkActions.IsVisible = !active && getTemplate is not null;

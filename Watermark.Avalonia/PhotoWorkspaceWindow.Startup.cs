@@ -116,6 +116,7 @@ public sealed partial class PhotoWorkspaceWindow
             SyncPhotoListPreferences();
             mediaPane.SetAppearance(browser.Grid ?? new());
             mediaPane.GalleryView.SetStripHeight(browser.GalleryStripHeight);
+            mediaPane.SetMergePhotos(browser.MergePhotos, notify: false);
             mediaPane.SetViewMode(browser.ViewMode, notify: false);
             details.SetKnownTags(browser.TagLibrary);
             details.SetMode(browser.Histogram);

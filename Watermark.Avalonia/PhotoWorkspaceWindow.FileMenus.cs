@@ -16,15 +16,35 @@ public sealed partial class PhotoWorkspaceWindow
 {
     internal Action<string> MoveOriginalToTrash { get; init; } = GalleryFileActions.Trash;
 
+    private string[] SelectedEditPaths()
+    {
+        var selectedRows = mediaPane.SelectedVisibleRows.Where(r => !r.IsSubAlbum).ToArray();
+        if (selectedRows.Length > 0)
+            return selectedRows.Select(r => ResolvePrimaryPhotoPath(r.Id)).Distinct(PhotoGalleryCatalog.Paths).ToArray();
+        if (currentPath is not null && mediaPane.InFilter(currentPath) && FindVisibleRow(currentPath) is { IsSubAlbum: false })
+            return [ResolvePrimaryPhotoPath(currentPath)];
+        return SelectedGalleryPaths();
+    }
+
     private IReadOnlyList<Control> CreateGalleryCommands(string path)
     {
         if (activeTab is not { } tab || !CanUseAssetCommands(host.Controller.State) || openingGalleryPhotos) return [];
+        if (FindVisibleRow(path) is { IsSubAlbum: true, MergeGroup: { } subGroup })
+            return CreateSubAlbumCommands(subGroup, tab);
         if (galleryMode && !PhotoGalleryCatalog.Paths.Equals(currentPath, path))
         {
             currentPath = path;
             PresentGalleryFiles();
         }
-        var paths = checkedPaths.Contains(path) ? new[] { path }.Concat(checkedPaths.Where(p => mediaPane.InFilter(p) && !PhotoGalleryCatalog.Paths.Equals(p, path))).ToArray() : [path];
+        var rowMembers = ExpandRowMemberPaths(path);
+        var isRowChecked = rowMembers.All(checkedPaths.Contains);
+        var paths = isRowChecked
+            ? rowMembers.Concat(checkedPaths.Where(p => mediaPane.InFilter(p) && !rowMembers.Contains(p, PhotoGalleryCatalog.Paths))).ToArray()
+            : rowMembers;
+        var primaryPath = ResolvePrimaryPhotoPath(path);
+        var editPaths = isRowChecked
+            ? new[] { primaryPath }.Concat(mediaPane.SelectedVisibleRows.Where(r => !r.IsSubAlbum).Select(r => ResolvePrimaryPhotoPath(r.Id))).Distinct(PhotoGalleryCatalog.Paths).ToArray()
+            : [primaryPath];
         bool Current() => ShowingGalleryFiles && activeTab == tab && !closing && !closed;
         if (ExternalOffline)
         {
@@ -48,21 +68,21 @@ public sealed partial class PhotoWorkspaceWindow
         var targets = paths.Where(indexedGalleryFiles.ContainsKey).Select(p => (indexedGalleryFiles[p], (WMWorkspaceMedia?)null)).ToArray();
         if (targets.Length > 0)
         {
-            menu.AddRange(OrganizationCommands(targets, Current, path));
+            menu.AddRange(OrganizationCommands(targets, Current, primaryPath));
             menu.Add(new Separator());
         }
         if (galleryMode)
         {
-            menu.Add(MoreCommand("照片调色…", "sliders-horizontal", () => Current() ? OpenImageToolAsync(true, path) : Task.CompletedTask));
-            menu.Add(GalleryLutMenu(path, Current));
+            menu.Add(MoreCommand("照片调色…", "sliders-horizontal", () => Current() ? OpenImageToolAsync(true, primaryPath) : Task.CompletedTask));
+            menu.Add(GalleryLutMenu(primaryPath, Current));
         }
-        menu.Add(MoreCommand("水印编辑", "magic-wand", () => Current() ? EditGalleryPhotosAsync(paths) : Task.CompletedTask));
+        menu.Add(MoreCommand("水印编辑", "magic-wand", () => Current() ? EditGalleryPhotosAsync(editPaths) : Task.CompletedTask));
         var expected = host.Controller.State;
-        var (watermarkPaths, checkedCount) = WatermarkTargets(path);
+        var (watermarkPaths, checkedCount) = WatermarkTargets(primaryPath);
         var imported = expected.Media.Where(MatchesGalleryVersion).ToLookup(m => OriginalPath(m)!, PhotoGalleryCatalog.Paths);
         var mediaIds = watermarkPaths.Select(p => imported[p].FirstOrDefault()?.Id).ToArray();
-        var selection = checkedCount > 0 ? checkedPaths.ToArray() : checkedPaths.Append(path).ToArray();
-        var media = imported[path].FirstOrDefault();
+        var selection = checkedCount > 0 ? checkedPaths.ToArray() : checkedPaths.Append(primaryPath).ToArray();
+        var media = imported[primaryPath].FirstOrDefault();
         MenuItem? removeWatermark = null;
         if (media is not null && CanRemoveWatermark(media))
         {
@@ -78,12 +98,12 @@ public sealed partial class PhotoWorkspaceWindow
             template => Current() && IsWorkspaceContextCurrent(expected)
                 ? OpenCollageDesignerAsync(template, use: true, initialPhotoPaths: watermarkPaths, fromGallery: galleryMode)
                 : Task.CompletedTask));
-        if (galleryMode && ImageToolPaths(false, path).Length >= 2)
-            menu.Add(MoreCommand("合成星轨…", "moon-stars", () => Current() ? OpenImageToolAsync(false, path) : Task.CompletedTask));
-        var compare = CreatePhotoComparisonCommand(checkedPaths.Contains(path));
+        if (galleryMode && ImageToolPaths(false, primaryPath).Length >= 2)
+            menu.Add(MoreCommand("合成星轨…", "moon-stars", () => Current() ? OpenImageToolAsync(false, primaryPath) : Task.CompletedTask));
+        var compare = CreatePhotoComparisonCommand(checkedPaths.Contains(primaryPath));
         if (compare.IsEnabled) menu.Add(compare);
         menu.Add(new Separator());
-        MenuItem? gallerySource = activeGallery is not null && galleryMode && paths.Length == 1 && indexedGalleryFiles.TryGetValue(path, out var file)
+        MenuItem? gallerySource = activeGallery is not null && galleryMode && paths.Length == 1 && indexedGalleryFiles.TryGetValue(primaryPath, out var file)
             ? MoreCommand("查看图库来源…", "folders", () => Current() ? ManageGalleriesAsync(file) : Task.CompletedTask)
             : null;
         menu.AddRange(CreateFileCommands(paths, Current, gallerySource));
@@ -98,6 +118,31 @@ public sealed partial class PhotoWorkspaceWindow
             Current() && IsWorkspaceContextCurrent(expected) && !ExternalOffline && imageTool is null && !openingGalleryPhotos
             && MatchesGalleryVersion(target) && CanStartAssetWatermarkChange(host.Controller.State, target.Id)
             && host.Controller.GetMediaTemplateId(target.Id) is not null;
+    }
+
+    private IReadOnlyList<Control> CreateSubAlbumCommands(PhotoMergeGroup subGroup, GalleryTab tab)
+    {
+        bool Current() => ShowingGalleryFiles && activeTab == tab && !closing && !closed;
+        var allChecked = subGroup.MemberPaths.All(checkedPaths.Contains);
+        var menu = new List<Control>
+        {
+            MoreCommand($"打开{subGroup.ReasonLabel}子相册（{subGroup.MemberPaths.Length} 个文件）", "folder-open", () =>
+            {
+                if (Current()) EnterSubAlbum(subGroup);
+                return Task.CompletedTask;
+            }),
+            MoreCommand(allChecked ? "取消勾选子相册内所有照片" : "勾选子相册内所有照片", allChecked ? "x" : "check-square",
+                () => Current() ? ToggleAssetAsync(subGroup.GroupId) : Task.CompletedTask)
+        };
+        if (!IsExternal)
+        {
+            menu.Add(new Separator());
+            menu.Add(MoreCommand("移出图库（保留原图）", "minus-square",
+                () => Current() ? RemoveGalleryFilesAsync(subGroup.MemberPaths) : Task.CompletedTask));
+            if (CreateTrashCommand(subGroup.MemberPaths, _ => Current()) is { } trash)
+                menu.Add(trash);
+        }
+        return menu;
     }
 
     private IEnumerable<Control> CreateFileCommands(string[] paths, Func<bool> current, MenuItem? gallerySource = null)
@@ -152,8 +197,11 @@ public sealed partial class PhotoWorkspaceWindow
 
     private string[] RemovalTargets(string contextId)
     {
-        var selected = mediaPane.SelectedVisibleRows.Select(row => row.Id).ToArray();
-        return selected.Length > 1 ? selected : [contextId];
+        var selected = mediaPane.SelectedVisibleRows
+            .SelectMany(row => row.MemberPaths)
+            .Distinct(PhotoGalleryCatalog.Paths)
+            .ToArray();
+        return selected.Length > 1 ? selected : ExpandRowMemberPaths(contextId);
     }
 
     private MenuItem FileQuickActions(string[] paths, string?[] removalPaths, string removeTip, Func<Task> remove, bool canRemove = true)
@@ -212,7 +260,13 @@ public sealed partial class PhotoWorkspaceWindow
         var target = GalleryFileActions.TrashName;
         var files = paths.Length == 1 ? $"原始文件「{Path.GetFileName(paths[0])}」" : $"选中的 {paths.Length} 个原始文件";
         if (!await ConfirmAsync($"移到{target}", $"将{files}移到{target}？", warning: true) || !paths.All(canTrash)) return;
+        await TrashOriginalsConfirmedAsync(paths, canTrash);
+    }
 
+    private async Task TrashOriginalsConfirmedAsync(string[] paths, Func<string, bool> canTrash)
+    {
+        if (!paths.All(canTrash)) return;
+        var target = GalleryFileActions.TrashName;
         details.CommitNotes();
         var recycled = new HashSet<string>(PhotoGalleryCatalog.Paths);
         var failures = new List<string>();
@@ -311,9 +365,9 @@ public sealed partial class PhotoWorkspaceWindow
         }
     }
 
-    private async Task RemoveGalleryFilesAsync(string[] paths)
+    private async Task RemoveGalleryFilesAsync(string[] paths, bool allowExternalExclusion = false)
     {
-        if (IsExternal || paths.Length == 0) return;
+        if ((IsExternal && !allowExternalExclusion) || paths.Length == 0) return;
         if (activeGallery is { } gallery)
             await ChangeGalleryAsync(gallery.Id, g => PhotoGalleryCatalog.RemoveFiles(g, paths));
         else if (activeTab is { } tab)

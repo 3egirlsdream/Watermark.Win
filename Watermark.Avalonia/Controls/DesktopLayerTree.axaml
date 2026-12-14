@@ -37,11 +37,12 @@
       </ControlTemplate>
     </Setter>
   </Style>
-  <Style Selector="TextBox.desktop-layer-name /template/ Border#PART_BorderElement">
+  <Style Selector="TextBox.desktop-layer-name /template/ Border#PART_BorderElement, TextBox.desktop-layer-name:pointerover /template/ Border#PART_BorderElement, TextBox.desktop-layer-name:focus /template/ Border#PART_BorderElement">
     <Setter Property="Background" Value="White" />
     <Setter Property="BorderBrush" Value="#4F83CC" />
     <Setter Property="BorderThickness" Value="1" />
     <Setter Property="CornerRadius" Value="4" />
+    <Setter Property="BoxShadow" Value="none" />
   </Style>
   <Style Selector="MenuItem.desktop-layer-add-item /template/ Border#PART_LayoutRoot, MenuItem.desktop-layer-context-item /template/ Border#PART_LayoutRoot">
     <Setter Property="Background" Value="Transparent" />

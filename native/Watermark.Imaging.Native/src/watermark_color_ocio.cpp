@@ -1,10 +1,12 @@
 #include "watermark_imaging.h"
 #include "watermark_imaging_internal.h"
+#include "watermark_dcp.h"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <mutex>
@@ -90,12 +92,22 @@ struct color_gpu_snapshot_state {
 
 struct color_processor_state {
     std::mutex gate;
+    int32_t pipeline_version = 3;
+    int32_t input_encoding = WMI_COLOR_ENCODING_SRGB;
+    int32_t camera_profile_mode = WMI_CAMERA_PROFILE_NONE;
+    bool has_dcp = false;
+    wmi_dcp::dcp_profile dcp;
+    wmi_dcp::raw_color_context raw_ctx;
     grade_storage current;
     std::array<float, 9> white_balance{1, 0, 0, 0, 1, 0, 0, 0, 1};
+    OCIO::ConstCPUProcessorRcPtr input_cpu;
     OCIO::ConstCPUProcessorRcPtr pre_cpu;
     OCIO::ConstCPUProcessorRcPtr grade_cpu;
+    OCIO::ConstCPUProcessorRcPtr post_cpu;
+    OCIO::GpuShaderDescRcPtr input_gpu;
     OCIO::GpuShaderDescRcPtr pre_gpu;
     OCIO::GpuShaderDescRcPtr grade_gpu;
+    OCIO::GpuShaderDescRcPtr post_gpu;
     std::string gpu_program;
     std::string gpu_cache_id;
 };
@@ -371,6 +383,171 @@ OCIO::MatrixTransformRcPtr matrix_transform(const std::array<float, 9>& matrix) 
     return transform;
 }
 
+OCIO::MatrixTransformRcPtr matrix_transform_double(const std::array<double, 9>& matrix) {
+    auto transform = OCIO::MatrixTransform::Create();
+    double values[16] = {
+        matrix[0], matrix[1], matrix[2], 0,
+        matrix[3], matrix[4], matrix[5], 0,
+        matrix[6], matrix[7], matrix[8], 0,
+        0, 0, 0, 1};
+    transform->setMatrix(values);
+    return transform;
+}
+
+OCIO::MatrixTransformRcPtr scale_transform(double factor) {
+    auto transform = OCIO::MatrixTransform::Create();
+    double values[16] = {
+        factor, 0, 0, 0,
+        0, factor, 0, 0,
+        0, 0, factor, 0,
+        0, 0, 0, 1};
+    transform->setMatrix(values);
+    return transform;
+}
+
+inline double srgb_eotf_d(double v) {
+    v = std::clamp(v, 0.0, 1.0);
+    return v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4);
+}
+
+inline double srgb_oetf_d(double v) {
+    v = std::clamp(v, 0.0, 1.0);
+    return v <= 0.0031308 ? v * 12.92 : 1.055 * std::pow(v, 1.0 / 2.4) - 0.055;
+}
+
+// Photographic tone curve mapping scene-referred linear [0, 4.0] -> display linear [0, 1.0].
+// Anchored at mid-gray 0.18 with smooth highlight roll-off above shoulder.
+double eval_photographic_tone(double x, double contrast_power, double shoulder_start, double max_in) {
+    if (x <= 0.0) return 0.0;
+    // Gentle contrast around 0.18 pivot
+    double y = 0.18 * std::pow(x / 0.18, contrast_power);
+    if (y > shoulder_start) {
+        const double over = y - shoulder_start;
+        const double head = 1.0 - shoulder_start;
+        // Rational shoulder compression: slope 1 at shoulder_start, approaches 1.0 smoothly
+        const double compressed = head * (over / (over + head));
+        const double max_over = std::max(1e-6, 0.18 * std::pow(max_in / 0.18, contrast_power) - shoulder_start);
+        const double norm = (max_over + head) / max_over;
+        y = shoulder_start + std::min(head, compressed * std::min(1.15, norm));
+    }
+    return std::clamp(y, 0.0, 1.0);
+}
+
+// AgX-inspired smooth sigmoid mapping scene linear [0, 4.0] -> display linear [0, 1.0].
+double eval_agx_tone(double x) {
+    if (x <= 0.0) return 0.0;
+    // Log2 encoding centered around 0.18 mid-gray (-10 EV .. +2 EV relative to 1.0)
+    constexpr double min_ev = -10.0;
+    constexpr double max_ev = 2.0; // 2^2 = 4.0
+    const double ev = std::log2(std::max(x, 1e-6));
+    const double t = std::clamp((ev - min_ev) / (max_ev - min_ev), 0.0, 1.0);
+    // Smooth 6th-order AgX-style sigmoid (display-encoded), then invert sRGB OETF to display linear
+    const double x2 = t * t;
+    const double x4 = x2 * x2;
+    const double sig = 15.5 * x4 * x2 - 40.14 * x4 * t + 31.96 * x4 - 6.868 * x2 * t + 0.4298 * x2 + 0.1191 * t - 0.00232;
+    const double out_display = std::clamp(sig, 0.0, 1.0);
+    // Anchor 0.18 scene linear close to 0.18 display linear
+    return srgb_eotf_d(out_display);
+}
+
+void append_hdr_tone_lut1d(const OCIO::GroupTransformRcPtr& group,
+                           const std::function<double(double)>& curve_fn) {
+    constexpr int kLutSize = 1024;
+    auto lut = OCIO::Lut1DTransform::Create(kLutSize, false);
+    lut->setInterpolation(OCIO::INTERP_LINEAR);
+    for (int i = 0; i < kLutSize; ++i) {
+        const double u = static_cast<double>(i) / (kLutSize - 1);
+        const double x_lin = srgb_eotf_d(u) * static_cast<double>(wmi_dcp::kDcpLutHdrRange);
+        const double y_lin = std::clamp(curve_fn(x_lin), 0.0, 1.0);
+        const float enc = static_cast<float>(srgb_oetf_d(y_lin));
+        lut->setValue(static_cast<unsigned long>(i), enc, enc, enc);
+    }
+    group->appendTransform(scale_transform(1.0 / static_cast<double>(wmi_dcp::kDcpLutHdrRange)));
+    group->appendTransform(srgb_curve(OCIO::TRANSFORM_DIR_INVERSE));
+    group->appendTransform(lut);
+    group->appendTransform(srgb_curve(OCIO::TRANSFORM_DIR_FORWARD));
+}
+
+void append_dcp_hsv_lut(const OCIO::GroupTransformRcPtr& group,
+                        const wmi_dcp::dcp_profile& dcp, double illuminant_weight) {
+    if (!wmi_dcp::has_hsv_tables(dcp)) return;
+    constexpr int kSize = 33;
+    const auto values = wmi_dcp::bake_dcp_hsv_lut3d(dcp, illuminant_weight, kSize);
+    auto lut = OCIO::Lut3DTransform::Create(kSize);
+    lut->setInterpolation(OCIO::INTERP_TETRAHEDRAL);
+    for (int b = 0; b < kSize; ++b)
+        for (int g = 0; g < kSize; ++g)
+            for (int r = 0; r < kSize; ++r) {
+                const size_t offset = (static_cast<size_t>(b) * kSize * kSize
+                                     + static_cast<size_t>(g) * kSize
+                                     + static_cast<size_t>(r)) * 3;
+                lut->setValue(r, g, b, values[offset], values[offset + 1], values[offset + 2]);
+            }
+    group->appendTransform(scale_transform(1.0 / static_cast<double>(wmi_dcp::kDcpLutHdrRange)));
+    group->appendTransform(srgb_curve(OCIO::TRANSFORM_DIR_INVERSE));
+    group->appendTransform(lut);
+    group->appendTransform(srgb_curve(OCIO::TRANSFORM_DIR_FORWARD));
+    group->appendTransform(scale_transform(static_cast<double>(wmi_dcp::kDcpLutHdrRange)));
+}
+
+void append_camera_profile_post(const OCIO::GroupTransformRcPtr& post_group,
+                                int32_t profile_mode,
+                                const wmi_dcp::dcp_profile* dcp) {
+    switch (profile_mode) {
+    case WMI_CAMERA_PROFILE_BUILTIN_STANDARD:
+        append_hdr_tone_lut1d(post_group, [](double x) {
+            return eval_photographic_tone(x, 1.08, 0.72, wmi_dcp::kDcpLutHdrRange);
+        });
+        break;
+    case WMI_CAMERA_PROFILE_BUILTIN_VIVID: {
+        auto sat = OCIO::GradingPrimaryTransform::Create(OCIO::GRADING_LIN);
+        OCIO::GradingPrimary primary(OCIO::GRADING_LIN);
+        primary.m_saturation = 1.15;
+        sat->setValue(primary);
+        post_group->appendTransform(sat);
+        append_hdr_tone_lut1d(post_group, [](double x) {
+            return eval_photographic_tone(x, 1.14, 0.70, wmi_dcp::kDcpLutHdrRange);
+        });
+        break;
+    }
+    case WMI_CAMERA_PROFILE_BUILTIN_AGX: {
+        // Row-major AgX inset/outset matrices (every row sums strictly to 1.0 to preserve neutral gray).
+        const std::array<double, 9> agx_inset = {
+            0.8566271533, 0.0951212405, 0.0482516062,
+            0.1373189730, 0.7612419906, 0.1014390364,
+            0.1118982130, 0.0767994186, 0.8113023684
+        };
+        const std::array<double, 9> agx_outset = {
+             1.1271005818, -0.1106066431, -0.0164939387,
+            -0.1413297635,  1.1578237022, -0.0164939387,
+            -0.1413297635, -0.1106066431,  1.2519364066
+        };
+        post_group->appendTransform(matrix_transform_double(agx_inset));
+        append_hdr_tone_lut1d(post_group, [](double x) { return eval_agx_tone(x); });
+        post_group->appendTransform(matrix_transform_double(agx_outset));
+        break;
+    }
+    case WMI_CAMERA_PROFILE_DCP_FILE:
+        if (dcp != nullptr && dcp->tone_curve.size() >= 4) {
+            const auto sampled = wmi_dcp::sample_tone_curve_1d(dcp->tone_curve, 1025);
+            append_hdr_tone_lut1d(post_group, [&sampled](double x) {
+                if (x <= 0.0) return static_cast<double>(sampled.front());
+                if (x >= 1.0) return static_cast<double>(sampled.back());
+                const double pos = x * static_cast<double>(sampled.size() - 1);
+                const size_t i0 = static_cast<size_t>(pos);
+                const size_t i1 = std::min(sampled.size() - 1, i0 + 1);
+                const double f = pos - static_cast<double>(i0);
+                return static_cast<double>(sampled[i0]) * (1.0 - f) + static_cast<double>(sampled[i1]) * f;
+            });
+        }
+        break;
+    case WMI_CAMERA_PROFILE_BUILTIN_NEUTRAL:
+    case WMI_CAMERA_PROFILE_NONE:
+    default:
+        break;
+    }
+}
+
 void append_reference_lut(const OCIO::GroupTransformRcPtr& group, const wmi_color_pipeline_desc& pipeline) {
     if (pipeline.reference_lut_rgb == nullptr || pipeline.reference_lut_size < 2) return;
     group->appendTransform(srgb_curve(OCIO::TRANSFORM_DIR_INVERSE));
@@ -580,8 +757,8 @@ void promote_dynamic_curve_arrays(std::string& shader, std::vector<gpu_uniform>&
     }
 }
 
-std::string complete_shader(const OCIO::GpuShaderDescRcPtr& pre,
-                            const OCIO::GpuShaderDescRcPtr& grade) {
+std::string complete_shader_v3(const OCIO::GpuShaderDescRcPtr& pre,
+                               const OCIO::GpuShaderDescRcPtr& grade) {
     std::ostringstream shader;
     shader << "#version 300 es\nprecision highp float;\nprecision highp sampler3D;\n"
            << "in vec2 v_uv;\nout vec4 outColor;\nuniform sampler2D wm_source;\n"
@@ -589,6 +766,28 @@ std::string complete_shader(const OCIO::GpuShaderDescRcPtr& pre,
            << pre->getShaderText() << "\n" << grade->getShaderText() << "\n"
            << "void main(){vec4 c=texture(wm_source,v_uv);c=wm_ocio_pre(c);"
            << "c.rgb=wm_white_balance*c.rgb;c=wm_ocio_grade(c);outColor=c;}\n";
+    return shader.str();
+}
+
+std::string complete_shader_v4(const OCIO::GpuShaderDescRcPtr& input,
+                               const OCIO::GpuShaderDescRcPtr& pre,
+                               const OCIO::GpuShaderDescRcPtr& grade,
+                               const OCIO::GpuShaderDescRcPtr& post) {
+    std::ostringstream shader;
+    shader << "#version 300 es\nprecision highp float;\nprecision highp sampler3D;\n"
+           << "in vec2 v_uv;\nout vec4 outColor;\nuniform sampler2D wm_source;\n"
+           << "uniform mat3 wm_white_balance;\n"
+           << input->getShaderText() << "\n"
+           << pre->getShaderText() << "\n"
+           << grade->getShaderText() << "\n"
+           << post->getShaderText() << "\n"
+           << "void main(){vec4 c=texture(wm_source,v_uv);"
+           << "c=wm_ocio_in(c);"
+           << "c.rgb=wm_white_balance*c.rgb;"
+           << "c=wm_ocio_pre(c);"
+           << "c=wm_ocio_grade(c);"
+           << "c=wm_ocio_post(c);"
+           << "outColor=c;}\n";
     return shader.str();
 }
 
@@ -656,59 +855,191 @@ wmi_status wmi_color_processor_create(const wmi_color_pipeline_desc* pipeline,
 #if defined(WMI_HAS_OCIO)
     if (pipeline == nullptr || pipeline->struct_size < offsetof(wmi_color_pipeline_desc, cube_file_utf8)
         || initial_state == nullptr || initial_state->struct_size < sizeof(wmi_color_grade_state)
-        || pipeline->pipeline_version != 3
-        || (pipeline->input_encoding != WMI_COLOR_ENCODING_SRGB
-            && pipeline->input_encoding != WMI_COLOR_ENCODING_LINEAR_SRGB)
-        || (pipeline->output_encoding != WMI_COLOR_ENCODING_SRGB
-            && pipeline->output_encoding != WMI_COLOR_ENCODING_LINEAR_SRGB)
+        || (pipeline->pipeline_version != 3 && pipeline->pipeline_version != 4)
         || pipeline->reference_lut_size < 0 || pipeline->reference_lut_size > 129)
         return WMI_INVALID_ARGUMENT;
+
+    const bool valid_in = pipeline->input_encoding == WMI_COLOR_ENCODING_SRGB
+        || pipeline->input_encoding == WMI_COLOR_ENCODING_LINEAR_SRGB
+        || (pipeline->pipeline_version == 4
+            && (pipeline->input_encoding == WMI_COLOR_ENCODING_CAMERA_LINEAR
+                || pipeline->input_encoding == WMI_COLOR_ENCODING_LINEAR_REC2020));
+    const bool valid_out = pipeline->output_encoding == WMI_COLOR_ENCODING_SRGB
+        || pipeline->output_encoding == WMI_COLOR_ENCODING_LINEAR_SRGB
+        || (pipeline->pipeline_version == 4
+            && pipeline->output_encoding == WMI_COLOR_ENCODING_LINEAR_REC2020);
+    if (!valid_in || !valid_out) return WMI_INVALID_ARGUMENT;
+
+    const bool has_v5_fields = pipeline->struct_size >= sizeof(wmi_color_pipeline_desc);
+    const char* cube_file = pipeline->struct_size >= offsetof(wmi_color_pipeline_desc, camera_profile_mode)
+        ? pipeline->cube_file_utf8 : nullptr;
+    const int32_t profile_mode = has_v5_fields ? pipeline->camera_profile_mode : WMI_CAMERA_PROFILE_NONE;
+    const char* dcp_file = has_v5_fields ? pipeline->dcp_file_utf8 : nullptr;
+    const wmi_raw_color_metadata* raw_meta = has_v5_fields ? pipeline->raw_metadata : nullptr;
+
     try {
         auto state = std::make_unique<color_processor_state>();
+        state->pipeline_version = pipeline->pipeline_version;
+        state->input_encoding = pipeline->input_encoding;
+        state->camera_profile_mode = profile_mode;
         state->current = copy_grade(initial_state);
-        state->white_balance = white_balance_matrix(state->current.temperature, state->current.tint);
         const auto automatic = copy_grade(pipeline->automatic_grade);
 
+        if (pipeline->pipeline_version == 3) {
+            state->white_balance = white_balance_matrix(state->current.temperature, state->current.tint);
+            auto pre_group = OCIO::GroupTransform::Create();
+            if (pipeline->input_encoding == WMI_COLOR_ENCODING_SRGB)
+                pre_group->appendTransform(srgb_curve(OCIO::TRANSFORM_DIR_FORWARD));
+            if (pipeline->automatic_grade != nullptr) {
+                pre_group->appendTransform(matrix_transform(
+                    white_balance_matrix(automatic.temperature, automatic.tint)));
+                append_grade(pre_group, automatic, false);
+            }
+            append_reference_lut(pre_group, *pipeline);
+            if (cube_file != nullptr && cube_file[0] != '\0') {
+                auto file = OCIO::FileTransform::Create();
+                file->setSrc(cube_file);
+                file->setInterpolation(OCIO::INTERP_BEST);
+                pre_group->appendTransform(srgb_curve(OCIO::TRANSFORM_DIR_INVERSE));
+                pre_group->appendTransform(file);
+                pre_group->appendTransform(srgb_curve(OCIO::TRANSFORM_DIR_FORWARD));
+            }
+
+            auto grade_group = OCIO::GroupTransform::Create();
+            append_grade(grade_group, state->current, true);
+            if (pipeline->output_encoding == WMI_COLOR_ENCODING_SRGB)
+                grade_group->appendTransform(srgb_curve(OCIO::TRANSFORM_DIR_INVERSE));
+
+            auto config = OCIO::Config::CreateRaw();
+            auto pre_processor = config->getProcessor(pre_group);
+            auto grade_processor = config->getProcessor(grade_group);
+            state->pre_cpu = pre_processor->getDefaultCPUProcessor();
+            state->grade_cpu = grade_processor->getDefaultCPUProcessor();
+            state->pre_gpu = make_gpu_desc(pre_processor, "wm_ocio_pre", "wm_pre_");
+            state->grade_gpu = make_gpu_desc(grade_processor, "wm_ocio_grade", "wm_grade_");
+            update_dynamic_properties(state->grade_cpu, state->current);
+            update_dynamic_properties(state->grade_gpu, state->current);
+            state->gpu_program = complete_shader_v3(state->pre_gpu, state->grade_gpu);
+            state->gpu_cache_id = std::string(state->pre_gpu->getCacheID()) + "|"
+                + state->grade_gpu->getCacheID() + "|wb-bradford-v1|dynamic-curve-textures-v1";
+            std::vector<gpu_uniform> initial_uniforms;
+            std::vector<gpu_texture> initial_textures;
+            collect_uniforms(state->pre_gpu, initial_uniforms);
+            collect_uniforms(state->grade_gpu, initial_uniforms);
+            promote_dynamic_curve_arrays(state->gpu_program, initial_uniforms, initial_textures, true);
+            *processor = state.release();
+            return WMI_OK;
+        }
+
+        // Pipeline Version 4: Industry-standard Linear Rec.2020 + Camera Profile / DCP pipeline.
+        if (profile_mode == WMI_CAMERA_PROFILE_DCP_FILE) {
+            if (dcp_file == nullptr || dcp_file[0] == '\0') {
+                wmi_set_last_error_internal("DCP camera profile path is missing.");
+                return WMI_INVALID_ARGUMENT;
+            }
+            std::string dcp_error;
+            if (!wmi_dcp::load_dcp_file(dcp_file, state->dcp, dcp_error)) {
+                wmi_set_last_error_internal(dcp_error.c_str());
+                return WMI_CORRUPTED_INPUT;
+            }
+            state->has_dcp = true;
+        }
+        state->raw_ctx = wmi_dcp::make_raw_context(raw_meta);
+
+        double illuminant_weight = 1.0;
+        if (pipeline->input_encoding == WMI_COLOR_ENCODING_CAMERA_LINEAR) {
+            state->white_balance = wmi_dcp::compute_camera_to_rec2020_matrix(
+                state->has_dcp ? &state->dcp : nullptr,
+                state->raw_ctx,
+                state->current.temperature,
+                state->current.tint,
+                &illuminant_weight);
+        } else {
+            state->white_balance = wmi_dcp::white_balance_matrix_rec2020(
+                state->current.temperature, state->current.tint);
+        }
+
+        // Stage 1: Input -> Linear (Rec.2020 for non-RAW; CameraLinear stays linear Camera RGB).
+        auto input_group = OCIO::GroupTransform::Create();
+        if (pipeline->input_encoding == WMI_COLOR_ENCODING_SRGB) {
+            input_group->appendTransform(srgb_curve(OCIO::TRANSFORM_DIR_FORWARD));
+            input_group->appendTransform(matrix_transform_double(wmi_dcp::matrix_srgb_to_rec2020()));
+        } else if (pipeline->input_encoding == WMI_COLOR_ENCODING_LINEAR_SRGB) {
+            input_group->appendTransform(matrix_transform_double(wmi_dcp::matrix_srgb_to_rec2020()));
+        }
+
+        // Stage 3 (after wm_white_balance): DCP HueSatMap + LookTable (HDR-safe) + Reference automatic grade.
         auto pre_group = OCIO::GroupTransform::Create();
-        if (pipeline->input_encoding == WMI_COLOR_ENCODING_SRGB)
-            pre_group->appendTransform(srgb_curve(OCIO::TRANSFORM_DIR_FORWARD));
+        if (state->has_dcp && wmi_dcp::has_hsv_tables(state->dcp)) {
+            append_dcp_hsv_lut(pre_group, state->dcp, illuminant_weight);
+        }
         if (pipeline->automatic_grade != nullptr) {
             pre_group->appendTransform(matrix_transform(
-                white_balance_matrix(automatic.temperature, automatic.tint)));
+                wmi_dcp::white_balance_matrix_rec2020(automatic.temperature, automatic.tint)));
             append_grade(pre_group, automatic, false);
         }
-        append_reference_lut(pre_group, *pipeline);
-        if (pipeline->struct_size >= sizeof(wmi_color_pipeline_desc) && pipeline->cube_file_utf8) {
-            // File LUTs in the photo style library operate on display-encoded sRGB.
-            auto file = OCIO::FileTransform::Create();
-            file->setSrc(pipeline->cube_file_utf8);
-            file->setInterpolation(OCIO::INTERP_BEST);
-            pre_group->appendTransform(srgb_curve(OCIO::TRANSFORM_DIR_INVERSE));
-            pre_group->appendTransform(file);
-            pre_group->appendTransform(srgb_curve(OCIO::TRANSFORM_DIR_FORWARD));
-        }
 
+        // Stage 4: Dynamic user grading in unclamped scene-referred Linear Rec.2020.
         auto grade_group = OCIO::GroupTransform::Create();
         append_grade(grade_group, state->current, true);
-        if (pipeline->output_encoding == WMI_COLOR_ENCODING_SRGB)
-            grade_group->appendTransform(srgb_curve(OCIO::TRANSFORM_DIR_INVERSE));
+
+        // Stage 5: Camera profile tone curve / AgX view transform -> gamut conversion -> FilmLook/.cube -> output.
+        auto post_group = OCIO::GroupTransform::Create();
+        append_camera_profile_post(post_group, profile_mode, state->has_dcp ? &state->dcp : nullptr);
+        if (pipeline->output_encoding != WMI_COLOR_ENCODING_LINEAR_REC2020) {
+            post_group->appendTransform(matrix_transform_double(wmi_dcp::matrix_rec2020_to_srgb()));
+        }
+        const bool has_ref_lut = pipeline->reference_lut_rgb != nullptr && pipeline->reference_lut_size >= 2;
+        const bool has_cube = cube_file != nullptr && cube_file[0] != '\0';
+        if (has_ref_lut || has_cube) {
+            // FilmLooks, reference residual LUTs, and user .cube files operate in display sRGB.
+            if (pipeline->output_encoding == WMI_COLOR_ENCODING_LINEAR_REC2020) {
+                post_group->appendTransform(matrix_transform_double(wmi_dcp::matrix_rec2020_to_srgb()));
+            }
+            if (has_ref_lut) {
+                append_reference_lut(post_group, *pipeline);
+            }
+            if (has_cube) {
+                auto file = OCIO::FileTransform::Create();
+                file->setSrc(cube_file);
+                file->setInterpolation(OCIO::INTERP_BEST);
+                post_group->appendTransform(srgb_curve(OCIO::TRANSFORM_DIR_INVERSE));
+                post_group->appendTransform(file);
+                post_group->appendTransform(srgb_curve(OCIO::TRANSFORM_DIR_FORWARD));
+            }
+            if (pipeline->output_encoding == WMI_COLOR_ENCODING_LINEAR_REC2020) {
+                post_group->appendTransform(matrix_transform_double(wmi_dcp::matrix_srgb_to_rec2020()));
+            }
+        }
+        if (pipeline->output_encoding == WMI_COLOR_ENCODING_SRGB) {
+            post_group->appendTransform(srgb_curve(OCIO::TRANSFORM_DIR_INVERSE));
+        }
 
         auto config = OCIO::Config::CreateRaw();
+        auto input_processor = config->getProcessor(input_group);
         auto pre_processor = config->getProcessor(pre_group);
         auto grade_processor = config->getProcessor(grade_group);
+        auto post_processor = config->getProcessor(post_group);
+        state->input_cpu = input_processor->getDefaultCPUProcessor();
         state->pre_cpu = pre_processor->getDefaultCPUProcessor();
         state->grade_cpu = grade_processor->getDefaultCPUProcessor();
+        state->post_cpu = post_processor->getDefaultCPUProcessor();
+        state->input_gpu = make_gpu_desc(input_processor, "wm_ocio_in", "wm_in_");
         state->pre_gpu = make_gpu_desc(pre_processor, "wm_ocio_pre", "wm_pre_");
         state->grade_gpu = make_gpu_desc(grade_processor, "wm_ocio_grade", "wm_grade_");
+        state->post_gpu = make_gpu_desc(post_processor, "wm_ocio_post", "wm_post_");
         update_dynamic_properties(state->grade_cpu, state->current);
         update_dynamic_properties(state->grade_gpu, state->current);
-        state->gpu_program = complete_shader(state->pre_gpu, state->grade_gpu);
-        state->gpu_cache_id = std::string(state->pre_gpu->getCacheID()) + "|"
-            + state->grade_gpu->getCacheID() + "|wb-bradford-v1|dynamic-curve-textures-v1";
+        state->gpu_program = complete_shader_v4(state->input_gpu, state->pre_gpu, state->grade_gpu, state->post_gpu);
+        state->gpu_cache_id = std::string("v4|") + state->input_gpu->getCacheID() + "|"
+            + state->pre_gpu->getCacheID() + "|" + state->grade_gpu->getCacheID() + "|"
+            + state->post_gpu->getCacheID() + "|rec2020-dcp-v1|dynamic-curve-textures-v1";
         std::vector<gpu_uniform> initial_uniforms;
         std::vector<gpu_texture> initial_textures;
+        collect_uniforms(state->input_gpu, initial_uniforms);
         collect_uniforms(state->pre_gpu, initial_uniforms);
         collect_uniforms(state->grade_gpu, initial_uniforms);
+        collect_uniforms(state->post_gpu, initial_uniforms);
         promote_dynamic_curve_arrays(state->gpu_program, initial_uniforms, initial_textures, true);
         *processor = state.release();
         return WMI_OK;
@@ -735,7 +1066,20 @@ wmi_status wmi_color_processor_update(wmi_color_processor processor,
         auto* state = static_cast<color_processor_state*>(processor);
         std::scoped_lock lock(state->gate);
         state->current = copy_grade(value);
-        state->white_balance = white_balance_matrix(state->current.temperature, state->current.tint);
+        if (state->pipeline_version == 4) {
+            if (state->input_encoding == WMI_COLOR_ENCODING_CAMERA_LINEAR) {
+                state->white_balance = wmi_dcp::compute_camera_to_rec2020_matrix(
+                    state->has_dcp ? &state->dcp : nullptr,
+                    state->raw_ctx,
+                    state->current.temperature,
+                    state->current.tint);
+            } else {
+                state->white_balance = wmi_dcp::white_balance_matrix_rec2020(
+                    state->current.temperature, state->current.tint);
+            }
+        } else {
+            state->white_balance = white_balance_matrix(state->current.temperature, state->current.tint);
+        }
         update_dynamic_properties(state->grade_cpu, state->current);
         update_dynamic_properties(state->grade_gpu, state->current);
         return WMI_OK;
@@ -782,9 +1126,17 @@ wmi_status wmi_color_processor_apply(wmi_color_processor processor,
             }
         }
         OCIO::PackedImageDesc packed(pixels.data(), image->width, image->height, 4);
-        state->pre_cpu->apply(packed);
-        apply_white_balance(pixels, state->white_balance);
-        state->grade_cpu->apply(packed);
+        if (state->pipeline_version == 4) {
+            state->input_cpu->apply(packed);
+            apply_white_balance(pixels, state->white_balance);
+            state->pre_cpu->apply(packed);
+            state->grade_cpu->apply(packed);
+            state->post_cpu->apply(packed);
+        } else {
+            state->pre_cpu->apply(packed);
+            apply_white_balance(pixels, state->white_balance);
+            state->grade_cpu->apply(packed);
+        }
         if (callbacks != nullptr && callbacks->is_cancelled != nullptr
             && callbacks->is_cancelled(callbacks->user_data) != 0) return WMI_CANCELLED;
         for (int y = 0; y < image->height; ++y) {
@@ -846,10 +1198,21 @@ wmi_status wmi_color_gpu_snapshot_create(wmi_color_processor processor,
         white_balance.type = WMI_COLOR_GPU_UNIFORM_MATRIX3;
         white_balance.values.assign(state->white_balance.begin(), state->white_balance.end());
         result->uniforms.push_back(std::move(white_balance));
-        collect_uniforms(state->pre_gpu, result->uniforms);
-        collect_uniforms(state->grade_gpu, result->uniforms);
-        collect_textures(state->pre_gpu, result->textures);
-        collect_textures(state->grade_gpu, result->textures);
+        if (state->pipeline_version == 4) {
+            collect_uniforms(state->input_gpu, result->uniforms);
+            collect_uniforms(state->pre_gpu, result->uniforms);
+            collect_uniforms(state->grade_gpu, result->uniforms);
+            collect_uniforms(state->post_gpu, result->uniforms);
+            collect_textures(state->input_gpu, result->textures);
+            collect_textures(state->pre_gpu, result->textures);
+            collect_textures(state->grade_gpu, result->textures);
+            collect_textures(state->post_gpu, result->textures);
+        } else {
+            collect_uniforms(state->pre_gpu, result->uniforms);
+            collect_uniforms(state->grade_gpu, result->uniforms);
+            collect_textures(state->pre_gpu, result->textures);
+            collect_textures(state->grade_gpu, result->textures);
+        }
         promote_dynamic_curve_arrays(result->program, result->uniforms, result->textures, false);
         *snapshot = result.release();
         return WMI_OK;

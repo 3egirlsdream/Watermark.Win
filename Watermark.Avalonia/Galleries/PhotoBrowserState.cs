@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Data.Sqlite;
 using Watermark.Avalonia.Controls;
+using Watermark.Shared.Models;
 using Watermark.Shared.Storage;
 
 namespace Watermark.Avalonia.Galleries;
@@ -14,6 +15,7 @@ internal sealed record PhotoBrowserState(PhotoListOptions Ordering, bool InfoOpe
     public Dictionary<string, string[]> ExternalChecks { get; init; } = [];
     public string? LastSaveDirectory { get; init; }
     public bool HasSeenStartupTour { get; init; }
+    public bool MergePhotos { get; init; }
     public PhotoBrowserViewMode ViewMode { get; init; } = PhotoBrowserViewMode.Grid;
     public double GalleryStripHeight { get; init; } = 108;
 
@@ -258,6 +260,7 @@ internal sealed class DesktopPhotoBrowserStore
         var grid = TryDeserialize(prefs.GetValueOrDefault("grid_json"), PhotoBrowserJson.Default.PhotoGridAppearance);
         var lastSaveDir = prefs.GetValueOrDefault("last_save_directory");
         var seenTour = bool.TryParse(prefs.GetValueOrDefault("has_seen_startup_tour"), out var tour) && tour;
+        var mergePhotos = bool.TryParse(prefs.GetValueOrDefault("merge_photos"), out var mp) && mp;
         var viewMode = Enum.TryParse<PhotoBrowserViewMode>(prefs.GetValueOrDefault("view_mode"), out var vm)
             ? vm : PhotoBrowserViewMode.Grid;
         var stripHeight = double.TryParse(prefs.GetValueOrDefault("gallery_strip_height"), CultureInfo.InvariantCulture, out var sh)
@@ -269,8 +272,15 @@ internal sealed class DesktopPhotoBrowserStore
         var notes = new Dictionary<string, PhotoNotes>(noteRows.Count, PhotoGalleryCatalog.Paths);
         foreach (var (key, row) in noteRows)
         {
-            var pick = Enum.TryParse<PhotoPick>(row.ColorLabel, out var parsedPick) ? parsedPick : PhotoPick.None;
-            notes[key] = new PhotoNotes(row.Favorite, row.Rating, pick, row.Title, row.Description) { Tags = row.Tags };
+            var pick = Enum.TryParse<PhotoPick>(row.PickState, out var parsedPick)
+                ? parsedPick
+                : Enum.TryParse<PhotoPick>(row.ColorLabel, out var legacyPick) ? legacyPick : PhotoPick.None;
+            var colorLabel = WMXmpMetadata.ParseColorLabel(row.ColorLabel);
+            notes[key] = new PhotoNotes(row.Favorite, row.Rating, pick, row.Title, row.Description)
+            {
+                ColorLabel = colorLabel,
+                Tags = row.Tags
+            };
         }
 
         var colorRows = WMPhotoBrowserRepository.ReadAllColorEdits(conn, tx, WMPhotoBrowserRepository.DesktopScope, PhotoGalleryCatalog.Paths);
@@ -294,6 +304,7 @@ internal sealed class DesktopPhotoBrowserStore
             ExternalChecks = externalChecks,
             LastSaveDirectory = string.IsNullOrEmpty(lastSaveDir) ? null : lastSaveDir,
             HasSeenStartupTour = seenTour,
+            MergePhotos = mergePhotos,
             ViewMode = viewMode,
             GalleryStripHeight = stripHeight,
             ColorEdits = colorEdits,
@@ -305,7 +316,7 @@ internal sealed class DesktopPhotoBrowserStore
 
     private static void WriteDiff(SqliteConnection conn, SqliteTransaction tx, PhotoBrowserState before, PhotoBrowserState after)
     {
-        var settings = new List<KeyValuePair<string, string>>(10)
+        var settings = new List<KeyValuePair<string, string>>(11)
         {
             new("ordering_json", JsonSerializer.Serialize(after.Ordering, PhotoBrowserJson.Default.PhotoListOptions)),
             new("info_open", after.InfoOpen.ToString()),
@@ -314,6 +325,7 @@ internal sealed class DesktopPhotoBrowserStore
             new("grid_json", JsonSerializer.Serialize(after.Grid ?? new PhotoGridAppearance(), PhotoBrowserJson.Default.PhotoGridAppearance)),
             new("last_save_directory", after.LastSaveDirectory ?? ""),
             new("has_seen_startup_tour", after.HasSeenStartupTour.ToString()),
+            new("merge_photos", after.MergePhotos.ToString()),
             new("view_mode", after.ViewMode.ToString()),
             new("gallery_strip_height", after.GalleryStripHeight.ToString(CultureInfo.InvariantCulture)),
             new("file_list_json", JsonSerializer.Serialize(after.FileList, PhotoBrowserJson.Default.PhotoListColumnPreferences))
@@ -385,11 +397,12 @@ internal sealed class DesktopPhotoBrowserStore
             key,
             note.Favorite,
             note.Rating,
-            note.Pick == PhotoPick.None ? null : note.Pick.ToString(),
+            WMXmpMetadata.ToXmpLabel(note.ColorLabel),
             note.Title ?? string.Empty,
             note.Description ?? string.Empty,
             null,
-            note.Tags ?? []);
+            note.Tags ?? [],
+            note.Pick == PhotoPick.None ? null : note.Pick.ToString());
 
     private static T? TryDeserialize<T>(string? json, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> typeInfo) where T : class
     {

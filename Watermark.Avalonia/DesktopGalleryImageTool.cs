@@ -40,9 +40,9 @@ internal sealed partial class DesktopGalleryImageTool : Grid, IAsyncDisposable
     private readonly ColorGradeControls? color;
     private readonly NativeColorPreview? gpu;
     private readonly MultiFrameControls? stack;
-    private readonly NativeSelect presets = new() { PlaceholderText = "选择调色风格", Height = 32, HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly NativeSelect presets = new() { PlaceholderText = "选择调色风格", Height = 30, HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly Grid? presetRow;
-    private readonly Button? deletePreset;
+    private readonly Button? deletePreset, chooseRefButton;
     private readonly TextBlock? photoCountText, batchLabel;
     private IReadOnlyList<WMColorRecipe>? shownPresets;
     private readonly Button? batch, undo, redo;
@@ -203,7 +203,16 @@ internal sealed partial class DesktopGalleryImageTool : Grid, IAsyncDisposable
             color = new ColorGradeControls(galleryTool: true);
             gpu = new NativeColorPreview(host.ColorEngine);
             PreviewSurface.Children.Add(gpu);
-            gpu.FrameChanged += () => image.IsVisible = !gpu.IsVisible || !gpu.HasFrame;
+            InitializeSplitCompare();
+            gpu.FrameChanged += () =>
+            {
+                image.IsVisible = !gpu.IsVisible || !gpu.HasFrame;
+                if (image.IsVisible) color.SetHistogramSource(displayed?.Bitmap);
+            };
+            gpu.HistogramUpdated += data =>
+            {
+                if (!disposed && gpu.IsVisible && gpu.HasFrame) color.SetHistogramData(data);
+            };
             gpu.CapabilityChanged += async capability => { if (Ready) await run(() => controller.SetColorPreviewCapabilityAsync(capability)); };
             gpu.PerformanceMeasured += async sample => { if (Ready) await run(() => controller.RecordColorPreviewPerformanceAsync(sample)); };
             undo = IconAction("撤销", "arrow-counter-clockwise", OperatingSystem.IsMacOS() ? "撤销 (⌘Z)" : "撤销 (Ctrl+Z)", () => MoveHistoryAsync(false));
@@ -241,7 +250,7 @@ internal sealed partial class DesktopGalleryImageTool : Grid, IAsyncDisposable
             var title = new TextBlock
             {
                 Text = "照片调色",
-                FontSize = 15,
+                FontSize = 13.5,
                 FontWeight = FontWeight.Bold,
                 Foreground = StudioTheme.Brush("#182131"),
                 VerticalAlignment = VerticalAlignment.Center
@@ -249,17 +258,17 @@ internal sealed partial class DesktopGalleryImageTool : Grid, IAsyncDisposable
             photoCountText = new TextBlock
             {
                 Text = "0 张",
-                FontSize = 11,
-                FontWeight = FontWeight.Bold,
-                Foreground = StudioTheme.Brush("#155FCF"),
+                FontSize = 10.5,
+                FontWeight = FontWeight.SemiBold,
+                Foreground = StudioTheme.Brush("#2463D4"),
                 VerticalAlignment = VerticalAlignment.Center
             };
             var countPill = new Border
             {
                 Child = photoCountText,
-                Padding = new Thickness(7, 2),
-                Background = StudioTheme.Brush("#1F2F81FF"),
-                BorderBrush = StudioTheme.Brush("#472F81FF"),
+                Padding = new Thickness(6, 1.5),
+                Background = StudioTheme.Brush("#162463D4"),
+                BorderBrush = StudioTheme.Brush("#362463D4"),
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(999),
                 VerticalAlignment = VerticalAlignment.Center
@@ -267,7 +276,7 @@ internal sealed partial class DesktopGalleryImageTool : Grid, IAsyncDisposable
             var titleGroup = new StackPanel
             {
                 Orientation = Orientation.Horizontal,
-                Spacing = 7,
+                Spacing = 6,
                 VerticalAlignment = VerticalAlignment.Center,
                 Children = { title, countPill }
             };
@@ -283,17 +292,17 @@ internal sealed partial class DesktopGalleryImageTool : Grid, IAsyncDisposable
             Grid.SetColumn(historyGroup, 1);
             titleRow.Children.Add(historyGroup);
 
-            var refIcon = new PhosphorIcon("image") { Width = 14, Height = 14, VerticalAlignment = VerticalAlignment.Center };
+            var refIcon = new PhosphorIcon("image") { Width = 13, Height = 13, VerticalAlignment = VerticalAlignment.Center };
             TextElement.SetForeground(refIcon, StudioTheme.Accent);
-            var chooseRefButton = new Button
+            chooseRefButton = new Button
             {
-                Height = 32,
+                Height = 30,
                 MinWidth = 0,
                 MinHeight = 0,
                 Padding = new Thickness(10, 0),
-                CornerRadius = new CornerRadius(7),
+                CornerRadius = new CornerRadius(6),
                 Background = StudioTheme.Brush("#F4F7FC"),
-                BorderBrush = StudioTheme.Brush("#DCE6F7"),
+                BorderBrush = StudioTheme.Brush("#C7D7F4"),
                 BorderThickness = new Thickness(1),
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Center,
@@ -307,7 +316,7 @@ internal sealed partial class DesktopGalleryImageTool : Grid, IAsyncDisposable
                     Children =
                     {
                         refIcon,
-                        new TextBlock { Text = "选择参考图匹配风格", FontSize = 12, FontWeight = FontWeight.Medium, Foreground = StudioTheme.Brush("#1E3A8A"), VerticalAlignment = VerticalAlignment.Center }
+                        new TextBlock { Text = "选择参考图匹配风格", FontSize = 11.5, FontWeight = FontWeight.Medium, Foreground = StudioTheme.Brush("#2463D4"), VerticalAlignment = VerticalAlignment.Center }
                     }
                 }
             };
@@ -320,17 +329,20 @@ internal sealed partial class DesktopGalleryImageTool : Grid, IAsyncDisposable
                 if (controller.State.ColorGradeTool.SelectedPresetId is { } id)
                     return MutatePresetAsync(() => controller.DeleteColorPresetAsync(id, lifetime.Token));
                 return Task.CompletedTask;
-            }, size: 32, iconBrush: StudioTheme.Brush("#A84437"));
+            }, size: 30, iconBrush: StudioTheme.Brush("#A84437"));
             presetRow = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 6, IsVisible = false };
             presetRow.Children.Add(presets);
             Grid.SetColumn(deletePreset, 1);
             presetRow.Children.Add(deletePreset);
 
-            var headerContent = new StackPanel { Spacing = 8, Children = { titleRow, chooseRefButton, presetRow, lutSpace } };
+            var styleSectionControls = new StackPanel { Spacing = 7, Children = { presetRow, lutSpace, chooseRefButton } };
+            color.SetStyleSectionContent(styleSectionControls);
+            InitializeCameraProfileSection(run);
+
             var headerBar = new Border
             {
-                Child = headerContent,
-                Padding = new Thickness(12, 11, 12, 11),
+                Child = titleRow,
+                Padding = new Thickness(12, 8, 12, 8),
                 Background = StudioTheme.CardSurface,
                 BorderBrush = StudioTheme.Border,
                 BorderThickness = new Thickness(0, 0, 0, 1)
@@ -607,7 +619,10 @@ internal sealed partial class DesktopGalleryImageTool : Grid, IAsyncDisposable
                 photoCountText!.Text = $"{state.Media.Count} 张";
                 lutSpace.Text = WMFilmLooks.InputSpaceNote(state.ColorGradeTool.Draft.FilmLookId);
                 lutSpace.IsVisible = lutSpace.Text is not null;
+                if (chooseRefButton is not null)
+                    chooseRefButton.IsVisible = state.ColorGradeTool.Draft.ReferenceProfile is null;
                 color.Present(state, host.ColorEngine.Capability.IsAvailable, reference?.Bitmap);
+                PresentCameraProfiles(state);
                 if (previous != reference) previous?.Dispose();
                 gpu!.IsVisible = !state.IsComparingOriginal;
                 if (gpu.IsVisible)
@@ -618,6 +633,9 @@ internal sealed partial class DesktopGalleryImageTool : Grid, IAsyncDisposable
                         return lease is null ? null : NativeColorSource.Capture(key, lease.Bitmap);
                     });
                 image.IsVisible = !gpu.IsVisible || !gpu.HasFrame;
+                PresentSplitComparison(state);
+                if (image.IsVisible || !color.HasGpuHistogram)
+                    color.SetHistogramSource(displayed?.Bitmap);
                 color.IsEnabled = Ready && !applyingColor && host.ColorEngine.Capability.IsAvailable;
                 var count = state.Media.Count(m => m.IsSelected);
                 var batchText = $"应用到已选 {count} 张";
@@ -666,6 +684,7 @@ internal sealed partial class DesktopGalleryImageTool : Grid, IAsyncDisposable
         Inputs.CloseMenus();
         Inputs.ClearThumbnails();
         image.Source = null;
+        DisposeSplitCompare();
         gpu?.Dispose();
         color?.Present(controller.State, false, null);
         reference?.Dispose();

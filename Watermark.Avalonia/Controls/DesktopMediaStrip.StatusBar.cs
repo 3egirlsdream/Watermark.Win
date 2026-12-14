@@ -20,6 +20,7 @@ public sealed partial class DesktopMediaStrip
     private readonly Popup morePopup = new();
     private readonly Border morePreviewSlot = new();
     private readonly Border moreFilterSlot = new();
+    private readonly Border moreMergeSlot = new();
     private readonly Border moreSortSlot = new();
     private readonly Border moreGroupSlot = new();
     private readonly Border moreImportSlot = new();
@@ -29,6 +30,10 @@ public sealed partial class DesktopMediaStrip
     private readonly Border moreRemoveSelectedSlot = new();
 
     private Border statusBar = null!;
+    private Button mergeButton = null!;
+    private TextBlock mergeLabel = null!;
+    private Button mergePanelAction = null!;
+    private CheckBox? moreIgnoreFormatCheck;
     private Button zoomOut = null!;
     private Button zoomIn = null!;
     private Border viewModes = null!;
@@ -43,12 +48,13 @@ public sealed partial class DesktopMediaStrip
     private StackPanel moreActionsSection = null!;
     private TextBlock moreActionsHeading = null!;
     private Grid moreFileActionsGrid = null!;
-    private (bool Collapsed, bool InlineLayout, bool FullPreview, bool Overflow, bool NarrowPad, bool Steps, PhotoBrowserViewMode Mode)? statusLayout;
+    private (bool Collapsed, bool InlineLayout, bool FullPreview, bool Overflow, bool NarrowPad, bool Steps, bool ShowMerge, PhotoBrowserViewMode Mode)? statusLayout;
 
     private Border CreateStatusBar(Border modes)
     {
         viewModes = modes;
         CreateFilterButton();
+        CreateMergeButton();
         ordering.Children.Add(sortBy);
         Grid.SetColumn(groupBy, 1);
         ordering.Children.Add(groupBy);
@@ -87,10 +93,24 @@ public sealed partial class DesktopMediaStrip
         orderingRow.Children.Add(moreSortSlot);
         Grid.SetColumn(moreGroupSlot, 1);
         orderingRow.Children.Add(moreGroupSlot);
+        moreIgnoreFormatCheck = new CheckBox
+        {
+            Content = "忽略文件格式（同名不同格式相邻显示）",
+            FontSize = 11.5,
+            IsChecked = Options.IgnoreFileFormat
+        };
+        AutomationProperties.SetAutomationId(moreIgnoreFormatCheck, "desktop-media-ignore-format-panel");
+        AutomationProperties.SetName(moreIgnoreFormatCheck, "忽略文件格式");
+        ToolTip.SetTip(moreIgnoreFormatCheck, "排序与分组时忽略扩展名，将同名不同格式（如 RAW 与 JPG）的照片排列在一起");
+        moreIgnoreFormatCheck.IsCheckedChanged += (_, _) =>
+        {
+            if (!syncingOptions)
+                ChooseOptions(Options with { IgnoreFileFormat = moreIgnoreFormatCheck.IsChecked == true });
+        };
         moreOrderingSection = new StackPanel
         {
             Spacing = 6,
-            Children = { PopupSectionLabel("排序与分组"), orderingRow }
+            Children = { PopupSectionLabel("排序与分组"), orderingRow, moreIgnoreFormatCheck }
         };
 
         moreFileActionsGrid = new Grid { ColumnDefinitions = new("*,*,*"), ColumnSpacing = 6 };
@@ -111,7 +131,7 @@ public sealed partial class DesktopMediaStrip
         moreActionsSection = new StackPanel
         {
             Spacing = 6,
-            Children = { moreActionsHeading, moreFileActionsGrid, selectionGrid }
+            Children = { moreActionsHeading, moreMergeSlot, moreFileActionsGrid, selectionGrid }
         };
 
         morePreviewDivider = new Border { Height = 1, Background = StudioTheme.DialogDivider };
@@ -164,7 +184,7 @@ public sealed partial class DesktopMediaStrip
 
         moreHost = new Panel { Children = { more, morePopup } };
 
-        foreach (var control in new Control[] { count, filterHost, ordering, orderingDivider, viewModes, previewTools, actionsDivider, fileActions, selectionActions, moreHost })
+        foreach (var control in new Control[] { count, filterHost, mergeButton, ordering, orderingDivider, viewModes, previewTools, actionsDivider, fileActions, selectionActions, moreHost })
         {
             control.VerticalAlignment = VerticalAlignment.Center;
             status.Children.Add(control);
@@ -215,13 +235,17 @@ public sealed partial class DesktopMediaStrip
         filterLabel.IsVisible = !compactFilter;
         filterButton.Padding = new Thickness(compactFilter ? 5 : 8, 0);
         var collapsed = width < CollapsedStatusWidth;
-        var expandedWidth = collapsed ? width : width - 57;
+        var showMerge = !subAlbumActive && !toolInputs && allowGalleryView;
+        var compactMerge = width < 960;
+        mergeLabel.IsVisible = !compactMerge;
+        mergeButton.Padding = new Thickness(compactMerge ? 6 : 8, 0);
+        var expandedWidth = collapsed ? width : width - (showMerge ? (compactMerge ? 89 : 115) : 57);
         var inlineLayout = !collapsed && isGrid && expandedWidth >= 590;
         var fullPreview = !collapsed && isGrid && expandedWidth >= 805;
         var overflow = collapsed || expandedWidth < (!isGrid ? 620 : 1140);
         var steps = !collapsed && expandedWidth >= 280;
-        if (statusLayout == (collapsed, inlineLayout, fullPreview, overflow, narrowPad, steps, mode)) return;
-        statusLayout = (collapsed, inlineLayout, fullPreview, overflow, narrowPad, steps, mode);
+        if (statusLayout == (collapsed, inlineLayout, fullPreview, overflow, narrowPad, steps, showMerge, mode)) return;
+        statusLayout = (collapsed, inlineLayout, fullPreview, overflow, narrowPad, steps, showMerge, mode);
 
         if (photoViewPopup.IsOpen) photoViewPopup.IsOpen = false;
         if (morePopup.IsOpen) morePopup.IsOpen = false;
@@ -273,6 +297,8 @@ public sealed partial class DesktopMediaStrip
         zoomIn.IsVisible = zoomOut.IsVisible = steps;
 
         ordering.IsVisible = !collapsed && !overflow;
+        mergeButton.IsVisible = !collapsed && showMerge;
+        moreMergeSlot.IsVisible = collapsed && showMerge;
         if (orderingDivider is not null) orderingDivider.IsVisible = !collapsed && !overflow;
         if (actionsDivider is not null) actionsDivider.IsVisible = !collapsed;
         previewTools.IsVisible = !collapsed && isGrid;
@@ -290,20 +316,22 @@ public sealed partial class DesktopMediaStrip
         }
         else
         {
-            status.ColumnDefinitions = new("*,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto");
+            status.ColumnDefinitions = new("*,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto");
             Place(count, 0);
             Place(filterHost, 1);
-            Place(ordering, 2);
-            Place(orderingDivider!, 3);
-            Place(viewModes, 4);
-            Place(previewTools, 5);
-            Place(actionsDivider!, 6);
-            Place(fileActions, 7);
-            Place(selectionActions, 8);
-            Place(moreHost, 9);
+            Place(mergeButton, 2);
+            Place(ordering, 3);
+            Place(orderingDivider!, 4);
+            Place(viewModes, 5);
+            Place(previewTools, 6);
+            Place(actionsDivider!, 7);
+            Place(fileActions, 8);
+            Place(selectionActions, 9);
+            Place(moreHost, 10);
         }
         zoom.Width = fullPreview ? 202 : 174;
         UpdateViewModeVisuals();
+        UpdateMergeButtonVisual();
         UpdateMoreButtonVisual();
 
         void MoveChoice(Control control, bool inline, int column, Border popupSlot)
@@ -364,13 +392,80 @@ public sealed partial class DesktopMediaStrip
         }
     }
 
+    private void CreateMergeButton()
+    {
+        mergeLabel = new TextBlock { Text = "合并显示", FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
+        mergeButton = new Button
+        {
+            Classes = { "secondary", "compact" },
+            Height = 28,
+            MinHeight = 28,
+            MinWidth = 28,
+            Padding = new Thickness(8, 0),
+            Content = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 4,
+                VerticalAlignment = VerticalAlignment.Center,
+                Children =
+                {
+                    new PhosphorIcon("stack") { Width = 14, Height = 14, VerticalAlignment = VerticalAlignment.Center },
+                    mergeLabel
+                }
+            }
+        };
+        AutomationProperties.SetName(mergeButton, "合并显示");
+        AutomationProperties.SetAutomationId(mergeButton, "desktop-media-merge");
+        mergeButton.Click += (_, _) => SetMergePhotos(!mergePhotos, notify: true);
+
+        mergePanelAction = IconActionButton("合并显示", "stack", () =>
+        {
+            morePopup.IsOpen = false;
+            SetMergePhotos(!mergePhotos, notify: true);
+        });
+        StyleActionButton(mergePanelAction, "stack", "合并显示", inPanel: true);
+        AutomationProperties.SetAutomationId(mergePanelAction, "desktop-media-merge-panel");
+        moreMergeSlot.Child = mergePanelAction;
+        UpdateMergeButtonVisual();
+    }
+
+    private void UpdateMergeButtonVisual()
+    {
+        if (mergeButton is null) return;
+        var active = mergePhotos && !subAlbumActive;
+        var tip = active ? "已开启合并显示（点击展开所有照片）" : "合并显示同组 RAW+JPG 及连拍/包围曝光照片";
+        ToolTip.SetTip(mergeButton, tip);
+        ToolTip.SetTip(mergePanelAction, tip);
+        mergeButton.Foreground = active ? StudioTheme.Accent : StudioTheme.InkPrimary;
+        if (active) mergeButton.Background = StudioTheme.AccentSoft;
+        else mergeButton.ClearValue(BackgroundProperty);
+
+        if (mergePanelAction is not null)
+        {
+            StyleActionButton(mergePanelAction, "stack", active ? "已开启合并显示" : "合并显示", inPanel: true);
+            if (active)
+            {
+                mergePanelAction.Foreground = StudioTheme.Accent;
+                mergePanelAction.Background = StudioTheme.AccentSoft;
+            }
+            else
+            {
+                mergePanelAction.ClearValue(Button.ForegroundProperty);
+                mergePanelAction.ClearValue(Button.BackgroundProperty);
+            }
+        }
+        UpdateMoreButtonVisual();
+    }
+
     private void UpdateMoreButtonVisual()
     {
         if (more is null) return;
         var open = morePopup.IsOpen;
-        var filterActive = (statusLayout?.Collapsed ?? false) && Filter != PhotoFilter.All;
-        ToolTip.SetTip(more, open ? "收起更多功能" : filterActive ? "展开更多功能（已启用筛选）" : "展开更多功能");
-        if (open || filterActive)
+        var collapsed = statusLayout?.Collapsed ?? false;
+        var filterActive = collapsed && Filter != PhotoFilter.All;
+        var mergeActive = collapsed && mergePhotos && !subAlbumActive && !toolInputs && allowGalleryView;
+        ToolTip.SetTip(more, open ? "收起更多功能" : filterActive || mergeActive ? "展开更多功能（已启用筛选或合并显示）" : "展开更多功能");
+        if (open || filterActive || mergeActive)
         {
             more.Foreground = StudioTheme.Accent;
             more.Background = StudioTheme.AccentSoft;

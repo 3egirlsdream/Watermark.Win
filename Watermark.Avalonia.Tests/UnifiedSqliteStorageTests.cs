@@ -337,6 +337,50 @@ public sealed class UnifiedSqliteStorageTests : IDisposable
         Assert.Equal(WMSqliteSchema.CurrentVersion, db.Read(conn => WMSqliteDatabase.QueryInt64(conn, null, "PRAGMA user_version;")));
     }
 
+    [Fact]
+    public async Task LegacyV2DatabaseWithPickInColorLabelColumn_MigratesToPickStateAndSupportsColorLabels()
+    {
+        var dbPath = Path.Combine(root, WMDatabaseRegistry.DatabaseFileName);
+        WMSqliteDatabase.EnsureProviderInitialized();
+
+        using (var raw = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={dbPath}"))
+        {
+            raw.Open();
+            using var cmd = raw.CreateCommand();
+            cmd.CommandText = """
+                CREATE TABLE photo_notes (
+                    scope TEXT NOT NULL,
+                    photo_key TEXT NOT NULL,
+                    favorite INTEGER NOT NULL DEFAULT 0,
+                    rating INTEGER NOT NULL DEFAULT 0,
+                    color_label TEXT,
+                    title TEXT NOT NULL DEFAULT '',
+                    description TEXT NOT NULL DEFAULT '',
+                    color_recipe_json TEXT,
+                    updated_at_ms INTEGER NOT NULL,
+                    PRIMARY KEY (scope, photo_key)
+                ) WITHOUT ROWID;
+                INSERT INTO photo_notes VALUES('desktop', '/pick.jpg', 0, 4, 'Accepted', '', '', NULL, 100);
+                INSERT INTO photo_notes VALUES('desktop', '/rej.jpg', 0, 1, 'Rejected', '', '', NULL, 100);
+                PRAGMA user_version = 2;
+                """;
+            cmd.ExecuteNonQuery();
+        }
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+
+        var browserStore = new DesktopPhotoBrowserStore(root);
+        var state = await browserStore.ReadAsync();
+        Assert.Equal(PhotoPick.Accepted, state.Notes["/pick.jpg"].Pick);
+        Assert.Equal(WMPhotoColorLabel.None, state.Notes["/pick.jpg"].ColorLabel);
+        Assert.Equal(PhotoPick.Rejected, state.Notes["/rej.jpg"].Pick);
+        Assert.Equal(WMPhotoColorLabel.None, state.Notes["/rej.jpg"].ColorLabel);
+
+        await browserStore.UpdateAsync(s => s.WithNote("/pick.jpg", s.Notes["/pick.jpg"] with { ColorLabel = WMPhotoColorLabel.Green }));
+        var reloaded = await browserStore.ReadAsync();
+        Assert.Equal(PhotoPick.Accepted, reloaded.Notes["/pick.jpg"].Pick);
+        Assert.Equal(WMPhotoColorLabel.Green, reloaded.Notes["/pick.jpg"].ColorLabel);
+    }
+
     public void Dispose()
     {
         WMDatabaseRegistry.Release(root);

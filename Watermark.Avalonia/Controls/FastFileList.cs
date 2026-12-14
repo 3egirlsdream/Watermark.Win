@@ -50,6 +50,7 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
     private IReadOnlyList<DesktopAssetRow> original = [];
     private IReadOnlyList<DesktopAssetRow> items = [];
     private Dictionary<string, int> indices = new(StringComparer.Ordinal);
+    private HashSet<string> visibleMemberIds = new(StringComparer.Ordinal);
     private Func<DesktopAssetRow, IImage?> thumbnail = _ => null;
     private Func<DesktopAssetRow, NativePreviewBitmapCache.Lease?>? acquireThumbnail;
     private Func<string, bool>? hasWatermark;
@@ -80,6 +81,7 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
     private double offset;
     private DesktopMediaStrip.ScrollPosition? pendingScrollPosition;
     private string? preferredLayoutAnchor;
+    private string? pendingFocusId;
     private Tile? hovered;
     private ContextMenu? openMenu;
     private bool isListView;
@@ -225,9 +227,21 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
     private bool Grouped => groups.HasHeaders;
     internal IReadOnlyList<DesktopAssetRow> SourceRows => original;
     internal IReadOnlyList<DesktopAssetRow> VisibleRows => items;
+    internal int FilteredSourceCount { get; private set; }
     internal bool RowSelected(DesktopAssetRow row) => isSelected?.Invoke(row.Id) ?? row.IsSelected;
-    internal bool ContainsVisibleId(string id) => indices.ContainsKey(id);
+    internal bool TryGetVisibleRow(string id, out DesktopAssetRow row)
+    {
+        if (indices.TryGetValue(id, out var index) && index >= 0 && index < items.Count)
+        {
+            row = items[index];
+            return true;
+        }
+        row = null!;
+        return false;
+    }
+    internal bool ContainsVisibleId(string id) => indices.ContainsKey(id) || visibleMemberIds.Contains(id);
     internal PhotoFilter Filter { get; private set; } = PhotoFilter.All;
+    internal bool MergePhotos { get; private set; }
 
     internal void SetFilter(PhotoFilter filter)
     {
@@ -235,6 +249,32 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
         Filter = filter;
         CloseMenus();
         UpdateItems(keepAnchor: false);
+    }
+
+    internal void SetMergePhotos(bool merge)
+    {
+        if (MergePhotos == merge) return;
+        MergePhotos = merge;
+        CloseMenus();
+        UpdateItems(keepAnchor: true);
+    }
+
+    internal bool HasTileKeyboardFocus() =>
+        realized.Values.Any(tile => tile.ItemHasFocus);
+
+    internal void FocusItem(string id)
+    {
+        pendingFocusId = id;
+        if (realized.TryGetValue(id, out var tile) && tile.Focusable && tile.IsEffectivelyVisible)
+        {
+            pendingFocusId = null;
+            tile.Focus();
+            InvalidateRows();
+        }
+        else
+        {
+            InvalidateMeasure();
+        }
     }
 
     internal PhotoListOptions Options { get; private set; } = new();
@@ -347,9 +387,11 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
         waterfallHeaderMisses.Clear();
         var (anchorIndex, anchorY) = Anchor();
         var anchor = keepAnchor && anchorIndex >= 0 ? items[anchorIndex].Id : null;
-        if (snapshot is null || snapshot.Options != Options || snapshot.Filter != Filter || !ReferenceEquals(snapshot.Rows, original))
-            snapshot = new PhotoListSnapshot(original, Options, Filter);
+        if (snapshot is null || snapshot.Options != Options || snapshot.Filter != Filter
+            || snapshot.MergePhotos != MergePhotos || !ReferenceEquals(snapshot.Rows, original))
+            snapshot = new PhotoListSnapshot(original, Options, Filter, MergePhotos);
         items = snapshot.VisibleRows;
+        FilteredSourceCount = snapshot.FilteredSourceCount;
         if (mobileMode && items.Count == 0) ClearTextLayouts();
         if (!keepAnchor || items.Count == 0)
         {
@@ -357,7 +399,17 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
             preferredLayoutAnchor = null;
         }
         indices = new Dictionary<string, int>(items.Count, StringComparer.Ordinal);
-        for (var index = 0; index < items.Count; index++) indices.Add(items[index].Id, index);
+        visibleMemberIds = new HashSet<string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        for (var index = 0; index < items.Count; index++)
+        {
+            var row = items[index];
+            indices.Add(row.Id, index);
+            if (row.MergeGroup is { MemberPaths.Length: > 0 } group)
+            {
+                foreach (var member in group.MemberPaths)
+                    visibleMemberIds.Add(member);
+            }
+        }
         if (preferredLayoutAnchor is { } preferred && !indices.ContainsKey(preferred)) preferredLayoutAnchor = null;
         foreach (var header in headers.Values) interactionLayer.Children.Remove(header);
         headers.Clear();
@@ -617,7 +669,7 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
 
     private void RememberRatio(DesktopAssetRow row, IImage image)
     {
-        if (row.Facts?.Photo is { Width: > 0, Height: > 0 } || image.Size.Height <= 0 || image.Size.Width <= 0) return;
+        if (row.IsSubAlbum || row.Facts?.Photo is { Width: > 0, Height: > 0 } || image.Size.Height <= 0 || image.Size.Width <= 0) return;
         if (row.WorkspaceMedia is null && ReadGalleryRatio is not null && Appearance.Compact && !isListView) return;
         var key = row.ThumbnailKey ?? row.Id;
         var ratio = image.Size.Width / image.Size.Height;
@@ -873,6 +925,11 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
 
         PositionInteractions();
         LoadViewportThumbnails(first, readyEnd);
+        if (pendingFocusId is { } focusId && realized.TryGetValue(focusId, out var focusTile) && focusTile.Focusable)
+        {
+            pendingFocusId = null;
+            focusTile.Focus();
+        }
         InvalidateRows();
     }
 

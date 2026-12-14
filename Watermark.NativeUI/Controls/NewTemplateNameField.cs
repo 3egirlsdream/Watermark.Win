@@ -12,7 +12,8 @@ internal sealed class NewTemplateNameField : StackPanel, IDisposable
     {
         FontFamily = StudioTheme.UiFont, FontSize = 13, LineHeight = 20, Height = 36, MinHeight = 0, MinWidth = 0,
         Padding = new Thickness(11, 0), BorderThickness = default, Background = Brushes.Transparent,
-        Foreground = StudioTheme.InkPrimary, VerticalContentAlignment = VerticalAlignment.Center, FocusAdorner = null
+        Foreground = StudioTheme.InkPrimary, VerticalContentAlignment = VerticalAlignment.Center, FocusAdorner = null,
+        Classes = { "embedded-input" }
     };
 
     public NativeCssTextBlock Label { get; } = new()

@@ -86,7 +86,7 @@ public sealed class FrostedFolderPreviewTests
     }
 
     [AvaloniaFact]
-    public async Task HomeGalleryOverviewUsesWarmTiltedFrostedFoldersWithRealThumbnails()
+    public async Task HomeGalleryOverviewUsesLightTiltedFrostedFoldersWithRealThumbnails()
     {
         var dumpDir = Environment.GetEnvironmentVariable("WM_DUMP_FOLDER_SNAPSHOTS");
         if (!string.IsNullOrWhiteSpace(dumpDir))
@@ -129,8 +129,17 @@ public sealed class FrostedFolderPreviewTests
                 Assert.All(folders, f =>
                 {
                     Assert.Equal(FrostedFolderViewMode.Tilted, f.ViewMode);
-                    Assert.Equal(FrostedFolderTheme.Warm, f.FolderTheme);
+                    Assert.Equal(FrostedFolderTheme.Light, f.FolderTheme);
                 });
+
+                // At default 1280px width, 5 folders fit on the first row and the 6th wraps cleanly to row 2.
+                window.UpdateLayout();
+                var folderButtons = folders.Select(f => f.FindAncestorOfType<Button>()!).ToList();
+                var row1Y = folderButtons[0].TranslatePoint(default, window)!.Value.Y;
+                for (var idx = 1; idx < 5; idx++)
+                    Assert.InRange(Math.Abs(folderButtons[idx].TranslatePoint(default, window)!.Value.Y - row1Y), 0, 2);
+                Assert.True(folderButtons[5].TranslatePoint(default, window)!.Value.Y > row1Y + 120,
+                    "Expected 5 folders per row at default 1280px width so the 6th folder wraps to row 2.");
 
                 // Pure home chrome: enabled immediately, while status bar, file list header, and tab toolbar are hidden
                 var strip = window.GetVisualDescendants().OfType<DesktopMediaStrip>().Single();
@@ -179,15 +188,171 @@ public sealed class FrostedFolderPreviewTests
                 openButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 await WaitUntilAsync(() => !strip.OverviewActive && status.IsEffectivelyVisible && tabs.IsEffectivelyVisible);
 
-                // Clicking the home button returns cleanly to the pure folder overview
+                // Clicking the unified titlebar back button returns cleanly to the pure folder overview
                 var homeButton = window.GetVisualDescendants().OfType<Button>()
-                    .Single(b => AutomationProperties.GetAutomationId(b) == "gallery-home");
+                    .Single(b => AutomationProperties.GetAutomationId(b) == "desktop-titlebar-nav-back");
+                Assert.True(homeButton.IsEffectivelyVisible);
+                Assert.Equal("返回图库首页", AutomationProperties.GetName(homeButton));
                 homeButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 await WaitUntilAsync(() => strip.OverviewActive && !status.IsEffectivelyVisible && !tabs.IsEffectivelyVisible);
+                Assert.False(homeButton.IsEffectivelyVisible);
             }
             finally
             {
                 window.Close();
+            }
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch { }
+        }
+    }
+
+    private sealed class MockExternalDevices(params ExternalStorageVolume[] connected) : IExternalStorageService
+    {
+        public IReadOnlyList<ExternalStorageVolume> GetVolumes() => connected;
+    }
+
+    [AvaloniaFact]
+    public async Task HomeGalleryOverviewAdaptsMultiExternalDisksFilterSearchAndFiveColumnGrid()
+    {
+        var dumpDir = Environment.GetEnvironmentVariable("WM_DUMP_FOLDER_SNAPSHOTS");
+        if (!string.IsNullOrWhiteSpace(dumpDir))
+            Directory.CreateDirectory(dumpDir);
+
+        var root = Path.Combine(Path.GetTempPath(), "watermark-home-multi-disk", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var data = Path.Combine(root, "resources");
+            var photosDir = Path.Combine(root, "photos");
+            var nightDir = Path.Combine(root, "night");
+            Directory.CreateDirectory(photosDir);
+            Directory.CreateDirectory(nightDir);
+
+            var p1 = WriteTestPhoto(Path.Combine(photosDir, "sunset.jpg"), SKColor.Parse("#F59E0B"), SKColor.Parse("#EF4444"));
+            var p2 = WriteTestPhoto(Path.Combine(photosDir, "coast.jpg"), SKColor.Parse("#0EA5E9"), SKColor.Parse("#38BDF8"));
+            var p3 = WriteTestPhoto(Path.Combine(nightDir, "stars.jpg"), SKColor.Parse("#1E1B4B"), SKColor.Parse("#4338CA"));
+            var p4 = WriteTestPhoto(Path.Combine(photosDir, "forest.jpg"), SKColor.Parse("#065F46"), SKColor.Parse("#34D399"));
+
+            var sd1 = new ExternalStorageVolume("SD-01", "SONY SD · 128GB", Directory.CreateDirectory(Path.Combine(root, "vol-sd1")).FullName);
+            var sd2 = new ExternalStorageVolume("CF-02", "CFexpress · 512GB", Directory.CreateDirectory(Path.Combine(root, "vol-cf2")).FullName);
+            var ssd3 = new ExternalStorageVolume("SSD-03", "SanDisk SSD · 2TB", Directory.CreateDirectory(Path.Combine(root, "vol-ssd3")).FullName);
+            var offlineVol = new ExternalStorageVolume("OFF-99", "External", Path.Combine(root, "missing-drive"));
+
+            var catalog = new PhotoGalleryCatalog(Path.Combine(root, "Galleries"));
+            await catalog.UpdateAsync(_ =>
+            [
+                PhotoGallery.Create("我的图库") with { Folders = [photosDir], Files = [p1] },
+                PhotoGallery.Create("测试") with { Files = [p2, p3, p4] },
+                PhotoGallery.Create("星轨") with { Folders = [nightDir] },
+                PhotoGallery.Create("相机测试照片") with
+                {
+                    External = new ExternalGallery(offlineVol, "",
+                        Enumerable.Range(1, 20).Select(i => new ExternalFile($"DCIM/IMG_{i:0000}.JPG", 1024, 0, 0)).ToArray())
+                }
+            ]);
+
+            var browserStore = new DesktopPhotoBrowserStore(Path.Combine(root, "Galleries"));
+            await browserStore.UpdateAsync(state => state
+                .WithNote(p1, new PhotoNotes(Favorite: true, 5, PhotoPick.None, "", "") { Tags = ["人像"] })
+                .WithNote(p2, new PhotoNotes(Favorite: true, 4, PhotoPick.None, "", "") { Tags = ["人像"] })
+                .WithNote(p3, new PhotoNotes(Favorite: false, 0, PhotoPick.None, "", "") { Tags = ["星空"] }));
+
+            // Scenario 1: Single external disk fits cleanly inside workflow Card 1 (no redundant multi-disk deck)
+            var singleWindow = new PhotoWorkspaceWindow(workingRoot: root, libraryRoot: data,
+                externalStorage: new MockExternalDevices(sd1)) { Width = 1280, Height = 850 };
+            singleWindow.Show();
+            try
+            {
+                await WaitUntilAsync(() => singleWindow.GetVisualDescendants().OfType<FrostedFolderControl>().Count() == 7
+                    && singleWindow.GetVisualDescendants().OfType<Button>().Any(b => AutomationProperties.GetName(b) == sd1.Name));
+                await WaitUntilAsync(() => singleWindow.GetVisualDescendants().OfType<FrostedFolderControl>()
+                    .First(f => f.Item?.Name == "我的图库").Item?.Cards.Count(c => c.Bitmap is not null) >= 2);
+                Dispatcher.UIThread.RunJobs();
+                singleWindow.UpdateLayout();
+
+                // Verify 5 folders on row 1 at default 1280x850
+                var singleFolders = singleWindow.GetVisualDescendants().OfType<FrostedFolderControl>()
+                    .Select(f => f.FindAncestorOfType<Button>()!).ToList();
+                var y0 = singleFolders[0].TranslatePoint(default, singleWindow)!.Value.Y;
+                for (var i = 1; i < 5; i++)
+                    Assert.InRange(Math.Abs(singleFolders[i].TranslatePoint(default, singleWindow)!.Value.Y - y0), 0, 2);
+                Assert.True(singleFolders[5].TranslatePoint(default, singleWindow)!.Value.Y > y0 + 120);
+
+                // Single disk exposes both whole-drive and folder-picker buttons inside Card 1
+                Assert.Single(singleWindow.GetVisualDescendants().OfType<Button>(), b => AutomationProperties.GetName(b) == sd1.Name);
+                Assert.Single(singleWindow.GetVisualDescendants().OfType<Button>(), b => AutomationProperties.GetName(b) == $"选择「{sd1.Name}」中的文件夹");
+                Assert.Empty(singleWindow.GetVisualDescendants().OfType<Border>()
+                    .Where(b => AutomationProperties.GetAutomationId(b)?.StartsWith("external-volume-card-") == true));
+
+                using var singleSnap = CaptureWindow(singleWindow, dumpDir, "08-home-cool-single-disk.png");
+                Assert.NotNull(singleSnap);
+
+                // Verify category filter & search
+                var filterExternal = singleWindow.GetVisualDescendants().OfType<Button>()
+                    .Single(b => AutomationProperties.GetAutomationId(b) == "overview-filter-external");
+                filterExternal.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await WaitUntilAsync(() => singleWindow.GetVisualDescendants().OfType<FrostedFolderControl>().Count() == 1);
+
+                var filterAll = singleWindow.GetVisualDescendants().OfType<Button>()
+                    .Single(b => AutomationProperties.GetAutomationId(b) == "overview-filter-all");
+                filterAll.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await WaitUntilAsync(() => singleWindow.GetVisualDescendants().OfType<FrostedFolderControl>().Count() == 7);
+
+                var searchBox = singleWindow.GetVisualDescendants().OfType<TextBox>()
+                    .Single(t => AutomationProperties.GetAutomationId(t) == "gallery-overview-search");
+                var searchShell = singleWindow.GetVisualDescendants().OfType<Border>()
+                    .Single(b => AutomationProperties.GetAutomationId(b) == "gallery-overview-search-shell");
+                Assert.True(searchBox.Focus());
+                singleWindow.UpdateLayout();
+                var innerBorder = searchBox.GetVisualDescendants().OfType<Border>()
+                    .Single(b => b.Name == "PART_BorderElement");
+                Assert.Equal(new Thickness(0), innerBorder.BorderThickness);
+                Assert.Equal(0, Assert.IsAssignableFrom<global::Avalonia.Media.ISolidColorBrush>(innerBorder.Background).Color.A);
+                Assert.Null(searchBox.FocusAdorner);
+                Assert.Equal(new Thickness(1), searchShell.BorderThickness);
+                Assert.Equal(global::Avalonia.Media.Color.Parse("#8C2463D4"), Assert.IsAssignableFrom<global::Avalonia.Media.ISolidColorBrush>(searchShell.BorderBrush).Color);
+
+                searchBox.Text = "星轨";
+                await WaitUntilAsync(() => singleWindow.GetVisualDescendants().OfType<FrostedFolderControl>().Count() == 1);
+                searchBox.Text = "";
+                await WaitUntilAsync(() => singleWindow.GetVisualDescendants().OfType<FrostedFolderControl>().Count() == 7);
+            }
+            finally
+            {
+                singleWindow.Close();
+            }
+
+            // Scenario 2: Multiple external disks (3 connected) show hub summary in Card 1 + adaptive multi-disk deck below
+            var multiWindow = new PhotoWorkspaceWindow(workingRoot: root, libraryRoot: data,
+                externalStorage: new MockExternalDevices(sd1, sd2, ssd3)) { Width = 1280, Height = 850 };
+            multiWindow.Show();
+            try
+            {
+                await WaitUntilAsync(() => multiWindow.GetVisualDescendants().OfType<FrostedFolderControl>().Count() == 7
+                    && multiWindow.GetVisualDescendants().OfType<Button>().Any(b => AutomationProperties.GetName(b) == ssd3.Name));
+                await WaitUntilAsync(() => multiWindow.GetVisualDescendants().OfType<FrostedFolderControl>()
+                    .First(f => f.Item?.Name == "我的图库").Item?.Cards.Count(c => c.Bitmap is not null) >= 2);
+                Dispatcher.UIThread.RunJobs();
+                multiWindow.UpdateLayout();
+
+                foreach (var vol in new[] { sd1, sd2, ssd3 })
+                {
+                    Assert.Single(multiWindow.GetVisualDescendants().OfType<Button>(), b => AutomationProperties.GetName(b) == vol.Name);
+                    Assert.Single(multiWindow.GetVisualDescendants().OfType<Button>(), b => AutomationProperties.GetName(b) == $"选择「{vol.Name}」中的文件夹");
+                }
+
+                var deckCards = multiWindow.GetVisualDescendants().OfType<Border>()
+                    .Where(b => AutomationProperties.GetAutomationId(b)?.StartsWith("external-volume-card-") == true).ToList();
+                Assert.Equal(3, deckCards.Count);
+
+                using var multiSnap = CaptureWindow(multiWindow, dumpDir, "09-home-cool-multi-disk.png");
+                Assert.NotNull(multiSnap);
+            }
+            finally
+            {
+                multiWindow.Close();
             }
         }
         finally

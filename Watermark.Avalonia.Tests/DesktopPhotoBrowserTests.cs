@@ -349,12 +349,15 @@ public sealed class DesktopPhotoBrowserTests
             window = new PhotoWorkspaceWindow(workingRoot: root.FullName); window.Show();
             select = Named<TabStrip>(window, "图库"); await Until(() => select.Items.Count == 2);
             strip = window.GetVisualDescendants().OfType<DesktopMediaStrip>().Single();
+            await Until(() => strip.Options.Sort == PhotoSort.Dimensions && strip.Options.Group == PhotoGroup.Rating);
             panel = window.GetVisualDescendants().OfType<PhotoDetailsPanel>().Single();
-            Assert.True(panel.IsEffectivelyVisible);
+            Assert.True(strip.OverviewActive);
+            Assert.False(panel.IsEffectivelyVisible);
             Assert.Equal(new PhotoGridAppearance(183.75, false, true, PhotoGridDensity.Comfortable, false), strip.Appearance);
             Assert.Equal(PhotoSort.Dimensions, strip.Options.Sort); Assert.Equal(PhotoGroup.Rating, strip.Options.Group);
             select.SelectedIndex = 0;
             await Until(() => strip.GetVisualDescendants().OfType<Button>().Any(x => AutomationProperties.GetName(x) == "b.jpg"));
+            Assert.True(panel.IsEffectivelyVisible);
             Named<Button>(strip, "b.jpg").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Until(() => InfoShows("b.jpg"));
             Assert.Equal(1, Named<NativeSelect>(panel, "预览方式").SelectedIndex);
@@ -362,6 +365,11 @@ public sealed class DesktopPhotoBrowserTests
             Assert.True(Named<ToggleButton>(panel, "4 星").IsChecked);
             Assert.False(Named<ToggleButton>(panel, "5 星").IsChecked);
             Assert.True(Named<ToggleButton>(panel, "已选").IsChecked);
+            var homeButton = window.GetVisualDescendants().OfType<Button>()
+                .Single(btn => AutomationProperties.GetAutomationId(btn) == "desktop-titlebar-nav-back");
+            homeButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(() => strip.OverviewActive);
+            Assert.False(panel.IsEffectivelyVisible);
             bool InfoShows(string name) => panel.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == name && t.IsEffectivelyVisible);
         }
         finally

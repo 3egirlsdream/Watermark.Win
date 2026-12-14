@@ -91,9 +91,9 @@ build_slice() (
   mkdir -p "$ROOT/native/artifacts/osx-$arch"
   cp "$binary" "$ROOT/native/artifacts/osx-$arch/libWatermark.Imaging.Native.dylib"
   if [[ "$arch" == arm64 ]]; then
-    WMI_MACOS_ARM64_ARTIFACT_ABI=4 bash "$ROOT/native/scripts/update-native-manifest.sh"
+    WMI_MACOS_ARM64_ARTIFACT_ABI=5 bash "$ROOT/native/scripts/update-native-manifest.sh"
   else
-    WMI_MACOS_X64_ARTIFACT_ABI=4 bash "$ROOT/native/scripts/update-native-manifest.sh"
+    WMI_MACOS_X64_ARTIFACT_ABI=5 bash "$ROOT/native/scripts/update-native-manifest.sh"
   fi
 )
 

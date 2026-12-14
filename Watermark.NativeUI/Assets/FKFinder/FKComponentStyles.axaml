@@ -153,8 +153,52 @@
         <Setter Property="ClipToBounds" Value="False"/>
     </Style>
     <Style Selector="TextBox:focus /template/ Border#PART_BorderElement">
+        <Setter Property="Background" Value="{DynamicResource AddressbarBgFocus}"/>
         <Setter Property="BorderBrush" Value="{DynamicResource FocusRingBrush}"/>
         <Setter Property="BorderThickness" Value="1.5"/>
+        <Setter Property="BoxShadow" Value="{DynamicResource InputFocusRingShadow}"/>
+    </Style>
+
+    <!-- Borderless TextBox nested inside an outer input or search shell -->
+    <Style Selector="TextBox.embedded-input">
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="BorderBrush" Value="Transparent"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="CornerRadius" Value="0"/>
+        <Setter Property="FocusAdorner" Value="{x:Null}"/>
+    </Style>
+    <Style Selector="TextBox.embedded-input /template/ Border#PART_BorderElement,
+                     TextBox.embedded-input:pointerover /template/ Border#PART_BorderElement,
+                     TextBox.embedded-input:focus /template/ Border#PART_BorderElement,
+                     TextBox.embedded-input:disabled /template/ Border#PART_BorderElement">
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="BorderBrush" Value="Transparent"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="BoxShadow" Value="none"/>
+    </Style>
+
+    <!-- Outer framed input/search shell that owns focus feedback -->
+    <Style Selector="Border.input-shell:focus-within">
+        <Setter Property="BorderBrush" Value="{DynamicResource FocusRingBrush}"/>
+        <Setter Property="BoxShadow" Value="{DynamicResource InputFocusRingShadow}"/>
+    </Style>
+
+    <!-- Frosted glass pill search input (gallery home overview) -->
+    <Style Selector="Border.frosted-search-pill">
+        <Setter Property="Background" Value="#CCFFFFFF"/>
+        <Setter Property="BorderBrush" Value="#1A0F172A"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="CornerRadius" Value="999"/>
+        <Setter Property="BoxShadow" Value="0 2 6 -2 #140F172A, inset 0 1 0 0 #EBFFFFFF"/>
+    </Style>
+    <Style Selector="Border.frosted-search-pill:pointerover">
+        <Setter Property="Background" Value="#EBF9FBFF"/>
+        <Setter Property="BorderBrush" Value="#2E0F172A"/>
+    </Style>
+    <Style Selector="Border.frosted-search-pill:focus-within">
+        <Setter Property="Background" Value="#FAFFFFFF"/>
+        <Setter Property="BorderBrush" Value="#8C2463D4"/>
+        <Setter Property="BoxShadow" Value="0 0 0 3 #242463D4, 0 2 6 -2 #140F172A, inset 0 1 0 0 #EBFFFFFF"/>
     </Style>
 
     <!-- ListBoxItem -->
@@ -274,6 +318,8 @@
 
     <!-- ToolTip -->
     <Style Selector="ToolTip">
+        <Setter Property="IsHitTestVisible" Value="False"/>
+        <Setter Property="controls:ToolTipPassThrough.IsEnabled" Value="True"/>
         <Setter Property="Background" Value="{DynamicResource SurfaceElevatedBrush}"/>
         <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
         <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>

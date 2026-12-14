@@ -229,6 +229,17 @@
         <Setter Property="Padding" Value="{StaticResource CompactControlPadding}"/>
         <Setter Property="FontSize" Value="{DynamicResource FontSizeLabel}"/>
     </Style>
+    <!-- Lock single-line compact/toolbar/frosted button text to an even 16px line height so macOS PingFang SC's odd 17px natural metrics never double-round icons and text downward inside even-height pills. -->
+    <Style Selector="Button.compact TextBlock, ToggleButton.compact TextBlock,
+                     Button.small TextBlock, ToggleButton.small TextBlock,
+                     Button.segment-btn TextBlock, ToggleButton.segment-btn TextBlock,
+                     Button.title-menu-button TextBlock,
+                     Button.titlebar-back-button TextBlock,
+                     Button.frosted-segment TextBlock,
+                     Button.frosted-pill-btn TextBlock,
+                     Button.frosted-primary-btn TextBlock">
+        <Setter Property="LineHeight" Value="16"/>
+    </Style>
     <Style Selector="Button.small, ToggleButton.small">
         <Setter Property="Height" Value="24"/>
         <Setter Property="MinHeight" Value="24"/>
@@ -272,49 +283,146 @@
         <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
     </Style>
 
-    <!-- Titlebar nav & menu buttons (FKFinder WindowTitleBar) -->
+    <!-- Titlebar nav & menu buttons (flattened, hairline-consistent chrome) -->
     <Style Selector="Button.title-nav-button">
-        <Setter Property="Width" Value="30"/>
-        <Setter Property="Height" Value="30"/>
-        <Setter Property="MinWidth" Value="30"/>
-        <Setter Property="MinHeight" Value="30"/>
+        <Setter Property="Width" Value="26"/>
+        <Setter Property="Height" Value="26"/>
+        <Setter Property="MinWidth" Value="26"/>
+        <Setter Property="MinHeight" Value="26"/>
         <Setter Property="VerticalAlignment" Value="Center"/>
         <Setter Property="Padding" Value="0"/>
         <Setter Property="Background" Value="Transparent"/>
         <Setter Property="BorderThickness" Value="0"/>
-        <Setter Property="CornerRadius" Value="{DynamicResource InteractionCornerRadius}"/>
+        <Setter Property="CornerRadius" Value="5"/>
         <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
         <Setter Property="Theme" Value="{StaticResource SurfaceButtonTheme}"/>
     </Style>
     <Style Selector="Button.title-nav-button:pointerover">
-        <Setter Property="Background" Value="{DynamicResource InteractionHoverBrush}"/>
+        <Setter Property="Background" Value="#0C0F172A"/>
         <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
     </Style>
     <Style Selector="Button.title-nav-button.active">
-        <Setter Property="Background" Value="{DynamicResource InteractionSelectedBrush}"/>
+        <Setter Property="Background" Value="#140F172A"/>
         <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
     </Style>
 
     <Style Selector="Button.title-menu-button">
-        <Setter Property="Height" Value="28"/>
-        <Setter Property="MinHeight" Value="28"/>
+        <Setter Property="Height" Value="26"/>
+        <Setter Property="MinHeight" Value="26"/>
         <Setter Property="MinWidth" Value="0"/>
-        <Setter Property="Padding" Value="10,0"/>
+        <Setter Property="Padding" Value="8,0"/>
         <Setter Property="VerticalAlignment" Value="Center"/>
         <Setter Property="Background" Value="Transparent"/>
         <Setter Property="BorderThickness" Value="0"/>
-        <Setter Property="CornerRadius" Value="{DynamicResource RadiusMd}"/>
-        <Setter Property="FontSize" Value="{DynamicResource FontSizeBody}"/>
+        <Setter Property="CornerRadius" Value="5"/>
+        <Setter Property="FontSize" Value="12.5"/>
         <Setter Property="FontWeight" Value="{StaticResource FontWeightMedium}"/>
-        <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+        <Setter Property="Foreground" Value="#D80F172A"/>
         <Setter Property="Theme" Value="{StaticResource SurfaceButtonTheme}"/>
     </Style>
     <Style Selector="Button.title-menu-button:pointerover">
-        <Setter Property="Background" Value="{DynamicResource InteractionHoverBrush}"/>
+        <Setter Property="Background" Value="#0B0F172A"/>
+        <Setter Property="Foreground" Value="#0F172A"/>
     </Style>
     <Style Selector="Button.title-menu-button.menu-open">
-        <Setter Property="Background" Value="{DynamicResource InteractionSelectedBrush}"/>
+        <Setter Property="Background" Value="#120F172A"/>
         <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+    </Style>
+
+    <!-- Cool-white frosted translucent overview controls -->
+    <Style Selector="Button.frosted-segment">
+        <Setter Property="Height" Value="26"/>
+        <Setter Property="MinHeight" Value="26"/>
+        <Setter Property="MinWidth" Value="0"/>
+        <Setter Property="Padding" Value="12,0"/>
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="BorderBrush" Value="Transparent"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="CornerRadius" Value="999"/>
+        <Setter Property="FontSize" Value="12"/>
+        <Setter Property="FontWeight" Value="{StaticResource FontWeightMedium}"/>
+        <Setter Property="Foreground" Value="#475569"/>
+        <Setter Property="Theme" Value="{StaticResource SurfaceButtonTheme}"/>
+    </Style>
+    <Style Selector="Button.frosted-segment:pointerover">
+        <Setter Property="Background" Value="#80FFFFFF"/>
+        <Setter Property="Foreground" Value="#0F172A"/>
+    </Style>
+    <Style Selector="Button.frosted-segment.active">
+        <Setter Property="Background" Value="#D4334155"/>
+        <Setter Property="Foreground" Value="#FFFFFF"/>
+        <Setter Property="FontWeight" Value="{StaticResource FontWeightSemibold}"/>
+    </Style>
+    <Style Selector="Button.frosted-segment.active:pointerover">
+        <Setter Property="Background" Value="#E61E293B"/>
+        <Setter Property="Foreground" Value="#FFFFFF"/>
+    </Style>
+
+    <Style Selector="Button.frosted-pill-btn">
+        <Setter Property="Height" Value="30"/>
+        <Setter Property="MinHeight" Value="30"/>
+        <Setter Property="MinWidth" Value="0"/>
+        <Setter Property="Padding" Value="12,0"/>
+        <Setter Property="Background" Value="#CCFFFFFF"/>
+        <Setter Property="BorderBrush" Value="#200F172A"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="CornerRadius" Value="999"/>
+        <Setter Property="FontSize" Value="12"/>
+        <Setter Property="FontWeight" Value="{StaticResource FontWeightMedium}"/>
+        <Setter Property="Foreground" Value="#1E293B"/>
+        <Setter Property="Theme" Value="{StaticResource SurfaceButtonTheme}"/>
+    </Style>
+    <Style Selector="Button.frosted-pill-btn:pointerover">
+        <Setter Property="Background" Value="#F2FFFFFF"/>
+        <Setter Property="BorderBrush" Value="#340F172A"/>
+        <Setter Property="Foreground" Value="#0F172A"/>
+    </Style>
+    <Style Selector="Button.frosted-pill-btn:pressed">
+        <Setter Property="Background" Value="#E2E8F0"/>
+    </Style>
+    <Style Selector="Button.frosted-pill-btn.compact-chip">
+        <Setter Property="Height" Value="26"/>
+        <Setter Property="MinHeight" Value="26"/>
+        <Setter Property="Padding" Value="10,0"/>
+        <Setter Property="FontSize" Value="11.5"/>
+    </Style>
+
+    <Style Selector="Button.frosted-primary-btn">
+        <Setter Property="Height" Value="30"/>
+        <Setter Property="MinHeight" Value="30"/>
+        <Setter Property="MinWidth" Value="0"/>
+        <Setter Property="Padding" Value="14,0"/>
+        <Setter Property="Background" Value="#DC1E293B"/>
+        <Setter Property="BorderBrush" Value="#38FFFFFF"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="CornerRadius" Value="999"/>
+        <Setter Property="FontSize" Value="12"/>
+        <Setter Property="FontWeight" Value="{StaticResource FontWeightSemibold}"/>
+        <Setter Property="Foreground" Value="#FFFFFF"/>
+        <Setter Property="Theme" Value="{StaticResource SurfaceButtonTheme}"/>
+    </Style>
+    <Style Selector="Button.frosted-primary-btn:pointerover">
+        <Setter Property="Background" Value="#F20F172A"/>
+        <Setter Property="Foreground" Value="#FFFFFF"/>
+    </Style>
+    <Style Selector="Button.frosted-primary-btn:pressed">
+        <Setter Property="Background" Value="#FF0F172A"/>
+        <Setter Property="Foreground" Value="#FFFFFF"/>
+    </Style>
+
+    <Style Selector="Button.frosted-ghost-folder">
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="BorderBrush" Value="Transparent"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="Padding" Value="0"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+        <Setter Property="VerticalContentAlignment" Value="Stretch"/>
+        <Setter Property="Theme" Value="{StaticResource SurfaceButtonTheme}"/>
+    </Style>
+    <Style Selector="Button.frosted-ghost-folder:pointerover, Button.frosted-ghost-folder:pressed">
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="BorderBrush" Value="Transparent"/>
     </Style>
 
     <!-- View mode segmented toggle (FKFinder FinderToolbar) -->

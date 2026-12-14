@@ -94,7 +94,7 @@ public sealed class DesktopAssetWatermarkHoverTests : IDisposable
             if (gallery)
             {
                 var back = window.GetVisualDescendants().OfType<Button>()
-                    .Single(b => AutomationProperties.GetAutomationId(b) == "desktop-return-to-gallery");
+                    .Single(b => AutomationProperties.GetAutomationId(b) == "desktop-titlebar-nav-back");
                 back.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 await WaitForAsync(() => Field<bool>(window, "galleryMode") && strip.VisibleRows.Count == paths.Length);
 

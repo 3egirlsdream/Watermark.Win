@@ -127,15 +127,18 @@
         <Setter Property="MinHeight" Value="28"/>
         <Setter Property="VerticalContentAlignment" Value="Center"/>
     </Style>
-    <Style Selector="TextBox.settings-inline-input:pointerover /template/ Border#PART_BorderElement">
+    <Style Selector="TextBox.settings-inline-input /template/ Border#PART_BorderElement,
+                     TextBox.settings-inline-input:pointerover /template/ Border#PART_BorderElement,
+                     TextBox.settings-inline-input:focus /template/ Border#PART_BorderElement,
+                     TextBox.settings-inline-input:disabled /template/ Border#PART_BorderElement,
+                     NumericUpDown.settings-inline-input /template/ TextBox#PART_TextBox /template/ Border#PART_BorderElement,
+                     NumericUpDown.settings-inline-input /template/ TextBox#PART_TextBox:pointerover /template/ Border#PART_BorderElement,
+                     NumericUpDown.settings-inline-input /template/ TextBox#PART_TextBox:focus /template/ Border#PART_BorderElement,
+                     NumericUpDown.settings-inline-input /template/ TextBox#PART_TextBox:disabled /template/ Border#PART_BorderElement">
         <Setter Property="Background" Value="Transparent"/>
         <Setter Property="BorderBrush" Value="Transparent"/>
         <Setter Property="BorderThickness" Value="0"/>
-    </Style>
-    <Style Selector="TextBox.settings-inline-input:focus /template/ Border#PART_BorderElement">
-        <Setter Property="Background" Value="Transparent"/>
-        <Setter Property="BorderBrush" Value="Transparent"/>
-        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="BoxShadow" Value="none"/>
     </Style>
 
     <Style Selector="NumericUpDown.settings-inline-input">
@@ -154,23 +157,23 @@
         <Setter Property="Padding" Value="2"/>
     </Style>
 
-    <!-- Titlebar Unified Back Navigation Button -->
+    <!-- Titlebar Unified Back Navigation Button (flattened) -->
     <Style Selector="Button.titlebar-back-button">
-        <Setter Property="Height" Value="28"/>
-        <Setter Property="MinHeight" Value="28"/>
+        <Setter Property="Height" Value="26"/>
+        <Setter Property="MinHeight" Value="26"/>
         <Setter Property="MinWidth" Value="0"/>
-        <Setter Property="Padding" Value="8,0,10,0"/>
-        <Setter Property="CornerRadius" Value="{DynamicResource InteractionCornerRadius}"/>
+        <Setter Property="Padding" Value="7,0,9,0"/>
+        <Setter Property="CornerRadius" Value="5"/>
         <Setter Property="Background" Value="Transparent"/>
-        <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+        <Setter Property="Foreground" Value="#D80F172A"/>
         <Setter Property="BorderThickness" Value="0"/>
-        <Setter Property="FontSize" Value="{DynamicResource FontSizeBody}"/>
+        <Setter Property="FontSize" Value="12.5"/>
         <Setter Property="FontWeight" Value="{StaticResource FontWeightMedium}"/>
     </Style>
     <Style Selector="Button.titlebar-back-button:pointerover">
-        <Setter Property="Background" Value="{DynamicResource InteractionHoverBrush}"/>
+        <Setter Property="Background" Value="#0B0F172A"/>
     </Style>
     <Style Selector="Button.titlebar-back-button:pressed">
-        <Setter Property="Background" Value="{DynamicResource ColorBgActive}"/>
+        <Setter Property="Background" Value="#140F172A"/>
     </Style>
 </Styles>

@@ -75,7 +75,8 @@ public sealed partial class PhotoWorkspaceWindow
         importProgressOverlay.Present(tool.ImportProgress, state.SessionGeneration, tool);
         previewPane.IsVisible = true;
         previewPane.Present(state.CurrentMediaId, state.PreviewUrl is not null || state.PreviewPresentation.BaseUrl is not null,
-            tool.ToolTitle, tool.IsBusy, state.IsComparingOriginal, tool.IsColor && tool.Ready);
+            tool.ToolTitle, tool.IsBusy, state.IsComparingOriginal, tool.IsColor && tool.Ready,
+            splitCompareAvailable: tool.IsColor && tool.Ready, splitCompareActive: tool.IsSplitComparing);
         UpdateTitleBarNavigation();
     }
 

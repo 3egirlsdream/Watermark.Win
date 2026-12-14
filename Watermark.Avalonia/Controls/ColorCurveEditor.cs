@@ -14,12 +14,14 @@ public sealed class ColorCurveEditor : Control, IDisposable
 {
     private List<WMCurvePoint> points = WMCurvePoint.Identity();
     private List<WMCurvePoint>? gesture;
+    private PhotoHistogramData? histogram;
     private int selected = -1;
     private string channel = "RGB";
     private IPointer? pointer;
     private bool disposed;
     public bool MobileStyle { get; init; }
     public bool DesktopInspectorStyle { get; init; }
+    public void SetHistogram(PhotoHistogramData? data) { histogram = data; InvalidateVisual(); }
     public event Action<IReadOnlyList<WMCurvePoint>>? PointsChanged;
     internal event Action? MobileGestureStarted;
     internal event Action<bool>? MobileGestureEnded;
@@ -102,16 +104,48 @@ public sealed class ColorCurveEditor : Control, IDisposable
     private void RenderDesktopInspector(DrawingContext context)
     {
         var scale=SvgScale;var plot=PlotBounds;var ox=(Bounds.Width-320*scale)/2;var oy=(Bounds.Height-240*scale)/2;
-        context.DrawRectangle(new SolidColorBrush(Color.Parse("#20252D")),null,new RoundedRect(new Rect(Bounds.Size),12));
-        var grid=new Pen(new SolidColorBrush(Color.Parse("#21FFFFFF")),.8*scale,new DashStyle([3d,3d],0));
+        context.DrawRectangle(new SolidColorBrush(Color.Parse("#1B2028")),new Pen(new SolidColorBrush(Color.Parse("#2D3542")),1),new RoundedRect(new Rect(Bounds.Size),8));
+
+        if (histogram is { LuminancePeak: > 0 } hist)
+        {
+            var bins = channel switch { "R" => hist.Red, "G" => hist.Green, "B" => hist.Blue, _ => hist.Luminance };
+            var peak = channel == "RGB" ? hist.LuminancePeak : hist.Peak;
+            var fill = new SolidColorBrush(Color.Parse(channel switch { "R" => "#22F87171", "G" => "#224ADE80", "B" => "#2260A5FA", _ => "#16FFFFFF" }));
+            var hGeo = new StreamGeometry();
+            using (var hg = hGeo.Open())
+            {
+                hg.BeginFigure(new Point(plot.X, plot.Bottom), true);
+                for (var i = 0; i < bins.Length; i++)
+                {
+                    var x = plot.X + plot.Width * i / (bins.Length - 1);
+                    var y = plot.Bottom - plot.Height * 0.84 * Math.Sqrt((double)bins[i] / Math.Max(1, peak));
+                    hg.LineTo(new Point(x, y));
+                }
+                hg.LineTo(new Point(plot.Right, plot.Bottom));
+                hg.EndFigure(true);
+            }
+            context.DrawGeometry(fill, null, hGeo);
+        }
+
+        var grid=new Pen(new SolidColorBrush(Color.Parse("#18FFFFFF")),.8*scale);
         for(var i=0;i<=4;i++){context.DrawLine(grid,new Point(plot.X+plot.Width*i/4,plot.Y),new Point(plot.X+plot.Width*i/4,plot.Bottom));context.DrawLine(grid,new Point(plot.X,plot.Y+plot.Height*i/4),new Point(plot.Right,plot.Y+plot.Height*i/4));}
-        var line=new SolidColorBrush(Color.Parse(channel switch{"R"=>"#FF8A80","G"=>"#73D99E","B"=>"#82ADFF",_=>"#F7F7F7"}));
-        var node=Color.Parse(channel switch{"R"=>"#EF5350","G"=>"#2CA56C","B"=>"#3478F6",_=>"#FFC200"});
+        var diag=new Pen(new SolidColorBrush(Color.Parse("#28FFFFFF")),1*scale,new DashStyle([3d,3d],0));
+        context.DrawLine(diag,new Point(plot.X,plot.Bottom),new Point(plot.Right,plot.Y));
+
+        var line=new SolidColorBrush(Color.Parse(channel switch{"R"=>"#F87171","G"=>"#4ADE80","B"=>"#60A5FA",_=>"#F8FAFC"}));
         var path=new StreamGeometry();using(var g=path.Open()){g.BeginFigure(Map(points[0]),false);for(var i=0;i<points.Count-1;i++){var prior=Map(points[Math.Max(0,i-1)]);var start=Map(points[i]);var end=Map(points[i+1]);var next=Map(points[Math.Min(points.Count-1,i+2)]);var min=Math.Min(start.Y,end.Y);var max=Math.Max(start.Y,end.Y);g.CubicBezierTo(new Point(Math.Clamp(start.X+(end.X-prior.X)/6,start.X,end.X),Math.Clamp(start.Y+(end.Y-prior.Y)/6,min,max)),new Point(Math.Clamp(end.X-(next.X-start.X)/6,start.X,end.X),Math.Clamp(end.Y-(next.Y-start.Y)/6,min,max)),end);}g.EndFigure(false);}
-        context.DrawGeometry(null,new Pen(line,2.2*scale, lineCap:PenLineCap.Round),path);
-        for(var i=0;i<points.Count;i++){var color=i==0||i==points.Count-1?Color.FromRgb((byte)(node.R*.9),(byte)(node.G*.9),(byte)(node.B*.9)):node;context.DrawEllipse(new SolidColorBrush(color),new Pen(i==selected&&IsKeyboardFocusWithin?new SolidColorBrush(Color.Parse("#5BA0FF")):Brushes.White,(i==selected&&IsKeyboardFocusWithin?3.5:2.4)*scale),Map(points[i]),7*scale,7*scale);}
-        var labels=new SolidColorBrush(Color.Parse("#8CFFFFFF"));
-        foreach(var(text,x,y)in new[]{("0",30d,237d),("255",292d,237d),("0",3d,207d),("255",1d,24d)}){var t=new FormattedText(text,System.Globalization.CultureInfo.InvariantCulture,FlowDirection.LeftToRight,new Typeface(DesktopColorTypography.Family),9*scale,labels);context.DrawText(t,new Point(ox+x*scale,oy+(y-9)*scale));}
+        context.DrawGeometry(null,new Pen(line,2*scale,lineCap:PenLineCap.Round),path);
+
+        var darkFill=new SolidColorBrush(Color.Parse("#1B2028"));
+        var activeFill=new SolidColorBrush(Color.Parse("#3B82F6"));
+        for(var i=0;i<points.Count;i++)
+        {
+            var isActive=i==selected;
+            var r=(isActive?5.2:4.5)*scale;
+            context.DrawEllipse(isActive?activeFill:darkFill,new Pen(isActive?Brushes.White:line,(isActive?2.2:2)*scale),Map(points[i]),r,r);
+        }
+        var labels=new SolidColorBrush(Color.Parse("#70FFFFFF"));
+        foreach(var(text,x,y)in new[]{("0",24d,235d),("255",292d,235d),("0",4d,208d),("255",2d,24d)}){var t=new FormattedText(text,System.Globalization.CultureInfo.InvariantCulture,FlowDirection.LeftToRight,new Typeface(DesktopColorTypography.Family),8.5*scale,labels);context.DrawText(t,new Point(ox+x*scale,oy+(y-9)*scale));}
     }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)

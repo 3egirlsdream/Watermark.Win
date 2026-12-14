@@ -22,7 +22,7 @@
 extern "C" {
 #endif
 
-#define WMI_ABI_VERSION 4u
+#define WMI_ABI_VERSION 5u
 
 typedef enum wmi_status {
     WMI_OK = 0,
@@ -45,7 +45,8 @@ typedef enum wmi_capability {
     WMI_CAP_BIGTIFF = 1u << 5,
     WMI_CAP_PREVIEW_PIPELINE = 1u << 6,
     WMI_CAP_COLOR_OCIO = 1u << 7,
-    WMI_CAP_COLOR_FILE_TRANSFORM = 1u << 8
+    WMI_CAP_COLOR_FILE_TRANSFORM = 1u << 8,
+    WMI_CAP_CAMERA_PROFILE = 1u << 9
 } wmi_capability;
 
 typedef int32_t (*wmi_cancel_callback)(void* user_data);
@@ -97,8 +98,46 @@ typedef void* wmi_color_gpu_snapshot;
 
 typedef enum wmi_color_encoding {
     WMI_COLOR_ENCODING_SRGB = 1,
-    WMI_COLOR_ENCODING_LINEAR_SRGB = 2
+    WMI_COLOR_ENCODING_LINEAR_SRGB = 2,
+    WMI_COLOR_ENCODING_CAMERA_LINEAR = 3,
+    WMI_COLOR_ENCODING_LINEAR_REC2020 = 4
 } wmi_color_encoding;
+
+typedef enum wmi_camera_profile_mode {
+    WMI_CAMERA_PROFILE_NONE = 0,
+    WMI_CAMERA_PROFILE_BUILTIN_STANDARD = 1,
+    WMI_CAMERA_PROFILE_BUILTIN_NEUTRAL = 2,
+    WMI_CAMERA_PROFILE_BUILTIN_VIVID = 3,
+    WMI_CAMERA_PROFILE_BUILTIN_AGX = 4,
+    WMI_CAMERA_PROFILE_DCP_FILE = 5
+} wmi_camera_profile_mode;
+
+typedef struct wmi_raw_color_metadata {
+    uint32_t struct_size;
+    char make[64];
+    char model[128];
+    char unique_camera_model[128];
+    float as_shot_neutral[3];
+    float cam_xyz[9];
+    int32_t dng_illuminant[2];
+    float dng_color_matrix[2][9];
+    float dng_forward_matrix[2][9];
+    int32_t has_dng_color_matrix[2];
+    int32_t has_dng_forward_matrix[2];
+    float baseline_exposure;
+    float highlight_headroom;
+} wmi_raw_color_metadata;
+
+typedef struct wmi_dcp_info {
+    uint32_t struct_size;
+    char unique_camera_model[128];
+    char profile_name[128];
+    char copyright[128];
+    int32_t has_dual_illuminant;
+    int32_t has_hue_sat_map;
+    int32_t has_look_table;
+    int32_t has_tone_curve;
+} wmi_dcp_info;
 
 typedef enum wmi_color_pixel_format {
     WMI_COLOR_PIXEL_RGBA8 = 1,
@@ -158,6 +197,9 @@ typedef struct wmi_color_pipeline_desc {
     const float* reference_lut_rgb;
     int32_t reference_lut_size;
     const char* cube_file_utf8; /* Optional extension to ABI 4. */
+    int32_t camera_profile_mode; /* ABI 5 camera profile mode. */
+    const char* dcp_file_utf8; /* Optional DCP path when mode == WMI_CAMERA_PROFILE_DCP_FILE. */
+    const wmi_raw_color_metadata* raw_metadata; /* Required when input_encoding == WMI_COLOR_ENCODING_CAMERA_LINEAR. */
 } wmi_color_pipeline_desc;
 
 typedef struct wmi_color_image_desc {
@@ -194,6 +236,10 @@ WMI_API const char* wmi_get_last_error(void);
 WMI_API wmi_status wmi_probe_raw(const char* utf8_path, wmi_raw_info* info);
 WMI_API wmi_status wmi_decode_raw_rgb16(const char* utf8_path, const wmi_decode_options* options,
                                         wmi_tile_callback output, const wmi_callbacks* callbacks);
+WMI_API wmi_status wmi_decode_raw_camera_rgb16(const char* utf8_path, const wmi_decode_options* options,
+                                               wmi_raw_color_metadata* metadata,
+                                               wmi_tile_callback output, const wmi_callbacks* callbacks);
+WMI_API wmi_status wmi_probe_dcp(const char* utf8_path, wmi_dcp_info* info);
 WMI_API wmi_status wmi_detect_stars_gray16(const uint16_t* pixels, int32_t width, int32_t height,
                                            wmi_star_feature* features, int32_t capacity,
                                            int32_t* feature_count, const wmi_callbacks* callbacks);

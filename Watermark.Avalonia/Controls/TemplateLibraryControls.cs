@@ -93,7 +93,8 @@ public sealed partial class TemplateLibraryControls : UserControl
         var searchContent = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 7 };
         searchContent.Children.Add(Icon("magnifying-glass", 15, "#64748B"));
         Grid.SetColumn(search, 1); searchContent.Children.Add(search);
-        pageSearch = new Border { Child = searchContent, MinWidth = 220, MaxWidth = 320, HorizontalAlignment = HorizontalAlignment.Left, Padding = new Thickness(10, 0), Background = StudioTheme.PanelSurface, BorderBrush = StudioTheme.BorderStrong, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8) };
+        pageSearch = new Border { Child = searchContent, MinWidth = 220, MaxWidth = 320, HorizontalAlignment = HorizontalAlignment.Left, Padding = new Thickness(10, 0), CornerRadius = new CornerRadius(8), Classes = { "template-search-shell" } };
+        pageSearch.PointerPressed += (_, _) => search.Focus();
         var createWatermark = CreateButton("新建水印模板");
         var createCollage = CreateButton("新建拼图模板");
         createCollage.IsVisible = false;

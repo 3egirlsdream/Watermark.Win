@@ -31,6 +31,7 @@ endif()
 
 add_library(watermark_imaging ${WMI_LIBRARY_TYPE}
   src/watermark_imaging.cpp
+  src/watermark_dcp.cpp
   src/watermark_color_ocio.cpp)
 target_include_directories(watermark_imaging PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_compile_definitions(watermark_imaging PRIVATE WMI_BUILDING_LIBRARY=1)
@@ -126,6 +127,9 @@ if(BUILD_TESTING)
   target_link_libraries(wmi_color_ocio_test PRIVATE watermark_imaging)
   add_test(NAME wmi_color_ocio COMMAND wmi_color_ocio_test)
   add_test(NAME wmi_color_cube COMMAND wmi_color_ocio_test "${CMAKE_CURRENT_SOURCE_DIR}/tests/shaper-swap.cube")
+  add_executable(wmi_dcp_profile_test tests/dcp_profile.cpp)
+  target_link_libraries(wmi_dcp_profile_test PRIVATE watermark_imaging)
+  add_test(NAME wmi_dcp_profile COMMAND wmi_dcp_profile_test)
   if(WMI_ENABLE_TIFF)
     add_executable(wmi_tiff16_test tests/tiff16.cpp)
     target_link_libraries(wmi_tiff16_test PRIVATE watermark_imaging TIFF::TIFF)

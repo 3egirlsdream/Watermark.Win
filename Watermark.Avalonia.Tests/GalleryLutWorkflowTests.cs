@@ -87,7 +87,7 @@ public sealed class GalleryLutWorkflowTests
 
             async Task Back()
             {
-                var back = window.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetAutomationId(b) == "desktop-return-to-gallery");
+                var back = window.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetAutomationId(b) == "desktop-titlebar-nav-back");
                 Click(back);
                 await Wait(() => Tool() is null && gallery.GetVisualAncestors().Contains(window) && Buttons(gallery, "one.png").Any());
             }

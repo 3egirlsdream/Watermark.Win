@@ -83,10 +83,14 @@ build_slice() {
     -c "$WRAPPER/src/watermark_imaging.cpp" -o "$stage/wrapper/watermark_imaging.o"
   "$clangxx" -std=c++17 -target "$target" -isysroot "$sdkroot" -O3 -fPIC \
     -fvisibility=hidden -DWMI_BUILDING_LIBRARY=1 -DWMI_HAS_OCIO=1 \
+    -I"$WRAPPER/include" \
+    -c "$WRAPPER/src/watermark_dcp.cpp" -o "$stage/wrapper/watermark_dcp.o"
+  "$clangxx" -std=c++17 -target "$target" -isysroot "$sdkroot" -O3 -fPIC \
+    -fvisibility=hidden -DWMI_BUILDING_LIBRARY=1 -DWMI_HAS_OCIO=1 \
     -I"$WRAPPER/include" -I"$WMI_OCIO_STAGE/include" \
     -c "$WRAPPER/src/watermark_color_ocio.cpp" -o "$stage/wrapper/watermark_color_ocio.o"
   "$ar" crs "$stage/wrapper/libWatermark.Imaging.Wrapper.a" \
-    "$stage/wrapper/watermark_imaging.o" "$stage/wrapper/watermark_color_ocio.o"
+    "$stage/wrapper/watermark_imaging.o" "$stage/wrapper/watermark_dcp.o" "$stage/wrapper/watermark_color_ocio.o"
 
   local ocio_libraries=("$WMI_OCIO_STAGE"/lib/*.a)
   "$apple_libtool" -static -o "$stage/wrapper/libWatermark.Imaging.Native.a" \
@@ -116,5 +120,5 @@ xcodebuild -create-xcframework \
   -library "$PACKAGE/ios/libWatermark.Imaging.Native-simulator.a" -headers "$WRAPPER/include" \
   -output "$ROOT/native/artifacts/ios/Watermark.Imaging.Native.xcframework"
 
-WMI_APPLE_ARTIFACT_ABI=4 "$ROOT/native/scripts/update-native-manifest.sh"
-echo "Apple ABI 4 LibRaw, LibTIFF and OpenColorIO artifacts are ready under native/artifacts."
+WMI_APPLE_ARTIFACT_ABI=5 "$ROOT/native/scripts/update-native-manifest.sh"
+echo "Apple ABI 5 LibRaw, LibTIFF and OpenColorIO artifacts are ready under native/artifacts."

@@ -25,6 +25,26 @@
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderBrush" Value="Transparent" />
     <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="BoxShadow" Value="none" />
+  </Style>
+  <Style Selector="Border.template-search-shell">
+    <Setter Property="Background" Value="{DynamicResource SurfaceMutedBrush}" />
+    <Setter Property="BorderBrush" Value="#D4DCE5" />
+    <Setter Property="BorderThickness" Value="1" />
+  </Style>
+  <Style Selector="Border.template-search-shell:focus-within">
+    <Setter Property="Background" Value="{DynamicResource AddressbarBgFocus}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource FocusRingBrush}" />
+    <Setter Property="BoxShadow" Value="{DynamicResource InputFocusRingShadow}" />
+  </Style>
+  <Style Selector="Border.template-sidebar-search-shell">
+    <Setter Property="Background" Value="White" />
+    <Setter Property="BorderBrush" Value="#2E64748B" />
+    <Setter Property="BorderThickness" Value="1" />
+  </Style>
+  <Style Selector="Border.template-sidebar-search-shell:focus-within">
+    <Setter Property="BorderBrush" Value="{DynamicResource FocusRingBrush}" />
+    <Setter Property="BoxShadow" Value="{DynamicResource InputFocusRingShadow}" />
   </Style>
   <Style Selector="TextBox.template-sidebar-search-input /template/ TextBlock#PART_Placeholder">
     <Setter Property="Foreground" Value="#757575" />

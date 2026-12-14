@@ -19,7 +19,7 @@ public sealed class NativeColorPreview : OpenGlControlBase, IDisposable
     private NativeColorGlRenderer? renderer;
     private NativeColorSource? source;
     private WMWorkspacePreviewPresentation? presentation;
-    private string? appliedProgram, uploadedSource;
+    private string? appliedProgram, uploadedSource, histogramSignature;
     private bool disposed;
     private long attachment;
     private long displayFrames;
@@ -30,6 +30,7 @@ public sealed class NativeColorPreview : OpenGlControlBase, IDisposable
     public event Action<WMColorPreviewCapability>? CapabilityChanged;
     public event Action<WMColorPreviewPerformanceSample>? PerformanceMeasured;
     public event Action? FrameChanged;
+    public event Action<PhotoHistogramData?>? HistogramUpdated;
 
     public void Present(WMWorkspacePreviewPresentation? next, Func<string, NativeColorSource?> getSource)
     {
@@ -41,13 +42,16 @@ public sealed class NativeColorPreview : OpenGlControlBase, IDisposable
             presentation = null; SetHasFrame(false); RequestNextFrameRendering(); return;
         }
         if (ReferenceEquals(presentation, next)) return;
-        if (HasFrame && presentation?.ColorProgram?.ProgramFingerprint == next!.ColorProgram!.ProgramFingerprint && source?.Key == next.BaseUrl)
+        var sourceKey = !string.IsNullOrWhiteSpace(next!.LinearBasePath) ? "linear:" + next.LinearBasePath : next.BaseUrl!;
+        if (HasFrame && presentation?.ColorProgram?.ProgramFingerprint == next.ColorProgram!.ProgramFingerprint && source?.Key == sourceKey)
         { presentation = next; return; }
         try
         {
-            if (source?.Key != next!.BaseUrl)
+            if (source?.Key != sourceKey)
             {
-                source = getSource(next.BaseUrl!);
+                source = !string.IsNullOrWhiteSpace(next.LinearBasePath) && File.Exists(next.LinearBasePath)
+                    ? NativeColorSource.LoadCameraLinear(sourceKey, next.LinearBasePath)
+                    : getSource(next.BaseUrl!);
                 if (source is null) throw new InvalidOperationException("无法取得调色基础图。");
                 SetHasFrame(false);
             }
@@ -131,12 +135,28 @@ public sealed class NativeColorPreview : OpenGlControlBase, IDisposable
             var clock = Stopwatch.StartNew();
             if (uploadedSource != source.Key)
             {
-                renderer.SetSource(source.Width, source.Height, source.Rgba); uploadedSource = source.Key;
+                if (source.IsHalfFloat) renderer.SetSourceHalfFloat(source.Width, source.Height, source.HalfFloatRgba!);
+                else renderer.SetSource(source.Width, source.Height, source.Rgba!);
+                uploadedSource = source.Key;
                 Performance("texture-upload", clock.Elapsed.TotalMilliseconds); clock.Restart();
             }
             if (appliedProgram != program.ProgramFingerprint)
             { renderer.SetProgram(program.GpuProgram); appliedProgram = program.ProgramFingerprint; }
             renderer.Draw(fb, width, height);
+            if (HistogramUpdated is not null)
+            {
+                var nextSignature = $"{uploadedSource}|{appliedProgram}";
+                if (nextSignature != histogramSignature)
+                {
+                    histogramSignature = nextSignature;
+                    var sample = renderer.SampleHistogramRgba();
+                    if (sample is not null)
+                    {
+                        var data = PhotoHistogramData.FromRgba(sample);
+                        Dispatcher.UIThread.Post(() => { if (!disposed) HistogramUpdated?.Invoke(data); });
+                    }
+                }
+            }
             displayFrames++;
             FrameProgramFingerprint = program.ProgramFingerprint; SetHasFrame(true);
             if (displayFrames == 1 || displayFrames % 60 == 0) Performance("frame", clock.Elapsed.TotalMilliseconds);
@@ -145,13 +165,13 @@ public sealed class NativeColorPreview : OpenGlControlBase, IDisposable
     }
     protected override void OnOpenGlDeinit(GlInterface gl)
     {
-        renderer?.Dispose(); renderer = null; appliedProgram = uploadedSource = null; SetHasFrame(false);
+        renderer?.Dispose(); renderer = null; appliedProgram = uploadedSource = histogramSignature = null; SetHasFrame(false);
         displayFrames = 0;
         while (readbacks.TryDequeue(out var pending)) pending.Completion.TrySetCanceled();
     }
     protected override void OnOpenGlLost()
     {
-        renderer = null; appliedProgram = uploadedSource = null;
+        renderer = null; appliedProgram = uploadedSource = histogramSignature = null;
         displayFrames = 0;
         Performance("context-lost", 0); Fail("OpenGL 上下文已丢失，使用 CPU 预览。");
     }

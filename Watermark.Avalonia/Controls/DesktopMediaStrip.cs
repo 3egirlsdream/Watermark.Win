@@ -11,9 +11,16 @@ using Watermark.Razor.Workspace;
 namespace Watermark.Avalonia.Controls;
 
 public sealed record DesktopAssetRow(string Id, string DisplayName, bool IsSelected, string? ThumbnailKey = null,
-    WMWorkspaceMedia? WorkspaceMedia = null, string? SourceFolder = null, bool Imported = false, PhotoFileFacts? Facts = null, bool External = false, bool Offline = false)
+    WMWorkspaceMedia? WorkspaceMedia = null, string? SourceFolder = null, bool Imported = false, PhotoFileFacts? Facts = null, bool External = false, bool Offline = false,
+    PhotoMergeGroup? MergeGroup = null)
 {
     public string FileType => Path.GetExtension(DisplayName).TrimStart('.').ToUpperInvariant();
+    public bool IsSubAlbum => MergeGroup is { Kind: PhotoMergeKind.SubAlbum };
+    public bool IsRawJpgPair => MergeGroup is { Kind: PhotoMergeKind.RawJpgPair };
+    public IReadOnlyList<string> TypeBadges => MergeGroup is { Kind: PhotoMergeKind.RawJpgPair, BadgeTypes.Length: > 0 }
+        ? MergeGroup.BadgeTypes
+        : (FileType.Length > 0 ? [FileType] : []);
+    public IReadOnlyList<string> MemberPaths => MergeGroup is { MemberPaths.Length: > 0 } ? MergeGroup.MemberPaths : [Id];
 
     public string? SourceLabel => (SourceFolder, Imported) switch
     {
@@ -63,7 +70,10 @@ public sealed partial class DesktopMediaStrip : UserControl
     private readonly Button info;
     private bool infoVisible;
     private bool syncingOptions;
+    private bool mergePhotos;
+    private bool subAlbumActive;
     public event Action<PhotoListOptions>? OptionsChanged;
+    public event Action<bool>? MergePhotosChanged;
     public event Action? InfoRequested;
     public Func<WMWorkspaceMedia, PhotoFileFacts>? WorkspaceFacts { get; set; }
     public PhotoListOptions Options => files.Options;
@@ -84,12 +94,44 @@ public sealed partial class DesktopMediaStrip : UserControl
     }
 
     public PhotoFilter Filter => files.Filter;
+    public bool MergePhotos
+    {
+        get => mergePhotos;
+        set => SetMergePhotos(value, notify: false);
+    }
+    public bool EffectiveMergePhotos => mergePhotos && !subAlbumActive && allowGalleryView && !toolInputs;
+    public bool SubAlbumActive
+    {
+        get => subAlbumActive;
+        set
+        {
+            if (subAlbumActive == value) return;
+            subAlbumActive = value;
+            files.SetMergePhotos(EffectiveMergePhotos);
+            UpdateMergeButtonVisual();
+            var pad = Bounds.Width < 390 ? 12 : 16;
+            UpdateStatusLayout(Bounds.Width - pad);
+        }
+    }
+
+    public void SetMergePhotos(bool value, bool notify = false)
+    {
+        if (mergePhotos == value) return;
+        mergePhotos = value;
+        files.SetMergePhotos(EffectiveMergePhotos);
+        UpdateMergeButtonVisual();
+        UpdateCounts(files.VisibleRows.Count(files.RowSelected), files.SourceRows.Count);
+        if (notify) MergePhotosChanged?.Invoke(value);
+    }
+
     public IReadOnlyList<DesktopAssetRow> VisibleRows => files.VisibleRows;
     public IEnumerable<DesktopAssetRow> SelectedVisibleRows => files.VisibleRows.Where(files.RowSelected);
     public bool InFilter(string id) => Filter == PhotoFilter.All || files.ContainsVisibleId(id);
     public readonly record struct ScrollPosition(string? PhotoId, double ViewportY, double Offset);
     public ScrollPosition CaptureScrollPosition(string? preferredPhoto) => files.CaptureScrollPosition(preferredPhoto);
     public void RestoreScrollPosition(ScrollPosition position) => files.RestoreScrollPosition(position);
+    public bool HasTileKeyboardFocus() => files.HasTileKeyboardFocus();
+    public void FocusItem(string id) => files.FocusItem(id);
     public Func<IEnumerable<string>>? AvailableTags { get; set; }
     public event Action? FilterChanged;
     public event Action? FilterPanelOpened;
@@ -327,6 +369,7 @@ public sealed partial class DesktopMediaStrip : UserControl
             if (allowGalleryView == value) return;
             allowGalleryView = value;
             galleryModeButton.IsVisible = value && !toolInputs;
+            files.SetMergePhotos(EffectiveMergePhotos);
             ApplyActiveViewSurface(animateGallery: false);
         }
     }
@@ -485,8 +528,14 @@ public sealed partial class DesktopMediaStrip : UserControl
         lastAcquireThumb = cached;
         lastLoadThumb = load;
         lastHasWatermark = hasWatermark;
-        files.Present(rows, currentId, _ => null, hasWatermark, cached, load, selection.Contains, loadCached, snapshot);
-        UpdateCounts(selection.Count, rows.Count);
+        bool IsRowSelected(string id)
+        {
+            if (files.TryGetVisibleRow(id, out var row) && row.MergeGroup is { MemberPaths.Length: > 0 } group)
+                return group.MemberPaths.All(selection.Contains);
+            return selection.Contains(id);
+        }
+        files.Present(rows, currentId, _ => null, hasWatermark, cached, load, IsRowSelected, loadCached, snapshot);
+        UpdateCounts(files.VisibleRows.Count(files.RowSelected), rows.Count);
         RefreshOpenFilterPanel();
     }
 
@@ -512,8 +561,22 @@ public sealed partial class DesktopMediaStrip : UserControl
     {
         var filtered = Filter != PhotoFilter.All;
         var visible = files.VisibleRows.Count;
+        var merged = EffectiveMergePhotos;
         if (filtered) selection = files.VisibleRows.Count(files.RowSelected);
-        var summary = filtered ? $"{visible} / {total} 张" : selection == 0 ? $"共 {total} 张" : $"{total} 张";
+        string summary;
+        if (merged)
+        {
+            var matchedRaw = filtered ? files.FilteredSourceCount : total;
+            summary = filtered
+                ? $"{visible} 项（{matchedRaw} / {total} 张）"
+                : visible == total
+                    ? (selection == 0 ? $"共 {total} 张" : $"{total} 张")
+                    : $"共 {visible} 项（{total} 张）";
+        }
+        else
+        {
+            summary = filtered ? $"{visible} / {total} 张" : selection == 0 ? $"共 {total} 张" : $"{total} 张";
+        }
         count.Text = selection == 0 ? summary : $"{summary} · 已选 {selection}";
         ToolTip.SetTip(count, count.Text);
         selectAll.IsEnabled = selection < visible;
@@ -579,6 +642,17 @@ public sealed partial class DesktopMediaStrip : UserControl
         commands.Add(new Separator());
         commands.Add(Choice("direction", "升序", !Options.Descending, () => ChooseOptions(Options with { Descending = false })));
         commands.Add(Choice("direction", "降序", Options.Descending, () => ChooseOptions(Options with { Descending = true })));
+        commands.Add(new Separator());
+        var ignoreFormat = new MenuItem
+        {
+            Header = "忽略文件格式",
+            ToggleType = MenuItemToggleType.CheckBox,
+            IsChecked = Options.IgnoreFileFormat
+        };
+        AutomationProperties.SetAutomationId(ignoreFormat, "desktop-media-ignore-format");
+        ToolTip.SetTip(ignoreFormat, "排序与分组时忽略扩展名，将同名不同格式（如 RAW 与 JPG）的照片排列在一起");
+        ignoreFormat.Click += (_, _) => ChooseOptions(Options with { IgnoreFileFormat = !Options.IgnoreFileFormat });
+        commands.Add(ignoreFormat);
         return commands.ToArray();
     }
 
@@ -603,7 +677,11 @@ public sealed partial class DesktopMediaStrip : UserControl
         {
             sortCaption.Text = PhotoListOrdering.Sorts.First(o => o.Key == value.Sort).Label;
             sortIcon.Content = new PhosphorIcon(value.Descending ? "arrow-down" : "arrow-up") { Width = 14, Height = 14 };
-            AutomationProperties.SetHelpText(sortBy, $"{sortCaption.Text} · {(value.Descending ? "降序" : "升序")}");
+            var directionText = value.Descending ? "降序" : "升序";
+            var help = value.IgnoreFileFormat ? $"{sortCaption.Text} · {directionText} · 忽略文件格式" : $"{sortCaption.Text} · {directionText}";
+            AutomationProperties.SetHelpText(sortBy, help);
+            ToolTip.SetTip(sortBy, value.IgnoreFileFormat ? "排序依据和方向（已开启：忽略文件格式）" : "排序依据和方向");
+            if (moreIgnoreFormatCheck is not null) moreIgnoreFormatCheck.IsChecked = value.IgnoreFileFormat;
             groupBy.SelectedIndex = Array.FindIndex(PhotoListOrdering.Groups, o => o.Key == value.Group);
             listColumnHeader.UpdateSort();
         }

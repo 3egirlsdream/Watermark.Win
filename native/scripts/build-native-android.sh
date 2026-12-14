@@ -43,41 +43,43 @@ build_abi() {
     -DANDROID_ABI="$abi" -DANDROID_PLATFORM="android-$API" -DANDROID_STL=c++_static
     -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY
   )
-  source "$ROOT/native/scripts/lib/build-ocio-static.sh"
+  if [[ "${WMI_ANDROID_DEPENDENCIES_RESTORED:-false}" != true ]]; then
+    source "$ROOT/native/scripts/lib/build-ocio-static.sh"
 
-  rm -rf "$build" "$tiff_build" "$stage"
-  mkdir -p "$build" "$tiff_build" "$stage"
-  # Keep zlib as a final-link dependency so libraw_r.a remains a flat archive.
-  # The pinned static libz.a is included in ocio_libraries below.
-  pushd "$build" >/dev/null
-  CC="$cc" CXX="$cxx" AR="$TOOLCHAIN/bin/llvm-ar" RANLIB="$TOOLCHAIN/bin/llvm-ranlib" \
-    CPPFLAGS="-I$WMI_OCIO_STAGE/include" LDFLAGS="-L$WMI_OCIO_STAGE/lib" \
-    PKG_CONFIG_LIBDIR="$WMI_OCIO_STAGE/lib/pkgconfig" \
-    ZLIB_CFLAGS="-I$WMI_OCIO_STAGE/include" ZLIB_LIBS="-lz" \
-    CFLAGS="-O3 -fPIC -DLIBRAW_CALLOC_RAWSTORE" CXXFLAGS="-O3 -fPIC -DLIBRAW_CALLOC_RAWSTORE" \
-    "$SOURCE/configure" --host="$host" --prefix="$stage" --disable-shared \
-      --enable-static --disable-openmp --disable-lcms --disable-jpeg --disable-examples
-  make -j"$JOBS" && make install
-  popd >/dev/null
+    rm -rf "$build" "$tiff_build" "$stage"
+    mkdir -p "$build" "$tiff_build" "$stage"
+    # Keep zlib as a final-link dependency so libraw_r.a remains a flat archive.
+    # The pinned static libz.a is included in ocio_libraries below.
+    pushd "$build" >/dev/null
+    CC="$cc" CXX="$cxx" AR="$TOOLCHAIN/bin/llvm-ar" RANLIB="$TOOLCHAIN/bin/llvm-ranlib" \
+      CPPFLAGS="-I$WMI_OCIO_STAGE/include" LDFLAGS="-L$WMI_OCIO_STAGE/lib" \
+      PKG_CONFIG_LIBDIR="$WMI_OCIO_STAGE/lib/pkgconfig" \
+      ZLIB_CFLAGS="-I$WMI_OCIO_STAGE/include" ZLIB_LIBS="-lz" \
+      CFLAGS="-O3 -fPIC -DLIBRAW_CALLOC_RAWSTORE" CXXFLAGS="-O3 -fPIC -DLIBRAW_CALLOC_RAWSTORE" \
+      "$SOURCE/configure" --host="$host" --prefix="$stage" --disable-shared \
+        --enable-static --disable-openmp --disable-lcms --disable-jpeg --disable-examples
+    make -j"$JOBS" && make install
+    popd >/dev/null
 
-  pushd "$tiff_build" >/dev/null
-  CC="$cc" CXX="$cxx" AR="$TOOLCHAIN/bin/llvm-ar" RANLIB="$TOOLCHAIN/bin/llvm-ranlib" \
-    CPPFLAGS="-I$WMI_OCIO_STAGE/include" LDFLAGS="-L$WMI_OCIO_STAGE/lib" \
-    PKG_CONFIG_LIBDIR="$WMI_OCIO_STAGE/lib/pkgconfig" \
-    ZLIB_CFLAGS="-I$WMI_OCIO_STAGE/include" ZLIB_LIBS="$WMI_OCIO_STAGE/lib/libz.a" \
-    CFLAGS="-O3 -fPIC" CXXFLAGS="-O3 -fPIC" \
-    "$TIFF_SOURCE/configure" --host="$host" --prefix="$stage" --disable-shared \
-      --enable-static --disable-cxx --disable-tools --disable-tests --disable-contrib \
-      --disable-docs --disable-jpeg --disable-jbig --disable-lzma --disable-zstd --disable-webp
-  make -j"$JOBS" && make install
-  popd >/dev/null
+    pushd "$tiff_build" >/dev/null
+    CC="$cc" CXX="$cxx" AR="$TOOLCHAIN/bin/llvm-ar" RANLIB="$TOOLCHAIN/bin/llvm-ranlib" \
+      CPPFLAGS="-I$WMI_OCIO_STAGE/include" LDFLAGS="-L$WMI_OCIO_STAGE/lib" \
+      PKG_CONFIG_LIBDIR="$WMI_OCIO_STAGE/lib/pkgconfig" \
+      ZLIB_CFLAGS="-I$WMI_OCIO_STAGE/include" ZLIB_LIBS="$WMI_OCIO_STAGE/lib/libz.a" \
+      CFLAGS="-O3 -fPIC" CXXFLAGS="-O3 -fPIC" \
+      "$TIFF_SOURCE/configure" --host="$host" --prefix="$stage" --disable-shared \
+        --enable-static --disable-cxx --disable-tools --disable-tests --disable-contrib \
+        --disable-docs --disable-jpeg --disable-jbig --disable-lzma --disable-zstd --disable-webp
+    make -j"$JOBS" && make install
+    popd >/dev/null
+  fi
 
   local ocio_libraries=("$WMI_OCIO_STAGE"/lib/*.a)
   mkdir -p "$ROOT/native/artifacts/android/$abi"
   "$cxx" -std=c++17 -shared -O3 -fPIC -fvisibility=hidden -static-libstdc++ \
     -DWMI_BUILDING_LIBRARY=1 -DWMI_HAS_LIBRAW=1 -DWMI_HAS_TIFF=1 -DWMI_HAS_OCIO=1 \
     -I"$WRAPPER/include" -I"$stage/include" -I"$WMI_OCIO_STAGE/include" \
-    "$WRAPPER/src/watermark_imaging.cpp" "$WRAPPER/src/watermark_color_ocio.cpp" \
+    "$WRAPPER/src/watermark_imaging.cpp" "$WRAPPER/src/watermark_dcp.cpp" "$WRAPPER/src/watermark_color_ocio.cpp" \
     -Wl,--start-group "$stage/lib/libraw_r.a" "$stage/lib/libtiff.a" \
     "${ocio_libraries[@]}" -Wl,--end-group -llog -ldl -lm \
     -Wl,--no-undefined -Wl,-soname,libWatermark.Imaging.Native.so \
@@ -89,5 +91,5 @@ build_abi() {
 
 build_abi arm64-v8a aarch64-linux-android aarch64-linux-android
 build_abi x86_64 x86_64-linux-android x86_64-linux-android
-WMI_ANDROID_ARTIFACT_ABI=4 "$ROOT/native/scripts/update-native-manifest.sh"
-echo "Android ABI 4 LibRaw, LibTIFF and OpenColorIO artifacts are ready under native/artifacts/android."
+WMI_ANDROID_ARTIFACT_ABI=5 "$ROOT/native/scripts/update-native-manifest.sh"
+echo "Android ABI 5 LibRaw, LibTIFF and OpenColorIO artifacts are ready under native/artifacts/android."

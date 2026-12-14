@@ -118,6 +118,7 @@ public sealed class MobileColorStudioPage : MobileMediaStudioPage
         Stage.Children.AddRange([histogramButton, histogram, cancelReference]);
 
         SetTabs(
+            ("配置", "aperture", () => BuildPanel(CameraProfilePanel)),
             ("胶片/LUT", "film-strip", () => BuildPanel(FilmPanel)),
             ("光影", "sun", () => BuildPanel(() => AdjustmentPanel(Light, lightIndex, i => lightIndex = i))),
             ("色彩", "palette", () => BuildPanel(() => AdjustmentPanel(ColorAdjustments, colorIndex, i => colorIndex = i))),
@@ -395,6 +396,137 @@ public sealed class MobileColorStudioPage : MobileMediaStudioPage
             case 2: grade.GreenCurve = next; break;
             case 3: grade.BlueCurve = next; break;
             default: grade.MasterCurve = next; break;
+        }
+    }
+
+    private Control CameraProfilePanel()
+    {
+        var rawMeta = Controller.GetCurrentMediaRawColorMetadata();
+        if (rawMeta is null)
+        {
+            var note = MobileVisuals.Text("当前为非 RAW 图像，相机配置文件仅对 RAW 照片生效。你可以预先导入 .dcp 配置文件供后续 RAW 使用。", 12, MobileVisuals.Muted);
+            note.TextWrapping = TextWrapping.Wrap;
+            var actions = Row(8,
+                ActionButton("导入 .dcp / .zip", ImportDcpAsync, icon: "file-arrow-up"),
+                ActionButton("获取指引", ShowCameraProfileGuideAsync, icon: "info"));
+            return PanelContent(note, actions);
+        }
+
+        var (builtIn, matched, _) = Controller.GetCameraProfilesForCurrentMedia();
+        var activeId = string.IsNullOrWhiteSpace(Draft.CameraProfileId)
+            ? WMCameraProfiles.DefaultRawProfileId
+            : Draft.CameraProfileId!;
+
+        var header = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 8 };
+        var matchSuffix = matched.Count > 0 ? $"匹配 {matched.Count} 个 .dcp" : "已用内置机型矩阵";
+        var modelText = MobileVisuals.Text(
+            string.IsNullOrWhiteSpace(rawMeta.DisplayCameraName)
+                ? $"RAW · {matchSuffix}"
+                : $"{rawMeta.DisplayCameraName} · {matchSuffix}",
+            11.5, MobileVisuals.Muted);
+        modelText.VerticalAlignment = VerticalAlignment.Center;
+        header.Children.Add(modelText);
+        var guideBtn = ActionButton("获取/导入", ShowCameraProfileGuideAsync, icon: "arrow-square-out", height: 28);
+        Grid.SetColumn(guideBtn, 1);
+        header.Children.Add(guideBtn);
+
+        var row = Row(8);
+        foreach (var item in builtIn)
+            row.Children.Add(CameraProfileCard(item, activeId == item.Id));
+        foreach (var item in matched)
+            row.Children.Add(CameraProfileCard(item, activeId == item.Id));
+        if (!builtIn.Any(x => x.Id == activeId) && !matched.Any(x => x.Id == activeId)
+            && WMCameraProfiles.FindById(activeId) is { } extra)
+            row.Children.Add(CameraProfileCard(extra, true));
+
+        var importVisual = MobileVisuals.Icon("plus", 22, CurrentInk);
+        row.Children.Add(MobileGalleryUi.StudioToolCard("导入 .dcp", "导入 .dcp", importVisual, false,
+            () => _ = ImportDcpAsync(), width: 78, height: 74));
+
+        return PanelContent(header, Horizontal(row));
+    }
+
+    private Button CameraProfileCard(WMCameraProfileDescriptor item, bool selected)
+    {
+        var iconName = item.Mode switch
+        {
+            WMCameraProfileMode.BuiltinStandard => "aperture",
+            WMCameraProfileMode.BuiltinNeutral => "sliders-horizontal",
+            WMCameraProfileMode.BuiltinVivid => "sparkle",
+            WMCameraProfileMode.BuiltinAgx => "film-strip",
+            _ => "aperture"
+        };
+        var badge = MobileVisuals.Icon(iconName, 22, selected ? MobileGalleryUi.Amber : CurrentInk);
+        var shortName = ShortFilmLabel(item.Name);
+        return MobileGalleryUi.StudioToolCard(item.Name, shortName, badge, selected,
+            () => _ = SelectCameraProfileAsync(item.Id), width: 78, height: 74);
+    }
+
+    public Task SelectCameraProfileAsync(string profileId) =>
+        CommitChangeAsync(r => r.CameraProfileId = profileId);
+
+    private Task ImportDcpAsync() => Run(async () =>
+    {
+        var path = await PickFileAsync("导入相机配置文件 (.dcp / .zip)", ["*.dcp", "*.DCP", "*.zip", "*.ZIP"]);
+        if (path is null) return;
+        await using var file = File.OpenRead(path);
+        var result = await Controller.ImportCameraProfilesAsync([(Path.GetFileName(path), file)], Token);
+        if (result.ImportedCount > 0)
+        {
+            Gallery.ShowToast($"已导入 {result.ImportedCount} 个相机配置文件");
+            if (Controller.IsCurrentMediaRaw() && result.ImportedIds.FirstOrDefault() is { } firstId)
+                await CommitChangeAsync(r => r.CameraProfileId = firstId);
+            RefreshPanel();
+        }
+        else if (result.Errors.Count > 0)
+        {
+            Gallery.ShowToast(result.Errors[0], true);
+        }
+        else
+        {
+            Gallery.ShowToast("所选配置文件已存在，无需重复导入。");
+        }
+    }, exclusive: true);
+
+    private Task ShowCameraProfileGuideAsync()
+    {
+        var body = new StackPanel { Spacing = 10, Margin = new Thickness(16, 12, 16, 18) };
+        body.Children.Add(MobileVisuals.Text("获取与导入相机配置文件 (.dcp)", 15, CurrentInk, FontWeight.SemiBold));
+        var adobeDesc = MobileVisuals.Text(
+            "1. Adobe 官方配置文件（免费）：在电脑上安装免费版 Adobe DNG Converter 后，可将 CameraProfiles 目录下的 .dcp 文件（或打包成 .zip）传到手机导入。",
+            12, MobileVisuals.Muted);
+        adobeDesc.TextWrapping = TextWrapping.Wrap;
+        body.Children.Add(adobeDesc);
+
+        var openDesc = MobileVisuals.Text(
+            "2. 开源配置文件：应用已内置 4 套开源基准配置（标准 / 中性 / 鲜艳 / AgX）。也支持导入 RawTherapee 开源仓库或 ColorChecker 自制的 .dcp 文件。",
+            12, MobileVisuals.Muted);
+        openDesc.TextWrapping = TextWrapping.Wrap;
+        body.Children.Add(openDesc);
+
+        var actions = Row(8,
+            ActionButton("导入 .dcp / .zip", async () => { await ImportDcpAsync(); }, icon: "file-arrow-up"),
+            ActionButton("Adobe 下载页", () => OpenExternalUrlAsync(WMCameraProfiles.AdobeDngConverterUrl), icon: "arrow-square-out"),
+            ActionButton("开源 DCP 仓库", () => OpenExternalUrlAsync(WMCameraProfiles.OpenSourceDcpGuideUrl), icon: "arrow-square-out"));
+        body.Children.Add(Horizontal(actions));
+        _ = Gallery.ShowSheet<string>(body);
+        return Task.CompletedTask;
+    }
+
+    private async Task OpenExternalUrlAsync(string url)
+    {
+        try
+        {
+            if (TopLevel.GetTopLevel(this)?.Launcher is { } launcher)
+            {
+                await launcher.LaunchUriAsync(new Uri(url));
+                return;
+            }
+            Gallery.ShowToast(url);
+        }
+        catch (Exception ex)
+        {
+            Gallery.ShowToast($"无法打开链接：{ex.Message}", true);
         }
     }
 

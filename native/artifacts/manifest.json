@@ -1,9 +1,10 @@
 {
   "schemaVersion": 3,
-  "generatedAtUtc": "2026-12-04T16:42:16Z",
-  "nativeAbiVersion": 4,
+  "generatedAtUtc": "2026-12-14T07:56:45Z",
+  "nativeAbiVersion": 5,
   "artifactSetAbiVersion": 4,
-  "artifactSetReady": true,
+  "artifactSetReady": false,
+  "desktopArtifactSetReady": false,
   "dependencyLockSha256": "dfdce35b589998e1e53c73e43316f8560309e092632c4986ab14997b8466d88d",
   "source": {
     "name": "LibRaw",
@@ -23,41 +24,17 @@
     "sha256": "722601e01b78b7a12da4829cb450674935f404b0e508f3f20046fa77570e3272",
     "capability": "WMI_CAP_COLOR_OCIO",
     "dependencies": {
-      "Expat": {
-        "version": "2.7.2",
-        "sha256": "d09e2dd23398805cec1bac2860304714c96dc2fde629a7a1a77d0880ab7cd242"
-      },
-      "yaml-cpp": {
-        "version": "0.8.0",
-        "sha256": "fbe74bbdcee21d656715688706da3c8becfd946d92cd44705cc6098bb23b3a16"
-      },
-      "Imath": {
-        "version": "3.2.1",
-        "sha256": "b2c8a44c3e4695b74e9644c76f5f5480767355c6f98cde58ba0e82b4ad8c63ce"
-      },
-      "pystring": {
-        "version": "1.1.4",
-        "sha256": "49da0fe2a049340d3c45cce530df63a2278af936003642330287b68cefd788fb"
-      },
-      "minizip-ng": {
-        "version": "4.0.10",
-        "sha256": "c362e35ee973fa7be58cc5e38a4a6c23cc8f7e652555daf4f115a9eb2d3a6be7"
-      },
-      "zlib": {
-        "version": "1.3.2",
-        "sha256": "bb329a0a2cd0274d05519d61c667c062e06990d72e125ee2dfa8de64f0119d16"
-      },
-      "sse2neon": {
-        "version": "227cc413fb2d50b2a10073087be96b59d5364aea",
-        "sha256": "3427a495743bb6fd1b5f9f806b80f57d67b1ac7ccf39a5f44aedd487fd7e6da1"
-      }
+      "Expat": { "version": "2.7.2", "sha256": "d09e2dd23398805cec1bac2860304714c96dc2fde629a7a1a77d0880ab7cd242" },
+      "yaml-cpp": { "version": "0.8.0", "sha256": "fbe74bbdcee21d656715688706da3c8becfd946d92cd44705cc6098bb23b3a16" },
+      "Imath": { "version": "3.2.1", "sha256": "b2c8a44c3e4695b74e9644c76f5f5480767355c6f98cde58ba0e82b4ad8c63ce" },
+      "pystring": { "version": "1.1.4", "sha256": "49da0fe2a049340d3c45cce530df63a2278af936003642330287b68cefd788fb" },
+      "minizip-ng": { "version": "4.0.10", "sha256": "c362e35ee973fa7be58cc5e38a4a6c23cc8f7e652555daf4f115a9eb2d3a6be7" },
+      "zlib": { "version": "1.3.2", "sha256": "bb329a0a2cd0274d05519d61c667c062e06990d72e125ee2dfa8de64f0119d16" },
+      "sse2neon": { "version": "227cc413fb2d50b2a10073087be96b59d5364aea", "sha256": "3427a495743bb6fd1b5f9f806b80f57d67b1ac7ccf39a5f44aedd487fd7e6da1" }
     }
   },
   "toolchains": {
-    "android": {
-      "ndkVersion": "26.1.10909125",
-      "minimumApi": 24
-    }
+    "android": { "ndkVersion": "26.1.10909125", "minimumApi": 24 }
   },
   "configuration": {
     "threadSafeArchive": true,
@@ -86,57 +63,13 @@
     }
   },
   "artifacts": {
-    "iosDevice": {
-      "path": "ios/Watermark.Imaging.Native.xcframework/ios-arm64/libWatermark.Imaging.Native-device.a",
-      "architectures": [
-        "arm64"
-      ],
-      "nativeAbiVersion": 4,
-      "binarySha256": "bf511da76dec8d5769112200086116d7ab9ace2b029ddddc833c63fcedac59f3"
-    },
-    "iosSimulator": {
-      "path": "ios/Watermark.Imaging.Native.xcframework/ios-arm64_x86_64-simulator/libWatermark.Imaging.Native-simulator.a",
-      "architectures": [
-        "arm64",
-        "x86_64"
-      ],
-      "nativeAbiVersion": 4,
-      "binarySha256": "655d5a54e14519f3fd4fd8ea281069b664de2ec049403655f37a142a2be87085"
-    },
-    "windowsArm64": {
-      "path": "win-arm64/Watermark.Imaging.Native.dll",
-      "architectures": [
-        "arm64"
-      ],
-      "nativeAbiVersion": 4,
-      "binarySha256": "b242d53076df37e71e6628ae91e2d1f413a2c65166e57ffadf2c92fea4a6ed38"
-    },
-    "windowsX64": {
-      "path": "win-x64/Watermark.Imaging.Native.dll",
-      "architectures": [
-        "x64"
-      ],
-      "nativeAbiVersion": 4,
-      "binarySha256": "bfe014acb480613b12f7192718733a62d354170d078f0c2234bfbc65c8c4498d"
-    },
-    "androidArm64V8a": {
-      "path": "android/arm64-v8a/libWatermark.Imaging.Native.so",
-      "architectures": [
-        "arm64-v8a"
-      ],
-      "nativeAbiVersion": 4,
-      "binarySha256": "bfb516e18889ad894ce8dbe4f7b76bae70109329943acb1234d818b83b17a1d0",
-      "minimumApi": 24
-    },
-    "androidX86_64": {
-      "path": "android/x86_64/libWatermark.Imaging.Native.so",
-      "architectures": [
-        "x86_64"
-      ],
-      "nativeAbiVersion": 4,
-      "binarySha256": "c081da9a826f650b2018d9e1701cbb12fbcf653fe8243035b7811fb6d6d9ee79",
-      "minimumApi": 24
-    }
-  },
-  "desktopArtifactSetReady": false
+    "iosDevice": { "path": "ios/Watermark.Imaging.Native.xcframework/ios-arm64/libWatermark.Imaging.Native-device.a", "architectures": ["arm64"], "nativeAbiVersion": 4, "binarySha256": "bf511da76dec8d5769112200086116d7ab9ace2b029ddddc833c63fcedac59f3" },
+    "iosSimulator": { "path": "ios/Watermark.Imaging.Native.xcframework/ios-arm64_x86_64-simulator/libWatermark.Imaging.Native-simulator.a", "architectures": ["arm64", "x86_64"], "nativeAbiVersion": 4, "binarySha256": "655d5a54e14519f3fd4fd8ea281069b664de2ec049403655f37a142a2be87085" },
+    "androidArm64V8a": { "path": "android/arm64-v8a/libWatermark.Imaging.Native.so", "architectures": ["arm64-v8a"], "minimumApi": 24, "nativeAbiVersion": 5, "binarySha256": "79c726dc0b23a540270806b496e125e086ae82bebff62c8a15287b807b9d817a" },
+    "androidX86_64": { "path": "android/x86_64/libWatermark.Imaging.Native.so", "architectures": ["x86_64"], "minimumApi": 24, "nativeAbiVersion": 5, "binarySha256": "8a4ea9b504a89df4ae8cc25719a7c537c07bc67367cf5e23eaa3cf14dd0fe0f3" },
+    "windowsX64": { "path": "win-x64/Watermark.Imaging.Native.dll", "architectures": ["x64"], "nativeAbiVersion": 4, "binarySha256": "bfe014acb480613b12f7192718733a62d354170d078f0c2234bfbc65c8c4498d" },
+    "windowsArm64": { "path": "win-arm64/Watermark.Imaging.Native.dll", "architectures": ["arm64"], "nativeAbiVersion": 4, "binarySha256": "b242d53076df37e71e6628ae91e2d1f413a2c65166e57ffadf2c92fea4a6ed38" },
+    "macosX64": { "path": "osx-x64/libWatermark.Imaging.Native.dylib", "architectures": ["x86_64"], "minimumOSVersion": "11.0", "nativeAbiVersion": 0, "binarySha256": "5feaacda01730297b01f3c0665872e264d53f9c8b782abf57538ea58e3b0298d" },
+    "macosArm64": { "path": "osx-arm64/libWatermark.Imaging.Native.dylib", "architectures": ["arm64"], "minimumOSVersion": "11.0", "nativeAbiVersion": 5, "binarySha256": "9e270c36bc46a1bd8bbe6b65fc2a87c70f6145620959f94caebfce7d20c807ef" }
+  }
 }

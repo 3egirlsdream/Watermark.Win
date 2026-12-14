@@ -24,6 +24,8 @@ public sealed partial class PhotoWorkspaceWindow
         button.FontSize = 12;
         button.FontWeight = primary ? FontWeight.SemiBold : FontWeight.Medium;
         button.VerticalAlignment = VerticalAlignment.Center;
+        button.VerticalContentAlignment = VerticalAlignment.Center;
+        button.HorizontalContentAlignment = HorizontalAlignment.Center;
 
         var symbol = new PhosphorIcon(icon)
         {
@@ -35,7 +37,7 @@ public sealed partial class PhotoWorkspaceWindow
 
         var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, VerticalAlignment = VerticalAlignment.Center };
         content.Children.Add(symbol);
-        content.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center });
+        content.Children.Add(new TextBlock { Text = label, LineHeight = 16, VerticalAlignment = VerticalAlignment.Center });
         button.Content = content;
         AutomationProperties.SetName(button, label);
         return button;

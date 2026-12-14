@@ -74,15 +74,47 @@ public sealed class FKFinderMacMigrationTests
             Assert.True(mediaStrip.IsVisible);
             var refresh = Assert.Single(menuRoot.GetVisualDescendants().OfType<Button>(),
                 b => AutomationProperties.GetAutomationId(b) == "desktop-gallery-refresh");
-            Assert.True(refresh.IsEffectivelyVisible);
+            var navBack = Assert.Single(menuRoot.GetVisualDescendants().OfType<Button>(),
+                b => AutomationProperties.GetAutomationId(b) == "desktop-titlebar-nav-back");
+            // On the gallery home overview, both refresh and back navigation stay hidden.
+            Assert.False(refresh.IsEffectivelyVisible);
+            Assert.False(navBack.IsEffectivelyVisible);
             Assert.False(sidebarToggle.IsEffectivelyVisible);
             Assert.InRange(mediaStrip.Bounds.Width, window.ClientSize.Width - 3, window.ClientSize.Width);
+
+            // The center brand label is centered across the entire window width (accounting for asymmetric caption insets).
+            var centerBrand = Assert.Single(menuRoot.GetVisualDescendants().OfType<TextBlock>(),
+                t => AutomationProperties.GetAutomationId(t) == "desktop-titlebar-center-brand");
+            Assert.True(centerBrand.IsEffectivelyVisible);
+            var brandOrigin = centerBrand.TranslatePoint(default, window)!.Value;
+            var brandCenterX = brandOrigin.X + centerBrand.Bounds.Width * 0.5;
+            Assert.InRange(Math.Abs(brandCenterX - window.ClientSize.Width * 0.5), 0, 1.0);
+
+            // Opening a gallery tab reveals both the unified titlebar back button and refresh action.
+            var openDefaultGallery = window.GetVisualDescendants().OfType<Button>()
+                .Single(b => AutomationProperties.GetName(b) == "打开图库 我的图库");
+            openDefaultGallery.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(50);
+            window.UpdateLayout();
+            Assert.True(refresh.IsEffectivelyVisible);
+            Assert.True(navBack.IsEffectivelyVisible);
+            Assert.Equal("返回图库首页", AutomationProperties.GetName(navBack));
+            Assert.False(sidebarToggle.IsEffectivelyVisible);
+
+            // Clicking the unified titlebar back button returns to the gallery home overview.
+            navBack.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            window.UpdateLayout();
+            Assert.False(refresh.IsEffectivelyVisible);
+            Assert.False(navBack.IsEffectivelyVisible);
+
             var view = menuRoot.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetName(b) == "视图");
             view.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             var enterWorkspace = view.ContextMenu!.Items.OfType<MenuItem>().Single(i => Equals(i.Header, "进入水印工作台"));
             enterWorkspace.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
             window.UpdateLayout();
             Assert.False(refresh.IsEffectivelyVisible);
+            Assert.True(navBack.IsEffectivelyVisible);
+            Assert.Equal("返回图库", AutomationProperties.GetName(navBack));
             Assert.True(sidebarToggle.IsEffectivelyVisible);
             Assert.Equal("收起素材库", AutomationProperties.GetName(sidebarToggle));
             sidebarToggle.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));

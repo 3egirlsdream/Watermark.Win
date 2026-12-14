@@ -15,6 +15,7 @@ public sealed partial class PhotoWorkspaceWindow
     private string? photoListScope;
     private bool photoListScopeInitialized;
     private Task browserSave = Task.CompletedTask;
+    private PhotoXmpSyncQueue? xmpSync;
     private readonly GalleryMetadataIndex photoMetadata;
     private readonly System.Runtime.CompilerServices.ConditionalWeakTable<WMImageArtifact, GalleryPhotoMetadata> workspaceMetadata = new();
     private readonly Dictionary<string, (string Path, GalleryFile File)> workspaceFiles = [];
@@ -29,6 +30,7 @@ public sealed partial class PhotoWorkspaceWindow
 
     private void ConfigurePhotoBrowser()
     {
+        xmpSync = new PhotoXmpSyncQueue(OnPhotoXmpSyncCompleted);
         mediaPane.AppearanceChanged += grid => UpdateBrowser(state => state with { Grid = grid });
         mediaPane.ReducePhotoMotion = () => OperatingSystem.IsMacOS() && Platforms.MacOS.MacWindowChrome.PrefersReducedMotion;
         mediaPane.OptionsChanged += options =>
@@ -56,6 +58,15 @@ public sealed partial class PhotoWorkspaceWindow
                 Refresh();
             }
         };
+        mediaPane.MergePhotosChanged += merge =>
+        {
+            UpdateBrowser(state => state with { MergePhotos = merge });
+            if (ShowingGalleryFiles)
+            {
+                PresentGalleryFiles();
+                if (merge) _ = RunAsync(() => EnrichGalleryAsync(force: true));
+            }
+        };
         mediaPane.InfoRequested += () => SetDetailsOpen(!browser.InfoOpen);
         mediaPane.WorkspaceFacts = media =>
         {
@@ -69,7 +80,11 @@ public sealed partial class PhotoWorkspaceWindow
         details.RefreshRequested += () =>
         {
             workspaceFiles.Clear();
-            if (DetailsTarget() is { } t) photoMetadata.Invalidate(t.File.Row.ThumbnailKey!);
+            if (DetailsTarget() is { } t)
+            {
+                photoMetadata.Invalidate(t.File.Row.ThumbnailKey!);
+                _ = RunAsync(() => RefreshPhotoXmpFromDiskAsync(t.File));
+            }
             detailsKey = null;
             SyncPhotoDetails();
             _ = RunAsync(EnrichGalleryAsync);
@@ -86,8 +101,24 @@ public sealed partial class PhotoWorkspaceWindow
         details.MapRequested += url => _ = RunAsync(() => NativeDialogs.OpenUrlAsync(url));
         details.NotesChanged += (path, note) =>
         {
-            var key = NoteKey(path);
-            UpdateBrowser(state => state.WithNote(key, note));
+            var targets = ShowingGalleryFiles ? ExpandSyncedPairPaths(path) : [path];
+            var previousNotes = new Dictionary<string, PhotoNotes>(PhotoGalleryCatalog.Paths);
+            foreach (var target in targets)
+            {
+                var prev = browser.Notes.GetValueOrDefault(NoteKey(target))
+                    ?? (indexedGalleryFiles.TryGetValue(target, out var gf) ? photoMetadata.Cached(gf)?.EmbeddedNotes : null)
+                    ?? new PhotoNotes();
+                previousNotes[target] = prev;
+            }
+            UpdateBrowser(state =>
+            {
+                var next = state;
+                foreach (var target in targets)
+                    next = next.WithNote(NoteKey(target), note);
+                return next;
+            });
+            foreach (var target in targets)
+                EnqueuePhotoXmpSync(target, previousNotes[target], note);
             RefreshPhotoOrganization();
         };
     }
@@ -133,9 +164,10 @@ public sealed partial class PhotoWorkspaceWindow
     }
 
     private bool NeedsMetadata(PhotoListOptions options) =>
+        mediaPane.EffectiveMergePhotos ||
         mediaPane.Filter.NeedsMetadata ||
         options.Sort is PhotoSort.Taken or PhotoSort.Dimensions or PhotoSort.Duration ||
-        options.Group is PhotoGroup.Day or PhotoGroup.Month or PhotoGroup.Year or PhotoGroup.Place or PhotoGroup.Camera or PhotoGroup.Lens or PhotoGroup.Rating;
+        options.Group is PhotoGroup.Day or PhotoGroup.Month or PhotoGroup.Year or PhotoGroup.Place or PhotoGroup.Camera or PhotoGroup.Lens or PhotoGroup.Rating or PhotoGroup.ColorLabel;
 
     private DesktopAssetRow[] BuildGalleryRows(GalleryFile[] files)
     {
@@ -151,27 +183,28 @@ public sealed partial class PhotoWorkspaceWindow
         while (mediaPane.Options is { Group: not PhotoGroup.None } options)
         {
             var filter = mediaPane.Filter;
+            var merge = mediaPane.EffectiveMergePhotos;
             if (!ExternalOffline && NeedsMetadata(options))
             {
-                var missing = files.Where(file => photoMetadata.Cached(file) is null).ToArray();
+                var missing = files.Where(file => merge ? photoMetadata.NeedsStackMetadata(file) : photoMetadata.Cached(file) is null).ToArray();
                 if (missing.Length > 0)
                     await Task.Run(() => Parallel.ForEach(missing, new ParallelOptions
                     {
                         MaxDegreeOfParallelism = 4,
                         CancellationToken = token
-                    }, file => photoMetadata.Read(file, token)), token);
+                    }, file => photoMetadata.Read(file, token, requireCurrentSchema: merge)), token);
             }
             token.ThrowIfCancellationRequested();
             if (closed || closing) return null;
-            if (options != mediaPane.Options || filter != mediaPane.Filter) continue;
+            if (options != mediaPane.Options || filter != mediaPane.Filter || merge != mediaPane.EffectiveMergePhotos) continue;
 
             var notes = browser.Notes;
             var fileOrder = addedIndices;
             var offline = ExternalOffline;
             var rows = BuildGalleryRows(files);
-            var snapshot = await Task.Run(() => new PhotoListSnapshot(rows, options, filter), token);
+            var snapshot = await Task.Run(() => new PhotoListSnapshot(rows, options, filter, merge), token);
             token.ThrowIfCancellationRequested();
-            if (options == mediaPane.Options && filter == mediaPane.Filter && offline == ExternalOffline &&
+            if (options == mediaPane.Options && filter == mediaPane.Filter && merge == mediaPane.EffectiveMergePhotos && offline == ExternalOffline &&
                 ReferenceEquals(notes, browser.Notes) && ReferenceEquals(fileOrder, addedIndices))
                 return snapshot;
         }
@@ -184,25 +217,28 @@ public sealed partial class PhotoWorkspaceWindow
     {
         if (ExternalOffline || (!force && !NeedsMetadata(mediaPane.Options)) || closed || closing) return;
         var gallery = ShowingGalleryFiles;
+        var requireStackSchema = gallery && mediaPane.EffectiveMergePhotos;
         var files = gallery ? galleryFiles : host.Controller.State.Media.Where(NeedsOriginalMetadata).Select(WorkspaceFile).ToArray();
         if (files.Length == 0) return;
-        if (gallery && files.All(file => photoMetadata.Cached(file) is not null)
+        bool FileNeedsRead(GalleryFile file) => requireStackSchema ? photoMetadata.NeedsStackMetadata(file) : photoMetadata.Cached(file) is null;
+        if (gallery && files.All(file => !FileNeedsRead(file))
             && galleryRows.Count == files.Length && galleryRows.All(r => r.Facts?.Photo is not null))
             return;
         enrichment?.Cancel();
-        galleryMetadataStatus.IsVisible = gallery && files.Length > 64 && files.Any(file => photoMetadata.Cached(file) is null);
+        galleryMetadataStatus.Text = requireStackSchema ? "正在识别连拍与包围曝光…" : "正在读取图片信息…";
+        galleryMetadataStatus.IsVisible = gallery && (files.Length > 64 || requireStackSchema) && files.Any(FileNeedsRead);
         using var load = new CancellationTokenSource();
         enrichment = load;
         try
         {
-            var missing = files.Where(file => photoMetadata.Cached(file) is null).ToArray();
+            var missing = files.Where(FileNeedsRead).ToArray();
             if (missing.Length > 0)
             {
                 await Task.Run(() => Parallel.ForEach(missing, new ParallelOptions
                 {
                     MaxDegreeOfParallelism = 4,
                     CancellationToken = load.Token
-                }, file => photoMetadata.Read(file, load.Token)), load.Token);
+                }, file => photoMetadata.Read(file, load.Token, requireCurrentSchema: requireStackSchema)), load.Token);
             }
             if (load.IsCancellationRequested || closing || closed) return;
             if (gallery && ReferenceEquals(files, galleryFiles))
@@ -283,8 +319,13 @@ public sealed partial class PhotoWorkspaceWindow
         if (ShowingGalleryFiles && ExternalOffline) return null;
         if (inspectedFile is { } requested && requested.Selection != BrowserSelection) inspectedFile = null;
         var requestedPath = inspectedFile?.Path;
-        if ((requestedPath ?? currentPath) is { } original && ShowingGalleryFiles && mediaPane.InFilter(original) && indexedGalleryFiles.TryGetValue(original, out var file))
-            return (file, null);
+        var candidate = requestedPath ?? currentPath;
+        if (candidate is not null && ShowingGalleryFiles)
+        {
+            var resolved = ResolvePrimaryPhotoPath(candidate);
+            if (mediaPane.InFilter(resolved) && indexedGalleryFiles.TryGetValue(resolved, out var file))
+                return (file, null);
+        }
         if (galleryMode) return null;
         var media = requestedPath is null ? host.Controller.State.CurrentMedia : host.Controller.State.Media.FirstOrDefault(m =>
             m.Id == requestedPath || PhotoGalleryCatalog.Paths.Equals(OriginalPath(m), requestedPath));
@@ -315,9 +356,11 @@ public sealed partial class PhotoWorkspaceWindow
             Grid.SetColumn(details, inViewer || galleryMode ? 0 : 2);
             parent.Children.Add(details);
         }
+        var hideForOverview = !inViewer && galleryMode && ShowingGalleryOverview;
+        var showDetails = browser.InfoOpen && !hideForOverview;
         photoViewerOverlay.SetInfoVisible(inViewer && browser.InfoOpen);
-        galleryDetailsHost.IsVisible = !inViewer && galleryMode && browser.InfoOpen;
-        details.IsVisible = browser.InfoOpen && !libraryPage.IsVisible;
+        galleryDetailsHost.IsVisible = !inViewer && galleryMode && showDetails;
+        details.IsVisible = showDetails && !libraryPage.IsVisible;
         UpdateWorkspaceInspectorColumns(Bounds.Width);
         mediaPane.SetInfoVisible(browser.InfoOpen);
     }
@@ -386,5 +429,53 @@ public sealed partial class PhotoWorkspaceWindow
         }
         catch (OperationCanceledException) when (load.IsCancellationRequested) { }
         finally { lease?.Dispose(); if (ReferenceEquals(detailsLoad, load)) detailsLoad = null; }
+    }
+
+    private void EnqueuePhotoXmpSync(string path, PhotoNotes before, PhotoNotes after)
+    {
+        var updateRating = before.Rating != after.Rating;
+        var updateColor = before.ColorLabel != after.ColorLabel;
+        if (!updateRating && !updateColor) return;
+        if (xmpSync is null || !Path.IsPathFullyQualified(path) || ProtectedFile(path) || !File.Exists(path)) return;
+
+        var previousKey = indexedGalleryFiles.TryGetValue(path, out var file) ? file.Row.ThumbnailKey : null;
+        xmpSync.Enqueue(path, previousKey, after.Rating, after.ColorLabel, updateRating, updateColor);
+    }
+
+    private void OnPhotoXmpSyncCompleted(PhotoXmpSyncCompleted completed)
+    {
+        // Embedded XMP updates preserve image pixels verbatim; keep the active session's
+        // GalleryFile thumbnail key intact so thumbnails are never decoded a second time,
+        // while writing the new length/mtime metadata cache key for future sessions.
+        var newKey = completed.Result.PhotoLength is { } len && completed.Result.PhotoModifiedUtcTicks is { } mod
+            ? $"{completed.PhotoPath}|{len}|{mod}"
+            : completed.PreviousKey;
+        var stamp = WMXmpMetadata.GetSidecarStamp(completed.PhotoPath);
+        photoMetadata.UpdateXmpInCache(
+            completed.PreviousKey,
+            newKey,
+            completed.Rating,
+            completed.ColorLabel,
+            completed.UpdateRating,
+            completed.UpdateColorLabel,
+            stamp);
+    }
+
+    private async Task RefreshPhotoXmpFromDiskAsync(GalleryFile file)
+    {
+        if (ExternalOffline || !Path.IsPathFullyQualified(file.Path) || !File.Exists(file.Path)) return;
+        var xmp = await Task.Run(() => WMXmpMetadata.ReadEffective(file.Path));
+        if (closed || closing) return;
+        var noteKey = NoteKey(file.Path);
+        if (!browser.Notes.TryGetValue(noteKey, out var existing)) return;
+
+        var diskRating = xmp.Rating ?? 0;
+        var diskColor = xmp.ColorLabel ?? WMPhotoColorLabel.None;
+        if (existing.Rating == diskRating && existing.ColorLabel == diskColor) return;
+
+        var synced = existing with { Rating = diskRating, ColorLabel = diskColor };
+        UpdateBrowser(state => state.WithNote(noteKey, synced));
+        details.SyncMarks(file.Path, synced);
+        RefreshPhotoOrganization();
     }
 }

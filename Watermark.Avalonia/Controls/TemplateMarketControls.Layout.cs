@@ -21,7 +21,7 @@ public sealed partial class TemplateMarketControls
     private readonly TextBox search = new() { Classes = { "template-library-search", "market-input" } };
     private readonly Grid header = new() { Margin = new Thickness(20, 11), ColumnSpacing = 12, RowSpacing = 12 };
     private readonly Border tabs = new() { Background = Brush("#EEF1F5"), Padding = new Thickness(3), CornerRadius = new CornerRadius(7) };
-    private readonly Border searchField = new() { Background = Brush("#F6F7F9"), BorderBrush = Brush("#DFE4EA"), BorderThickness = new Thickness(1), Padding = new Thickness(10, 0, 7, 0), CornerRadius = new CornerRadius(7) };
+    private readonly Border searchField = new() { Padding = new Thickness(10, 0, 7, 0), CornerRadius = new CornerRadius(7), Classes = { "market-search-field" } };
     private readonly StackPanel commands = new() { Orientation = Orientation.Horizontal, Spacing = 7, VerticalAlignment = VerticalAlignment.Center };
     private readonly Grid cards = new() { ColumnSpacing = CardGap, RowSpacing = 16 };
     private readonly StackPanel results = new() { Margin = new Thickness(20, 18, 20, 26) };
@@ -155,6 +155,12 @@ public sealed partial class TemplateMarketControls
         };
         searchField.Child = fieldContents;
         searchField.VerticalAlignment = VerticalAlignment.Center;
+        searchField.PointerPressed += (_, e) =>
+        {
+            if (e.Source is Visual origin && origin.GetSelfAndVisualAncestors().Any(v => ReferenceEquals(v, clearSearch)))
+                return;
+            search.Focus();
+        };
         AutomationProperties.SetAutomationId(searchField, "market-field");
         header.Children.Add(searchField);
 

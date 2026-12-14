@@ -126,3 +126,10 @@ License: Public Domain (https://www.sqlite.org/copyright.html)
 SQLitePCLRaw — Portable Class Library bindings and e_sqlite3 native bundles
 Copyright (c) 2014-2024 SourceGear, LLC
 License: Apache-2.0 (https://github.com/ericsink/SQLitePCL.raw)
+
+Built-in Open-Source Camera Profiles & User-Imported DCP Support
+Built-in camera baseline profiles (Standard, Neutral, Vivid, AgX) derive exclusively from
+LibRaw 0.22.1 camera color matrices (CDDL-1.0) and OpenColorIO 2.5.2 (BSD-3-Clause)
+tone/gamut transforms. No GPL or proprietary Adobe DCP files are bundled with the application;
+users may optionally download Adobe DNG Converter or community DCP profiles separately and
+import them locally.

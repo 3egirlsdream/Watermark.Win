@@ -31,6 +31,10 @@ jobs:
         with:
           ssh-key: ${{ secrets.SUBMODULE_SSH_KEY }}
           known-hosts: ${{ secrets.SUBMODULE_KNOWN_HOSTS }}
+      - name: Build native imaging library (ABI V5)
+        uses: ./.github/actions/build-windows-native
+        with:
+          architecture: ${{ matrix.rid == 'win-arm64' && 'arm64' || 'x64' }}
       - name: Compile Native AOT
         shell: pwsh
         env:

@@ -260,12 +260,29 @@ internal sealed class PhotoGalleryCatalog
         Excluded = gallery.Excluded.Except(files, Paths).ToArray()
     };
 
-    internal static PhotoGallery RemoveFiles(PhotoGallery gallery, string[] paths) => gallery with
+    internal static PhotoGallery RemoveFiles(PhotoGallery gallery, string[] paths)
     {
-        Files = gallery.Files.Except(paths, Paths).ToArray(),
-        AddedOrder = gallery.AddedOrder?.Except(paths, Paths).ToArray(),
-        Excluded = Include(gallery.Excluded, paths.Where(path => ContainsFolder(gallery, Path.GetDirectoryName(path))))
-    };
+        if (gallery.External is { } external)
+        {
+            var additions = new List<string>(paths.Length);
+            foreach (var path in paths)
+            {
+                if (!external.ContainsPath(path)) continue;
+                try { additions.Add(ExternalGallery.Relative(external.Volume.Root, path)); }
+                catch (IOException) { }
+            }
+            return gallery with
+            {
+                Excluded = gallery.Excluded.Concat(additions).Distinct(Paths).ToArray()
+            };
+        }
+        return gallery with
+        {
+            Files = gallery.Files.Except(paths, Paths).ToArray(),
+            AddedOrder = gallery.AddedOrder?.Except(paths, Paths).ToArray(),
+            Excluded = Include(gallery.Excluded, paths.Where(path => ContainsFolder(gallery, Path.GetDirectoryName(path))))
+        };
+    }
 
     internal static PhotoGallery RenameFile(PhotoGallery gallery, string source, string target)
     {

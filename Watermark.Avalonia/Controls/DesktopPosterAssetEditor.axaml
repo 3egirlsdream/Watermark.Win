@@ -1,8 +1,9 @@
 <Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-  <Style Selector="TextBox.designer-asset-search /template/ Border#PART_BorderElement, TextBox.designer-asset-search:focus /template/ Border#PART_BorderElement, TextBox.designer-asset-search:pointerover /template/ Border#PART_BorderElement">
+  <Style Selector="TextBox.designer-asset-search /template/ Border#PART_BorderElement, TextBox.designer-asset-search:focus /template/ Border#PART_BorderElement, TextBox.designer-asset-search:pointerover /template/ Border#PART_BorderElement, TextBox.designer-asset-search:disabled /template/ Border#PART_BorderElement">
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderBrush" Value="Transparent" />
     <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="BoxShadow" Value="none" />
   </Style>
   <Style Selector="TextBox.designer-asset-search /template/ TextBlock#PART_Placeholder">
     <Setter Property="Foreground" Value="#707176" />

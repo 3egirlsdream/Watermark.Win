@@ -1664,6 +1664,12 @@ public sealed partial class WMWorkspaceController
             var basePreviewTask = GetOrCreateColorBaseAsync(
                 snapshot, media, basePlan, currentEpoch, currentIntent, epochToken);
             var colorInput = basePlan.ColorInputArtifact;
+            var useLinearBase = basePlan.Steps.Count == 0
+                && colorInput.RawColorMetadata is not null
+                && !string.IsNullOrWhiteSpace(colorInput.LinearPreviewPath)
+                && File.Exists(colorInput.LinearPreviewPath);
+            if (!useLinearBase && colorInput.LinearPreviewPath is not null)
+                colorInput = colorInput with { LinearPreviewPath = null, RawColorMetadata = null };
             if (recipe.ReferenceMapping.Enabled && recipe.ReferenceProfile is not null && basePlan.Steps.Count > 0)
             {
                 var prepared = await basePreviewTask.ConfigureAwait(false);
@@ -1695,7 +1701,8 @@ public sealed partial class WMWorkspaceController
                     program,
                     backend,
                     IsSettled: false,
-                    FallbackReason: null)
+                    FallbackReason: null,
+                    LinearBasePath: useLinearBase ? colorInput.LinearPreviewPath : null)
             });
             await RecordLogSafeAsync(
                 WMDiagnosticLogLevel.Information,

@@ -29,7 +29,7 @@ internal static class GalleryFileLoader
     // 256-entry batches and no more than one intermediate publication per 100 ms.
     public static IAsyncEnumerable<GallerySnapshot> LoadAsync(PhotoGallery gallery, CancellationToken cancellation = default,
         bool publishIntermediate = true) =>
-        gallery.External is { } external ? LoadAsync([], external.Roots, [], false, publishIntermediate, cancellation, external.Volume.Root)
+        gallery.External is { } external ? LoadAsync([], external.Roots, external.ResolveExcludedPaths(gallery.Excluded), false, publishIntermediate, cancellation, external.Volume.Root)
             : LoadAsync(gallery.Files, gallery.Folders, gallery.Excluded, true, publishIntermediate, cancellation);
 
     public static IAsyncEnumerable<GallerySnapshot> LoadMarkedFilesAsync(string[] paths, CancellationToken cancellation,
@@ -44,6 +44,7 @@ internal static class GalleryFileLoader
 
         if (gallery.External is { } external)
         {
+            var externalExcluded = external.ResolveExcludedPaths(gallery.Excluded).ToHashSet(PhotoGalleryCatalog.Paths);
             if (external.Inventory.Length > 0)
             {
                 foreach (var item in external.Inventory)
@@ -52,7 +53,7 @@ internal static class GalleryFileLoader
                     try
                     {
                         var fullPath = ExternalGallery.Resolve(external.RelativeBase, item.RelativePath);
-                        if (!IsPhoto(fullPath) || !seen.Add(fullPath)) continue;
+                        if (!IsPhoto(fullPath) || externalExcluded.Contains(fullPath) || !seen.Add(fullPath)) continue;
                         if (!offline && !File.Exists(fullPath)) continue;
                         results.Add(new(fullPath, item.Length, item.Modified, Path.GetDirectoryName(fullPath), false, item.Created));
                     }
@@ -61,7 +62,7 @@ internal static class GalleryFileLoader
                 if (results.Count > 0 || offline) return results.ToArray();
             }
             if (offline) return [];
-            EnumerateFolders(external.Roots, recursive: true, volumeRoot: external.Volume.Root, excluded: [], seen, results, limit, cancellation);
+            EnumerateFolders(external.Roots, recursive: true, volumeRoot: external.Volume.Root, excluded: externalExcluded, seen, results, limit, cancellation);
             return results.ToArray();
         }
 

@@ -12,6 +12,7 @@ using Avalonia.VisualTree;
 using Watermark.Avalonia.Controls;
 using Watermark.Avalonia.Galleries;
 using Watermark.Razor.Workspace;
+using Watermark.Shared.Models;
 using Xunit;
 
 namespace Watermark.Avalonia.Tests;
@@ -148,7 +149,7 @@ public sealed class ExternalGalleryWindowTests(ITestOutputHelper testLog)
                 Click(save);
                 var dialog = Desc<ExternalSaveDialog>(window);
                 await Until(() => dialog.GetVisualDescendants().OfType<NativeSelect>().Any());
-                Assert.Equal(0, Named<NativeSelect>(dialog, "导入范围").SelectedIndex);
+                Assert.True(Named<ToggleButton>(dialog, "导出范围：当前勾选").IsChecked);
                 if (i == 0) Click(Named<Button>(dialog, "选择电脑目录"));
                 Named<NativeSelect>(dialog, "目录组织方式").SelectedIndex = i switch { 1 => 1, 2 => 2, _ => 0 };
                 if (i == 3)
@@ -177,7 +178,8 @@ public sealed class ExternalGalleryWindowTests(ITestOutputHelper testLog)
                 Assert.Equal(File.ReadAllBytes(jpeg), File.ReadAllBytes(Path.Combine(output, relative)));
             foreach (var relative in new[] { "scene.png", "2024-07-09/scene.png", "DCIM/101TEST/scene.png" })
                 Assert.Equal(File.ReadAllBytes(png), File.ReadAllBytes(Path.Combine(output, relative)));
-            Assert.Equal(7, Directory.GetFiles(output, "*", SearchOption.AllDirectories).Length);
+            Assert.Equal(7, Directory.GetFiles(output, "*", SearchOption.AllDirectories)
+                .Count(f => !f.EndsWith(".xmp", StringComparison.OrdinalIgnoreCase)));
             tabs.SelectedItem = tabs.Items.OfType<GalleryTab>().Single(t => t.Id == originalGallery.Id);
             await Until(() => strip.SelectedVisibleRows.Count() == 2 && save.IsEnabled);
             var commands = tabs.CreateTabCommands!((GalleryTab)tabs.SelectedItem!);
@@ -449,6 +451,105 @@ public sealed class ExternalGalleryWindowTests(ITestOutputHelper testLog)
             Assert.True(File.Exists(Path.Combine(output, "Trip", "Day1", "a.jpg")));
             Assert.True(File.Exists(Path.Combine(output, "Trip", "Day2", "b.png")));
             Assert.False(File.Exists(Path.Combine(output, "Trip", "Day3", "c.png")));
+        }
+        finally { try { if (window is { IsVisible: true }) await Close(window); } finally { root.Delete(true); } }
+    }
+
+    [AvaloniaFact]
+    public async Task SaveDialogSupportsMultiSelectConditionsAndMatchModes()
+    {
+        var root = Directory.CreateTempSubdirectory("wm-multi-scope-");
+        PhotoWorkspaceWindow? window = null;
+        try
+        {
+            var cardRoot = root.CreateSubdirectory("Card").FullName;
+            var pChecked = Path.Combine(cardRoot, "01_checked.jpg");
+            var pStar5Red = Path.Combine(cardRoot, "02_star5_red.jpg");
+            var pStar4Blue = Path.Combine(cardRoot, "03_star4_blue.jpg");
+            var pFavGreen = Path.Combine(cardRoot, "04_fav_green.jpg");
+            var pPlain = Path.Combine(cardRoot, "05_plain.jpg");
+            foreach (var p in new[] { pChecked, pStar5Red, pStar4Blue, pFavGreen, pPlain })
+                ExternalPhotoSaveTests.WritePhoto(p, jpeg: true);
+
+            var volume = new ExternalStorageVolume("multi-scope-vol", "选片卡", cardRoot);
+            var devices = new Devices(volume);
+            var outAny = Directory.CreateDirectory(Path.Combine(root.FullName, "OutAny")).FullName;
+            var outAll = Directory.CreateDirectory(Path.Combine(root.FullName, "OutAll")).FullName;
+            var outputTarget = outAny;
+
+            window = new PhotoWorkspaceWindow(
+                workingRoot: root.FullName,
+                externalStorage: devices,
+                externalFolderPicker: (_, _) => Task.FromResult<string?>(outputTarget)) { Width = 1500, Height = 880 };
+            window.Show();
+            await Until(() => window.GetVisualDescendants().OfType<Button>().Any(c => AutomationProperties.GetName(c) == volume.Name));
+            Click(Named<Button>(window, volume.Name));
+
+            var strip = Desc<DesktopMediaStrip>(window);
+            var save = Named<Button>(window, "保存到电脑…");
+            await Until(() => save.IsEffectivelyEnabled && strip.VisibleRows.Count == 5);
+
+            // Prepare distinct metadata across the 5 photos
+            PhotoNotes? Marks(string path) => strip.VisibleRows.First(r => r.Id == path).Facts?.Notes;
+            async Task ApplyKeys(string fileName, string path, Key[] keys, Func<PhotoNotes?, bool> done)
+            {
+                var box = Named<CheckBox>(strip, $"选择 {fileName}");
+                box.IsChecked = true;
+                Named<Button>(strip, fileName).Focus();
+                foreach (var k in keys)
+                {
+                    window.KeyPress(k, RawInputModifiers.None, PhysicalKey.None, null);
+                    window.KeyRelease(k, RawInputModifiers.None, PhysicalKey.None, null);
+                }
+                await Until(() => done(Marks(path)));
+                box.IsChecked = false;
+            }
+
+            await ApplyKeys("02_star5_red.jpg", pStar5Red, [Key.P, Key.D5, Key.D6],
+                n => n is { Pick: PhotoPick.Accepted, Rating: 5, ColorLabel: WMPhotoColorLabel.Red });
+            await ApplyKeys("03_star4_blue.jpg", pStar4Blue, [Key.P, Key.D4, Key.D9],
+                n => n is { Pick: PhotoPick.Accepted, Rating: 4, ColorLabel: WMPhotoColorLabel.Blue });
+            await ApplyKeys("04_fav_green.jpg", pFavGreen, [Key.X, Key.F, Key.D8],
+                n => n is { Pick: PhotoPick.Rejected, Favorite: true, ColorLabel: WMPhotoColorLabel.Green });
+
+            // Leave only 01_checked.jpg checked
+            Named<CheckBox>(strip, "选择 01_checked.jpg").IsChecked = true;
+            await Until(() => strip.SelectedVisibleRows.Count() == 1);
+
+            // 1) Multi-select in default "满足任一" (Union) mode: 当前勾选 + 5 星 + 绿色 -> 3 photos
+            Click(save);
+            var dialog = Desc<ExternalSaveDialog>(window);
+            await Until(() => dialog.GetVisualDescendants().OfType<ToggleButton>().Any());
+            Assert.True(Named<ToggleButton>(dialog, "导出范围：当前勾选").IsChecked);
+            Click(Named<ToggleButton>(dialog, "导出范围：星级：5 星"));
+            Click(Named<ToggleButton>(dialog, "导出范围：颜色：绿色"));
+            Click(Named<Button>(dialog, "选择电脑目录"));
+            Assert.Contains(dialog.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "3 张");
+            Click(Named<Button>(dialog, "保存"));
+            await Until(() => !window.GetVisualDescendants().OfType<ExternalSaveDialog>().Any());
+            Assert.Equal(["01_checked.jpg", "02_star5_red.jpg", "04_fav_green.jpg"],
+                Directory.GetFiles(outAny, "*.jpg").Select(Path.GetFileName).Order());
+
+            // 2) Clear validation + "同时满足" (Intersection) mode: 已选 AND (4 星 OR 5 星) AND 蓝色 -> 1 photo
+            outputTarget = outAll;
+            Click(save);
+            dialog = Desc<ExternalSaveDialog>(window);
+            await Until(() => dialog.GetVisualDescendants().OfType<ToggleButton>().Any());
+            Click(Named<Button>(dialog, "清空导出范围"));
+            Assert.False(Named<Button>(dialog, "保存").IsEnabled);
+            Assert.Contains(dialog.GetVisualDescendants().OfType<TextBlock>(), t => t.IsEffectivelyVisible && t.Text == "请至少选择一个导出条件。");
+
+            Click(Named<ToggleButton>(dialog, "导出范围：标记：已选"));
+            Click(Named<ToggleButton>(dialog, "导出范围：星级：4 星"));
+            Click(Named<ToggleButton>(dialog, "导出范围：星级：5 星"));
+            Click(Named<ToggleButton>(dialog, "导出范围：颜色：蓝色"));
+            Click(Named<ToggleButton>(dialog, "匹配方式：同时满足"));
+            Click(Named<Button>(dialog, "选择电脑目录"));
+            Assert.Contains(dialog.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "1 张");
+            Assert.True(Named<Button>(dialog, "保存").IsEnabled);
+            Click(Named<Button>(dialog, "保存"));
+            await Until(() => !window.GetVisualDescendants().OfType<ExternalSaveDialog>().Any());
+            Assert.Equal(["03_star4_blue.jpg"], Directory.GetFiles(outAll, "*.jpg").Select(Path.GetFileName).Order());
         }
         finally { try { if (window is { IsVisible: true }) await Close(window); } finally { root.Delete(true); } }
     }

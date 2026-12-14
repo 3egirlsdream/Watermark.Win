@@ -44,14 +44,18 @@ public sealed partial class TextContentEditor
         search.MinHeight=0;search.Height=15;search.MinWidth=0;search.Padding=new(0);search.BorderThickness=new(0);search.Background=Brushes.Transparent;search.Foreground=Brush("#37465A");search.FontSize=10;search.LineHeight=15;search.VerticalAlignment=VerticalAlignment.Center;search.VerticalContentAlignment=VerticalAlignment.Center;search.Watermark="搜索名称、字段或示例值";
         ApplyDesktopInputFont(search);
         search.FocusAdorner = null;
-        search.Styles.Add(new Style(s => s.OfType<TextBox>().Class(":focus").Template().OfType<Border>().Name("PART_BorderElement"))
-        {
-            Setters = { new Setter(BackgroundProperty, Brushes.Transparent), new Setter(Border.BorderBrushProperty, Brushes.Transparent), new Setter(Border.BorderThicknessProperty, new Thickness(0)) }
-        });
+        search.Classes.Add("embedded-input");
         AutomationProperties.SetName(search,"搜索照片信息");Grid.SetColumn(search,1);searchGrid.Children.Add(search);
         search.Margin=new(7,0,0,0);
         clearSearch=FieldCommand("清除搜索",new PhosphorIcon("x"){Width=14,Height=14},()=>search.Text="");clearSearch.Width=clearSearch.Height=26;clearSearch.Margin=new(7,0,0,0);clearSearch.Foreground=Brush("#8995A5");clearSearch.IsVisible=false;Grid.SetColumn(clearSearch,2);searchGrid.Children.Add(clearSearch);
-        var searchFrame=new Border{Child=searchGrid,MinHeight=36,Margin=new(12,12,12,9),Padding=new(9,0),Background=Brushes.White,BorderBrush=Brush("#D4DCE5"),BorderThickness=new(1),CornerRadius=new(8)};
+        var searchFrame=new Border{Child=searchGrid,MinHeight=36,Margin=new(12,12,12,9),Padding=new(9,0),Background=Brushes.White,BorderThickness=new(1),CornerRadius=new(8),Classes={"input-shell"}};
+        searchFrame.Styles.Add(new Style(s => s.OfType<Border>().Class("input-shell")) { Setters = { new Setter(Border.BorderBrushProperty, Brush("#D4DCE5")) } });
+        searchFrame.PointerPressed += (_, e) =>
+        {
+            if (e.Source is Visual origin && origin.GetSelfAndVisualAncestors().Any(v => ReferenceEquals(v, clearSearch)))
+                return;
+            search.Focus();
+        };
         AutomationProperties.SetAutomationId(searchFrame,"text-field-search");Grid.SetRow(searchFrame,1);pane.Children.Add(searchFrame);
         search.PropertyChanged+=(_,change)=>{if(!disposed&&change.Property==TextBox.TextProperty)RenderFields();};
         var categories=new StackPanel{Orientation=Orientation.Horizontal,Spacing=4,Margin=new(12,0,12,9)};

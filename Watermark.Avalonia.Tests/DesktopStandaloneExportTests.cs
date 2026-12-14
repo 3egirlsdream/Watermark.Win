@@ -265,7 +265,7 @@ public sealed class DesktopStandaloneExportTests
             await UntilAsync(() => sink.Saved.Count == 1 && !dialog.View.IsBusy);
             Click(ById<Button>(dialog, "desktop-window-close"));
             await UntilAsync(() => Field<DesktopExportDialog?>(window, "exportDialog") is null);
-            Click(ById<Button>(window, "desktop-return-to-gallery"));
+            Click(ById<Button>(window, "desktop-titlebar-nav-back"));
             await UntilAsync(() => Field<DesktopGalleryImageTool?>(window, "imageTool") is null);
             window.UpdateLayout();
             Assert.Equal(offset, gallery.Scroller.Offset);
@@ -529,7 +529,9 @@ public sealed class DesktopStandaloneExportTests
                 Assert.Same(editor.Inputs, Field<Border>(window, "mediaPaneHost").Child);
                 Assert.Contains(Field<DesktopPreviewControls>(window, "previewPane"), editor.PreviewSurface.GetVisualAncestors());
                 Assert.Equal(2, editor.Inputs.VisibleRows.Count);
-                Assert.True(ById<Button>(window, "desktop-return-to-gallery").IsEffectivelyVisible);
+                var navBack = ById<Button>(window, "desktop-titlebar-nav-back");
+                Assert.True(navBack.IsEffectivelyVisible);
+                Assert.Equal("返回图库", AutomationProperties.GetName(navBack));
                 Assert.True(ById<Button>(window, "desktop-titlebar-menu-file").IsEffectivelyVisible);
                 Assert.True(editor.Inputs.Bounds.Right > 0 && editor.Bounds.Width >= 240);
                 return editor;
@@ -552,7 +554,7 @@ public sealed class DesktopStandaloneExportTests
             }
             async Task BackAsync()
             {
-                Click(ById<Button>(window, "desktop-return-to-gallery"));
+                Click(ById<Button>(window, "desktop-titlebar-nav-back"));
                 await UntilAsync(() => Field<DesktopGalleryImageTool?>(window, "imageTool") is null);
                 window.UpdateLayout();
             }

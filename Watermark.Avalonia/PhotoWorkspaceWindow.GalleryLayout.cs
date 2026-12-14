@@ -13,9 +13,15 @@ public sealed partial class PhotoWorkspaceWindow
     {
         inspectedFile = null;
         if (!ShowingGalleryFiles) return SelectWorkspacePhotoAsync(id);
-        if (!galleryMode) return EditGalleryPhotosAsync([id], selection: checkedPaths.ToArray());
+        if (galleryMode && FindVisibleRow(id) is { IsSubAlbum: true, MergeGroup: { } subGroup })
+        {
+            EnterSubAlbum(subGroup);
+            return Task.CompletedTask;
+        }
+        var targetPath = ResolvePrimaryPhotoPath(id);
+        if (!galleryMode) return EditGalleryPhotosAsync([targetPath], selection: checkedPaths.ToArray());
         currentPath = id;
-        if (!mediaPane.IsGalleryView && GalleryRecipe(id) is not null) return OpenImageToolAsync(true, pathsOverride: [id]);
+        if (!mediaPane.IsGalleryView && GalleryRecipe(targetPath) is not null) return OpenImageToolAsync(true, pathsOverride: [targetPath]);
         PresentGalleryFiles();
         return Task.CompletedTask;
     }
@@ -23,14 +29,21 @@ public sealed partial class PhotoWorkspaceWindow
     private async Task ToggleAssetAsync(string id)
     {
         if (!ShowingGalleryFiles) { await host.Controller.ToggleMediaSelectionAsync(id); return; }
+        var members = ExpandRowMemberPaths(id);
         if (!galleryMode)
         {
             var selected = new HashSet<string>(checkedPaths, PhotoGalleryCatalog.Paths);
-            if (!selected.Remove(id)) selected.Add(id);
-            await EditGalleryPhotosAsync([currentPath ?? id], selection: selected.ToArray());
+            if (members.All(selected.Contains))
+                foreach (var m in members) selected.Remove(m);
+            else
+                foreach (var m in members) selected.Add(m);
+            await EditGalleryPhotosAsync([ResolvePrimaryPhotoPath(currentPath ?? id)], selection: selected.ToArray());
             return;
         }
-        if (!checkedPaths.Remove(id)) checkedPaths.Add(id);
+        if (members.All(checkedPaths.Contains))
+            foreach (var m in members) checkedPaths.Remove(m);
+        else
+            foreach (var m in members) checkedPaths.Add(m);
         PresentGalleryFiles();
         await RememberChecksAsync();
     }
@@ -62,6 +75,7 @@ public sealed partial class PhotoWorkspaceWindow
     private void EnterWatermarkWorkspace(bool refresh = true)
     {
         if (!galleryMode) return;
+        ClearSubAlbumState();
         galleryPositionBeforeEditing = activeTab is { } tab && mediaPane.VisibleRows.Count > 0
             ? (tab, mediaPane.CaptureScrollPosition(currentPath)) : null;
         var width = mediaPaneHost.Bounds.Width;

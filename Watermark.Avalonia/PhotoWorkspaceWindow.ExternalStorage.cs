@@ -62,36 +62,40 @@ public sealed partial class PhotoWorkspaceWindow
     {
         var countPill = new Border
         {
-            Background = StudioTheme.SuccessSoft,
+            Background = StudioTheme.Brush("#D6FFFFFF"),
+            BorderBrush = StudioTheme.Brush("#3015803D"),
+            BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(999),
-            Padding = new Thickness(8, 2),
+            BoxShadow = FrostedOverviewChrome.FrostedPillShadow,
             VerticalAlignment = VerticalAlignment.Center,
-            Child = externalVolumesCount
+            Child = new Border
+            {
+                Background = Color.FromArgb(26, 22, 163, 74) is var tint ? new SolidColorBrush(tint) : StudioTheme.SuccessSoft,
+                CornerRadius = new CornerRadius(999),
+                Padding = new Thickness(8, 2),
+                Child = externalVolumesCount
+            }
         };
+        externalVolumesCount.FontSize = 10.5;
+        externalVolumesCount.FontWeight = FontWeight.SemiBold;
+        externalVolumesCount.Foreground = StudioTheme.Brush("#15803D");
+
         var titleRow = new StackPanel
         {
             Orientation = Orientation.Horizontal,
-            Spacing = 8,
+            Spacing = 9,
+            VerticalAlignment = VerticalAlignment.Center,
             Children =
             {
-                new TextBlock
-                {
-                    Text = "外置存储设备",
-                    FontSize = 14,
-                    FontWeight = FontWeight.SemiBold,
-                    Foreground = StudioTheme.InkPrimary,
-                    VerticalAlignment = VerticalAlignment.Center
-                },
+                FrostedOverviewChrome.CreateArchivalCode("01.B / EXTERNAL VOLUMES", 10.5),
+                FrostedOverviewChrome.CreateEtchedText("外置存储设备", 12.5, FontWeight.SemiBold, FrostedOverviewChrome.InkEtchedSecondary),
                 countPill,
-                new TextBlock
-                {
-                    Text = "零拷贝浏览选片，选完后再保存到电脑",
-                    FontSize = 12,
-                    Foreground = StudioTheme.InkMuted,
-                    VerticalAlignment = VerticalAlignment.Center
-                }
+                FrostedOverviewChrome.CreateEtchedText("只读零拷贝浏览选片，选完后再保存到电脑", 11.5, FontWeight.Normal, FrostedOverviewChrome.InkEtchedMuted)
             }
         };
+        volumeCards.ItemSpacing = 12;
+        volumeCards.LineSpacing = 10;
+        externalVolumesSection.Spacing = 8;
         externalVolumesSection.Children.Clear();
         externalVolumesSection.Children.Add(titleRow);
         externalVolumesSection.Children.Add(volumeCards);
@@ -123,7 +127,7 @@ public sealed partial class PhotoWorkspaceWindow
 
     private Button ExternalBannerButton(string icon, string label, Func<Task> action)
     {
-        var glyph = new PhosphorIcon(icon) { Width = 13, Height = 13, VerticalAlignment = VerticalAlignment.Center };
+        var glyph = new PhosphorIcon(icon) { Width = 14, Height = 14, VerticalAlignment = VerticalAlignment.Center };
         TextElement.SetForeground(glyph, StudioTheme.InkSecondary);
         var button = new Button
         {
@@ -134,6 +138,7 @@ public sealed partial class PhotoWorkspaceWindow
             Padding = new Thickness(10, 0),
             CornerRadius = StudioTheme.RadiusMd,
             VerticalAlignment = VerticalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center,
             Content = new StackPanel
             {
                 Orientation = Orientation.Horizontal,
@@ -142,7 +147,7 @@ public sealed partial class PhotoWorkspaceWindow
                 Children =
                 {
                     glyph,
-                    new TextBlock { Text = label, FontSize = 12, VerticalAlignment = VerticalAlignment.Center }
+                    new TextBlock { Text = label, FontSize = 12, LineHeight = 16, VerticalAlignment = VerticalAlignment.Center }
                 }
             }
         };
@@ -270,129 +275,72 @@ public sealed partial class PhotoWorkspaceWindow
     private void BuildVolumeCards()
     {
         volumeCards.Children.Clear();
-        externalVolumesSection.IsVisible = volumes.Length > 0;
-        galleriesSectionTitle.IsVisible = volumes.Length > 0;
         externalVolumesCount.Text = $"{volumes.Length} 台已连接";
+        UpdateOverviewExternalWorkflowCard();
+        UpdateOverviewFooterSummary();
 
-        foreach (var v in volumes)
+        // Single volume lives directly inside workflow Card 1 ("01 / CARD CULLING") without duplication;
+        // 2+ connected disks expand into a clean multi-column cool-frosted volume deck directly below.
+        var showMultiDeck = volumes.Length >= 2 && externalDeckExpanded;
+        externalVolumesSection.IsVisible = showMultiDeck;
+        galleriesSectionTitle.IsVisible = false;
+        if (volumes.Length < 2) return;
+
+        for (var i = 0; i < volumes.Length; i++)
         {
+            var v = volumes[i];
             var icon = new PhosphorIcon("hard-drive")
             {
-                Width = 20,
-                Height = 20,
+                Width = 17,
+                Height = 17,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center
             };
-            TextElement.SetForeground(icon, StudioTheme.Success);
+            TextElement.SetForeground(icon, StudioTheme.Brush("#15803D"));
             var medallion = new Border
             {
-                Width = 40,
-                Height = 40,
-                CornerRadius = StudioTheme.RadiusLg,
-                Background = StudioTheme.SuccessSoft,
+                Width = 34,
+                Height = 34,
+                CornerRadius = new CornerRadius(9),
+                Background = new SolidColorBrush(Color.FromArgb(26, 22, 163, 74)),
+                BorderBrush = StudioTheme.Brush("#3015803D"),
+                BorderThickness = new Thickness(1),
                 VerticalAlignment = VerticalAlignment.Center,
                 Child = icon
             };
 
-            var nameText = new TextBlock
-            {
-                Text = v.Name,
-                FontSize = 14,
-                FontWeight = FontWeight.SemiBold,
-                Foreground = StudioTheme.InkPrimary,
-                TextTrimming = TextTrimming.CharacterEllipsis,
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            var statusPill = new Border
-            {
-                Background = StudioTheme.SuccessSoft,
-                CornerRadius = new CornerRadius(999),
-                Padding = new Thickness(7, 2),
-                VerticalAlignment = VerticalAlignment.Center,
-                Child = new TextBlock
-                {
-                    Text = "已连接",
-                    FontSize = 10.5,
-                    FontWeight = FontWeight.Medium,
-                    Foreground = StudioTheme.Success
-                }
-            };
+            var nameText = FrostedOverviewChrome.CreateEtchedText(v.Name, 13.5, FontWeight.SemiBold);
+            nameText.TextTrimming = TextTrimming.CharacterEllipsis;
+            var statusPill = FrostedOverviewChrome.CreateFrostedPill("已连接", Color.Parse("#15803D"), Color.FromArgb(28, 22, 163, 74), 10);
             var titleRow = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 6, Children = { nameText, At(statusPill, 1) } };
-            var rootText = new TextBlock
-            {
-                Text = v.Root,
-                FontSize = 11.5,
-                Foreground = StudioTheme.InkMuted,
-                TextTrimming = TextTrimming.CharacterEllipsis
-            };
+
+            var rootText = FrostedOverviewChrome.CreateEtchedText(v.Root, 11, FontWeight.Normal, FrostedOverviewChrome.InkEtchedMuted);
+            rootText.TextTrimming = TextTrimming.CharacterEllipsis;
             ToolTip.SetTip(rootText, v.Root);
 
-            var info = new StackPanel { Spacing = 4, VerticalAlignment = VerticalAlignment.Center, Children = { titleRow, rootText } };
+            var info = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center, Children = { titleRow, rootText } };
             var header = new Grid
             {
                 ColumnDefinitions = new("Auto,*"),
-                ColumnSpacing = 12,
-                Margin = new Thickness(14, 13, 14, 12),
+                ColumnSpacing = 10,
                 Children = { medallion, At(info, 1) }
             };
 
-            var openIcon = new PhosphorIcon("hard-drive") { Width = 13, Height = 13, VerticalAlignment = VerticalAlignment.Center };
-            TextElement.SetForeground(openIcon, Brushes.White);
-            var openDrive = new Button
-            {
-                Classes = { "primary", "small" },
-                Height = 26,
-                MinHeight = 26,
-                MinWidth = 0,
-                Padding = new Thickness(10, 0),
-                CornerRadius = StudioTheme.RadiusMd,
-                HorizontalAlignment = HorizontalAlignment.Stretch,
-                Content = new StackPanel
-                {
-                    Orientation = Orientation.Horizontal,
-                    Spacing = 5,
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Children =
-                    {
-                        openIcon,
-                        new TextBlock { Text = "整盘选片", FontSize = 12, FontWeight = FontWeight.SemiBold, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center }
-                    }
-                }
-            };
-            AutomationProperties.SetName(openDrive, v.Name);
+            var openDrive = FrostedOverviewChrome.CreateCompactFrostedButton("整盘选片", "hard-drive",
+                () => RunAsync(() => CreateExternalGalleryAsync(v, v.Root)), v.Name, primary: true);
+            openDrive.HorizontalAlignment = HorizontalAlignment.Stretch;
             ToolTip.SetTip(openDrive, $"打开「{v.Name}」整盘浏览选片");
-            openDrive.Click += async (_, _) => await RunAsync(() => CreateExternalGalleryAsync(v, v.Root));
 
-            var folderIcon = new PhosphorIcon("folder-open") { Width = 13, Height = 13, VerticalAlignment = VerticalAlignment.Center };
-            TextElement.SetForeground(folderIcon, StudioTheme.InkSecondary);
-            var pickFolder = new Button
+            var pickFolder = FrostedOverviewChrome.CreateCompactFrostedButton("选文件夹", "folder-open", async () =>
             {
-                Classes = { "secondary", "small" },
-                Height = 26,
-                MinHeight = 26,
-                MinWidth = 0,
-                Padding = new Thickness(9, 0),
-                CornerRadius = StudioTheme.RadiusMd,
-                Content = new StackPanel
+                await RunAsync(async () =>
                 {
-                    Orientation = Orientation.Horizontal,
-                    Spacing = 4,
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Children =
-                    {
-                        folderIcon,
-                        new TextBlock { Text = "选文件夹", FontSize = 12, VerticalAlignment = VerticalAlignment.Center }
-                    }
-                }
-            };
-            AutomationProperties.SetName(pickFolder, $"选择「{v.Name}」中的文件夹");
+                    var folders = await PickExternalFoldersAsync(v.Root, "选择盘内文件夹");
+                    if (folders.Length > 0)
+                        await CreateExternalGalleryAsync(v, folders);
+                });
+            }, $"选择「{v.Name}」中的文件夹");
             ToolTip.SetTip(pickFolder, $"选择「{v.Name}」中的文件夹");
-            pickFolder.Click += async (_, _) => await RunAsync(async () =>
-            {
-                var folders = await PickExternalFoldersAsync(v.Root, "选择盘内文件夹");
-                if (folders.Length > 0)
-                    await CreateExternalGalleryAsync(v, folders);
-            });
 
             var actions = new Grid
             {
@@ -400,27 +348,16 @@ public sealed partial class PhotoWorkspaceWindow
                 ColumnSpacing = 6,
                 Children = { openDrive, At(pickFolder, 1) }
             };
-            var actionBar = new Border
+
+            var body = new StackPanel
             {
-                Background = StudioTheme.SubtleSurface,
-                BorderBrush = StudioTheme.DialogDivider,
-                BorderThickness = new Thickness(0, 1, 0, 0),
-                Padding = new Thickness(10, 8),
-                Child = actions
+                Spacing = 10,
+                Children = { header, actions }
             };
 
-            var card = new Border
-            {
-                Width = 288,
-                Margin = new Thickness(0, 0, 12, 12),
-                Background = StudioTheme.CardSurface,
-                BorderBrush = StudioTheme.Border,
-                BorderThickness = new Thickness(1),
-                CornerRadius = StudioTheme.RadiusLg,
-                BoxShadow = StudioTheme.CardShadow,
-                ClipToBounds = true,
-                Child = new StackPanel { Children = { header, actionBar } }
-            };
+            var card = FrostedOverviewChrome.CreateFrostedCard(body, padding: new Thickness(12, 11));
+            card.Width = 296;
+            AutomationProperties.SetAutomationId(card, $"external-volume-card-{i + 1}");
             volumeCards.Children.Add(card);
         }
     }
@@ -502,13 +439,14 @@ public sealed partial class PhotoWorkspaceWindow
     private void UpdateExternalActions()
     {
         if (saveExternal is null) return;
-        saveExternal.IsVisible = IsExternal;
+        saveExternal.IsVisible = IsExternal && !InSubAlbum;
         saveExternal.IsEnabled = !ExternalOffline && galleryFiles.Length > 0 && galleryLoad is null;
-        galleryImport.IsVisible = !IsExternal;
+        galleryImport.IsVisible = !IsExternal && !InSubAlbum;
         mediaPane.ExternalReadOnly = IsExternal;
         if (fileImportCommand is not null) fileImportCommand.IsEnabled = !IsExternal && imageTool is null;
         offlineBar.IsVisible = galleryMode && ExternalOffline;
         if (offlineBar.IsVisible) offlineMessage.Text = $"外置磁盘「{activeGallery!.External!.Volume.Name}」未连接，请重新连接后继续选片与保存";
+        UpdateSubAlbumBar();
         externalDialog?.SetOnline(!ExternalOffline);
     }
 
@@ -550,12 +488,24 @@ public sealed partial class PhotoWorkspaceWindow
         var originals = await ReadOriginalNotesAsync(known, missing);
         if (originals.Count == 0 || tab != activeTab || source != activeGallery?.External?.Volume || !galleryMode || closing || closed) return;
         var favorite = !originals.Values.All(n => n.Favorite);
+        var colorShortcut = key switch
+        {
+            Key.D6 or Key.NumPad6 => Watermark.Shared.Models.WMPhotoColorLabel.Red,
+            Key.D7 or Key.NumPad7 => Watermark.Shared.Models.WMPhotoColorLabel.Yellow,
+            Key.D8 or Key.NumPad8 => Watermark.Shared.Models.WMPhotoColorLabel.Green,
+            Key.D9 or Key.NumPad9 => Watermark.Shared.Models.WMPhotoColorLabel.Blue,
+            _ => (Watermark.Shared.Models.WMPhotoColorLabel?)null
+        };
+        var nextColor = colorShortcut is { } targetColor
+            ? (originals.Values.All(n => n.ColorLabel == targetColor) ? Watermark.Shared.Models.WMPhotoColorLabel.None : targetColor)
+            : (Watermark.Shared.Models.WMPhotoColorLabel?)null;
         EditPhotoNotes(originals, n => key switch
         {
             Key.P => n with { Pick = PhotoPick.Accepted },
             Key.X => n with { Pick = PhotoPick.Rejected },
             Key.U => n with { Pick = PhotoPick.None },
             Key.F => n with { Favorite = favorite },
+            _ when nextColor is { } color => n with { ColorLabel = color },
             _ => n with { Rating = key >= Key.NumPad0 ? key - Key.NumPad0 : key - Key.D0 }
         });
     }

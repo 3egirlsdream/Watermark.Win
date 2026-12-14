@@ -47,6 +47,9 @@
         </ControlTemplate>
       </Setter>
     </Style>
+    <Style Selector="TabStripItem TextBlock">
+      <Setter Property="LineHeight" Value="16"/>
+    </Style>
     <Style Selector="TabStripItem /template/ Border#GroupDivider">
       <Setter Property="IsVisible" Value="False"/>
     </Style>

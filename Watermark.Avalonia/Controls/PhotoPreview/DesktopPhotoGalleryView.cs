@@ -597,6 +597,40 @@ public sealed class DesktopPhotoGalleryView : UserControl
         var frameGrid = new Grid();
         frameGrid.Children.Add(thumb);
 
+        if (row.IsRawJpgPair || row.IsSubAlbum)
+        {
+            var badges = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 2,
+                HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(2, 2, 0, 0),
+                IsHitTestVisible = false
+            };
+            var pillBg = new SolidColorBrush(Color.FromArgb(170, 15, 18, 24));
+            var texts = row.IsSubAlbum && row.MergeGroup is { } sub
+                ? new[] { $"{sub.ReasonLabel}·{sub.ShotCount}" }
+                : row.TypeBadges.ToArray();
+            foreach (var badgeText in texts)
+            {
+                badges.Children.Add(new Border
+                {
+                    Background = pillBg,
+                    CornerRadius = new CornerRadius(3),
+                    Padding = new Thickness(3, 0.5),
+                    Child = new TextBlock
+                    {
+                        Text = badgeText,
+                        FontSize = 8.5,
+                        FontWeight = FontWeight.SemiBold,
+                        Foreground = Brushes.White
+                    }
+                });
+            }
+            frameGrid.Children.Add(badges);
+        }
+
         if (hasWatermark?.Invoke(row.Id) == true)
         {
             frameGrid.Children.Add(new Border

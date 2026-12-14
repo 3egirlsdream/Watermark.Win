@@ -14,14 +14,20 @@ internal sealed record GalleryPhotoMetadata(WMPhotoMetadata Photo, IReadOnlyDict
     public static GalleryPhotoMetadata From(WMPhotoMetadata photo, IReadOnlyDictionary<string, string> tags, long? duration = null)
     {
         string? Tag(params string[] names) => names.Select(n => tags.GetValueOrDefault(n)).FirstOrDefault(v => !string.IsNullOrWhiteSpace(v));
-        int.TryParse(Tag("Rating", "StarRating"), out var stars);
+        var stars = photo.Rating ?? WMXmpMetadata.ParseRating(Tag("Rating", "StarRating")) ?? 0;
+        var colorLabel = photo.ColorLabel != WMPhotoColorLabel.None
+            ? photo.ColorLabel
+            : WMXmpMetadata.ParseColorLabel(photo.RawColorLabel ?? Tag("Label", "ColorLabel"));
         var city = Tag("City", "Sub-location", "Sublocation", "Location");
         var region = Tag("ProvinceState", "State", "CountryPrimaryLocationName", "Country");
         var place = string.Join(" · ", new[] { city, region }.Where(v => !string.IsNullOrWhiteSpace(v)).Distinct());
         if (place.Length == 0 && photo.Latitude is { } lat && photo.Longitude is { } lon)
             place = FormattableString.Invariant($"{lat:F3}, {lon:F3}");
         return new(photo, tags, duration, place.Length == 0 ? null : place, new(Rating: Math.Clamp(stars, 0, 5),
-            Title: Tag("ObjectName", "Title", "XPTitle") ?? "", Description: Tag("ImageDescription", "CaptionAbstract", "Description") ?? ""));
+            Title: Tag("ObjectName", "Title", "XPTitle") ?? "", Description: Tag("ImageDescription", "CaptionAbstract", "Description") ?? "")
+        {
+            ColorLabel = colorLabel
+        });
     }
 }
 
@@ -32,6 +38,8 @@ internal sealed class GalleryMetadataIndex
         public GalleryPhotoMetadata? Summary;
         public GalleryPhotoMetadata? Details;
         public long LastUse;
+        public bool HasSidecarStamp;
+        public WMXmpSidecarStamp SidecarStamp;
     }
     private const int InactiveSummaryLimit = 4096;
     private static readonly Dictionary<string, string> NoTags = [];
@@ -277,6 +285,64 @@ internal sealed class GalleryMetadataIndex
     }
 
     public void Invalidate(string key) => RemoveWhere(k => StringComparer.Ordinal.Equals(k, key));
+
+    public void UpdateXmpInCache(
+        string? oldKey,
+        string? newKey,
+        int rating,
+        WMPhotoColorLabel colorLabel,
+        bool updateRating,
+        bool updateColorLabel,
+        WMXmpSidecarStamp sidecarStamp)
+    {
+        if (oldKey is null && newKey is null) return;
+        var sourceKey = oldKey ?? newKey!;
+        var targetKey = newKey ?? oldKey!;
+
+        if (!entries.TryGetValue(sourceKey, out var sourceEntry))
+            return;
+
+        GalleryPhotoMetadata? updatedSummary = null;
+        GalleryPhotoMetadata? updatedDetails = null;
+        lock (sourceEntry)
+        {
+            if (sourceEntry.Summary is { } summary)
+                updatedSummary = ApplyXmpUpdate(summary, rating, colorLabel, updateRating, updateColorLabel);
+            if (sourceEntry.Details is { } details)
+                updatedDetails = ApplyXmpUpdate(details, rating, colorLabel, updateRating, updateColorLabel);
+
+            if (updatedSummary is not null) Volatile.Write(ref sourceEntry.Summary, updatedSummary);
+            if (updatedDetails is not null) Volatile.Write(ref sourceEntry.Details, updatedDetails);
+            sourceEntry.SidecarStamp = sidecarStamp;
+            sourceEntry.HasSidecarStamp = true;
+            Volatile.Write(ref sourceEntry.LastUse, Interlocked.Increment(ref accessOrder));
+
+            if (StringComparer.Ordinal.Equals(sourceKey, targetKey))
+            {
+                dirtyKeys[targetKey] = 1;
+                removedKeys.TryRemove(targetKey, out _);
+                Interlocked.Increment(ref revision);
+                return;
+            }
+        }
+
+        if (updatedSummary is not null)
+        {
+            var nextEntry = entries.GetOrAdd(targetKey, _ => new());
+            lock (nextEntry)
+            {
+                Volatile.Write(ref nextEntry.Summary, updatedSummary);
+                if (updatedDetails is not null) Volatile.Write(ref nextEntry.Details, updatedDetails);
+                nextEntry.SidecarStamp = sidecarStamp;
+                nextEntry.HasSidecarStamp = true;
+                Volatile.Write(ref nextEntry.LastUse, Interlocked.Increment(ref accessOrder));
+            }
+            dirtyKeys[targetKey] = 1;
+            removedKeys.TryRemove(targetKey, out _);
+            Interlocked.Increment(ref revision);
+        }
+    }
+
     public GalleryPhotoMetadata? Cached(GalleryFile file)
     {
         if (!entries.TryGetValue(file.Row.ThumbnailKey!, out var entry)) return null;
@@ -284,17 +350,50 @@ internal sealed class GalleryMetadataIndex
         return Volatile.Read(ref entry.Summary);
     }
 
-    public GalleryPhotoMetadata Read(GalleryFile file, CancellationToken token, bool includeTags = false)
+    public bool NeedsStackMetadata(GalleryFile file) =>
+        Cached(file)?.Photo is not { SchemaVersion: >= WMMetadataExtractorReader.CurrentSchemaVersion };
+
+    public GalleryPhotoMetadata Read(GalleryFile file, CancellationToken token, bool includeTags = false, bool requireCurrentSchema = false)
     {
         var entry = entries.GetOrAdd(file.Row.ThumbnailKey!, _ => new());
         lock (entry)
         {
             token.ThrowIfCancellationRequested();
             Volatile.Write(ref entry.LastUse, Interlocked.Increment(ref accessOrder));
-            if (!includeTags && entry.Summary is { } summary) return summary;
-            if (Volatile.Read(ref entry.Details) is { } full) return full;
+            var currentSidecar = WMXmpMetadata.GetSidecarStamp(file.Path);
+            var sidecarChanged = !entry.HasSidecarStamp || entry.SidecarStamp != currentSidecar;
+
+            if (!includeTags && entry.Summary is { } summary && (!requireCurrentSchema || summary.Photo.SchemaVersion >= WMMetadataExtractorReader.CurrentSchemaVersion))
+            {
+                if (!sidecarChanged) return summary;
+                var refreshed = RefreshSidecarOnly(file.Path, summary, currentSidecar);
+                Volatile.Write(ref entry.Summary, refreshed);
+                if (entry.Details is { } cachedDetails)
+                    Volatile.Write(ref entry.Details, RefreshSidecarOnly(file.Path, cachedDetails, currentSidecar));
+                entry.SidecarStamp = currentSidecar;
+                entry.HasSidecarStamp = true;
+                dirtyKeys[file.Row.ThumbnailKey!] = 1;
+                removedKeys.TryRemove(file.Row.ThumbnailKey!, out _);
+                Interlocked.Increment(ref revision);
+                return refreshed;
+            }
+            if (Volatile.Read(ref entry.Details) is { } full && (!requireCurrentSchema || full.Photo.SchemaVersion >= WMMetadataExtractorReader.CurrentSchemaVersion))
+            {
+                if (!sidecarChanged) return full;
+                var refreshedFull = RefreshSidecarOnly(file.Path, full, currentSidecar);
+                Volatile.Write(ref entry.Details, refreshedFull);
+                Volatile.Write(ref entry.Summary, refreshedFull with { Exif = NoTags });
+                entry.SidecarStamp = currentSidecar;
+                entry.HasSidecarStamp = true;
+                dirtyKeys[file.Row.ThumbnailKey!] = 1;
+                removedKeys.TryRemove(file.Row.ThumbnailKey!, out _);
+                Interlocked.Increment(ref revision);
+                return refreshedFull;
+            }
             var data = ReadFile(file.Path, token);
             Volatile.Write(ref entry.Summary, data with { Exif = NoTags });
+            entry.SidecarStamp = currentSidecar;
+            entry.HasSidecarStamp = true;
             removedKeys.TryRemove(file.Row.ThumbnailKey!, out _);
             dirtyKeys[file.Row.ThumbnailKey!] = 1;
             Interlocked.Increment(ref revision);
@@ -308,6 +407,57 @@ internal sealed class GalleryMetadataIndex
             return data;
         }
     }
+
+    private static GalleryPhotoMetadata ApplyXmpUpdate(
+        GalleryPhotoMetadata existing,
+        int rating,
+        WMPhotoColorLabel colorLabel,
+        bool updateRating,
+        bool updateColorLabel)
+    {
+        var nextRating = updateRating ? Math.Clamp(rating, 0, 5) : existing.EmbeddedNotes.Rating;
+        var nextLabel = updateColorLabel ? colorLabel : existing.EmbeddedNotes.ColorLabel;
+        var nextRawLabel = updateColorLabel ? WMXmpMetadata.ToXmpLabel(colorLabel) : existing.Photo.RawColorLabel;
+        return existing with
+        {
+            Photo = existing.Photo with
+            {
+                Rating = nextRating,
+                ColorLabel = nextLabel,
+                RawColorLabel = nextRawLabel
+            },
+            EmbeddedNotes = existing.EmbeddedNotes with
+            {
+                Rating = nextRating,
+                ColorLabel = nextLabel
+            }
+        };
+    }
+
+    private static GalleryPhotoMetadata RefreshSidecarOnly(string photoPath, GalleryPhotoMetadata existing, WMXmpSidecarStamp stamp)
+    {
+        var xmp = stamp.Exists
+            ? WMXmpMetadata.ReadEffective(photoPath)
+            : WMXmpMetadata.ReadEmbedded(photoPath);
+        var nextRating = xmp.Rating ?? 0;
+        var nextLabel = xmp.ColorLabel ?? WMPhotoColorLabel.None;
+        var nextRaw = xmp.RawLabel;
+        return existing with
+        {
+            Photo = existing.Photo with
+            {
+                Rating = nextRating,
+                ColorLabel = nextLabel,
+                RawColorLabel = nextRaw
+            },
+            EmbeddedNotes = existing.EmbeddedNotes with
+            {
+                Rating = nextRating,
+                ColorLabel = nextLabel
+            }
+        };
+    }
+
     internal static GalleryPhotoMetadata ReadFile(string path, CancellationToken token = default)
     {
         var reader = new WMMetadataExtractorReader();
@@ -320,11 +470,6 @@ internal sealed class GalleryMetadataIndex
             if (photo.Width is not > 0 || photo.Height is not > 0 || extension is ".png" or ".webp")
             {
                 using var stream = File.OpenRead(path);
-                if (extension == ".webp")
-                {
-                    result = reader.Read(stream);
-                    photo = result.Metadata;
-                }
                 if (extension == ".png") duration = ReadPngDuration(stream, token);
                 if (photo.Width is not > 0 || photo.Height is not > 0 || extension == ".webp")
                 {

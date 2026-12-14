@@ -97,8 +97,27 @@ internal sealed record ExternalGallery(ExternalStorageVolume Volume, string Subf
     internal string NoteKey(string path) => NotePrefix + Relative(Volume.Root, path);
     internal string NotePrefix => "external:" + Volume.Id + "/";
 
-    internal GalleryFile[] OfflineFiles()
+    internal string[] ResolveExcludedPaths(string[]? excluded)
     {
+        if (excluded is null or { Length: 0 }) return [];
+        var resolved = new List<string>(excluded.Length);
+        var seen = new HashSet<string>(PhotoGalleryCatalog.Paths);
+        foreach (var entry in excluded)
+        {
+            if (string.IsNullOrWhiteSpace(entry)) continue;
+            try
+            {
+                var full = Path.IsPathRooted(entry) ? Path.GetFullPath(entry) : Resolve(Volume.Root, entry);
+                if (seen.Add(full)) resolved.Add(full);
+            }
+            catch (Exception e) when (e is IOException or ArgumentException) { }
+        }
+        return resolved.ToArray();
+    }
+
+    internal GalleryFile[] OfflineFiles(string[]? excluded = null)
+    {
+        var excludedSet = ResolveExcludedPaths(excluded).ToHashSet(PhotoGalleryCatalog.Paths);
         var roots = Roots;
         var baseRoot = RelativeBase;
         return Inventory.Select(f =>
@@ -106,6 +125,6 @@ internal sealed record ExternalGallery(ExternalStorageVolume Volume, string Subf
             var full = Resolve(baseRoot, f.RelativePath);
             var source = roots.FirstOrDefault(r => Contains(r, full)) ?? baseRoot;
             return new GalleryFile(full, f.Length, f.Modified, source, false, f.Created);
-        }).ToArray();
+        }).Where(f => !excludedSet.Contains(f.Path)).ToArray();
     }
 }

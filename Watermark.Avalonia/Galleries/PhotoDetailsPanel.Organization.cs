@@ -11,6 +11,7 @@ using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Watermark.Avalonia.Controls;
+using Watermark.Shared.Models;
 
 namespace Watermark.Avalonia.Galleries;
 
@@ -34,6 +35,7 @@ internal sealed partial class PhotoDetailsPanel
     private readonly List<(ToggleButton Button, Func<PhotoNotes, bool> Active)> markButtons = [];
     private readonly TextBlock ratingCaption = new() { Text = "未评分", FontSize = 11, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock favoriteCaption = new() { Text = "收藏", FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock colorCaption = new() { Text = "无颜色", FontSize = 11, Foreground = StudioTheme.InkSubtle, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock tagCountText = new() { FontSize = 10.5, FontWeight = FontWeight.SemiBold, Foreground = StudioTheme.Accent };
     private readonly Border tagCountBadge = new()
     {
@@ -179,9 +181,46 @@ internal sealed partial class PhotoDetailsPanel
         Grid.SetColumn(pickTrack, 1);
         pickRow.Children.Add(pickTrack);
 
+        var colorDotsRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
+        foreach (var (value, label, _, shortcut) in PhotoColorLabelOptions.Choices)
+        {
+            var colorValue = value;
+            var dot = new Border
+            {
+                Width = 12,
+                Height = 12,
+                CornerRadius = new CornerRadius(6),
+                Background = PhotoColorLabelOptions.Brush(colorValue),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            var tip = shortcut is not null ? $"{label}标签 ({shortcut})" : $"{label}标签";
+            var colorButton = CreateToggle($"颜色：{label}", dot,
+                n => n.ColorLabel == colorValue,
+                n => n with { ColorLabel = n.ColorLabel == colorValue ? WMPhotoColorLabel.None : colorValue },
+                "org-color");
+            ToolTip.SetTip(colorButton, tip);
+            colorDotsRow.Children.Add(colorButton);
+        }
+
+        var colorRow = new Grid { ColumnDefinitions = new("Auto,*,Auto"), ColumnSpacing = 8 };
+        colorRow.Children.Add(new TextBlock
+        {
+            Text = "颜色",
+            FontSize = 11.5,
+            FontWeight = FontWeight.Medium,
+            Foreground = StudioTheme.InkMuted,
+            VerticalAlignment = VerticalAlignment.Center
+        });
+        Grid.SetColumn(colorDotsRow, 1);
+        colorRow.Children.Add(colorDotsRow);
+        Grid.SetColumn(colorCaption, 2);
+        colorRow.Children.Add(colorCaption);
+
         return OrganizationCard(
             CardRow(topRow, new Thickness(10, 8), bottomDivider: true),
-            CardRow(pickRow, new Thickness(10, 8), bottomDivider: false));
+            CardRow(pickRow, new Thickness(10, 8), bottomDivider: true),
+            CardRow(colorRow, new Thickness(10, 8), bottomDivider: false));
     }
 
     private Border CreateTagsCard()
@@ -325,6 +364,9 @@ internal sealed partial class PhotoDetailsPanel
         ratingCaption.Foreground = notes.Rating > 0 ? StarHoverBrush : StudioTheme.InkSubtle;
         ratingCaption.FontWeight = notes.Rating > 0 ? FontWeight.SemiBold : FontWeight.Normal;
         favoriteCaption.Text = notes.Favorite ? "已收藏" : "收藏";
+        colorCaption.Text = PhotoColorLabelOptions.Label(notes.ColorLabel);
+        colorCaption.Foreground = PhotoColorLabelOptions.Brush(notes.ColorLabel) ?? StudioTheme.InkSubtle;
+        colorCaption.FontWeight = notes.ColorLabel != WMPhotoColorLabel.None ? FontWeight.SemiBold : FontWeight.Normal;
 
         if (!tagsChanged) return;
         tagChips.Children.Clear();
@@ -545,6 +587,35 @@ internal sealed partial class PhotoDetailsPanel
             {
                 new Setter(BorderBrushProperty, PickRejectBorder),
                 new Setter(TemplatedControl.ForegroundProperty, StudioTheme.Danger)
+            }
+        });
+
+        host.Styles.Add(new Style(x => x.OfType<ToggleButton>().Class("org-color"))
+        {
+            Setters =
+            {
+                new Setter(WidthProperty, 24d),
+                new Setter(HeightProperty, 24d),
+                new Setter(PaddingProperty, new Thickness(0)),
+                new Setter(CornerRadiusProperty, new CornerRadius(12)),
+                new Setter(BorderThicknessProperty, new Thickness(1.5)),
+                new Setter(BorderBrushProperty, Brushes.Transparent),
+                new Setter(BackgroundProperty, Brushes.Transparent)
+            }
+        });
+        host.Styles.Add(new Style(x => x.OfType<ToggleButton>().Class("org-color").Class(":pointerover"))
+        {
+            Setters =
+            {
+                new Setter(BackgroundProperty, StudioTheme.HoverSurface)
+            }
+        });
+        host.Styles.Add(new Style(x => x.OfType<ToggleButton>().Class("org-color").Class("active"))
+        {
+            Setters =
+            {
+                new Setter(BackgroundProperty, StudioTheme.CardSurface),
+                new Setter(BorderBrushProperty, StudioTheme.InkPrimary)
             }
         });
 

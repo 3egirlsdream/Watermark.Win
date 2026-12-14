@@ -35,13 +35,13 @@ if (-not (Test-Path $BinaryPath)) {
 $Entry = [pscustomobject][ordered]@{
     path = $RelativePath
     architectures = @(if ($AndroidAbi) { $AndroidAbi } else { $Arch })
-    nativeAbiVersion = 4
+    nativeAbiVersion = 5
     binarySha256 = (Get-FileHash $BinaryPath -Algorithm SHA256).Hash.ToLowerInvariant()
 }
 if ($AndroidAbi) { $Entry | Add-Member -NotePropertyName minimumApi -NotePropertyValue 24 }
 $Manifest.artifacts | Add-Member -NotePropertyName $ArtifactKey -NotePropertyValue $Entry -Force
 $Manifest.schemaVersion = 3
-$Manifest.nativeAbiVersion = 4
+$Manifest.nativeAbiVersion = 5
 $Manifest.generatedAtUtc = [DateTime]::UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ")
 $Manifest.dependencyLockSha256 = (Get-FileHash $DependencyLock -Algorithm SHA256).Hash.ToLowerInvariant()
 
@@ -59,11 +59,11 @@ $AbiVersions = foreach ($Key in $RequiredArtifactKeys) {
     else { [int]$Candidate.Value.nativeAbiVersion }
 }
 $Manifest.artifactSetAbiVersion = [int]($AbiVersions | Measure-Object -Minimum).Minimum
-$Manifest.artifactSetReady = ($AbiVersions | Where-Object { $_ -ne 4 }).Count -eq 0
+$Manifest.artifactSetReady = ($AbiVersions | Where-Object { $_ -ne 5 }).Count -eq 0
 $DesktopReady = $true
 foreach ($Key in @("windowsX64", "windowsArm64", "macosX64", "macosArm64")) {
     $Candidate = $Manifest.artifacts.PSObject.Properties[$Key]
-    if ($null -eq $Candidate -or $Candidate.Value.nativeAbiVersion -ne 4 -or
+    if ($null -eq $Candidate -or $Candidate.Value.nativeAbiVersion -ne 5 -or
         -not (Test-Path -LiteralPath (Join-Path $ArtifactsRoot $Candidate.Value.path))) { $DesktopReady = $false }
 }
 $Manifest | Add-Member -NotePropertyName desktopArtifactSetReady -NotePropertyValue $DesktopReady -Force
@@ -79,4 +79,4 @@ finally {
     Remove-Item $TemporaryPath -Force -ErrorAction SilentlyContinue
 }
 
-Write-Host "Updated $ManifestPath for $($Entry.architectures -join ',') ABI 4."
+Write-Host "Updated $ManifestPath for $($Entry.architectures -join ',') ABI 5."

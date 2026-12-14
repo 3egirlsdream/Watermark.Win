@@ -39,6 +39,7 @@
     <Setter Property="Background" Value="{CompiledBinding Background, RelativeSource={RelativeSource FindAncestor, AncestorType=TextBox}, DataType=TextBox}" />
     <Setter Property="BorderBrush" Value="{CompiledBinding BorderBrush, RelativeSource={RelativeSource FindAncestor, AncestorType=TextBox}, DataType=TextBox}" />
     <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="BoxShadow" Value="none" />
   </Style>
   <Style Selector="TextBox.text-composer-literal.selected /template/ Border#PART_BorderElement">
     <Setter Property="BoxShadow" Value="0 0 0 2 #1F176FD1" />

@@ -107,5 +107,81 @@ public sealed class DesktopColorInspectorTests
         }
         finally{window.Close();}
     }
+
+    [AvaloniaFact]
+    public void ColorInspector_DedicatedTabsPerSectionResetAndPinnedHistogramWorkTogether()
+    {
+        using var bitmap = Picture();
+        var view = new ColorGradeControls(galleryTool: true);
+        var state = DesktopColorInspectorSamples.Create("basic");
+        view.Present(state, true, null);
+        var changes = new List<WMColorRecipe>();
+        view.RecipeChanged += changes.Add;
+        var window = new Window { Content = view, Width = 330, Height = 820 };
+        window.Show();
+        window.UpdateLayout();
+        try
+        {
+            Button ByName(string name) => view.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetName(b) == name);
+            Button ById(string id) => view.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetAutomationId(b) == id);
+            NumericUpDown Num(string name) => view.GetVisualDescendants().OfType<NumericUpDown>().Single(n => AutomationProperties.GetName(n) == name);
+
+            // Default tab is Tone: Exposure + HDR visible, Color/Curves/Style hidden
+            Assert.True(Num("曝光").IsEffectivelyVisible);
+            Assert.True(Num("高光").IsEffectivelyVisible);
+            Assert.False(Num("色温").IsEffectivelyVisible);
+            Assert.False(view.GetVisualDescendants().OfType<ColorCurveEditor>().Single().IsEffectivelyVisible);
+
+            // Edit Exposure on Tone tab
+            Num("曝光").Value = 1.5m;
+            Assert.Equal(1.5f, changes[^1].Grade.Exposure);
+
+            // Switch to Color tab: White Balance + Vibrance + HSL all open and visible
+            ById("color-tab-color").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            window.UpdateLayout();
+            Assert.False(Num("曝光").IsEffectivelyVisible);
+            Assert.True(Num("色温").IsEffectivelyVisible);
+            Assert.True(Num("自然饱和度").IsEffectivelyVisible);
+            Assert.True(Num("HSL 色相").IsEffectivelyVisible);
+
+            // Per-section reset: resetting White Balance clears Temp/Tint without affecting Exposure
+            Num("色温").Value = 30m;
+            Num("色调").Value = -12m;
+            Assert.Equal(30f, changes[^1].Grade.Temperature);
+            ByName("重置白平衡").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(0f, changes[^1].Grade.Temperature);
+            Assert.Equal(0f, changes[^1].Grade.Tint);
+            Assert.Equal(1.5f, changes[^1].Grade.Exposure);
+
+            // Switch to Curves tab: Curve editor immediately visible
+            ById("color-tab-curves").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            window.UpdateLayout();
+            Assert.True(view.GetVisualDescendants().OfType<ColorCurveEditor>().Single().IsEffectivelyVisible);
+            Assert.False(Num("色温").IsEffectivelyVisible);
+
+            // Pinned Histogram stays visible across all tabs once data is available
+            var histogram = Assert.Single(view.GetVisualDescendants().OfType<PhotoHistogram>());
+            Assert.False(histogram.Available);
+            view.SetHistogramSource(bitmap);
+            window.UpdateLayout();
+            Assert.True(histogram.Available);
+            Assert.True(histogram.IsEffectivelyVisible);
+            Assert.Equal(SKColors.Coral.Red, histogram.Data!.MeanR);
+
+            ById("color-tab-style").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            window.UpdateLayout();
+            Assert.True(histogram.IsEffectivelyVisible);
+
+            var rgba = new byte[16 * 16 * 4];
+            for (var i = 0; i < rgba.Length; i += 4) { rgba[i] = 40; rgba[i + 1] = 120; rgba[i + 2] = 200; rgba[i + 3] = 255; }
+            view.SetHistogramData(PhotoHistogramData.FromRgba(rgba));
+            Assert.True(view.HasGpuHistogram);
+            Assert.Equal(40, histogram.Data!.MeanR);
+            Assert.Equal(120, histogram.Data!.MeanG);
+            Assert.Equal(200, histogram.Data!.MeanB);
+        }
+        finally { window.Close(); }
+    }
+
     private static Bitmap Picture(){using var pixels=new SKBitmap(240,160);pixels.Erase(SKColors.Coral);using var png=pixels.Encode(SKEncodedImageFormat.Png,100);return new Bitmap(new MemoryStream(png.ToArray()));}
 }

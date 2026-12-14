@@ -64,6 +64,7 @@ public sealed record PhotoFilter
     public bool? Favorite { get; init; }
     public int? Rating { get; init; }
     public PhotoPick? Pick { get; init; }
+    public WMPhotoColorLabel? ColorLabel { get; init; }
     public string[] Tags { get; init; } = [];
     public string[] FileTypes { get; init; } = [];
     public string[] Cameras { get; init; } = [];
@@ -77,19 +78,21 @@ public sealed record PhotoFilter
         IReadOnlyList<string>? Tags = null,
         IReadOnlyList<string>? FileTypes = null,
         IReadOnlyList<string>? Cameras = null,
-        PhotoShape? Shape = null)
+        PhotoShape? Shape = null,
+        WMPhotoColorLabel? ColorLabel = null)
     {
         this.Query = (Query ?? "").Trim();
         this.Favorite = Favorite;
         this.Rating = Rating;
         this.Pick = Pick;
+        this.ColorLabel = ColorLabel;
         this.Tags = NormalizeSet(Tags);
         this.FileTypes = NormalizeSet(FileTypes);
         this.Cameras = NormalizeSet(Cameras);
         this.Shape = Shape;
     }
 
-    public bool NeedsMetadata => Rating.HasValue || Cameras.Length > 0 || Shape.HasValue || Query.Length > 0;
+    public bool NeedsMetadata => Rating.HasValue || ColorLabel.HasValue || Cameras.Length > 0 || Shape.HasValue || Query.Length > 0;
 
     public bool Matches(DesktopAssetRow row)
     {
@@ -98,6 +101,7 @@ public sealed record PhotoFilter
         if (Favorite.HasValue && Favorite != (notes?.Favorite ?? false) ||
             Rating.HasValue && Rating != (notes?.Rating ?? 0) ||
             Pick.HasValue && Pick != (notes?.Pick ?? PhotoPick.None) ||
+            ColorLabel.HasValue && ColorLabel != (notes?.ColorLabel ?? WMPhotoColorLabel.None) ||
             Tags.Length > 0 && !Tags.Any(tag => notes?.HasTag(tag) == true) ||
             FileTypes.Length > 0 && !FileTypes.Any(type => StringComparer.OrdinalIgnoreCase.Equals(type, row.FileType)))
             return false;
@@ -150,6 +154,7 @@ public sealed record PhotoFilter
             && Favorite == other.Favorite
             && Rating == other.Rating
             && Pick == other.Pick
+            && ColorLabel == other.ColorLabel
             && Shape == other.Shape
             && Tags.SequenceEqual(other.Tags, StringComparer.OrdinalIgnoreCase)
             && FileTypes.SequenceEqual(other.FileTypes, StringComparer.OrdinalIgnoreCase)
@@ -163,6 +168,7 @@ public sealed record PhotoFilter
         hash.Add(Favorite);
         hash.Add(Rating);
         hash.Add(Pick);
+        hash.Add(ColorLabel);
         hash.Add(Shape);
         foreach (var item in Tags) hash.Add(item, StringComparer.OrdinalIgnoreCase);
         foreach (var item in FileTypes) hash.Add(item, StringComparer.OrdinalIgnoreCase);

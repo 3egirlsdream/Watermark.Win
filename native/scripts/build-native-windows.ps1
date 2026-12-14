@@ -4,7 +4,8 @@ param(
     [switch]$SkipTests,
     [switch]$Clean,
     [string]$CMakeToolchainFile,
-    [switch]$SkipTestExecution
+    [switch]$SkipTestExecution,
+    [switch]$DependenciesRestored
 )
 
 $ErrorActionPreference = "Stop"
@@ -45,8 +46,10 @@ if (-not (Get-Command cmake.exe -ErrorAction SilentlyContinue)) {
     throw "cmake.exe is unavailable. Install the Visual Studio C++ CMake tools."
 }
 
-cmake "-DWMI_ROOT=$Root" -DWMI_EXTRACT=ON -P (Join-Path $Root "native/cmake/PrepareLockedDependencies.cmake")
-Assert-Succeeded "Locked dependency verification"
+if (-not $DependenciesRestored) {
+    cmake "-DWMI_ROOT=$Root" -DWMI_EXTRACT=ON -P (Join-Path $Root "native/cmake/PrepareLockedDependencies.cmake")
+    Assert-Succeeded "Locked dependency verification"
+}
 
 if ($Clean) {
     foreach ($Directory in @($OcioStage, $OcioBuildRoot, $LibRawBuild, $LibRawStage, $TiffBuild, $TiffStage, $WrapperBuild)) {
@@ -61,6 +64,7 @@ New-Item $OcioStage, $OcioBuildRoot, $LibRawBuild, (Join-Path $LibRawStage "incl
     (Join-Path $LibRawStage "lib"), (Join-Path $OcioStage "include/sse2neon"), `
     $Artifact -ItemType Directory -Force | Out-Null
 
+if (-not $DependenciesRestored) {
 Copy-Item (Join-Path $OcioSourceRoot "sse2neon-227cc413fb2d50b2a10073087be96b59d5364aea/sse2neon.h") `
     (Join-Path $OcioStage "include/sse2neon/sse2neon.h") -Force
 
@@ -145,6 +149,7 @@ cmake --build $TiffBuild --config Release --parallel
 Assert-Succeeded "LibTIFF $Arch build"
 cmake --install $TiffBuild --config Release
 Assert-Succeeded "LibTIFF $Arch install"
+}
 
 $BuildTesting = if ($SkipTests) { "OFF" } else { "ON" }
 cmake -S (Join-Path $Root "native/Watermark.Imaging.Native") -B $WrapperBuild @GeneratorOptions `
@@ -179,4 +184,4 @@ try {
 finally { $Stream.Dispose() }
 Copy-Item -LiteralPath $Candidate -Destination $Artifact -Force
 & (Join-Path $Root "native/scripts/update-native-manifest.ps1") -Arch $Arch
-Write-Host "Windows $Arch ABI 4 artifact built under native/artifacts/win-$Arch. Native tests executed: $(-not $SkipTests -and -not $SkipTestExecution)."
+Write-Host "Windows $Arch ABI 5 artifact built under native/artifacts/win-$Arch. Native tests executed: $(-not $SkipTests -and -not $SkipTestExecution)."

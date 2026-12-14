@@ -41,7 +41,9 @@ public sealed partial class TemplateLibraryControls
         var searchIcon = Icon("magnifying-glass", 9.2265625, "#7B8492");
         var searchGlyph = new Grid { Width = 9.2265625, Height = 24 }; searchGlyph.Children.Add(searchIcon);
         var searchBody = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 8 }; searchBody.Children.Add(searchGlyph); Grid.SetColumn(search,1); searchBody.Children.Add(search);
-        var field = new Border { Child = searchBody, Background = Brushes.White, BorderBrush = Brush("#2E64748B"), BorderThickness = new(1), CornerRadius = new(8), Height = 34, Padding = new Thickness(10,0), Margin = new Thickness(12,0,12,10) }; Grid.SetRow(field,2); root.Children.Add(field);
+        var field = new Border { Child = searchBody, CornerRadius = new(8), Height = 34, Padding = new Thickness(10,0), Margin = new Thickness(12,0,12,10), Classes = { "template-sidebar-search-shell" } };
+        field.PointerPressed += (_, _) => search.Focus();
+        Grid.SetRow(field,2); root.Children.Add(field);
         var section = new Grid { ColumnDefinitions = new("*,Auto"), Height = 18 };
         var sectionTitle = SidebarText("海报模板",12,18,"#3B4658",760); sectionTitle.HorizontalAlignment = HorizontalAlignment.Left; section.Children.Add(sectionTitle);
         count.UseLayoutRounding = false; count.FontSize = 11; count.LineHeight = 16.5; count.FontWeight = (FontWeight)760; count.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(count,1); section.Children.Add(count);

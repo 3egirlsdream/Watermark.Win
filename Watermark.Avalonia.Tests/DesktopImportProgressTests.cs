@@ -153,6 +153,69 @@ public sealed class DesktopImportProgressTests
     }
 
     [AvaloniaFact]
+    public void DesktopImportProgressOverlay_DoesNotClipFloatingShadow()
+    {
+        var overlay = new DesktopImportProgressOverlay();
+        var host = new Grid
+        {
+            Width = 520,
+            Height = 220,
+            Background = global::Avalonia.Media.Brushes.White,
+            Children = { overlay }
+        };
+        var window = new Window
+        {
+            Width = 520,
+            Height = 220,
+            Content = host
+        };
+        try
+        {
+            window.Show();
+            overlay.Present(new WMMediaImportState(true, 0, 1, 34, WMOperationStage.Decoding, "正在解码 Fujifilm X-T3 - 2784.RAF", 1), 1);
+            for (var i = 0; i < 20; i++) overlay.Animator.Step(1.0 / 60.0);
+            typeof(DesktopImportProgressOverlay)
+                .GetMethod("ApplyVisualState", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(overlay, null);
+            window.UpdateLayout();
+
+            var card = Field<Border>(overlay, "card");
+            var cardOrigin = card.TranslatePoint(new Point(0, 0), host)!.Value;
+            var cardRect = new Rect(cardOrigin, card.Bounds.Size);
+
+            var chain = card.GetSelfAndVisualAncestors()
+                .Select(v => $"{v.GetType().Name}(Clip={v.ClipToBounds},Bounds={v.Bounds},Opacity={v.Opacity})")
+                .ToArray();
+
+            using var target = new RenderTargetBitmap(new PixelSize(520, 220), new Vector(96, 96));
+            target.Render(host);
+            using var ms = new MemoryStream();
+            target.Save(ms);
+            using var sk = SKBitmap.Decode(ms.ToArray());
+
+            var centerX = (int)Math.Round(cardRect.Center.X);
+            var belowY = (int)Math.Round(cardRect.Bottom + 6);
+            var leftX = (int)Math.Round(cardRect.Left - 5);
+            var rightX = (int)Math.Round(cardRect.Right + 5);
+            var midY = (int)Math.Round(cardRect.Center.Y);
+            var belowPx = sk.GetPixel(centerX, belowY);
+            var leftPx = sk.GetPixel(leftX, midY);
+            var rightPx = sk.GetPixel(rightX, midY);
+
+            Assert.True(belowPx.Red < 252 || belowPx.Green < 252 || belowPx.Blue < 252,
+                $"Shadow below card was clipped! belowPx={belowPx}, cardRect={cardRect}, chain={string.Join(" -> ", chain)}");
+            Assert.True(leftPx.Red < 254 || leftPx.Green < 254 || leftPx.Blue < 254,
+                $"Shadow left of card was clipped! leftPx={leftPx}, cardRect={cardRect}, chain={string.Join(" -> ", chain)}");
+            Assert.True(rightPx.Red < 254 || rightPx.Green < 254 || rightPx.Blue < 254,
+                $"Shadow right of card was clipped! rightPx={rightPx}, cardRect={cardRect}, chain={string.Join(" -> ", chain)}");
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
     public async Task PhotoWorkspaceWindow_ShowsImportProgressOverlayDuringImportAndClearsOnFailure()
     {
         var root = Path.Combine(Path.GetTempPath(), "watermark-import-progress-ui", Guid.NewGuid().ToString("N"));
@@ -360,7 +423,7 @@ public sealed class DesktopImportProgressTests
             Assert.True(File.Exists(outputPath));
             dialog.Close();
             await UntilAsync(() => Field<DesktopExportDialog?>(window, "exportDialog") is null);
-            Click(ById("desktop-return-to-gallery"));
+            Click(ById("desktop-titlebar-nav-back"));
             await UntilAsync(() => Field<DesktopGalleryImageTool?>(window, "imageTool") is null);
             Assert.False(overlay.IsVisible);
             File.Delete(paths[^1]);

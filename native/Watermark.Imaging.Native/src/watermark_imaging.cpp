@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -276,7 +277,7 @@ uint32_t wmi_get_capabilities(void) {
     result |= WMI_CAP_TIFF16 | WMI_CAP_BIGTIFF;
 #endif
 #if defined(WMI_HAS_OCIO)
-    result |= WMI_CAP_COLOR_OCIO | WMI_CAP_COLOR_FILE_TRANSFORM;
+    result |= WMI_CAP_COLOR_OCIO | WMI_CAP_COLOR_FILE_TRANSFORM | WMI_CAP_CAMERA_PROFILE;
 #endif
     return result;
 }
@@ -340,11 +341,92 @@ wmi_status wmi_probe_raw(const char* path, wmi_raw_info* info) {
 #endif
 }
 
-wmi_status wmi_decode_raw_rgb16(const char* path, const wmi_decode_options* options,
-                                wmi_tile_callback output, const wmi_callbacks* callbacks) {
+#if defined(WMI_HAS_LIBRAW)
+namespace {
+
+void populate_raw_color_metadata(LibRaw& processor, float highlight_headroom, wmi_raw_color_metadata* out) {
+    if (out == nullptr) return;
+    std::memset(out, 0, sizeof(*out));
+    out->struct_size = sizeof(*out);
+    copy_text(out->make, processor.imgdata.idata.make);
+    copy_text(out->model, processor.imgdata.idata.model);
+
+    // Build Adobe-style UniqueCameraModel ("Make Model", avoiding duplicate make prefix).
+    std::string make_str = processor.imgdata.idata.normalized_make[0] != '\0'
+        ? processor.imgdata.idata.normalized_make : processor.imgdata.idata.make;
+    std::string model_str = processor.imgdata.idata.normalized_model[0] != '\0'
+        ? processor.imgdata.idata.normalized_model : processor.imgdata.idata.model;
+    auto trim = [](std::string& s) {
+        while (!s.empty() && std::isspace(static_cast<unsigned char>(s.front()))) s.erase(s.begin());
+        while (!s.empty() && std::isspace(static_cast<unsigned char>(s.back()))) s.pop_back();
+    };
+    trim(make_str);
+    trim(model_str);
+    std::string unique_model = model_str;
+    if (!make_str.empty() && !model_str.empty()) {
+        std::string lower_make = make_str, lower_model = model_str;
+        std::transform(lower_make.begin(), lower_make.end(), lower_make.begin(),
+            [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        std::transform(lower_model.begin(), lower_model.end(), lower_model.begin(),
+            [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        if (lower_model.rfind(lower_make, 0) != 0) {
+            unique_model = make_str + " " + model_str;
+        }
+    }
+    copy_text(out->unique_camera_model, unique_model.c_str());
+
+    // AsShotNeutral = inverse of camera white balance multipliers, normalized so green = 1.
+    const float* mul = processor.imgdata.color.cam_mul;
+    if (mul[0] > 1e-5f && mul[1] > 1e-5f && mul[2] > 1e-5f) {
+        out->as_shot_neutral[0] = mul[1] / mul[0];
+        out->as_shot_neutral[1] = 1.0f;
+        out->as_shot_neutral[2] = mul[1] / mul[2];
+    } else if (processor.imgdata.color.pre_mul[0] > 1e-5f
+               && processor.imgdata.color.pre_mul[1] > 1e-5f
+               && processor.imgdata.color.pre_mul[2] > 1e-5f) {
+        const float* pm = processor.imgdata.color.pre_mul;
+        out->as_shot_neutral[0] = pm[1] / pm[0];
+        out->as_shot_neutral[1] = 1.0f;
+        out->as_shot_neutral[2] = pm[1] / pm[2];
+    } else {
+        out->as_shot_neutral[0] = 1.0f;
+        out->as_shot_neutral[1] = 1.0f;
+        out->as_shot_neutral[2] = 1.0f;
+    }
+
+    // Copy LibRaw's built-in 3x3 XYZ_D65 -> Camera RGB matrix (cam_xyz[row][col]).
+    for (int r = 0; r < 3; ++r) {
+        for (int c = 0; c < 3; ++c) {
+            out->cam_xyz[r * 3 + c] = processor.imgdata.color.cam_xyz[r][c];
+        }
+    }
+
+    // Copy DNG embedded dual-illuminant matrices if available.
+    for (int slot = 0; slot < 2; ++slot) {
+        const auto& dc = processor.imgdata.color.dng_color[slot];
+        out->dng_illuminant[slot] = static_cast<int32_t>(dc.illuminant);
+        double cm_sum = 0.0, fm_sum = 0.0;
+        for (int r = 0; r < 3; ++r) {
+            for (int c = 0; c < 3; ++c) {
+                out->dng_color_matrix[slot][r * 3 + c] = dc.colormatrix[r][c];
+                out->dng_forward_matrix[slot][r * 3 + c] = dc.forwardmatrix[r][c];
+                cm_sum += std::abs(dc.colormatrix[r][c]);
+                fm_sum += std::abs(dc.forwardmatrix[r][c]);
+            }
+        }
+        out->has_dng_color_matrix[slot] = cm_sum > 1e-4 ? 1 : 0;
+        out->has_dng_forward_matrix[slot] = fm_sum > 1e-4 ? 1 : 0;
+    }
+
+    out->baseline_exposure = processor.imgdata.color.dng_levels.baseline_exposure;
+    out->highlight_headroom = std::max(1.0f, highlight_headroom);
+}
+
+wmi_status decode_raw_internal(const char* path, const wmi_decode_options* options,
+                               int output_color, wmi_raw_color_metadata* metadata,
+                               wmi_tile_callback output, const wmi_callbacks* callbacks) {
     if (path == nullptr || options == nullptr || output == nullptr || options->tile_height <= 0)
         return WMI_INVALID_ARGUMENT;
-#if defined(WMI_HAS_LIBRAW)
     try {
         LibRaw processor;
         processor.imgdata.params.output_bps = 16;
@@ -352,11 +434,12 @@ wmi_status wmi_decode_raw_rgb16(const char* path, const wmi_decode_options* opti
         processor.imgdata.params.gamm[1] = 1.0;
         processor.imgdata.params.use_camera_wb = options->use_camera_white_balance != 0;
         processor.imgdata.params.no_auto_bright = 1;
-        processor.imgdata.params.output_color = 1;
+        processor.imgdata.params.output_color = output_color;
         processor.imgdata.params.user_qual = options->demosaic_quality;
         processor.imgdata.params.fbdd_noiserd = 0;
         processor.imgdata.params.med_passes = 0;
-        processor.imgdata.params.bright = 1.0f / std::max(1.0f, options->highlight_headroom);
+        const float headroom = std::max(1.0f, options->highlight_headroom);
+        processor.imgdata.params.bright = 1.0f / headroom;
         if (options->apply_orientation == 0) processor.imgdata.params.user_flip = 0;
         int status = open_raw(processor, path);
         if (status == LIBRAW_SUCCESS && options->max_edge > 0) {
@@ -364,6 +447,9 @@ wmi_status wmi_decode_raw_rgb16(const char* path, const wmi_decode_options* opti
             processor.imgdata.params.half_size = source_max_edge > options->max_edge * 2 ? 1 : 0;
         }
         if (status == LIBRAW_SUCCESS) status = processor.unpack();
+        if (status == LIBRAW_SUCCESS && metadata != nullptr) {
+            populate_raw_color_metadata(processor, headroom, metadata);
+        }
         if (status == LIBRAW_SUCCESS) status = processor.dcraw_process();
         if (status != LIBRAW_SUCCESS) { set_error(libraw_strerror(status)); return WMI_CORRUPTED_INPUT; }
         int error = LIBRAW_SUCCESS;
@@ -409,8 +495,29 @@ wmi_status wmi_decode_raw_rgb16(const char* path, const wmi_decode_options* opti
         return WMI_OK;
     } catch (const std::bad_alloc&) { return WMI_OUT_OF_MEMORY; }
       catch (const std::exception& error) { set_error(error.what()); return WMI_INTERNAL_ERROR; }
+}
+
+} // namespace
+#endif
+
+wmi_status wmi_decode_raw_rgb16(const char* path, const wmi_decode_options* options,
+                                wmi_tile_callback output, const wmi_callbacks* callbacks) {
+#if defined(WMI_HAS_LIBRAW)
+    return decode_raw_internal(path, options, 1, nullptr, output, callbacks);
 #else
-    (void)callbacks; set_error("LibRaw backend is not compiled into this binary."); return WMI_UNSUPPORTED;
+    (void)path; (void)options; (void)output; (void)callbacks;
+    set_error("LibRaw backend is not compiled into this binary."); return WMI_UNSUPPORTED;
+#endif
+}
+
+wmi_status wmi_decode_raw_camera_rgb16(const char* path, const wmi_decode_options* options,
+                                       wmi_raw_color_metadata* metadata,
+                                       wmi_tile_callback output, const wmi_callbacks* callbacks) {
+#if defined(WMI_HAS_LIBRAW)
+    return decode_raw_internal(path, options, 0, metadata, output, callbacks);
+#else
+    (void)path; (void)options; (void)metadata; (void)output; (void)callbacks;
+    set_error("LibRaw backend is not compiled into this binary."); return WMI_UNSUPPORTED;
 #endif
 }
 

@@ -10,6 +10,7 @@ using Avalonia.Styling;
 using Watermark.Avalonia.Controls;
 using Watermark.Avalonia.Galleries;
 using Watermark.Razor.Workspace;
+using Watermark.Shared.Models;
 
 namespace Watermark.Avalonia;
 
@@ -82,6 +83,8 @@ public sealed partial class PhotoWorkspaceWindow
             ? known.Values.First().Rating : 0;
         var currentPick = known.Values.Select(n => n.Pick).Distinct().Count() == 1
             ? known.Values.First().Pick : PhotoPick.None;
+        var currentColor = missing.Count == 0 && known.Values.Select(n => n.ColorLabel).Distinct().Count() == 1
+            ? known.Values.First().ColorLabel : WMPhotoColorLabel.None;
         var hoverRating = 0;
         var userEdited = false;
 
@@ -89,6 +92,7 @@ public sealed partial class PhotoWorkspaceWindow
         var acceptButton = CreateMarkToggle("已选", PhotoPickOptions.Icon(PhotoPick.Accepted, 14), "menu-mark-pick", "pick-accept");
         var rejectButton = CreateMarkToggle("已排除", PhotoPickOptions.Icon(PhotoPick.Rejected, 14), "menu-mark-pick", "pick-reject");
         var starButtons = new ToggleButton[5];
+        var colorButtons = new (ToggleButton Button, WMPhotoColorLabel Value, string Label, string? Shortcut)[PhotoColorLabelOptions.Choices.Length];
         var starsRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
         for (var i = 1; i <= 5; i++)
         {
@@ -167,7 +171,59 @@ public sealed partial class PhotoWorkspaceWindow
         Grid.SetColumn(pickRow, 4);
         marksGrid.Children.Add(pickRow);
 
-        AttachMenuMarkStyles(marksGrid);
+        var colorsRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        colorsRow.Children.Add(new TextBlock
+        {
+            Text = "颜色",
+            FontSize = 11,
+            Foreground = StudioTheme.InkMuted,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(4, 0, 2, 0)
+        });
+        for (var i = 0; i < PhotoColorLabelOptions.Choices.Length; i++)
+        {
+            var (colorVal, colorName, _, shortcut) = PhotoColorLabelOptions.Choices[i];
+            var dot = new Border
+            {
+                Width = 11,
+                Height = 11,
+                CornerRadius = new CornerRadius(5.5),
+                Background = PhotoColorLabelOptions.Brush(colorVal),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            var colorButton = CreateMarkToggle($"颜色：{colorName}", dot, "menu-mark-color");
+            colorButton.Click += async (_, e) =>
+            {
+                e.Handled = true;
+                userEdited = true;
+                var next = currentColor == colorVal ? WMPhotoColorLabel.None : colorVal;
+                currentColor = next;
+                SyncMarks();
+                await RunAsync(() => Edit(n => n with { ColorLabel = next }));
+            };
+            colorButtons[i] = (colorButton, colorVal, colorName, shortcut);
+            colorsRow.Children.Add(colorButton);
+        }
+
+        var marksContainer = new StackPanel
+        {
+            Spacing = 3,
+            Children =
+            {
+                marksGrid,
+                new Border { Height = 1, Background = StudioTheme.Border, Margin = new Thickness(4, 1) },
+                colorsRow
+            }
+        };
+
+        AttachMenuMarkStyles(marksContainer);
         SyncMarks();
 
         var marksItem = new MenuItem
@@ -175,7 +231,7 @@ public sealed partial class PhotoWorkspaceWindow
             Focusable = false,
             StaysOpenOnClick = true,
             HorizontalAlignment = HorizontalAlignment.Stretch,
-            Template = new FuncControlTemplate<MenuItem>((_, _) => new Border { Padding = new Thickness(6, 3, 6, 3), Child = marksGrid })
+            Template = new FuncControlTemplate<MenuItem>((_, _) => new Border { Padding = new Thickness(6, 3, 6, 3), Child = marksContainer })
         };
         AutomationProperties.SetAutomationId(marksItem, "desktop-media-quick-marks");
         AutomationProperties.SetName(marksItem, "快速标记");
@@ -189,6 +245,8 @@ public sealed partial class PhotoWorkspaceWindow
                     ? originals.Values.First().Rating : 0;
                 currentPick = originals.Values.Select(n => n.Pick).Distinct().Count() == 1
                     ? originals.Values.First().Pick : PhotoPick.None;
+                currentColor = originals.Values.Select(n => n.ColorLabel).Distinct().Count() == 1
+                    ? originals.Values.First().ColorLabel : WMPhotoColorLabel.None;
                 SyncMarks();
             });
 
@@ -237,6 +295,15 @@ public sealed partial class PhotoWorkspaceWindow
             rejectButton.IsChecked = rejected;
             rejectButton.Classes.Set("active", rejected);
             ToolTip.SetTip(rejectButton, rejected ? "取消排除（待筛选）" : "标记为已排除");
+
+            foreach (var (button, value, label, shortcut) in colorButtons)
+            {
+                var active = currentColor == value;
+                button.IsChecked = active;
+                button.Classes.Set("active", active);
+                var suffix = shortcut is not null ? $" ({shortcut})" : "";
+                ToolTip.SetTip(button, active ? $"清除{label}标签{suffix}" : $"{label}标签{suffix}");
+            }
         }
 
         static ToggleButton CreateMarkToggle(string name, Control icon, params string[] classes)
@@ -362,6 +429,31 @@ public sealed partial class PhotoWorkspaceWindow
                     new Setter(TemplatedControl.ForegroundProperty, StudioTheme.Danger)
                 }
             });
+
+            host.Styles.Add(new Style(x => x.OfType<ToggleButton>().Class("menu-mark-color"))
+            {
+                Setters =
+                {
+                    new Setter(WidthProperty, 22d),
+                    new Setter(HeightProperty, 22d),
+                    new Setter(CornerRadiusProperty, new CornerRadius(11)),
+                    new Setter(BorderThicknessProperty, new Thickness(1.5)),
+                    new Setter(BorderBrushProperty, Brushes.Transparent),
+                    new Setter(BackgroundProperty, Brushes.Transparent)
+                }
+            });
+            host.Styles.Add(new Style(x => x.OfType<ToggleButton>().Class("menu-mark-color").Class(":pointerover"))
+            {
+                Setters = { new Setter(BackgroundProperty, StudioTheme.HoverSurface) }
+            });
+            host.Styles.Add(new Style(x => x.OfType<ToggleButton>().Class("menu-mark-color").Class("active"))
+            {
+                Setters =
+                {
+                    new Setter(BackgroundProperty, StudioTheme.CardSurface),
+                    new Setter(BorderBrushProperty, StudioTheme.InkPrimary)
+                }
+            });
         }
     }
 
@@ -377,9 +469,17 @@ public sealed partial class PhotoWorkspaceWindow
     private void EditPhotoNotes(IReadOnlyDictionary<string, PhotoNotes> originals, Func<PhotoNotes, PhotoNotes> change)
     {
         details.CommitNotes();
+        var previousNotes = new Dictionary<string, PhotoNotes>(PhotoGalleryCatalog.Paths);
+        foreach (var (path, original) in originals)
+            previousNotes[path] = browser.Notes.GetValueOrDefault(NoteKey(path)) ?? original;
         var keyed = originals.ToDictionary(pair => NoteKey(pair.Key), pair => pair.Value, PhotoGalleryCatalog.Paths);
         UpdateBrowser(state => state.EditNotes(keyed, change));
-        foreach (var path in originals.Keys) details.SyncMarks(path, browser.Notes[NoteKey(path)]);
+        foreach (var path in originals.Keys)
+        {
+            var updated = browser.Notes[NoteKey(path)];
+            details.SyncMarks(path, updated);
+            EnqueuePhotoXmpSync(path, previousNotes[path], updated);
+        }
         RefreshPhotoOrganization();
     }
 

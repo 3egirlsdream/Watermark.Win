@@ -112,10 +112,18 @@ public sealed partial class PhotoWorkspaceWindow
         return idOrPath;
     }
 
+    private IReadOnlyList<DesktopAssetRow> PreviewableVisibleRows() =>
+        mediaPane.VisibleRows.Where(r => !r.IsSubAlbum).ToArray();
+
     internal void OpenPhotoViewer(string id)
     {
         if (closing || closed || libraryPage.IsVisible || imageTool is not null) return;
-        var rows = mediaPane.VisibleRows;
+        if (galleryMode && FindVisibleRow(id) is { IsSubAlbum: true, MergeGroup: { } subGroup })
+        {
+            EnterSubAlbum(subGroup);
+            return;
+        }
+        var rows = PreviewableVisibleRows();
         if (rows.Count == 0) return;
         var targetId = ResolveVisibleRowId(rows, id);
         DismissTour();
@@ -134,7 +142,12 @@ public sealed partial class PhotoWorkspaceWindow
     internal void OpenQuickLookForPhoto(string id)
     {
         if (closing || closed || libraryPage.IsVisible || imageTool is not null) return;
-        var rows = mediaPane.VisibleRows;
+        if (galleryMode && FindVisibleRow(id) is { IsSubAlbum: true, MergeGroup: { } subGroup })
+        {
+            EnterSubAlbum(subGroup);
+            return;
+        }
+        var rows = PreviewableVisibleRows();
         if (rows.Count == 0) return;
         var targetId = ResolveVisibleRowId(rows, id);
         DismissTour();
@@ -151,8 +164,12 @@ public sealed partial class PhotoWorkspaceWindow
 
     private void SyncOpenPhotoOverlays()
     {
-        if (quickLookOverlay.IsVisible) quickLookOverlay.SyncRows(mediaPane.VisibleRows);
-        if (photoViewerOverlay.IsVisible) photoViewerOverlay.SyncRows(mediaPane.VisibleRows);
+        if (quickLookOverlay.IsVisible || photoViewerOverlay.IsVisible)
+        {
+            var rows = PreviewableVisibleRows();
+            if (quickLookOverlay.IsVisible) quickLookOverlay.SyncRows(rows);
+            if (photoViewerOverlay.IsVisible) photoViewerOverlay.SyncRows(rows);
+        }
         if (mediaPane.IsGalleryView) mediaPane.GalleryView.RefreshActionBar();
     }
 
@@ -215,7 +232,7 @@ public sealed partial class PhotoWorkspaceWindow
         {
             if (quickLookOverlay.TryHandleKeyDown(e)) return;
             if (ShowingGalleryFiles && CanUseAssetCommands(host.Controller.State) && e.KeyModifiers == KeyModifiers.None
-                && e.Key is Key.P or Key.X or Key.U or Key.F or (>= Key.D0 and <= Key.D5) or (>= Key.NumPad0 and <= Key.NumPad5))
+                && e.Key is Key.P or Key.X or Key.U or Key.F or (>= Key.D0 and <= Key.D9) or (>= Key.NumPad0 and <= Key.NumPad9))
             {
                 e.Handled = true;
                 _ = RunAsync(async () =>
@@ -232,7 +249,7 @@ public sealed partial class PhotoWorkspaceWindow
             if (IsInsideEditableOrInteractiveInput(e.Source)) return;
             if (photoViewerOverlay.TryHandleKeyDown(e)) return;
             if (ShowingGalleryFiles && CanUseAssetCommands(host.Controller.State) && e.KeyModifiers == KeyModifiers.None
-                && e.Key is Key.P or Key.X or Key.U or Key.F or (>= Key.D0 and <= Key.D5) or (>= Key.NumPad0 and <= Key.NumPad5))
+                && e.Key is Key.P or Key.X or Key.U or Key.F or (>= Key.D0 and <= Key.D9) or (>= Key.NumPad0 and <= Key.NumPad9))
             {
                 e.Handled = true;
                 _ = RunAsync(async () =>
@@ -315,7 +332,7 @@ public sealed partial class PhotoWorkspaceWindow
         if (media is not null && host.Controller.GetMediaPreviewUrl(media.Id) is { } originalUrl)
             return await Task.Run(() => previewPixels.Acquire(originalUrl, () => host.Surfaces.OpenRead(originalUrl)), token);
 
-        return await Task.Run(() => host.GalleryPhotos.ReadAsync(row.Id, state.SessionGeneration, null, previewPixels.Acquire, token), token);
+        return await Task.Run(() => host.GalleryPhotos.ReadAsync(ResolvePrimaryPhotoPath(row.Id), state.SessionGeneration, null, previewPixels.Acquire, token), token);
     }
 
     private async Task PrefetchStagePreviewAsync(DesktopAssetRow row, CancellationToken token)
@@ -409,16 +426,16 @@ public sealed partial class PhotoWorkspaceWindow
 
     private async Task DeletePhotoFromPreviewAsync(string id)
     {
-        if (ShowingGalleryFiles && indexedGalleryFiles.TryGetValue(id, out var file))
+        var targets = ExpandSyncedPairPaths(id).Where(indexedGalleryFiles.ContainsKey).ToArray();
+        if (ShowingGalleryFiles && targets.Length > 0)
         {
-            var path = file.Path;
-            if (!IsExternal && !ProtectedFile(path) && (OperatingSystem.IsMacOS() || OperatingSystem.IsWindows()))
+            if (!IsExternal && targets.All(p => !ProtectedFile(p)) && (OperatingSystem.IsMacOS() || OperatingSystem.IsWindows()))
             {
-                await TrashOriginalsAsync([path], p => ShowingGalleryFiles && Path.IsPathFullyQualified(p) && !ProtectedFile(p));
+                await TrashOriginalsAsync(targets, p => ShowingGalleryFiles && Path.IsPathFullyQualified(p) && !ProtectedFile(p));
             }
             else if (!IsExternal)
             {
-                await RemoveGalleryFilesAsync([path]);
+                await RemoveGalleryFilesAsync(targets);
             }
             SyncOpenPhotoOverlays();
         }

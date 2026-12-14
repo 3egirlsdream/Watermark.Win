@@ -62,25 +62,29 @@ async Task CheckAsync(Fixture fixture, string source, string root, CameraResult 
         using (var master = new WM16FileReader(artifact.HighPrecision!.FilePath))
         {
             Require(master.Orientation == 1 && master.Width == artifact.Width && master.Height == artifact.Height, "WM16 is not oriented Top-Left.");
+            Require(master.ColorSpace == WMWorkingColorSpace.CameraLinear && master.RawColorMetadata is not null, "RAW master is not CameraLinear with calibration metadata.");
+            Require(!string.IsNullOrWhiteSpace(artifact.LinearPreviewPath) && File.Exists(artifact.LinearPreviewPath), "RAW linear preview WM16 is missing.");
             var tile = master.ReadTile(master.TileCount / 2, token); Require(tile.Samples.Where((_, i) => i % 4 != 3).Any(value => value % 257 != 0), "RAW master appears quantized to 8 bits.");
             Require(tile.Samples.Where((_, i) => i % 4 == 3).All(value => value == 65535), "RAW master lost alpha.");
-            using var proxy = WMImageBitmap.DecodeFile(artifact.PreviewPath!)!; var scale = Math.Max(proxy.Width, proxy.Height) / (double)Math.Max(master.Width, master.Height);
+            using var proxy = WMImageBitmap.DecodeFile(artifact.PreviewPath!)!;
+            using var expectedProxy = WMHighPrecisionColorPipeline.RenderCameraLinearWm16ToSrgb(
+                artifact.LinearPreviewPath!, WMCameraProfiles.DefaultRawProfileId, null, null, null, token);
+            Require(proxy.Width == expectedProxy.Width && proxy.Height == expectedProxy.Height, "RAW preview dimensions disagree with OCIO CameraLinear preview.");
             var error = 0;
             for (var y = 1; y < 8; y++)
             {
                 var py = proxy.Height * y / 8;
-                var sy = Math.Min(master.Height - 1, (int)(py / scale));
-                var row = master.ReadTile(sy / master.TileHeight, token);
                 for (var x = 1; x < 8; x++)
                 {
                     var px = proxy.Width * x / 8;
-                    var sx = Math.Min(master.Width - 1, (int)(px / scale));
-                    var index = ((sy - row.RowStart) * master.Width + sx) * master.Channels;
                     var color = proxy.GetPixel(px, py);
-                    foreach (var (actual, channel) in new[] { (color.Red, 0), (color.Green, 1), (color.Blue, 2) }) error = Math.Max(error, Math.Abs(actual - (int)Math.Round(WMHighPrecisionImage.LinearToSrgb(row.Samples[index + channel] / 65535f) * 255)));
+                    var expected = expectedProxy.GetPixel(px, py);
+                    error = Math.Max(error, Math.Abs(color.Red - expected.Red));
+                    error = Math.Max(error, Math.Abs(color.Green - expected.Green));
+                    error = Math.Max(error, Math.Abs(color.Blue - expected.Blue));
                 }
             }
-            Require(error <= 1, "RAW preview has incorrect orientation, channels or transfer function."); result.MaximumProxyChannelError = error;
+            Require(error <= 1, "RAW preview has incorrect orientation, channels or OCIO camera profile output."); result.MaximumProxyChannelError = error;
         }
         if (!result.FullWorkflow)
         {
@@ -97,7 +101,7 @@ async Task CheckAsync(Fixture fixture, string source, string root, CameraResult 
         var template = new WMCanvas { ID = "RAW-CHECK", LayoutSchemaVersion = 2, Name = "RAW acceptance", CanvasSizing = new() { Mode = WMCanvasSizingMode.FollowPrimary }, BorderThickness = new() { Bottom = 10 }, BackgroundColor = "#FFFFFFFF", ImageProperties = new() { Show = true } };
         WMPosterAssetSlots.EnsurePrimary(template); template.Children.Add(new WMLine { ID = "LINE", Color = "#222222FF", Thickness = 2, Style = new() { Position = WMPosition.Absolute, Bottom = WMStyleLength.Percent(2), Left = WMStyleLength.Percent(10), Width = WMStyleLength.Percent(80) } });
         await host.Controller.CommitTemplateAsync(new(template.ID, Global.CanvasSerialize(template)), WMApplyScope.Current, token);
-        await host.Controller.SetModeAsync(WMWorkspaceMode.ColorGrade, token); await host.Controller.UpdateColorDraftAsync(new() { Grade = new() { Exposure = .25f, Contrast = 8, Temperature = 5 } }, token); await host.Controller.CommitColorDraftAsync(WMApplyScope.Current, token);
+        await host.Controller.SetModeAsync(WMWorkspaceMode.ColorGrade, token); await host.Controller.UpdateColorDraftAsync(new() { CameraProfileId = WMCameraProfiles.BuiltinAgxId, Grade = new() { Exposure = .25f, Contrast = 8, Temperature = 5 } }, token); await host.Controller.CommitColorDraftAsync(WMApplyScope.Current, token);
         Require(host.Controller.State.History.Count == expectedHistory, "Crop/template/color did not produce exactly three transactions.");
         byte[] latest; using (var stream = host.Surfaces.OpenRead(host.Controller.State.PreviewUrl!)) latest = await SHA256.HashDataAsync(stream!, token);
         await host.Controller.UndoAsync(token); await host.Controller.RedoAsync(token);

@@ -374,7 +374,7 @@ public sealed class WMFullResolutionRenderPipeline
                 var recipe = JsonSerializer.Deserialize(step.Operation.ParametersJson, WMImageJsonContext.Default.WMColorRecipe);
                 if (recipe is null) return false;
                 recipe.UpgradeToCurrentSchema();
-                if (recipe.PipelineVersion != WMColorPipelineVersion.OcioLinearSrgbV1) return false;
+                if (recipe.PipelineVersion != WMColorPipelineVersion.OcioCameraProfileV1) return false;
                 continue;
             }
             return false;
@@ -556,6 +556,8 @@ public sealed class WMFullResolutionRenderPipeline
                 }
                 else if (operation.Kind == WMImageOperationKind.Template)
                 {
+                    currentPath = await EnsureLinearSrgbForDisplayAsync(
+                        currentPath, renderDirectory, request, replaySteps, index, cancellationToken).ConfigureAwait(false);
                     var settings = (WMTemplateOperationSettings)DeserializeSettings(
                         operation, request.Plan.BaseArtifact);
                     currentPath = (await scheduler.RunAsync(_ => highPrecisionTemplateRenderer.Render(
@@ -569,8 +571,47 @@ public sealed class WMFullResolutionRenderPipeline
             }
         }
 
+        currentPath = await EnsureLinearSrgbForDisplayAsync(
+            currentPath, renderDirectory, request, replaySteps, replaySteps.Count, cancellationToken).ConfigureAwait(false);
         currentPath = ResizeHighPrecisionIfNeeded(currentPath, request.Resolution, renderDirectory, cancellationToken);
         return currentPath;
+    }
+
+    private async Task<string> EnsureLinearSrgbForDisplayAsync(
+        string currentPath,
+        string renderDirectory,
+        WMFullResolutionRenderRequest request,
+        IReadOnlyList<WMRenderPlanStep> replaySteps,
+        int currentStepIndex,
+        CancellationToken cancellationToken)
+    {
+        WMWorkingColorSpace colorSpace;
+        using (var reader = new WM16FileReader(currentPath))
+            colorSpace = reader.ColorSpace;
+        if (colorSpace != WMWorkingColorSpace.CameraLinear) return currentPath;
+
+        // If a downstream ColorGrade step carries a CameraProfileId, apply that profile before
+        // compositing sRGB template elements; otherwise apply the default open-source profile.
+        string? profileId = null;
+        for (var i = currentStepIndex + 1; i < replaySteps.Count; i++)
+        {
+            if (replaySteps[i].Operation.Kind != WMImageOperationKind.ColorGrade) continue;
+            var later = JsonSerializer.Deserialize(replaySteps[i].Operation.ParametersJson, WMImageJsonContext.Default.WMColorRecipe);
+            if (!string.IsNullOrWhiteSpace(later?.CameraProfileId))
+            {
+                profileId = later.CameraProfileId;
+                break;
+            }
+        }
+        var profileRecipe = new WMColorRecipe { CameraProfileId = profileId };
+        profileRecipe.UpgradeToCurrentSchema();
+        var colorPipeline = highPrecisionColorPipeline ?? new WMHighPrecisionColorPipeline();
+        var converted = Path.Combine(renderDirectory, $"camera-profile-{currentStepIndex}.wm16");
+        return (await scheduler.RunAsync(parallelOptions => colorPipeline.Apply(
+                currentPath, converted, profileRecipe, parallelOptions, cancellationToken),
+            request.Execution,
+            EstimateHighPrecisionMemory(request.Plan.BaseArtifact, request.Execution),
+            cancellationToken)).FilePath;
     }
 
     private string ResizeHighPrecisionIfNeeded(string currentPath, string resolution, string renderDirectory,

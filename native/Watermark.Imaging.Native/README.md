@@ -1,11 +1,12 @@
 # Watermark.Imaging.Native
 
 Stable C ABI for the cross-platform imaging pipeline. The managed layer owns
-WM16, job scheduling and manifests; this library owns LibRaw decoding,
-deterministic star alignment, RGB16 transforms, native float32 stacking,
-LibTIFF output and OpenColorIO color processing. The current public contract is
-ABI V4. ABI V3 packages remain usable for RAW/TIFF features, but do not expose
-`WMI_CAP_COLOR_OCIO` and therefore cannot enable production color grading.
+WM16, job scheduling and manifests; this library owns LibRaw decoding (including
+pure Camera-Linear RGB16 output with camera calibration metadata), DNG Camera
+Profile (`.dcp`) parsing and dual-illuminant matrix/HSV evaluation, deterministic
+star alignment, RGB16 transforms, native float32 stacking, LibTIFF output and
+OpenColorIO color processing. The current public contract is ABI V5
+(`WMI_CAP_CAMERA_PROFILE` + `wmi_decode_raw_camera_rgb16` + `wmi_probe_dcp`).
 
 Pinned native dependencies:
 

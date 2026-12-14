@@ -6,7 +6,7 @@ ARTIFACTS="$ROOT/native/artifacts"
 MANIFEST="$ARTIFACTS/manifest.json"
 ANDROID_NDK_VERSION="${WMI_ANDROID_NDK_VERSION:-26.1.10909125}"
 ANDROID_API="${ANDROID_API:-24}"
-SOURCE_ABI=4
+SOURCE_ABI=5
 
 hash_file() {
   if command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1"; else sha256sum "$1"; fi | awk '{print $1}'

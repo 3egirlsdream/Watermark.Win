@@ -26,12 +26,13 @@ public sealed class DesktopPreviewControls : UserControl, IDisposable
     private readonly Grid emptyFrame;
     private readonly Border toolbar, originalBadge, busyFrame;
     private readonly TextBlock mode = Text("模板预览", 12, "#0F172A", 600);
-    private readonly Button designTemplate, hold, exif, stageThemeButton;
-    private readonly TextBlock designTemplateText;
+    private readonly Button designTemplate, splitCompare, hold, exif, stageThemeButton;
+    private readonly TextBlock designTemplateText, splitCompareText;
+    private readonly PhosphorIcon splitCompareIcon;
     private readonly Border toolbarDivider;
     private readonly PhosphorIcon stageThemeIcon;
     private readonly DesktopLoadingSpinner spinner, appliedSpinner;
-    private bool darkStage;
+    private bool darkStage, splitCompareActive;
     private readonly IBrush normalBackground = new LinearGradientBrush
     {
         StartPoint = RelativePoint.TopLeft, EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
@@ -54,6 +55,7 @@ public sealed class DesktopPreviewControls : UserControl, IDisposable
     public TextBlock EmptyCaption { get; } = Text("导入图片开始编辑", 13, "#6B7280");
     public Control ImageViewport => surface;
     public event Action<bool>? ComparisonRequested;
+    public event Action<bool>? SplitComparisonChanged;
     public event Action? ExifRequested;
     public event Action? ImportRequested;
     public event Action? DesignTemplateRequested;
@@ -109,6 +111,29 @@ public sealed class DesktopPreviewControls : UserControl, IDisposable
         AutomationProperties.SetAutomationId(designTemplate, "preview-design-template");
         ToolTip.SetTip(designTemplate, "基于当前图片在主界面设计或编辑模板");
         designTemplate.Click += (_, _) => { EndComparison(); if (!disposed) DesignTemplateRequested?.Invoke(); };
+        splitCompareIcon = new PhosphorIcon("columns") { Width = 13, Height = 13, VerticalAlignment = VerticalAlignment.Center };
+        TextElement.SetForeground(splitCompareIcon, Brush("#465268"));
+        splitCompareText = Text("分屏对比", 11, "#465268", 500);
+        splitCompareText.VerticalAlignment = VerticalAlignment.Center;
+        var splitContent = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center, Children = { splitCompareIcon, splitCompareText } };
+        splitCompare = Button("分屏对比", splitContent, "preview-compare");
+        splitCompare.Padding = new Thickness(9, 4.5);
+        splitCompare.BorderThickness = new Thickness(1);
+        splitCompare.BorderBrush = Brush("#3864748B");
+        splitCompare.Background = Brush("#E6FFFFFF");
+        splitCompare.CornerRadius = new CornerRadius(999);
+        splitCompare.Cursor = new Cursor(StandardCursorType.Hand);
+        splitCompare.IsVisible = false;
+        AutomationProperties.SetAutomationId(splitCompare, "preview-split-compare");
+        ToolTip.SetTip(splitCompare, "开启/关闭左右分屏卷帘对比原图与调色效果");
+        splitCompare.Click += (_, _) =>
+        {
+            if (disposed || !canCompare) return;
+            EndComparison();
+            splitCompareActive = !splitCompareActive;
+            UpdateSplitCompareChrome();
+            SplitComparisonChanged?.Invoke(splitCompareActive);
+        };
         var holdText = Text("按住看原图", 11, "#465268"); holdText.TextWrapping = TextWrapping.Wrap; holdText.TextAlignment = TextAlignment.Center;
         hold = Button("按住看原图", holdText, "preview-compare"); hold.Padding = new Thickness(9, 5); hold.BorderThickness = new Thickness(1); hold.BorderBrush = Brush("#3864748B"); hold.Background = Brush("#E6FFFFFF"); hold.CornerRadius = new CornerRadius(999);
         hold.FocusAdorner = new FuncTemplate<Control>(() => new Border
@@ -132,7 +157,7 @@ public sealed class DesktopPreviewControls : UserControl, IDisposable
             ambientGlow.Opacity = darkStage ? 0 : 1;
         };
         toolbarDivider = new Border { Width = 1, Height = 14, Background = StudioTheme.BorderStrong, Margin = new Thickness(2, 0), VerticalAlignment = VerticalAlignment.Center };
-        var commands = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, VerticalAlignment = VerticalAlignment.Center, Children = { mode, designTemplate, hold, toolbarDivider, stageThemeButton, exif } };
+        var commands = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, VerticalAlignment = VerticalAlignment.Center, Children = { mode, designTemplate, splitCompare, hold, toolbarDivider, stageThemeButton, exif } };
         toolbar = new Border { Child = commands, Background = Brush("#F2FFFFFF"), BorderBrush = StudioTheme.Border, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(999), Padding = new Thickness(12, 4, 6, 4), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 12, 0, 0), BoxShadow = StudioTheme.FloatingShadow }; root.Children.Add(toolbar);
         AutomationProperties.SetAutomationId(toolbar, "desktop-preview-toolbar");
         originalBadge = new Border { Child = Text("原图", 11, "#FFFFFF"), Background = Brush("#C71F2937"), CornerRadius = new CornerRadius(999), Padding = new Thickness(8, 4), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 14, 14), IsHitTestVisible = false }; root.Children.Add(originalBadge);
@@ -180,12 +205,14 @@ public sealed class DesktopPreviewControls : UserControl, IDisposable
 
     public void Present(string? identity, bool hasPreview, string label, bool busy, bool original, bool enableCompare,
         bool applyingTemplate = false, bool appliedReady = true, bool updatingApplied = false,
-        bool hasAppliedTemplate = false, bool isLibraryTemplateMode = false, bool hasTopRuler = false)
+        bool hasAppliedTemplate = false, bool isLibraryTemplateMode = false, bool hasTopRuler = false,
+        bool splitCompareAvailable = false, bool splitCompareActive = false)
     {
         if (disposed) return;
         toolbar.Margin = new Thickness(0, hasTopRuler ? 28 : 12, 0, 0);
         if (!string.Equals(mediaIdentity, identity, StringComparison.Ordinal) || !hasPreview || !enableCompare || isLibraryTemplateMode) EndComparison();
         mediaIdentity = identity; canCompare = hasPreview && enableCompare && !isLibraryTemplateMode;
+        this.splitCompareActive = splitCompareAvailable && splitCompareActive;
         var showBusy = !isLibraryTemplateMode && hasPreview && busy && !applyingTemplate;
         var showPreparing = applyingTemplate && !appliedReady && !original;
         var showAppliedProgress = !isLibraryTemplateMode && applyingTemplate && updatingApplied;
@@ -204,6 +231,9 @@ public sealed class DesktopPreviewControls : UserControl, IDisposable
         designTemplateText.Text = designActionLabel;
         AutomationProperties.SetName(designTemplate, designActionLabel);
         ToolTip.SetTip(designTemplate, hasAppliedTemplate ? "在主界面编辑当前图片的模板" : "基于当前图片在主界面开始设计模板");
+        splitCompare.IsVisible = !isLibraryTemplateMode && splitCompareAvailable;
+        splitCompare.IsEnabled = canCompare && splitCompareAvailable;
+        UpdateSplitCompareChrome();
         hold.IsVisible = !isLibraryTemplateMode && (imageToolContent is null || enableCompare);
         exif.IsVisible = !isLibraryTemplateMode && imageToolContent is null;
         toolbarDivider.IsVisible = !isLibraryTemplateMode;
@@ -277,11 +307,39 @@ public sealed class DesktopPreviewControls : UserControl, IDisposable
         if (!holding) return; holding = false; ComparisonRequested?.Invoke(false);
     }
     private void BeginComparison() { if (disposed || holding || !canCompare) return; holding = true; ComparisonRequested?.Invoke(true); }
+    private void UpdateSplitCompareChrome()
+    {
+        if (splitCompareActive)
+        {
+            splitCompare.Background = StudioTheme.AccentSoft;
+            splitCompare.BorderBrush = StudioTheme.AccentBorder;
+            splitCompareText.Foreground = Brush("#2463D4");
+            splitCompareText.FontWeight = FontWeight.SemiBold;
+            TextElement.SetForeground(splitCompareIcon, Brush("#2463D4"));
+        }
+        else
+        {
+            splitCompare.Background = Brush("#E6FFFFFF");
+            splitCompare.BorderBrush = Brush("#3864748B");
+            splitCompareText.Foreground = Brush("#465268");
+            splitCompareText.FontWeight = FontWeight.Medium;
+            TextElement.SetForeground(splitCompareIcon, Brush("#465268"));
+        }
+    }
+
+    private static bool IsInsideSplitHandle(object? source)
+    {
+        for (var v = source as Visual; v is not null; v = v.GetVisualParent())
+            if (v is Control c && c.Classes.Contains("split-compare-handle")) return true;
+        return false;
+    }
+
     private void HookPointer(Control target)
     {
         target.AddHandler(PointerPressedEvent, (_, args) =>
         {
             if (!canCompare || pointer is not null || !args.GetCurrentPoint(target).Properties.IsLeftButtonPressed) return;
+            if (ReferenceEquals(target, surface) && IsInsideSplitHandle(args.Source)) return;
             pointer = args.Pointer; captureTarget = target; pointer.Capture(target); BeginComparison(); args.Handled = true;
         }, RoutingStrategies.Tunnel);
         target.AddHandler(PointerReleasedEvent, (_, args) => { if (ReferenceEquals(pointer, args.Pointer)) { EndComparison(); args.Handled = true; } }, RoutingStrategies.Bubble, true);

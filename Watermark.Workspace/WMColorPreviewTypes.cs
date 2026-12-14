@@ -63,7 +63,8 @@ public sealed record WMWorkspacePreviewPresentation(
     WMColorPipelineProgram? ColorProgram,
     WMInteractivePreviewBackend Backend,
     bool IsSettled,
-    string? FallbackReason)
+    string? FallbackReason,
+    string? LinearBasePath = null)
 {
     public static WMWorkspacePreviewPresentation Empty { get; } = new(
         0, string.Empty, null, null, null, WMInteractivePreviewBackend.CpuSkia, true, null);
@@ -97,14 +98,27 @@ public sealed class WMColorPipelineCompiler(
         var normalized = CloneRecipe(recipe);
         normalized.UpgradeToCurrentSchema();
         var look = await GetLookAsync(target, normalized, token).ConfigureAwait(false);
+        var isCameraLinear = target.RawColorMetadata is not null
+            && !string.IsNullOrWhiteSpace(target.LinearPreviewPath)
+            && File.Exists(target.LinearPreviewPath);
+        var cameraProfile = WMCameraProfiles.ResolveSelection(normalized.CameraProfileId, isCameraLinear);
+        var inputSpace = isCameraLinear ? WMWorkingColorSpace.CameraLinear : WMWorkingColorSpace.Srgb;
         var lookKey = look?.CacheKey ?? "identity";
         if (normalized.FilmLookId is { } film) lookKey += "|" + film;
-        var staticKey = $"{normalized.PipelineVersion}|{lookKey}|srgb-srgb";
+        if (isCameraLinear)
+            lookKey += $"|cam:{cameraProfile.EffectiveId}|{target.RawColorMetadata!.ComputeFingerprint()}";
+        var staticKey = $"{normalized.PipelineVersion}|{lookKey}|{(int)inputSpace}-{(int)WMWorkingColorSpace.Srgb}";
         var entry = AcquireProcessor(staticKey, () =>
         {
             using var measurement = metrics?.Measure(WMWorkspaceMetricStage.ProcessorCompile);
             return colorEngine.CreateProcessor(
-                WMFilmLooks.CreatePipeline(normalized.FilmLookId, look),
+                WMFilmLooks.CreatePipeline(
+                    normalized.FilmLookId,
+                    look,
+                    inputSpace,
+                    cameraProfile,
+                    isCameraLinear ? target.RawColorMetadata : null,
+                    WMWorkingColorSpace.Srgb),
                 new WMColorDynamicState(normalized.Grade));
         });
         WMColorGpuProgram gpuProgram;

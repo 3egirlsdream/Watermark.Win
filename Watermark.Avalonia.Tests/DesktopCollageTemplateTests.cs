@@ -294,9 +294,10 @@ public sealed partial class DesktopPreviewWorkspaceTests
             var actions = footer.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible)
                 .Select(AutomationProperties.GetName).ToArray();
             Assert.Equal(new[] { "另存为新模板", "导出拼图" }, actions);
-            Assert.True(window.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetAutomationId(b) == "desktop-collage-exit").IsEffectivelyVisible);
+            var navBack = window.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetAutomationId(b) == "desktop-titlebar-nav-back");
+            Assert.True(navBack.IsEffectivelyVisible);
+            Assert.Equal("退出预览", AutomationProperties.GetName(navBack));
             Assert.False(window.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetAutomationId(b) == "desktop-media-sidebar-toggle").IsEffectivelyVisible);
-            Assert.False(window.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetAutomationId(b) == "desktop-return-to-gallery").IsEffectivelyVisible);
             var exportButton = Assert.IsAssignableFrom<Button>(Field<Border>(window, "exportFrame").Child);
             Assert.True(exportButton.IsEffectivelyVisible && exportButton.IsEffectivelyEnabled);
             if (useShortcut)
@@ -500,14 +501,12 @@ public sealed partial class DesktopPreviewWorkspaceTests
             Assert.True(File.Exists(frames[0].Path));
             Assert.True(string.IsNullOrEmpty(frames[1].Path));
 
-            // Top-left exit button is visible; media sidebar toggle & top-right return-to-gallery are hidden
-            var topExit = window.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetAutomationId(b) == "desktop-collage-exit");
+            // Unified top-left titlebar back button is visible; media sidebar toggle is hidden
+            var topExit = window.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetAutomationId(b) == "desktop-titlebar-nav-back");
             var sidebarToggle = window.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetAutomationId(b) == "desktop-media-sidebar-toggle");
-            var galleryReturn = window.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetAutomationId(b) == "desktop-return-to-gallery");
             Assert.True(topExit.IsEffectivelyVisible);
             Assert.Equal("退出预览", AutomationProperties.GetName(topExit));
             Assert.False(sidebarToggle.IsEffectivelyVisible);
-            Assert.False(galleryReturn.IsEffectivelyVisible);
 
             // Modify photo in frame 2 via canvas click, then pan photo position
             var bounds2 = canvas.CurrentFrame!.Layers.Single(l => l.NodeId == frames[1].ID).Bounds;

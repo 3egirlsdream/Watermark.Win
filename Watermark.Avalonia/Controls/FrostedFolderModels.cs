@@ -35,17 +35,31 @@ public sealed class FrostedFolderCard
     public static FrostedFolderCard CreateArchivalPlaceholder(int slotIndex) => new()
     {
         Title = string.Empty,
-        VectorRenderer = (canvas, dest) => DrawArchivalPlaceholder(canvas, dest, slotIndex)
+        VectorRenderer = (canvas, dest) => DrawArchivalPlaceholder(canvas, dest, slotIndex, coolNeutral: false)
     };
 
-    private static void DrawArchivalPlaceholder(SKCanvas canvas, SKRect dest, int slotIndex)
+    /// <summary>Creates a cool-white neutral archival mount card matching the Light translucent studio palette.</summary>
+    public static FrostedFolderCard CreateCoolArchivalPlaceholder(int slotIndex) => new()
     {
-        var (top, bottom, accent) = (slotIndex % 3) switch
-        {
-            0 => (SKColor.Parse("#F5F2EB"), SKColor.Parse("#E7E2D7"), SKColor.Parse("#D5CFC2")),
-            1 => (SKColor.Parse("#EFECE4"), SKColor.Parse("#DFD9CC"), SKColor.Parse("#C9C2B3")),
-            _ => (SKColor.Parse("#E9E5DC"), SKColor.Parse("#D7D0C2"), SKColor.Parse("#BEB6A6"))
-        };
+        Title = string.Empty,
+        VectorRenderer = (canvas, dest) => DrawArchivalPlaceholder(canvas, dest, slotIndex, coolNeutral: true)
+    };
+
+    private static void DrawArchivalPlaceholder(SKCanvas canvas, SKRect dest, int slotIndex, bool coolNeutral)
+    {
+        var (top, bottom, accent) = coolNeutral
+            ? (slotIndex % 3) switch
+            {
+                0 => (SKColor.Parse("#F7F9FC"), SKColor.Parse("#E9EEF5"), SKColor.Parse("#CDD7E4")),
+                1 => (SKColor.Parse("#F2F5FA"), SKColor.Parse("#E2E8F0"), SKColor.Parse("#C0CCDC")),
+                _ => (SKColor.Parse("#EDF1F7"), SKColor.Parse("#DAE2EE"), SKColor.Parse("#B4C2D4"))
+            }
+            : (slotIndex % 3) switch
+            {
+                0 => (SKColor.Parse("#F5F2EB"), SKColor.Parse("#E7E2D7"), SKColor.Parse("#D5CFC2")),
+                1 => (SKColor.Parse("#EFECE4"), SKColor.Parse("#DFD9CC"), SKColor.Parse("#C9C2B3")),
+                _ => (SKColor.Parse("#E9E5DC"), SKColor.Parse("#D7D0C2"), SKColor.Parse("#BEB6A6"))
+            };
 
         using (var bg = new SKPaint
         {
@@ -161,28 +175,28 @@ public sealed class FrostedFolderPalette
 
     public static FrostedFolderPalette Light { get; } = new()
     {
-        CanvasBackground = Color.Parse("#F8F9FA"),
-        ToolbarBackground = Color.FromArgb(219, 255, 255, 255),
-        ToolbarBorder = Color.FromArgb(20, 15, 23, 42),
-        TextPrimary = Color.Parse("#0F172A"),
+        CanvasBackground = Color.Parse("#F5F7FA"),
+        ToolbarBackground = Color.FromArgb(224, 255, 255, 255),
+        ToolbarBorder = Color.FromArgb(18, 15, 23, 42),
+        TextPrimary = Color.Parse("#161E2E"),
         TextSecondary = Color.Parse("#64748B"),
-        ChipBackground = Color.FromArgb(13, 15, 23, 42),
-        ChipActiveBackground = Color.Parse("#0F172A"),
+        ChipBackground = Color.FromArgb(14, 15, 23, 42),
+        ChipActiveBackground = Color.Parse("#1E293B"),
         ChipActiveText = Colors.White,
         ActiveRing = Color.FromArgb(36, 15, 23, 42),
-        BackShadowMainRest = new(0, 16, 32, -12, new SKColor(15, 23, 42, 36)),
-        BackShadowContactRest = new(0, 4, 10, -2, new SKColor(15, 23, 42, 15)),
-        BackShadowMainHover = new(0, 26, 46, -14, new SKColor(15, 23, 42, 51)),
-        BackShadowContactHover = new(0, 8, 18, -4, new SKColor(15, 23, 42, 23)),
-        BackGradientStart = new SKColor(241, 245, 249, 235),
-        BackGradientEnd = new SKColor(226, 232, 240, 199),
-        BackBorder = new SKColor(255, 255, 255, 242),
-        FlapGradientStart = new SKColor(255, 255, 255, 209),
-        FlapGradientMid = new SKColor(241, 245, 249, 158),
+        BackShadowMainRest = new(0, 14, 28, -10, new SKColor(15, 23, 42, 34)),
+        BackShadowContactRest = new(0, 3, 9, -2, new SKColor(15, 23, 42, 16)),
+        BackShadowMainHover = new(0, 22, 42, -12, new SKColor(15, 23, 42, 48)),
+        BackShadowContactHover = new(0, 7, 16, -4, new SKColor(15, 23, 42, 22)),
+        BackGradientStart = new SKColor(248, 250, 252, 240),
+        BackGradientEnd = new SKColor(232, 238, 246, 206),
+        BackBorder = new SKColor(255, 255, 255, 246),
+        FlapGradientStart = new SKColor(255, 255, 255, 214),
+        FlapGradientMid = new SKColor(244, 248, 252, 162),
         FlapGradientMidOffset = 0.55f,
-        FlapGradientEnd = new SKColor(226, 232, 240, 128),
-        FlapLabelColor = new SKColor(60, 60, 58, 115),
-        FlapRimColor = new SKColor(255, 255, 255, 196),
+        FlapGradientEnd = new SKColor(229, 236, 245, 134),
+        FlapLabelColor = new SKColor(51, 65, 85, 128),
+        FlapRimColor = new SKColor(255, 255, 255, 224),
         IsDark = false
     };
 

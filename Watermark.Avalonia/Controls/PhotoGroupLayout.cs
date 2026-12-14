@@ -52,15 +52,26 @@ internal sealed class PhotoGroupLayout
             Sections.Add(new(start, count, label));
     }
 
-    internal static IReadOnlyList<(int Start, int Count, string Label)> BuildSections(IReadOnlyList<DesktopAssetRow> items, PhotoGroup group)
+    internal static IReadOnlyList<(int Start, int Count, string Label)> BuildSections(IReadOnlyList<DesktopAssetRow> items, PhotoGroup group) =>
+        BuildSections(items, new PhotoListOptions(Group: group));
+
+    internal static IReadOnlyList<(int Start, int Count, string Label)> BuildSections(IReadOnlyList<DesktopAssetRow> items, PhotoListOptions options)
     {
+        var group = options.Group;
         var sections = new List<(int, int, string)>();
         var comparer = PhotoListOrdering.GroupComparer(group);
+        var ignoreLookup = options.IgnoreFileFormat && group != PhotoGroup.None
+            ? PhotoListOrdering.BuildIgnoreFormatGroupLookup(items, group)
+            : null;
+        string? KeyFor(DesktopAssetRow row) => ignoreLookup is not null
+            ? ignoreLookup.GetValueOrDefault(row.Id)
+            : PhotoListOrdering.GroupKey(row, group);
+
         for (var start = 0; start < items.Count;)
         {
-            var key = PhotoListOrdering.GroupKey(items[start], group);
+            var key = KeyFor(items[start]);
             var end = group == PhotoGroup.None ? items.Count : start + 1;
-            while (end < items.Count && comparer.Equals(PhotoListOrdering.GroupKey(items[end], group), key)) end++;
+            while (end < items.Count && comparer.Equals(KeyFor(items[end]), key)) end++;
             sections.Add((start, end - start, string.IsNullOrWhiteSpace(key) ? "未知" : key));
             start = end;
         }
@@ -74,13 +85,22 @@ internal sealed class PhotoGroupLayout
         for (var i = 0; i < items.Count; i++)
         {
             var item = items[i];
-            var photo = item.Facts?.Photo;
-            var w = photo?.Width ?? item.WorkspaceMedia?.Artifact.Width;
-            var h = photo?.Height ?? item.WorkspaceMedia?.Artifact.Height;
-            var ratio = w is > 0 && h is > 0 ? (double)w.Value / h.Value : 0;
-            if (photo?.Orientation is >= 5 and <= 8 && ratio > 0) ratio = 1 / ratio;
-            if (ratio <= 0) ratio = thumbnails.GetValueOrDefault(item.ThumbnailKey ?? item.Id, DefaultRatio);
-            ratio = Math.Clamp(ratio, .6, 2.4);
+            double ratio;
+            if (item.IsSubAlbum)
+            {
+                // Merged sub-albums always render as square (1:1) in both waterfall and compact grid.
+                ratio = 1.0;
+            }
+            else
+            {
+                var photo = item.Facts?.Photo;
+                var w = photo?.Width ?? item.WorkspaceMedia?.Artifact.Width;
+                var h = photo?.Height ?? item.WorkspaceMedia?.Artifact.Height;
+                ratio = w is > 0 && h is > 0 ? (double)w.Value / h.Value : 0;
+                if (photo?.Orientation is >= 5 and <= 8 && ratio > 0) ratio = 1 / ratio;
+                if (ratio <= 0) ratio = thumbnails.GetValueOrDefault(item.ThumbnailKey ?? item.Id, DefaultRatio);
+                ratio = Math.Clamp(ratio, .6, 2.4);
+            }
             if (i == 0) uniformRatio = ratio;
             else if (ratio != uniformRatio) uniformRatio = 0;
             widths[i + 1] = widths[i] + ratio;

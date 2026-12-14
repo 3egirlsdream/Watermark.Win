@@ -1,0 +1,65 @@
+name: Build Windows native library
+description: Cache the installed third-party libraries and build Watermark.Imaging.Native ABI V5 for one Windows architecture.
+inputs:
+  architecture:
+    description: Target architecture (x64 or arm64)
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Identify native build inputs
+      id: inputs
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+        $vsVersion = if (Test-Path $vswhere) { & $vswhere -latest -property installationVersion } else { 'unknown' }
+        $cmakeVersion = (& cmake --version | Select-Object -First 1)
+        $thirdParty = (& git rev-parse HEAD:native/third_party)
+        $material = "$PWD|$vsVersion|$cmakeVersion|$thirdParty|${{ inputs.architecture }}"
+        $bytes = [Text.Encoding]::UTF8.GetBytes($material)
+        $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
+        "fingerprint=$hash" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+    - name: Restore compiled native dependencies
+      id: compiled
+      uses: actions/cache/restore@v4
+      with:
+        path: |
+          native/stage/libraw/windows-${{ inputs.architecture }}
+          native/stage/libtiff/windows-${{ inputs.architecture }}
+          native/stage/ocio/windows-${{ inputs.architecture }}
+        key: windows-native-deps-${{ runner.arch }}-${{ inputs.architecture }}-${{ steps.inputs.outputs.fingerprint }}-${{ hashFiles('native/dependencies.lock.json', 'native/cmake/**', 'native/scripts/build-native-windows.ps1') }}
+    - name: Cache pinned sources on a compiled cache miss
+      if: steps.compiled.outputs.cache-hit != 'true'
+      uses: actions/cache/restore@v4
+      with:
+        path: native/downloads
+        key: native-source-archives-${{ hashFiles('native/dependencies.lock.json') }}
+    - name: Fetch verified sources
+      if: steps.compiled.outputs.cache-hit != 'true'
+      shell: pwsh
+      run: ./native/scripts/fetch-locked-dependencies.ps1
+    - name: Build Windows native imaging library (ABI V5)
+      shell: pwsh
+      env:
+        ARCH: ${{ inputs.architecture }}
+        DEPS_RESTORED: ${{ steps.compiled.outputs.cache-hit }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+        $installPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+        if (-not $installPath) { throw 'Visual Studio C++ build tools not found.' }
+        $devShell = Join-Path $installPath 'Common7\Tools\Launch-VsDevShell.ps1'
+        & $devShell -Arch $env:ARCH -HostArch $(if ($env:RUNNER_ARCH -eq 'ARM64') { 'arm64' } else { 'amd64' }) -SkipAutomaticLocation
+        $argsList = @('-Arch', $env:ARCH)
+        if ($env:DEPS_RESTORED -eq 'true') { $argsList += '-DependenciesRestored' }
+        & ./native/scripts/build-native-windows.ps1 @argsList
+    - name: Save newly compiled dependencies
+      if: steps.compiled.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: |
+          native/stage/libraw/windows-${{ inputs.architecture }}
+          native/stage/libtiff/windows-${{ inputs.architecture }}
+          native/stage/ocio/windows-${{ inputs.architecture }}
+        key: ${{ steps.compiled.outputs.cache-primary-key }}

@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Media.TextFormatting;
 using Watermark.Razor.Components.Compatibility;
+using WMPhotoColorLabel = Watermark.Shared.Models.WMPhotoColorLabel;
 
 namespace Watermark.Avalonia.Controls;
 
@@ -15,6 +16,7 @@ internal sealed partial class FastFileList
     private readonly record struct TextKey(string Text, int Width, double Size, IBrush Brush, FontWeight Weight);
     internal readonly record struct ListCaption(TextLayout Name, Rect NameBounds, Rect Source, Rect Watermark);
     private static readonly Geometry PhotoIcon = Geometry.Parse(WmPhosphorIconPaths.Get("file-image", "light"));
+    private static readonly Geometry StackIcon = Geometry.Parse(WmPhosphorIconPaths.Get("stack", "regular"));
     private static readonly Geometry DriveIcon = Geometry.Parse(WmPhosphorIconPaths.Get("hard-drive", "light"));
     private static readonly Geometry WatermarkIcon = Geometry.Parse(WmPhosphorIconPaths.Get("frame-corners", "regular"));
     private static readonly Geometry CheckIcon = Geometry.Parse(WmPhosphorIconPaths.Get("check", "regular"));
@@ -54,6 +56,7 @@ internal sealed partial class FastFileList
     private static readonly Pen UncheckedListBorder = new(StudioTheme.Brush("#C5CBD6"));
     private static readonly IBrush UncheckedListFill = StudioTheme.Brush("#F2FFFFFF");
     private static readonly Pen CheckedPhotoBorder = new(Brushes.White, 1.5);
+    private static readonly Pen ColorLabelDotBorder = new(new SolidColorBrush(Color.FromArgb(230, 255, 255, 255)), 1.25);
     private static readonly BoxShadows PhotoCheckShadow = BoxShadows.Parse("0 1 4 0 #400F172A");
     private static readonly Pen SelectionBorder = new(StudioTheme.Accent, 2);
     private static readonly Pen HairlineBorder = new(PhotoHairlineBorder);
@@ -320,12 +323,20 @@ internal sealed partial class FastFileList
         context.DrawRectangle(StudioTheme.SubtleSurface, null, new RoundedRect(thumb, 4), StudioTheme.ThumbnailShadow);
         using (context.PushClip(new RoundedRect(thumb, 4)))
         {
-            if (tile.Pixels is { } pixels) DrawFilledImage(context, pixels, thumb);
+            if (row.IsSubAlbum)
+            {
+                var cover = tile.CoverPixels[0];
+                if (cover is not null) DrawFilledImage(context, cover, thumb);
+                else DrawIcon(context, StackIcon, thumb.Center, 14, StudioTheme.Accent);
+            }
+            else if (tile.Pixels is { } pixels) DrawFilledImage(context, pixels, thumb);
             else DrawIcon(context, row.Offline ? DriveIcon : PhotoIcon, thumb.Center, 15, row.Offline ? StudioTheme.Warning : StudioTheme.InkMuted);
         }
 
         var caption = LayoutListCaption(tile, row, bounds);
         if (caption.NameBounds.Width > 0) caption.Name.Draw(context, caption.NameBounds.Position);
+        if (row.Facts?.Notes?.ColorLabel is { } listColor && listColor != WMPhotoColorLabel.None && PhotoColorLabelOptions.Brush(listColor) is { } listColorBrush)
+            context.DrawEllipse(listColorBrush, ColorLabelDotBorder, new Point(thumb.Right - 4, thumb.Bottom - 4), 4, 4);
         DrawBadge(context, tile.SourceText, caption.Source, StudioTheme.InputSurface, StudioTheme.InkMuted);
         DrawBadge(context, "水印", caption.Watermark, StudioTheme.AccentSoft, StudioTheme.Accent);
 
@@ -387,7 +398,11 @@ internal sealed partial class FastFileList
         context.DrawRectangle(StudioTheme.SubtleSurface, null, outline, highlighted ? PhotoSelectedShadow : hover ? PhotoHoverShadow : default);
         using (context.PushClip(outline))
         {
-            if (tile.Pixels is { } pixels) DrawFilledImage(context, pixels, photo);
+            if (row.IsSubAlbum && row.MergeGroup is { } subAlbum)
+            {
+                SubAlbumFolderRenderer.DrawStaticFolder(context, photo, tile.CoverPixels, subAlbum, radius);
+            }
+            else if (tile.Pixels is { } pixels) DrawFilledImage(context, pixels, photo);
             else if (row.Offline)
             {
                 var center = photo.Center;
@@ -400,9 +415,28 @@ internal sealed partial class FastFileList
             if (tile.Check.IsChecked == true) context.DrawRectangle(PhotoSelectedTint, null, photo);
 
             var badge = PhotoBadgeOrigin(bounds);
-            var badgeX = DrawBadge(context, tile.TypeText, badge.X, badge.Y, photo.Right - badge.X - 7, TypeBadge, Brushes.White);
+            var badgeX = badge.X;
+            if (row.IsSubAlbum)
+            {
+                badgeX = DrawBadge(context, tile.TypeText, badgeX, badge.Y, photo.Right - badgeX - 7, TypeBadge, Brushes.White);
+            }
+            else if (tile.TypeBadges.Count > 0)
+            {
+                foreach (var badgeText in tile.TypeBadges)
+                    badgeX = DrawBadge(context, badgeText, badgeX, badge.Y, photo.Right - badgeX - 7, TypeBadge, Brushes.White);
+            }
+            else
+            {
+                badgeX = DrawBadge(context, tile.TypeText, badgeX, badge.Y, photo.Right - badgeX - 7, TypeBadge, Brushes.White);
+            }
             if (tile.ShowsSourceBadge(grid: true))
-                DrawBadge(context, tile.SourceText, badgeX, badge.Y, photo.Right - badgeX - 7, TypeBadge, Brushes.White);
+                badgeX = DrawBadge(context, tile.SourceText, badgeX, badge.Y, photo.Right - badgeX - 7, TypeBadge, Brushes.White);
+            if (row.Facts?.Notes?.ColorLabel is { } gridColor && gridColor != WMPhotoColorLabel.None && PhotoColorLabelOptions.Brush(gridColor) is { } gridColorBrush)
+            {
+                var dotCenter = new Point(badgeX + 6, badge.Y + 7.5);
+                if (dotCenter.X + 6 <= photo.Right - 7)
+                    context.DrawEllipse(gridColorBrush, ColorLabelDotBorder, dotCenter, 4.75, 4.75);
+            }
             if (tile.HasWatermark)
             {
                 var mark = new Rect(photo.Right - 47, photo.Y + 7, 18, 18);

@@ -58,6 +58,9 @@ internal sealed class DesktopWindowTitleBar : UserControl
 
     public Control? TitleBarContent { get => GetValue(TitleBarContentProperty); set => SetValue(TitleBarContentProperty, value); }
     public bool ShowDivider { get => GetValue(ShowDividerProperty); set => SetValue(ShowDividerProperty, value); }
+    internal static Thickness ContentInsets => OperatingSystem.IsMacOS()
+        ? new Thickness(88, 0, 10, 0)
+        : new Thickness(12, 0, 148, 0);
     /// <summary>Window traffic-light / caption buttons mounted above the modal overlay so they are never covered by modal scrims.</summary>
     internal Control WindowControlsOverlay { get; }
 
@@ -94,7 +97,7 @@ internal sealed class DesktopWindowTitleBar : UserControl
 
         contentHost = new Border
         {
-            Margin = mac ? new Thickness(88, 0, 10, 0) : new Thickness(12, 0, 148, 0),
+            Margin = ContentInsets,
             Background = Brushes.Transparent,
             IsVisible = false,
             ClipToBounds = true,
@@ -193,7 +196,7 @@ internal sealed class DesktopWindowTitleBar : UserControl
             VerticalAlignment = VerticalAlignment.Bottom,
             IsHitTestVisible = false
         };
-        divider[!Border.BackgroundProperty] = divider.GetResourceObservable("WorkspaceDividerBrush").ToBinding();
+        divider[!Border.BackgroundProperty] = divider.GetResourceObservable("TitleBarHairlineBrush").ToBinding();
 
         WindowControlsOverlay = new Border
         {

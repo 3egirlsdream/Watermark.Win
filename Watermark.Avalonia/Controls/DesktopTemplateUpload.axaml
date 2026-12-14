@@ -34,10 +34,11 @@
   <Style Selector="CheckBox.template-upload-consent">
     <Setter Property="Theme" Value="{StaticResource TemplateUploadConsentTheme}" />
   </Style>
-  <Style Selector="TextBox.template-upload-input /template/ Border#PART_BorderElement, TextBox.template-upload-input:focus /template/ Border#PART_BorderElement, TextBox.template-upload-input:pointerover /template/ Border#PART_BorderElement, NumericUpDown.template-upload-input /template/ TextBox /template/ Border#PART_BorderElement">
+  <Style Selector="TextBox.template-upload-input /template/ Border#PART_BorderElement, TextBox.template-upload-input:focus /template/ Border#PART_BorderElement, TextBox.template-upload-input:pointerover /template/ Border#PART_BorderElement, TextBox.template-upload-input:disabled /template/ Border#PART_BorderElement, NumericUpDown.template-upload-input /template/ TextBox /template/ Border#PART_BorderElement, NumericUpDown.template-upload-input /template/ TextBox:pointerover /template/ Border#PART_BorderElement, NumericUpDown.template-upload-input /template/ TextBox:focus /template/ Border#PART_BorderElement, NumericUpDown.template-upload-input /template/ TextBox:disabled /template/ Border#PART_BorderElement">
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderBrush" Value="Transparent" />
     <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="BoxShadow" Value="none" />
   </Style>
   <Style Selector="NumericUpDown.template-upload-input /template/ TextBox">
     <Setter Property="Padding" Value="0" />

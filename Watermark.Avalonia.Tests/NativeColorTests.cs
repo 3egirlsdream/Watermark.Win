@@ -54,6 +54,74 @@ public sealed class NativeColorTests(ITestOutputHelper output) : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task GallerySplitComparison_DragsWithoutTriggeringHoldCompareAndCoexistsWithOriginalHold()
+    {
+        Directory.CreateDirectory(root);
+        await using var tool = new DesktopGalleryImageTool(true, null, null, () => Task.FromResult<WMNativePhotoSelection?>(null),
+            () => Task.CompletedTask, action => action(), new Presets());
+        using var preview = new DesktopPreviewControls(new Image(), new Control { IsVisible = false }, new Control { IsVisible = false });
+        var holdEvents = new List<bool>();
+        preview.ComparisonRequested += holdEvents.Add;
+        preview.SplitComparisonChanged += active => tool.SetSplitComparison(active);
+        preview.SetImageToolContent(tool.PreviewSurface);
+
+        var window = new Window { Content = preview, Width = 800, Height = 560 };
+        window.Show();
+        try
+        {
+            await tool.InitializeAsync([Photo("split.png", SKColors.CadetBlue)]);
+            preview.Present(tool.Host.Controller.State.CurrentMediaId, true, tool.ToolTitle, false, false, true,
+                splitCompareAvailable: true, splitCompareActive: tool.IsSplitComparing);
+            window.UpdateLayout();
+
+            var splitButton = preview.GetVisualDescendants().OfType<Button>()
+                .Single(b => AutomationProperties.GetAutomationId(b) == "preview-split-compare");
+            Assert.True(splitButton.IsVisible);
+            Assert.False(tool.IsSplitComparing);
+
+            // Toggle split comparison ON via preview toolbar button
+            splitButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            window.UpdateLayout();
+            Assert.True(tool.IsSplitComparing);
+
+            var splitLayer = tool.PreviewSurface.GetVisualDescendants().OfType<Grid>()
+                .Single(g => AutomationProperties.GetAutomationId(g) == "color-split-layer");
+            var handle = tool.PreviewSurface.GetVisualDescendants().OfType<Grid>()
+                .Single(g => AutomationProperties.GetAutomationId(g) == "color-split-handle");
+            Assert.True(splitLayer.IsVisible);
+            Assert.Equal(0.5, tool.SplitFraction, 3);
+
+            // Dragging the split handle adjusts fraction without triggering hold-to-compare
+            var handleCenter = handle.TranslatePoint(new Point(handle.Bounds.Width / 2, handle.Bounds.Height / 2), window)!.Value;
+            window.MouseDown(handleCenter, MouseButton.Left);
+            window.MouseMove(handleCenter + new Vector(80, 0), RawInputModifiers.LeftMouseButton);
+            window.MouseUp(handleCenter + new Vector(80, 0), MouseButton.Left);
+            Assert.Empty(holdEvents);
+            Assert.True(tool.SplitFraction > 0.55);
+
+            // Keyboard nudge adjusts fraction cleanly
+            var beforeKey = tool.SplitFraction;
+            handle.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Left });
+            Assert.Equal(beforeKey - 0.01, tool.SplitFraction, 3);
+
+            // Holding original temporarily hides split layer and releasing restores it at the same fraction
+            var savedFraction = tool.SplitFraction;
+            await tool.CompareAsync(true);
+            await Until(() => !splitLayer.IsVisible);
+            await tool.CompareAsync(false);
+            await Until(() => splitLayer.IsVisible);
+            Assert.Equal(savedFraction, tool.SplitFraction, 3);
+
+            // Toggle split comparison OFF
+            splitButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            window.UpdateLayout();
+            Assert.False(tool.IsSplitComparing);
+            Assert.False(splitLayer.IsVisible);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
     public async Task GalleryPresets_ReselectRestoresTheGradeAndRenamingCreatesAnIndependentPreset()
     {
         Directory.CreateDirectory(root);
@@ -78,11 +146,19 @@ public sealed class NativeColorTests(ITestOutputHelper output) : IDisposable
             var controller = tool.Host.Controller;
             var select = tool.GetVisualDescendants().OfType<NativeSelect>().Single();
             var exposure = tool.GetVisualDescendants().OfType<Slider>().Single(s => AutomationProperties.GetName(s) == "曝光");
+            void SwitchTab(string id)
+            {
+                tool.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetAutomationId(b) == id)
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                window.UpdateLayout();
+            }
+            SwitchTab("color-tab-style");
             select.IsDropDownOpen = true;
             Assert.True(tool.TryCloseDropDown());
             Assert.False(select.IsDropDownOpen);
             void ChooseOriginal()
             {
+                SwitchTab("color-tab-style");
                 select.IsDropDownOpen = true;
                 window.UpdateLayout();
                 var popup = select.GetVisualDescendants().OfType<global::Avalonia.Controls.Primitives.Popup>().Single();
@@ -91,10 +167,12 @@ public sealed class NativeColorTests(ITestOutputHelper output) : IDisposable
             }
             ChooseOriginal();
             await Until(() => exposure.Value == .5);
+            SwitchTab("color-tab-tone");
             exposure.Value = 2;
             Assert.Equal(2, controller.State.ColorGradeTool.Draft.Grade.Exposure);
             ChooseOriginal();
             await Until(() => exposure.Value == .5);
+            SwitchTab("color-tab-tone");
             exposure.Value = 1;
             await controller.SaveColorPresetAsync("副本");
             var copy = library.Load().Single(p => p.Name == "副本");
@@ -167,11 +245,11 @@ public sealed class NativeColorTests(ITestOutputHelper output) : IDisposable
             Assert.Equal(1.25f, changes[^1].Grade.Exposure); Assert.Equal(1.25f, changes[^1].UserAdjustments!.Exposure);
             Assert.Equal(20, changes[^1].Grade.Saturation); Assert.Equal(0, source.Grade.Exposure);
             var count = changes.Count;
-            Click("分色调整"); Click("蓝色 HSL"); Assert.Equal(count, changes.Count);
+            Click("工具页签：色彩"); Click("蓝色 HSL"); Assert.Equal(count, changes.Count);
             Number("HSL 色相").Value = -25;
             Assert.Equal(-25, changes[^1].Grade.Hsl[WMHslBand.Blue].Hue);
             Assert.Equal(0, changes[^1].Grade.Hsl[WMHslBand.Red].Hue); Assert.Equal(0, source.Grade.Hsl[WMHslBand.Blue].Hue);
-            count = changes.Count; Click("色调曲线"); Click("R 曲线"); Assert.Equal(count, changes.Count);
+            count = changes.Count; Click("工具页签：曲线"); Click("R 曲线"); Assert.Equal(count, changes.Count);
             Click("重置当前曲线");
             Assert.Equal(2, changes[^1].Grade.RedCurve.Count);
             Assert.Equal(0, source.Grade.Exposure);

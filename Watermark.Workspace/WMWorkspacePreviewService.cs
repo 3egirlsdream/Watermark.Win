@@ -298,7 +298,8 @@ public sealed class WMWorkspacePreviewService(
                         var recipe = JsonSerializer.Deserialize(step.Operation.ParametersJson, WMImageJsonContext.Default.WMColorRecipe)
                                      ?? throw new InvalidOperationException("无法恢复调色参数。");
                         next = (colorProcessor ?? throw new InvalidOperationException("当前工作台未启用调色。")).ApplyToBitmap(
-                            current, plan.ColorInputArtifact, recipe, parallelOptions);
+                            current, plan.ColorInputArtifact, recipe, parallelOptions,
+                            allowCameraLinearPreview: !hasCrop);
                     }
                     else
                     {
@@ -512,7 +513,8 @@ public sealed class WMWorkspacePreviewService(
                         var recipe = JsonSerializer.Deserialize(step.Operation.ParametersJson, WMImageJsonContext.Default.WMColorRecipe)
                                      ?? throw new InvalidOperationException("无法恢复调色参数。");
                         next = (colorProcessor ?? throw new InvalidOperationException("当前工作台未启用调色。")).ApplyToBitmap(
-                            current, plan.ColorInputArtifact, recipe, parallelOptions);
+                            current, plan.ColorInputArtifact, recipe, parallelOptions,
+                            allowCameraLinearPreview: stepIndex == 0);
                     }
                     else
                     {

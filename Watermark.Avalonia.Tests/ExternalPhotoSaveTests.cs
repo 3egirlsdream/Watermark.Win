@@ -1,6 +1,7 @@
 using SkiaSharp;
 using Watermark.Avalonia.Controls;
 using Watermark.Avalonia.Galleries;
+using Watermark.Shared.Models;
 using Xunit;
 
 namespace Watermark.Avalonia.Tests;
@@ -66,19 +67,63 @@ public sealed class ExternalPhotoSaveTests : IDisposable
     }
 
     [Fact]
-    public void EachScopeMatchesOnlyItsOwnFiles()
+    public void MultiSelectScopeSupportsSingleUnionIntersectionDefaultsAndDescriptions()
     {
-        var files = Enumerable.Range(0, 6).Select(i => new CullPhoto(new($"{i}.jpg", 10, 0, null, false),
-            new(Rating: i, Favorite: i == 3, Pick: i == 5 ? PhotoPick.Accepted : PhotoPick.Rejected), i == 1)).ToArray();
-        foreach (var s in Enum.GetValues<SaveScope>())
+        var photos = new[]
         {
-            int[] expected = s switch
-            {
-                SaveScope.Checked => [1], SaveScope.Accepted => [5], SaveScope.Favorite => [3],
-                _ => Enumerable.Range(s - SaveScope.OneStar + 1, 5 - (s - SaveScope.OneStar)).ToArray()
-            };
-            Assert.Equal(expected, files.Where(p => p.Matches(s)).Select(p => p.Notes.Rating));
-        }
+            new CullPhoto(new("0.jpg", 10, 0, null, false), new(Rating: 0, Favorite: false, Pick: PhotoPick.None), Checked: false),
+            new CullPhoto(new("1.jpg", 10, 0, null, false), new(Rating: 1, Favorite: false, Pick: PhotoPick.Rejected) { ColorLabel = WMPhotoColorLabel.Yellow }, Checked: true),
+            new CullPhoto(new("2.jpg", 10, 0, null, false), new(Rating: 2, Favorite: false, Pick: PhotoPick.Accepted) { ColorLabel = WMPhotoColorLabel.Green, Tags = ["旅行"] }, Checked: false),
+            new CullPhoto(new("3.jpg", 10, 0, null, false), new(Rating: 3, Favorite: true, Pick: PhotoPick.None) { ColorLabel = WMPhotoColorLabel.Red }, Checked: false),
+            new CullPhoto(new("4.jpg", 10, 0, null, false), new(Rating: 4, Favorite: false, Pick: PhotoPick.Accepted) { ColorLabel = WMPhotoColorLabel.Blue, Tags = ["人像"] }, Checked: false),
+            new CullPhoto(new("5.jpg", 10, 0, null, false), new(Rating: 5, Favorite: true, Pick: PhotoPick.Accepted) { ColorLabel = WMPhotoColorLabel.Red }, Checked: false)
+        };
+
+        int[] Match(SaveScopeFilter filter) => filter.Filter(photos).Select(p => p.Notes.Rating).ToArray();
+
+        Assert.Empty(Match(new()));
+        Assert.Equal([0, 1, 2, 3, 4, 5], Match(new() { AllPhotos = true }));
+        Assert.Equal([1], Match(new() { Checked = true }));
+        Assert.Equal([3, 5], Match(new() { Favorite = true }));
+        Assert.Equal([2, 4, 5], Match(new() { Picks = [PhotoPick.Accepted] }));
+        Assert.Equal([1, 2, 4, 5], Match(new() { Picks = [PhotoPick.Accepted, PhotoPick.Rejected] }));
+        Assert.Equal([0, 3, 5], Match(new() { Ratings = [5, 3, 0] }));
+        Assert.Equal([2, 3, 5], Match(new() { Colors = [WMPhotoColorLabel.Red, WMPhotoColorLabel.Green] }));
+        Assert.Equal([2, 4], Match(new() { Tags = ["旅行", "人像"] }));
+
+        // Union across multiple categories (deduplicated)
+        var union = new SaveScopeFilter
+        {
+            Checked = true,
+            Favorite = true,
+            Ratings = [4, 5],
+            Colors = [WMPhotoColorLabel.Green],
+            MatchMode = SaveScopeMatchMode.Any
+        };
+        Assert.Equal([1, 2, 3, 4, 5], Match(union));
+        Assert.Equal("当前勾选 或 已收藏 或 5 星、4 星 或 绿色", union.Describe(photos.Length));
+
+        // Intersection across active categories, union within each category
+        var intersection = new SaveScopeFilter
+        {
+            Picks = [PhotoPick.Accepted],
+            Ratings = [4, 5],
+            Colors = [WMPhotoColorLabel.Red, WMPhotoColorLabel.Blue],
+            MatchMode = SaveScopeMatchMode.All
+        };
+        Assert.Equal([4, 5], Match(intersection));
+        Assert.Equal("已选 且 5 星、4 星 且 红色、蓝色", intersection.Describe(photos.Length));
+
+        var narrowIntersection = intersection with { Favorite = true };
+        Assert.Equal([5], Match(narrowIntersection));
+
+        // Default priority: Checked -> Accepted -> Favorite -> Rated -> Colored -> AllPhotos
+        Assert.True(SaveScopeFilter.DefaultFor(photos).Checked);
+        Assert.Equal([PhotoPick.Accepted], SaveScopeFilter.DefaultFor(photos.Where(p => !p.Checked).ToArray()).Picks);
+        Assert.True(SaveScopeFilter.DefaultFor([photos[0], photos[3]]).Favorite);
+        Assert.Equal([4], SaveScopeFilter.DefaultFor([photos[0], photos[4] with { Notes = photos[4].Notes with { Pick = PhotoPick.None } }]).Ratings);
+        Assert.Equal([WMPhotoColorLabel.Red], SaveScopeFilter.DefaultFor([new CullPhoto(new("c.jpg", 10, 0, null, false), new() { ColorLabel = WMPhotoColorLabel.Red }, false)]).Colors);
+        Assert.True(SaveScopeFilter.DefaultFor([photos[0]]).AllPhotos);
     }
 
     [Theory, InlineData(true), InlineData(false)]

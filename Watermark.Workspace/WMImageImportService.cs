@@ -196,6 +196,7 @@ public sealed class WMImageImportService
     private static void DeleteImportProducts(WMImageArtifact artifact)
     {
         if (artifact.PreviewPath is { } preview) TryDelete(preview);
+        if (artifact.LinearPreviewPath is { } linearPreview) TryDelete(linearPreview);
         if (artifact.HighPrecision is { } precision) TryDelete(precision.FilePath);
     }
 
@@ -388,6 +389,8 @@ public sealed class WMImageImportService
     {
         var mediaId = Guid.NewGuid().ToString("N");
         var previewPath = Path.Combine(previewDirectory, $"{mediaId}.png");
+        string? linearPreviewPath = null;
+        WMRawColorMetadata? rawColorMetadata = null;
         var highPrecisionDirectory = Path.Combine(
             Directory.GetParent(previewDirectory)?.FullName ?? previewDirectory,
             "artifacts",
@@ -419,7 +422,7 @@ public sealed class WMImageImportService
                     decoded = await photoDecoder.DecodeAsync(
                         staged.LocalPath,
                         highPrecisionPath,
-                        new WMPhotoDecodeOptions(TileHeight: 128),
+                        new WMPhotoDecodeOptions(TileHeight: 128, CameraLinear: true),
                         cancellationToken).ConfigureAwait(false);
                 }
                 if (decoded.Status != WMImagingResultStatus.Success
@@ -431,11 +434,33 @@ public sealed class WMImageImportService
                 height = decoded.Height;
                 highPrecisionPath = decoded.LinearArtifactPath;
                 using var reader = new WM16FileReader(highPrecisionPath);
-                Action<double>? linearProgress = reportItem is null
-                    ? null
-                    : fraction => reportItem(660 + (int)Math.Round(Math.Clamp(fraction, 0, 1) * 180),
-                        WMOperationStage.Encoding, $"正在生成预览 {displayName}");
-                WriteLinearPreview(reader, previewPath, previewMaxEdge, metrics, linearProgress, cancellationToken);
+                rawColorMetadata = reader.RawColorMetadata ?? decoded.RawColorMetadata;
+                if (reader.ColorSpace == WMWorkingColorSpace.CameraLinear)
+                {
+                    linearPreviewPath = Path.Combine(previewDirectory, $"{mediaId}.wm16");
+                    using (metrics.Measure(WMWorkspaceMetricStage.Scale))
+                        WMHighPrecisionImage.DownsampleToWm16(reader, linearPreviewPath, previewMaxEdge, cancellationToken);
+                    reportItem?.Invoke(780, WMOperationStage.Encoding, $"正在应用默认相机配置生成预览 {displayName}");
+                    using var profiled = WMHighPrecisionColorPipeline.RenderCameraLinearWm16ToSrgb(
+                        linearPreviewPath, WMCameraProfiles.DefaultRawProfileId, null, null, null, cancellationToken);
+                    using (metrics.Measure(WMWorkspaceMetricStage.Encode))
+                    using (var image = SKImage.FromBitmap(profiled))
+                    using (var data = image.Encode(SKEncodedImageFormat.Png, 100)
+                                      ?? throw new InvalidOperationException("无法编码 RAW 工作台预览代理。"))
+                    using (var stream = new FileStream(previewPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                    {
+                        data.SaveTo(stream);
+                        stream.Flush(true);
+                    }
+                }
+                else
+                {
+                    Action<double>? linearProgress = reportItem is null
+                        ? null
+                        : fraction => reportItem(660 + (int)Math.Round(Math.Clamp(fraction, 0, 1) * 180),
+                            WMOperationStage.Encoding, $"正在生成预览 {displayName}");
+                    WriteLinearPreview(reader, previewPath, previewMaxEdge, metrics, linearProgress, cancellationToken);
+                }
                 reportItem?.Invoke(920, WMOperationStage.Processing, $"正在读取元数据 {displayName}");
                 highPrecision = new WMHighPrecisionArtifact
                 {
@@ -443,6 +468,7 @@ public sealed class WMImageImportService
                     Width = reader.Width,
                     Height = reader.Height,
                     Channels = reader.Channels,
+                    ColorSpace = reader.ColorSpace,
                     ContentHash = contentHash
                 };
             }
@@ -506,12 +532,14 @@ public sealed class WMImageImportService
                 Id = Guid.NewGuid().ToString("N"),
                 FilePath = staged.LocalPath,
                 PreviewPath = previewPath,
+                LinearPreviewPath = linearPreviewPath,
                 SourceOperation = WMImageOperationKind.Source,
                 Width = width,
                 Height = height,
                 Exif = metadataResult.ToCompatibilityExifDictionary(),
                 Metadata = metadataResult.Metadata,
                 HighPrecision = highPrecision,
+                RawColorMetadata = rawColorMetadata,
                 ContentHash = contentHash,
                 SourceFingerprint = fingerprint
             };
@@ -528,6 +556,7 @@ public sealed class WMImageImportService
             // The reader can still hold the staged file after a decode or copy error.
             try { await metadataTask.ConfigureAwait(false); } catch { }
             TryDelete(previewPath);
+            if (linearPreviewPath is not null) TryDelete(linearPreviewPath);
             TryDelete(highPrecisionPath);
             throw;
         }

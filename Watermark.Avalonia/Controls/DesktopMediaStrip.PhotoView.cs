@@ -204,8 +204,8 @@ public sealed partial class DesktopMediaStrip
     private static StackPanel IconLabel(string icon, string label) => new()
     {
         Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center,
-        Children = { new PhosphorIcon(icon) { Width = 13, Height = 13 },
-            new TextBlock { Text = label, FontSize = 12, VerticalAlignment = VerticalAlignment.Center } }
+        Children = { new PhosphorIcon(icon) { Width = 14, Height = 14, VerticalAlignment = VerticalAlignment.Center },
+            new TextBlock { Text = label, FontSize = 12, LineHeight = 16, VerticalAlignment = VerticalAlignment.Center } }
     };
 
     private static Border SegmentTrack(params Button[] buttons)

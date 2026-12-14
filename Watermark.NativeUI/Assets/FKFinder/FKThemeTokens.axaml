@@ -86,8 +86,9 @@
                     <SolidColorBrush x:Key="DialogContentBrush" Color="#FFFFFF"/>
                     <SolidColorBrush x:Key="DialogGroupBrush" Color="#F8F8F8"/>
                     <SolidColorBrush x:Key="DialogDividerBrush" Color="#EEEEEE"/>
-                    <SolidColorBrush x:Key="WindowBackgroundBrush" Color="#F3F4F6"/>
-                    <SolidColorBrush x:Key="TitleBarBackgroundBrush" Color="#F7F7F8"/>
+                    <SolidColorBrush x:Key="WindowBackgroundBrush" Color="#F4F6F9"/>
+                    <SolidColorBrush x:Key="TitleBarBackgroundBrush" Color="#F7F9FC"/>
+                    <SolidColorBrush x:Key="TitleBarHairlineBrush" Color="#110F172A"/>
                     <SolidColorBrush x:Key="WorkspaceContentBrush" Color="#FFFFFF"/>
                     <SolidColorBrush x:Key="WorkspaceSurfaceBrush" Color="#FFFFFF"/>
                     <SolidColorBrush x:Key="WorkspaceInfoBrush" Color="#FFFFFF"/>
@@ -197,6 +198,7 @@
                     <SolidColorBrush x:Key="AccentBrush" Color="#2463D4"/>
                     <SolidColorBrush x:Key="AccentHoverBrush" Color="#1F56BA"/>
                     <SolidColorBrush x:Key="FocusRingBrush" Color="#2463D4"/>
+                    <BoxShadows x:Key="InputFocusRingShadow">0 0 0 2.5 #242463D4</BoxShadows>
                     <SolidColorBrush x:Key="DangerBrush" Color="#BF3B43"/>
                     <SolidColorBrush x:Key="SuccessBrush" Color="#23784D"/>
                     <SolidColorBrush x:Key="WarningBrush" Color="#946200"/>
@@ -309,6 +311,7 @@
                     <SolidColorBrush x:Key="DialogDividerBrush" Color="#343942"/>
                     <SolidColorBrush x:Key="WindowBackgroundBrush" Color="#17191D"/>
                     <SolidColorBrush x:Key="TitleBarBackgroundBrush" Color="#202329"/>
+                    <SolidColorBrush x:Key="TitleBarHairlineBrush" Color="#18FFFFFF"/>
                     <SolidColorBrush x:Key="WorkspaceContentBrush" Color="#1B1D21"/>
                     <SolidColorBrush x:Key="WorkspaceSurfaceBrush" Color="#1B1D21"/>
                     <SolidColorBrush x:Key="WorkspaceInfoBrush" Color="#1B1D21"/>
@@ -415,6 +418,7 @@
                     <SolidColorBrush x:Key="AccentBrush" Color="#8AB4FF"/>
                     <SolidColorBrush x:Key="AccentHoverBrush" Color="#A3C4FF"/>
                     <SolidColorBrush x:Key="FocusRingBrush" Color="#8AB4FF"/>
+                    <BoxShadows x:Key="InputFocusRingShadow">0 0 0 2.5 #388AB4FF</BoxShadows>
                     <SolidColorBrush x:Key="DangerBrush" Color="#FF8D94"/>
                     <SolidColorBrush x:Key="SuccessBrush" Color="#7AC99A"/>
                     <SolidColorBrush x:Key="WarningBrush" Color="#EBC16A"/>
