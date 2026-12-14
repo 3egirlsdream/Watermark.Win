@@ -51,9 +51,9 @@ runs:
         if (-not $installPath) { throw 'Visual Studio C++ build tools not found.' }
         $devShell = Join-Path $installPath 'Common7\Tools\Launch-VsDevShell.ps1'
         & $devShell -Arch $env:ARCH -HostArch $(if ($env:RUNNER_ARCH -eq 'ARM64') { 'arm64' } else { 'amd64' }) -SkipAutomaticLocation
-        $argsList = @('-Arch', $env:ARCH)
-        if ($env:DEPS_RESTORED -eq 'true') { $argsList += '-DependenciesRestored' }
-        & ./native/scripts/build-native-windows.ps1 @argsList
+        $buildParams = @{ Arch = $env:ARCH }
+        if ($env:DEPS_RESTORED -eq 'true') { $buildParams['DependenciesRestored'] = $true }
+        & ./native/scripts/build-native-windows.ps1 @buildParams
     - name: Save newly compiled dependencies
       if: steps.compiled.outputs.cache-hit != 'true'
       uses: actions/cache/save@v4
