@@ -542,6 +542,15 @@ public sealed class FKFinderMacMigrationTests
         Assert.Equal(["关于 Litograph", "偏好设置…", "隐藏 Litograph", "隐藏其他", "全部显示", "退出 Litograph"], appHeaders);
         Assert.DoesNotContain(appHeaders, h => h.Contains("Avalonia", StringComparison.OrdinalIgnoreCase));
 
+        // Ensure App registers its macOS application menu before Avalonia exports it post-Initialize().
+        if (OperatingSystem.IsMacOS())
+        {
+            var app = new App();
+            app.EnsureMacApplicationMenu();
+            var initializedAppMenu = Assert.IsType<NativeMenu>(NativeMenu.GetMenu(app));
+            Assert.Equal(appHeaders, Headers(initializedAppMenu));
+        }
+
         static MacMainMenuActions EmptyMainActions() => new(
             () => { }, () => { }, () => { }, () => { }, () => { },
             () => { }, () => { }, () => { }, () => { }, () => { }, () => { },
