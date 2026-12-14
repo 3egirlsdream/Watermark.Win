@@ -114,7 +114,11 @@ public sealed class MobileEphemeralWorkspace : IAsyncDisposable
             try { await Host.Controller.CancelActiveJobAsync().ConfigureAwait(false); }
             finally { await Host.DisposeAsync().ConfigureAwait(false); }
         }
-        finally { DeleteDirectory(DirectoryPath); }
+        finally
+        {
+            WMNativeWorkspaceHost.ReleaseStandaloneDatabases(DirectoryPath);
+            DeleteDirectory(DirectoryPath);
+        }
     }
 
     private static void DeleteDirectory(string path)

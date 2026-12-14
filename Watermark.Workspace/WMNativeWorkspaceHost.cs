@@ -1,10 +1,12 @@
 using Watermark.Shared.Models;
+using Watermark.Shared.Storage;
 
 namespace Watermark.Razor.Workspace;
 
 /// <summary>Native host composition of the same durable controller, preview and export services as Razor.</summary>
 public sealed class WMNativeWorkspaceHost : IAsyncDisposable
 {
+    private readonly string workspaceRoot;
     private readonly WMProcessingScheduler scheduler = new();
     private readonly WMWorkspaceRenderCoordinator coordinator = new();
     private readonly WMObjectUrlRegistry resources;
@@ -31,6 +33,9 @@ public sealed class WMNativeWorkspaceHost : IAsyncDisposable
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(root);
         root = Path.GetFullPath(root);
+        workspaceRoot = root;
+        // Anchor standalone workspace roots before Traces initializes so .diagnostics shares {root}/litograph.db.
+        _ = WMDatabaseRegistry.ForRoot(root);
         var nativeCapabilities = new WMNativeImagingCapabilities();
         Capabilities = new WMHostImagingCapabilityProvider(nativeCapabilities, root);
         var execution = new WMExecutionProfileProvider(nativeCapabilities);
@@ -142,7 +147,68 @@ public sealed class WMNativeWorkspaceHost : IAsyncDisposable
             colorCompiler?.Dispose();
             await resources.DisposeAsync().ConfigureAwait(false);
             scheduler.Dispose();
+            ClearStandaloneDatabasePools(workspaceRoot);
         }
         finally { lifecycle.Release(); lifetime.Dispose(); }
+    }
+
+    /// <summary>
+    /// Evicts and clears pooled SQLite connections belonging to an isolated temporary workspace
+    /// directory before deleting it on Windows. Never touches the shared application database.
+    /// </summary>
+    public static void ReleaseStandaloneDatabases(string? directory)
+    {
+        if (string.IsNullOrWhiteSpace(directory)) return;
+        foreach (var dbPath in EnumerateStandaloneDatabasePaths(directory))
+        {
+            try { WMDatabaseRegistry.Release(dbPath); }
+            catch { }
+        }
+    }
+
+    private static void ClearStandaloneDatabasePools(string directory)
+    {
+        foreach (var dbPath in EnumerateStandaloneDatabasePaths(directory))
+        {
+            try { WMDatabaseRegistry.ForDatabaseFile(dbPath).ClearPool(); }
+            catch { }
+        }
+    }
+
+    private static IReadOnlyCollection<string> EnumerateStandaloneDatabasePaths(string directory)
+    {
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        var results = new HashSet<string>(comparer);
+        var defaultDbPath = TryGetDefaultDatabasePath();
+
+        void AddIfStandalone(string? candidate)
+        {
+            if (string.IsNullOrWhiteSpace(candidate)) return;
+            var full = Path.GetFullPath(candidate);
+            if (defaultDbPath is not null && string.Equals(full, defaultDbPath, comparison)) return;
+            results.Add(full);
+        }
+
+        try { AddIfStandalone(WMDatabaseRegistry.ForRoot(directory).DatabasePath); }
+        catch { }
+
+        try
+        {
+            if (Directory.Exists(directory))
+            {
+                foreach (var file in Directory.EnumerateFiles(directory, WMDatabaseRegistry.DatabaseFileName, SearchOption.AllDirectories))
+                    AddIfStandalone(file);
+            }
+        }
+        catch { }
+
+        return results;
+    }
+
+    private static string? TryGetDefaultDatabasePath()
+    {
+        try { return WMDatabaseRegistry.GetDefaultDatabasePath(); }
+        catch { return null; }
     }
 }

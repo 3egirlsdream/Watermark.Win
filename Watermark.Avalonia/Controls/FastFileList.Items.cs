@@ -330,13 +330,15 @@ internal sealed partial class FastFileList
         private string? requestedCoverKey;
         private int requestedCoverPixels;
         private CancellationTokenSource? pendingCovers;
+        private int cachedCoverRequestPixels;
+        private CancellationTokenSource? pendingCachedCovers;
 
         public void LoadThumbnail(DesktopAssetRow row, Func<DesktopAssetRow, CancellationToken, Task<NativePreviewBitmapCache.Lease?>> load,
             bool visible)
         {
             if (row.MergeGroup is { Kind: PhotoMergeKind.SubAlbum } subAlbum)
             {
-                LoadSubAlbumCovers(row, subAlbum, load);
+                LoadSubAlbumCovers(row, subAlbum, load, visible);
                 return;
             }
             ClearSubAlbumCovers();
@@ -428,7 +430,8 @@ internal sealed partial class FastFileList
         private void LoadSubAlbumCovers(
             DesktopAssetRow row,
             PhotoMergeGroup subAlbum,
-            Func<DesktopAssetRow, CancellationToken, Task<NativePreviewBitmapCache.Lease?>> load)
+            Func<DesktopAssetRow, CancellationToken, Task<NativePreviewBitmapCache.Lease?>> load,
+            bool visible)
         {
             if (requestedKey is not null || thumbnailLease is not null)
             {
@@ -448,12 +451,10 @@ internal sealed partial class FastFileList
             var count = Math.Min(3, covers.Length);
             var pixels = owner.ThumbnailPixels;
             var key = string.Join(";", covers.Take(count).Select(c => c.ThumbnailKey ?? c.Id));
+            if (!visible && owner.viewportIdle.IsEnabled) CancelCachedCoverRead();
             if (requestedCoverKey == key && requestedCoverPixels >= pixels) return;
             if (requestedCoverKey != key) ClearSubAlbumCovers();
             else pendingCovers?.Cancel();
-
-            requestedCoverKey = key;
-            requestedCoverPixels = pixels;
 
             var missingSlots = new List<(int Slot, DesktopAssetRow CoverRow)>(count);
             for (var i = 0; i < count; i++)
@@ -471,10 +472,64 @@ internal sealed partial class FastFileList
                 }
             }
 
-            if (missingSlots.Count == 0 || owner.sizing) return;
-            if (owner.viewportIdle.IsEnabled && owner.AcquireMovingThumbnail is not null) return;
+            requestedCoverKey = key;
+            if (missingSlots.Count == 0)
+            {
+                CancelCachedCoverRead();
+                requestedCoverPixels = pixels;
+                return;
+            }
+            // While dragging the zoom slider or actively scrolling, leave requestedCoverPixels unset
+            // for missing slots so settling after sizing/scroll triggers the cold cover decode.
+            if (owner.sizing)
+            {
+                CancelCachedCoverRead();
+                return;
+            }
+            if (owner.viewportIdle.IsEnabled && owner.AcquireMovingThumbnail is not null)
+            {
+                if (visible && cachedCoverRequestPixels != pixels && owner.loadCachedThumbnail is { } loadCached)
+                {
+                    CancelCachedCoverRead();
+                    cachedCoverRequestPixels = pixels;
+                    LoadCachedSubAlbumCovers(missingSlots, pixels, loadCached);
+                }
+                return;
+            }
 
+            if (cachedCoverRequestPixels != pixels) CancelCachedCoverRead();
+            requestedCoverPixels = pixels;
             LoadColdSubAlbumCovers(missingSlots, load);
+        }
+
+        private async void LoadCachedSubAlbumCovers(
+            List<(int Slot, DesktopAssetRow CoverRow)> slots,
+            int pixels,
+            Func<DesktopAssetRow, int, CancellationToken, Task<NativePreviewBitmapCache.Lease?>> load)
+        {
+            using var request = new CancellationTokenSource();
+            pendingCachedCovers = request;
+            try
+            {
+                var loaded = 0;
+                foreach (var (slot, coverRow) in slots)
+                {
+                    if (request.IsCancellationRequested) return;
+                    var lease = await load(coverRow, pixels, request.Token);
+                    if (lease is null) continue;
+                    if (request.IsCancellationRequested || requestedCoverPixels > pixels)
+                    {
+                        lease.Dispose();
+                        return;
+                    }
+                    SetCoverSlot(slot, lease.Bitmap, lease);
+                    loaded++;
+                }
+                if (!request.IsCancellationRequested && loaded == slots.Count && requestedCoverPixels < pixels)
+                    requestedCoverPixels = pixels;
+            }
+            catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+            finally { if (ReferenceEquals(pendingCachedCovers, request)) pendingCachedCovers = null; }
         }
 
         private async void LoadColdSubAlbumCovers(
@@ -521,6 +576,7 @@ internal sealed partial class FastFileList
         {
             pendingCovers?.Cancel();
             pendingCovers = null;
+            CancelCachedCoverRead();
             requestedCoverKey = null;
             requestedCoverPixels = 0;
             var changed = false;
@@ -533,6 +589,14 @@ internal sealed partial class FastFileList
                 prev?.Dispose();
             }
             if (changed) owner.InvalidateRows();
+        }
+
+        private void CancelCachedCoverRead()
+        {
+            if (pendingCachedCovers is not { } request) return;
+            pendingCachedCovers = null;
+            cachedCoverRequestPixels = 0;
+            request.Cancel();
         }
 
         public void SetThumbnail(IImage? image, NativePreviewBitmapCache.Lease? lease)

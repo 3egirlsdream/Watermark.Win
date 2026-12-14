@@ -24,7 +24,16 @@ jobs:
           known-hosts: ${{ secrets.SUBMODULE_KNOWN_HOSTS }}
       - name: Verify runner architecture
         run: test "$(uname -m)" = "${{ inputs.architecture == 'x64' && 'x86_64' || 'arm64' }}"
+      - name: Check prebuilt macOS imaging library
+        id: prebuilt
+        run: |
+          if [[ -f "native/artifacts/$RID/libWatermark.Imaging.Native.dylib" ]]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
       - uses: ./.github/actions/build-macos-native
+        if: steps.prebuilt.outputs.exists != 'true'
         with:
           architecture: ${{ inputs.architecture }}
       - uses: actions/upload-artifact@v4

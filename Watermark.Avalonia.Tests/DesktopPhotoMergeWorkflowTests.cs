@@ -243,6 +243,81 @@ public sealed class DesktopPhotoMergeWorkflowTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task ScrolledAndSizedSubAlbumLoadsAllCoverThumbnailsAfterSettling()
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(root, "scroll-sub")).FullName;
+        var jpgBytes = CreateJpeg(120, 90, SKColors.SteelBlue);
+        var fillerPaths = Enumerable.Range(1, 60).Select(i => Path.Combine(folder, $"SINGLE_{i:000}.JPG")).ToArray();
+        var burstPaths = Enumerable.Range(1, 3).Select(i => Path.Combine(folder, $"BURST_{i:000}.JPG")).ToArray();
+        foreach (var p in fillerPaths.Concat(burstPaths)) File.WriteAllBytes(p, jpgBytes);
+
+        var gallery = PhotoGallery.Create("连拍滚动") with { Folders = [folder] };
+        await new PhotoGalleryCatalog(Path.Combine(root, "Galleries")).UpdateAsync(_ => [gallery]);
+
+        var metadataCachePath = Path.Combine(root, "Cache", WMCacheMaintenanceService.GalleryThumbnailsFolder, "metadata-v1.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(metadataCachePath)!);
+        var metadata = new GalleryMetadataIndex(metadataCachePath);
+        const long t0 = 1_700_000_000_000;
+        for (var i = 0; i < fillerPaths.Length; i++)
+            SeedMetadata(metadata, fillerPaths[i], new WMPhotoMetadata { Make = "Sony", Model = "ILCE-7M4", Width = 120, Height = 90, TakenAtUnixMs = t0 + i * 10_000, SchemaVersion = WMMetadataExtractorReader.CurrentSchemaVersion });
+        for (var i = 0; i < burstPaths.Length; i++)
+            SeedMetadata(metadata, burstPaths[i], new WMPhotoMetadata { Make = "Sony", Model = "ILCE-7M4", Width = 120, Height = 90, TakenAtUnixMs = t0 + 900_000 + i * 150, DriveMode = "Continuous", SequenceNumber = (i + 1).ToString(), SchemaVersion = WMMetadataExtractorReader.CurrentSchemaVersion });
+        await metadata.PersistAsync(CancellationToken.None);
+
+        var window = new PhotoWorkspaceWindow(workingRoot: root) { Width = 1080, Height = 620 };
+        window.Show();
+        try
+        {
+            var tabs = Named<TabStrip>(window, "图库");
+            var strip = window.GetVisualDescendants().OfType<DesktopMediaStrip>().Single();
+            var fileList = (FastFileList)strip.Scroller.Content!;
+            var load = typeof(PhotoWorkspaceWindow).GetField("galleryLoad", BindingFlags.NonPublic | BindingFlags.Instance)!;
+
+            await Until(() => tabs.Items.OfType<GalleryTab>().Any(t => t.Id == gallery.Id));
+            tabs.SelectedItem = tabs.Items.OfType<GalleryTab>().Single(t => t.Id == gallery.Id);
+            await Until(() => strip.VisibleRows.Count == 63 && load.GetValue(window) is null);
+
+            Click(ById<Button>(window, "desktop-media-merge"));
+            await Until(() => strip.VisibleRows.Count == 61);
+            var subRow = Assert.Single(strip.VisibleRows, r => r.IsSubAlbum);
+
+            // Scroll the sub-album into view while viewportIdle is active (cold cover cache),
+            // then wait for scroll settle and verify all 3 cover bitmaps decode and populate.
+            strip.Scroller.Offset = new Vector(0, Math.Max(0, strip.Scroller.Extent.Height - strip.Scroller.Viewport.Height));
+            window.UpdateLayout();
+            FastFileList.Tile? subTile = null;
+            await Until(() =>
+            {
+                window.UpdateLayout();
+                subTile = fileList.GetVisualDescendants().OfType<FastFileList.Tile>().FirstOrDefault(t => t.MediaId == subRow.Id);
+                return subTile is not null && subTile.CoverPixels[0] is not null && subTile.CoverPixels[1] is not null && subTile.CoverPixels[2] is not null;
+            });
+
+            // Also verify sizing gesture (zoom drag -> release) upgrades missing cover resolution after release.
+            fileList.PreviewSize(220);
+            fileList.SetThumbnailPixels(320);
+            window.UpdateLayout();
+            strip.Scroller.Offset = new Vector(0, Math.Max(0, strip.Scroller.Extent.Height - strip.Scroller.Viewport.Height));
+            window.UpdateLayout();
+            fileList.CommitSizePreview();
+            window.UpdateLayout();
+            strip.Scroller.Offset = new Vector(0, Math.Max(0, strip.Scroller.Extent.Height - strip.Scroller.Viewport.Height));
+            window.UpdateLayout();
+            await Until(() =>
+            {
+                window.UpdateLayout();
+                var tile = fileList.GetVisualDescendants().OfType<FastFileList.Tile>().FirstOrDefault(t => t.MediaId == subRow.Id);
+                return tile is not null && tile.CoverPixels[0] is not null && tile.CoverPixels[1] is not null && tile.CoverPixels[2] is not null;
+            });
+        }
+        finally
+        {
+            window.Close();
+            await Until(() => !window.IsVisible);
+        }
+    }
+
+    [AvaloniaFact]
     public async Task ExternalStorageSubAlbumKeepExcludesReadOnlyWithoutTouchingDisk()
     {
         var extRoot = Directory.CreateDirectory(Path.Combine(root, "SDCARD")).FullName;

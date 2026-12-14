@@ -62,7 +62,7 @@ internal static class GalleryFileLoader
                 if (results.Count > 0 || offline) return results.ToArray();
             }
             if (offline) return [];
-            EnumerateFolders(external.Roots, recursive: true, volumeRoot: external.Volume.Root, excluded: externalExcluded, seen, results, limit, cancellation);
+            EnumerateFolders(external.Roots, volumeRoot: external.Volume.Root, excluded: externalExcluded, seen, results, limit, cancellation);
             return results.ToArray();
         }
 
@@ -81,33 +81,43 @@ internal static class GalleryFileLoader
         }
 
         if (results.Count < limit && gallery.Folders.Length > 0)
-            EnumerateFolders(gallery.Folders, recursive: false, volumeRoot: null, excluded, seen, results, limit, cancellation);
+            EnumerateFolders(gallery.Folders, volumeRoot: null, excluded, seen, results, limit, cancellation);
 
         return results.ToArray();
     }
 
-    private static void EnumerateFolders(string[] folders, bool recursive, string? volumeRoot, HashSet<string> excluded,
+    private static bool CanRecurse(ref FileSystemEntry e, bool isExternal)
+    {
+        if ((e.Attributes & SkippedAttributes) != 0 || SystemEntry(e.FileName)) return false;
+        if ((e.Attributes & FileAttributes.ReparsePoint) == 0) return true;
+        if (isExternal) return false;
+        try { return new DirectoryInfo(e.ToFullPath()).LinkTarget is null; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    private static void EnumerateFolders(string[] folders, string? volumeRoot, HashSet<string> excluded,
         HashSet<string> seen, List<GalleryFile> results, int limit, CancellationToken token)
     {
+        var isExternal = volumeRoot is not null;
         foreach (var folder in folders)
         {
             if (token.IsCancellationRequested || results.Count >= limit) break;
             try
             {
-                if (recursive) ExternalGallery.RequirePhysicalPath(folder, volumeRoot);
+                if (isExternal) ExternalGallery.RequirePhysicalPath(folder, volumeRoot);
                 var entries = new FileSystemEnumerable<GalleryFile>(folder,
                     (ref FileSystemEntry e) => new(e.ToFullPath(), e.Length, e.LastWriteTimeUtc.UtcTicks, folder, false, e.CreationTimeUtc.UtcTicks),
                     new EnumerationOptions
                     {
                         IgnoreInaccessible = true,
-                        RecurseSubdirectories = recursive,
-                        AttributesToSkip = recursive ? SkippedAttributes | FileAttributes.ReparsePoint : SkippedAttributes
+                        RecurseSubdirectories = true,
+                        AttributesToSkip = isExternal ? SkippedAttributes | FileAttributes.ReparsePoint : SkippedAttributes
                     })
                 {
                     ShouldRecursePredicate = (ref FileSystemEntry e) =>
-                        !token.IsCancellationRequested && (e.Attributes & (SkippedAttributes | FileAttributes.ReparsePoint)) == 0 && !SystemEntry(e.FileName),
+                        !token.IsCancellationRequested && CanRecurse(ref e, isExternal),
                     ShouldIncludePredicate = (ref FileSystemEntry e) =>
-                        !token.IsCancellationRequested && !e.IsDirectory && (!recursive || !SystemEntry(e.FileName)) && IsPhoto(e.FileName.ToString())
+                        !token.IsCancellationRequested && !e.IsDirectory && !SystemEntry(e.FileName) && IsPhoto(e.FileName.ToString())
                 };
                 foreach (var file in entries)
                 {
@@ -124,7 +134,7 @@ internal static class GalleryFileLoader
         bool publishIntermediate,
         [EnumeratorCancellation] CancellationToken cancellation = default, string? volumeRoot = null)
     {
-        var recursive = volumeRoot is not null;
+        var isExternal = volumeRoot is not null;
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         var token = lifetime.Token;
         var channel = Channel.CreateBounded<GallerySnapshot>(new BoundedChannelOptions(1)
@@ -177,21 +187,31 @@ internal static class GalleryFileLoader
                     token.ThrowIfCancellationRequested();
                     try
                     {
-                        if (recursive) ExternalGallery.RequirePhysicalPath(folder, volumeRoot);
+                        if (isExternal) ExternalGallery.RequirePhysicalPath(folder, volumeRoot);
+                        else
+                        {
+                            using var probe = Directory.EnumerateFileSystemEntries(folder, "*",
+                                new EnumerationOptions { IgnoreInaccessible = false }).GetEnumerator();
+                            probe.MoveNext();
+                        }
                         var entries = new FileSystemEnumerable<GalleryFile>(folder,
                             (ref FileSystemEntry e) => new(e.ToFullPath(), e.Length, e.LastWriteTimeUtc.UtcTicks, folder, false, e.CreationTimeUtc.UtcTicks),
-                            new EnumerationOptions { IgnoreInaccessible = recursive, RecurseSubdirectories = recursive,
-                                AttributesToSkip = recursive ? SkippedAttributes | FileAttributes.ReparsePoint : SkippedAttributes })
+                            new EnumerationOptions
+                            {
+                                IgnoreInaccessible = true,
+                                RecurseSubdirectories = true,
+                                AttributesToSkip = isExternal ? SkippedAttributes | FileAttributes.ReparsePoint : SkippedAttributes
+                            })
                         {
                             ShouldRecursePredicate = (ref FileSystemEntry e) =>
                             {
                                 token.ThrowIfCancellationRequested();
-                                return (e.Attributes & (SkippedAttributes | FileAttributes.ReparsePoint)) == 0 && !SystemEntry(e.FileName);
+                                return CanRecurse(ref e, isExternal);
                             },
                             ShouldIncludePredicate = (ref FileSystemEntry e) =>
                             {
                                 token.ThrowIfCancellationRequested();
-                                return !e.IsDirectory && (!recursive || !SystemEntry(e.FileName)) && IsPhoto(e.FileName.ToString());
+                                return !e.IsDirectory && !SystemEntry(e.FileName) && IsPhoto(e.FileName.ToString());
                             }
                         };
                         foreach (var file in entries)

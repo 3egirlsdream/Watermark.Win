@@ -741,7 +741,11 @@ public sealed partial class DesktopTemplateDesigner : UserControl, IAsyncDisposa
                 await using var dialog = new DesktopExportDialog(adapter);
                 await dialog.ShowForAsync(owner);
             }
-            finally { WMTemplateStore.TryDeleteDirectory(root); }
+            finally
+            {
+                WMNativeWorkspaceHost.ReleaseStandaloneDatabases(root);
+                WMTemplateStore.TryDeleteDirectory(root);
+            }
             return;
         }
         using var file = await HostWindow.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions

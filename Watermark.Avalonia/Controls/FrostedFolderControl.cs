@@ -1194,19 +1194,21 @@ public sealed class FrostedFolderControl : Control
     private static SKTypeface CreateSubtitleTypeface() =>
         ResolveTypeface(SKFontStyleWeight.Normal);
 
-    private static SKTypeface ResolveTypeface(SKFontStyleWeight weight)
+    internal static SKTypeface ResolveTypeface(SKFontStyleWeight weight)
     {
         var style = new SKFontStyle(weight, SKFontStyleWidth.Normal, SKFontStyleSlant.Upright);
         string[] candidates = OperatingSystem.IsMacOS()
-            ? ["PingFang SC", "Helvetica Neue", "Inter", "SF Pro Text"]
-            : ["Microsoft YaHei UI", "Segoe UI", "Inter", "Arial"];
+            ? ["PingFang SC", "Hiragino Sans GB", "Heiti SC", "Helvetica Neue"]
+            : ["Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", "SimHei"];
 
         foreach (var family in candidates)
         {
             var tf = SKTypeface.FromFamilyName(family, style);
-            if (tf is not null) return tf;
+            if (tf is null) continue;
+            if (tf.ContainsGlyph('中')) return tf;
+            tf.Dispose();
         }
-        return SKTypeface.Default;
+        return SKFontManager.Default.MatchCharacter(null, style, null, '中') ?? SKTypeface.Default;
     }
 
     /// <summary>

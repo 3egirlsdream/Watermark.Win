@@ -363,6 +363,47 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
     }
 
     [Fact]
+    public async Task LocalFoldersLoadSubdirectoriesSamplePreviewsAndExcludeNestedRemovals()
+    {
+        var pictures = Directory.CreateDirectory(Path.Combine(root, "Pictures")).FullName;
+        var dcim = Directory.CreateDirectory(Path.Combine(root, "DCIM")).FullName;
+        var siblingPrefix = Directory.CreateDirectory(Path.Combine(root, "DCIM2")).FullName;
+        var sony = Directory.CreateDirectory(Path.Combine(dcim, "100MSDCF")).FullName;
+        var fuji = Directory.CreateDirectory(Path.Combine(dcim, "101_FUJI", "Day1")).FullName;
+        var hiddenDot = Directory.CreateDirectory(Path.Combine(dcim, ".hidden")).FullName;
+
+        var topPhoto = Path.Combine(pictures, "top.jpg");
+        var sonyPhoto = Path.Combine(sony, "DSC00001.ARW");
+        var fujiPhoto = Path.Combine(fuji, "DSCF0002.JPG");
+        var hiddenPhoto = Path.Combine(hiddenDot, "ignored.jpg");
+        var appleDouble = Path.Combine(sony, "._DSC00001.ARW");
+        var siblingPhoto = Path.Combine(siblingPrefix, "outside.jpg");
+        foreach (var path in new[] { topPhoto, sonyPhoto, fujiPhoto, hiddenPhoto, appleDouble, siblingPhoto })
+            File.WriteAllBytes(path, []);
+
+        var gallery = PhotoGallery.Create("我的图库") with { Folders = [pictures, dcim] };
+        var snapshot = await LastSnapshot(gallery);
+        Assert.Empty(snapshot.Unavailable);
+        Assert.Equal(new[] { topPhoto, sonyPhoto, fujiPhoto }.Order(), snapshot.Files.Select(f => f.Path).Order());
+        Assert.Equal(pictures, snapshot.Files.Single(f => f.Path == topPhoto).SourceFolder);
+        Assert.Equal(dcim, snapshot.Files.Single(f => f.Path == sonyPhoto).SourceFolder);
+        Assert.Equal(dcim, snapshot.Files.Single(f => f.Path == fujiPhoto).SourceFolder);
+
+        var dcimOnly = PhotoGallery.Create("相机") with { Folders = [dcim] };
+        var samples = GalleryFileLoader.SamplePreviewFiles(dcimOnly, 3, offline: false);
+        Assert.Equal(new[] { sonyPhoto, fujiPhoto }.Order(), samples.Select(f => f.Path).Order());
+
+        Assert.True(PhotoGalleryCatalog.ContainsFolder(gallery, sony));
+        Assert.True(PhotoGalleryCatalog.ContainsFolder(gallery, fuji));
+        Assert.False(PhotoGalleryCatalog.ContainsFolder(gallery, siblingPrefix));
+
+        var afterRemoval = PhotoGalleryCatalog.RemoveFiles(gallery, [sonyPhoto]);
+        Assert.Contains(sonyPhoto, afterRemoval.Excluded);
+        var reloaded = await LastSnapshot(afterRemoval);
+        Assert.Equal(new[] { topPhoto, fujiPhoto }.Order(), reloaded.Files.Select(f => f.Path).Order());
+    }
+
+    [Fact]
     public async Task VirtualPickerImportSurvivesRestartAndConcurrentGalleryWrites()
     {
         var catalog = new PhotoGalleryCatalog(root);
@@ -400,14 +441,15 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
     public async Task OpensGalleryOnDemandThenEditsOnlyRequestedOriginalOnce()
     {
         var catalog = new PhotoGalleryCatalog(Path.Combine(root, "Galleries"));
-        var paths = new[] { Path.Combine(root, "first.png"), Path.Combine(root, "second.png") };
+        var folder = Directory.CreateDirectory(Path.Combine(root, "photos")).FullName;
+        var paths = new[] { Path.Combine(folder, "first.png"), Path.Combine(folder, "second.png") };
         using (var sample = new SKBitmap(48, 24))
         {
             sample.Erase(SKColors.SeaGreen);
             using var png = sample.Encode(SKEncodedImageFormat.Png, 90);
             foreach (var path in paths) File.WriteAllBytes(path, png.ToArray());
         }
-        var camera = PhotoGallery.Create("相机") with { Folders = [root], Files = [paths[0]] };
+        var camera = PhotoGallery.Create("相机") with { Folders = [folder], Files = [paths[0]] };
         var favorites = PhotoGallery.Create("收藏") with { Files = [paths[1]] };
         await catalog.UpdateAsync(_ => [camera, favorites]);
         var window = new PhotoWorkspaceWindow(workingRoot: root) { Width = 1200, Height = 780 };
@@ -459,7 +501,7 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
             var accept = dialog.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "确定");
             accept.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Until(() => Tiles().Any(b => AutomationProperties.GetName(b) == "旅行 照片.png"));
-            var renamed = Path.Combine(root, "旅行 照片.png");
+            var renamed = Path.Combine(folder, "旅行 照片.png");
             Assert.False(File.Exists(paths[0]));
             Assert.Equal(renamed, Assert.Single((await catalog.ReadAsync())[0].Files));
             var duplicate = strip.CreateMediaCommands(renamed).OfType<MenuItem>()
@@ -467,7 +509,7 @@ public sealed class DesktopPhotoGalleryTests : IDisposable
                 .Single(m => Equals(m.Header, "制作副本"));
             duplicate.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             await Until(() => Tiles().Length == 3);
-            Assert.True(File.Exists(Path.Combine(root, "旅行 照片 副本.png")));
+            Assert.True(File.Exists(Path.Combine(folder, "旅行 照片 副本.png")));
 
             var original = File.ReadAllBytes(paths[1]);
             var contextMenu = OpenContextMenu(paths[1]);

@@ -250,8 +250,8 @@ internal sealed class PhotoGalleryCatalog
     internal static string[] IncludeFolders(IEnumerable<string> existing, IEnumerable<string> additions) =>
         existing.Concat(additions).Select(p => Path.TrimEndingDirectorySeparator(Path.GetFullPath(p))).Distinct(Paths).ToArray();
 
-    internal static bool ContainsFolder(PhotoGallery gallery, string? folder) => folder is not null &&
-        gallery.Folders.Any(f => Paths.Equals(Path.TrimEndingDirectorySeparator(f), folder));
+    internal static bool ContainsFolder(PhotoGallery gallery, string? folder) => !string.IsNullOrWhiteSpace(folder) &&
+        gallery.Folders.Any(f => ExternalGallery.Contains(Path.TrimEndingDirectorySeparator(f), folder));
 
     internal static PhotoGallery AddFiles(PhotoGallery gallery, string[] files) => gallery with
     {

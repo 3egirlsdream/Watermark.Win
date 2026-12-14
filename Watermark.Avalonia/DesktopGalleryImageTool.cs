@@ -692,6 +692,7 @@ internal sealed partial class DesktopGalleryImageTool : Grid, IAsyncDisposable
         pixels.Dispose();
         await host.DisposeAsync();
         lifetime.Dispose();
-        Directory.Delete(directory, recursive: true);
+        WMNativeWorkspaceHost.ReleaseStandaloneDatabases(directory);
+        if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
     }
 }

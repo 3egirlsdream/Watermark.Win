@@ -337,7 +337,11 @@ public sealed class GalleryDirectMobileExportAdapter : WorkspaceMobileExportAdap
     protected override async ValueTask ReleaseWorkspaceAsync()
     {
         try { await Host.DisposeAsync(); }
-        finally { if (Directory.Exists(workspace.Root)) Directory.Delete(workspace.Root, recursive: true); }
+        finally
+        {
+            WMNativeWorkspaceHost.ReleaseStandaloneDatabases(workspace.Root);
+            if (Directory.Exists(workspace.Root)) Directory.Delete(workspace.Root, recursive: true);
+        }
     }
 }
 

@@ -316,13 +316,9 @@ public sealed class FrostedGhostFolderControl : Control
 
     private static readonly SKPathEffect DashedOutline = SKPathEffect.CreateDash([4.5f, 3.5f], 0);
     private static readonly Lazy<SKTypeface> TitleFace = new(() =>
-        SKTypeface.FromFamilyName("PingFang SC", SKFontStyleWeight.SemiBold, SKFontStyleWidth.Normal, SKFontStyleSlant.Upright)
-        ?? SKTypeface.FromFamilyName("Microsoft YaHei", SKFontStyleWeight.SemiBold, SKFontStyleWidth.Normal, SKFontStyleSlant.Upright)
-        ?? SKTypeface.Default);
+        FrostedFolderControl.ResolveTypeface(SKFontStyleWeight.SemiBold));
     private static readonly Lazy<SKTypeface> SubFace = new(() =>
-        SKTypeface.FromFamilyName("PingFang SC", SKFontStyleWeight.Normal, SKFontStyleWidth.Normal, SKFontStyleSlant.Upright)
-        ?? SKTypeface.FromFamilyName("Microsoft YaHei", SKFontStyleWeight.Normal, SKFontStyleWidth.Normal, SKFontStyleSlant.Upright)
-        ?? SKTypeface.Default);
+        FrostedFolderControl.ResolveTypeface(SKFontStyleWeight.Normal));
 
     private bool hovered;
 

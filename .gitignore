@@ -93,3 +93,4 @@ deliverables/
 .codex_artifacts/
 assets/store-screenshots/
 Watermark.Avalonia/AppStoreScreenshots/
+*.tmp
