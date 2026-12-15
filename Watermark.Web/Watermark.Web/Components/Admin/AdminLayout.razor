@@ -1,0 +1,189 @@
+@inherits LayoutComponentBase
+@using System.Security.Claims
+@inject AuthenticationStateProvider AuthStateProvider
+@inject NavigationManager Nav
+
+<HeadContent>
+    <meta name="robots" content="noindex, nofollow" />
+    <link rel="stylesheet" href="admin.css?v=20261215" />
+</HeadContent>
+
+@if (!authChecked)
+{
+    <div class="wm-admin-login-page">
+        <div class="wm-admin-card">正在校验管理员会话…</div>
+    </div>
+}
+else if (!isAuthenticated)
+{
+    <div class="wm-admin-login-page">
+        <div class="wm-admin-card" style="text-align:center; padding: 32px;">
+            <p style="margin:0 0 14px;">请先使用管理员账号登录后台。</p>
+            <a class="wm-admin-btn wm-admin-btn-primary" href="/admin/login" data-enhance-nav="false">前往登录</a>
+        </div>
+    </div>
+}
+else
+{
+    <div class="wm-admin-shell">
+        <aside class="wm-admin-sidebar @(mobileMenuOpen ? "is-open" : "")">
+            <a class="wm-admin-brand" href="/admin" @onclick="CloseMobile">
+                <img src="images/home/app-icon.svg" alt="" />
+                <div class="wm-admin-brand-meta">
+                    <strong>轻影管理台</strong>
+                    <span>m.thankful.top</span>
+                </div>
+            </a>
+
+            <nav class="wm-admin-nav" aria-label="后台导航">
+                <div>
+                    <div class="wm-admin-nav-group-title">数据总览</div>
+                    <div class="wm-admin-nav-list">
+                        <NavLink class="wm-admin-nav-link" href="/admin" Match="NavLinkMatch.All" @onclick="CloseMobile">
+                            <span class="wm-admin-nav-icon">◈</span>
+                            <span>经营驾驶舱</span>
+                        </NavLink>
+                        <NavLink class="wm-admin-nav-link" href="/admin/analytics" @onclick="CloseMobile">
+                            <span class="wm-admin-nav-icon">◔</span>
+                            <span>深度数据分析</span>
+                        </NavLink>
+                    </div>
+                </div>
+
+                <div>
+                    <div class="wm-admin-nav-group-title">轻影主业务</div>
+                    <div class="wm-admin-nav-list">
+                        <NavLink class="wm-admin-nav-link" href="/admin/users" @onclick="CloseMobile">
+                            <span class="wm-admin-nav-icon">◎</span>
+                            <span>用户与会员</span>
+                        </NavLink>
+                        <NavLink class="wm-admin-nav-link" href="/admin/orders" @onclick="CloseMobile">
+                            <span class="wm-admin-nav-icon">¥</span>
+                            <span>订单与 Apple 订阅</span>
+                        </NavLink>
+                        <NavLink class="wm-admin-nav-link" href="/admin/templates" @onclick="CloseMobile">
+                            <span class="wm-admin-nav-icon">⊞</span>
+                            <span>模板市场</span>
+                        </NavLink>
+                        <NavLink class="wm-admin-nav-link" href="/admin/telemetry" @onclick="CloseMobile">
+                            <span class="wm-admin-nav-icon">∿</span>
+                            <span>流量与日志</span>
+                        </NavLink>
+                        <NavLink class="wm-admin-nav-link" href="/admin/operations" @onclick="CloseMobile">
+                            <span class="wm-admin-nav-icon">⚙</span>
+                            <span>版本 · 文章 · 字体</span>
+                        </NavLink>
+                    </div>
+                </div>
+
+                <div>
+                    <div class="wm-admin-nav-group-title">扩展产品线</div>
+                    <div class="wm-admin-nav-list">
+                        <NavLink class="wm-admin-nav-link" href="/admin/plugins" @onclick="CloseMobile">
+                            <span class="wm-admin-nav-icon">❖</span>
+                            <span>插件市场</span>
+                        </NavLink>
+                        <NavLink class="wm-admin-nav-link" href="/admin/rvc" @onclick="CloseMobile">
+                            <span class="wm-admin-nav-icon">♪</span>
+                            <span>RVC Studio &amp; Store</span>
+                        </NavLink>
+                    </div>
+                </div>
+
+                <div>
+                    <div class="wm-admin-nav-group-title">安全合规</div>
+                    <div class="wm-admin-nav-list">
+                        <NavLink class="wm-admin-nav-link" href="/admin/audit" @onclick="CloseMobile">
+                            <span class="wm-admin-nav-icon">✓</span>
+                            <span>操作审计日志</span>
+                        </NavLink>
+                    </div>
+                </div>
+            </nav>
+
+            <div class="wm-admin-sidebar-footer">
+                <div class="wm-admin-user-chip">
+                    <div class="wm-admin-avatar">@Initial</div>
+                    <div class="wm-admin-user-info">
+                        <strong>@displayName</strong>
+                        <span>@username · 管理员</span>
+                    </div>
+                </div>
+                <form method="post" action="/admin/auth/logout" data-enhance="false">
+                    <button type="submit" class="wm-admin-btn wm-admin-btn-dark">退出登录</button>
+                </form>
+            </div>
+        </aside>
+
+        <div class="wm-admin-main">
+            <header class="wm-admin-topbar">
+                <div class="wm-admin-topbar-left">
+                    <button type="button" class="wm-admin-btn wm-admin-btn-sm wm-admin-mobile-toggle" @onclick="ToggleMobile">菜单</button>
+                    <h2 class="wm-admin-topbar-title">@CurrentSectionTitle</h2>
+                </div>
+                <div class="wm-admin-topbar-right">
+                    <span class="wm-admin-badge is-info">@username</span>
+                    <a class="wm-admin-btn wm-admin-btn-sm" href="https://thankful.top" target="_blank" rel="noopener noreferrer">官网 ↗</a>
+                </div>
+            </header>
+
+            <main class="wm-admin-content">
+                @Body
+            </main>
+        </div>
+    </div>
+}
+
+@code {
+    private bool authChecked;
+    private bool isAuthenticated;
+    private bool mobileMenuOpen;
+    private string displayName = "管理员";
+    private string username = string.Empty;
+
+    private string Initial => string.IsNullOrWhiteSpace(username)
+        ? "A"
+        : username[..1].ToUpperInvariant();
+
+    private string CurrentSectionTitle
+    {
+        get
+        {
+            var path = new Uri(Nav.Uri).AbsolutePath.TrimEnd('/').ToLowerInvariant();
+            return path switch
+            {
+                "/admin" => "经营驾驶舱",
+                "/admin/analytics" => "深度数据分析",
+                "/admin/users" => "用户与会员管理",
+                "/admin/orders" => "订单与 Apple 订阅",
+                "/admin/templates" => "模板市场管理",
+                "/admin/telemetry" => "访问流量与日志监控",
+                "/admin/operations" => "内容与系统运营",
+                "/admin/plugins" => "插件市场管理",
+                "/admin/rvc" => "RVC Studio & Store 管理",
+                "/admin/audit" => "管理员操作审计日志",
+                _ => "轻影全业务后台"
+            };
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        var state = await AuthStateProvider.GetAuthenticationStateAsync();
+        var token = state.User.FindFirstValue(AdminAuthConstants.SessionClaim);
+        isAuthenticated = state.User.Identity?.IsAuthenticated == true && !string.IsNullOrWhiteSpace(token);
+        if (isAuthenticated)
+        {
+            displayName = state.User.Identity?.Name ?? "管理员";
+            username = state.User.FindFirstValue(AdminAuthConstants.UsernameClaim) ?? string.Empty;
+        }
+        else
+        {
+            Nav.NavigateTo("/admin/login", forceLoad: true);
+        }
+        authChecked = true;
+    }
+
+    private void ToggleMobile() => mobileMenuOpen = !mobileMenuOpen;
+    private void CloseMobile() => mobileMenuOpen = false;
+}

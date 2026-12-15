@@ -20,3 +20,29 @@ thankful.top {
         reverse_proxy markweb:8080
     }
 }
+
+m.thankful.top {
+    encode zstd gzip
+
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        X-Content-Type-Options "nosniff"
+        Referrer-Policy "no-referrer"
+        X-Frame-Options "DENY"
+        X-Robots-Tag "noindex, nofollow"
+    }
+
+    reverse_proxy markweb:8080
+}
+
+apps.thankful.top {
+    encode zstd gzip
+
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        X-Content-Type-Options "nosniff"
+        Referrer-Policy "strict-origin-when-cross-origin"
+    }
+
+    reverse_proxy apps-portal:80
+}

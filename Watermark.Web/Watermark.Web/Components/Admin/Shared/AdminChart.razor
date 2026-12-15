@@ -1,0 +1,45 @@
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+
+<div @ref="container" style="width: 100%; height: @(Height)px;"></div>
+
+@code {
+    private ElementReference container;
+    private IJSObjectReference? module;
+    private string? lastOptionJson;
+
+    [Parameter, EditorRequired]
+    public string OptionJson { get; set; } = "{}";
+
+    [Parameter]
+    public int Height { get; set; } = 320;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            module = await JS.InvokeAsync<IJSObjectReference>("import", "./admin-charts.js?v=20261215");
+        }
+
+        if (module != null && OptionJson != lastOptionJson)
+        {
+            lastOptionJson = OptionJson;
+            await module.InvokeVoidAsync("renderChart", container, OptionJson);
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (module != null)
+        {
+            try
+            {
+                await module.InvokeVoidAsync("disposeChart", container);
+                await module.DisposeAsync();
+            }
+            catch
+            {
+            }
+        }
+    }
+}

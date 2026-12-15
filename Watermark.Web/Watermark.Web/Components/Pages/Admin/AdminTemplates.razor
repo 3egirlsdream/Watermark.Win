@@ -1,0 +1,263 @@
+@page "/admin/templates"
+@layout AdminLayout
+@rendermode InteractiveServer
+@inject AdminApiClient Api
+@inject NavigationManager Nav
+
+<PageTitle>模板市场｜轻影管理台</PageTitle>
+
+<div class="wm-admin-page-head">
+    <div>
+        <h1>模板市场管理</h1>
+        <p>管理 WATERMARK_PROPERTY 模板上下架、推荐位、定价与分类，变更自动刷新市场缓存</p>
+    </div>
+</div>
+
+<div class="wm-admin-filters">
+    <input class="wm-admin-input" style="min-width:220px;" placeholder="搜索名称 / 标签 / 作者 / ID" @bind="keyword" />
+    <select class="wm-admin-select" @bind="stateFilter">
+        <option value="">全部状态</option>
+        <option value="A">已上架</option>
+        <option value="D">已下架</option>
+    </select>
+    <select class="wm-admin-select" @bind="canvasFilter">
+        <option value="">全部画布类型</option>
+        <option value="0">普通模板</option>
+        <option value="1">拼图模板</option>
+    </select>
+    <select class="wm-admin-select" @bind="recommendFilter">
+        <option value="">全部推荐状态</option>
+        <option value="1">仅推荐</option>
+        <option value="0">未推荐</option>
+    </select>
+    <select class="wm-admin-select" @bind="sortBy">
+        <option value="created">按创建时间</option>
+        <option value="downloads">按下载量</option>
+        <option value="coins">按定价</option>
+        <option value="recommend">按推荐优先</option>
+    </select>
+    <button type="button" class="wm-admin-btn wm-admin-btn-primary" disabled="@loading" @onclick="SearchAsync">搜索</button>
+</div>
+
+@if (!string.IsNullOrEmpty(feedback))
+{
+    <div class="wm-admin-alert @(feedbackIsError ? "is-error" : "is-success")"><span>@feedback</span></div>
+}
+
+<section class="wm-admin-card">
+    <div class="wm-admin-table-wrap">
+        <table class="wm-admin-table">
+            <thead>
+                <tr>
+                    <th>预览</th>
+                    <th>模板信息</th>
+                    <th>作者</th>
+                    <th>类型 / 版本</th>
+                    <th>状态</th>
+                    <th class="wm-admin-num">金币</th>
+                    <th class="wm-admin-num">下载 / 点赞</th>
+                    <th>创建时间</th>
+                    <th>操作</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (loading && list == null)
+                {
+                    <tr><td colspan="9" class="wm-admin-empty">正在加载模板列表…</td></tr>
+                }
+                else if (list == null || list.Items.Count == 0)
+                {
+                    <tr><td colspan="9" class="wm-admin-empty">未找到匹配模板</td></tr>
+                }
+                else
+                {
+                    @foreach (var t in list.Items)
+                    {
+                        <tr>
+                            <td>
+                                <img class="wm-admin-thumb" src="@t.PreviewUrl" alt="" loading="lazy" />
+                            </td>
+                            <td>
+                                <strong>@t.Name</strong>
+                                @if (t.Recommend == 1) { <span class="wm-admin-badge is-warn" style="margin-left:6px;">推荐</span> }
+                                <div class="wm-admin-mono" style="color:var(--adm-ink-muted);">@t.Id</div>
+                                @if (!string.IsNullOrWhiteSpace(t.Tags))
+                                {
+                                    <div style="font-size:12px; color:var(--adm-ink-2);">@t.Tags</div>
+                                }
+                            </td>
+                            <td>@t.Author</td>
+                            <td>
+                                <span class="wm-admin-badge is-info">@(t.CanvasType == 1 ? "拼图" : "普通")</span>
+                                <span class="wm-admin-badge is-muted">V@(t.Version)</span>
+                            </td>
+                            <td>
+                                <span class="wm-admin-badge @(t.State == "A" ? "is-success" : "is-muted")">@(t.State == "A" ? "已上架" : "已下架")</span>
+                            </td>
+                            <td class="wm-admin-num wm-admin-mono">@t.Coins</td>
+                            <td class="wm-admin-num wm-admin-mono">@t.DownloadTimes / @t.Likes</td>
+                            <td class="wm-admin-mono">@t.CreatedAt.ToString("yyyy-MM-dd")</td>
+                            <td>
+                                <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                                    <button type="button" class="wm-admin-btn wm-admin-btn-sm" @onclick="() => ToggleStateAsync(t)">@(t.State == "A" ? "下架" : "上架")</button>
+                                    <button type="button" class="wm-admin-btn wm-admin-btn-sm" @onclick="() => ToggleRecommendAsync(t)">@(t.Recommend == 1 ? "取消推荐" : "推荐")</button>
+                                    <button type="button" class="wm-admin-btn wm-admin-btn-sm" @onclick="() => OpenEdit(t)">编辑</button>
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </div>
+    @if (list != null)
+    {
+        <AdminPagination Page="@currentPage" PageSize="20" Total="@list.Total" Loading="@loading" OnPageChanged="ChangePageAsync" />
+    }
+</section>
+
+<AdminDrawer Open="@(editing != null)" Title="@($"编辑模板 · {editing?.Name}")" OnClose="() => editing = null">
+    <ChildContent>
+        @if (editing != null)
+        {
+            <div style="margin-bottom:14px;">
+                <img src="@editing.PreviewUrl" alt="" style="max-width:100%; max-height:200px; border-radius:8px; border:1px solid var(--adm-border);" />
+            </div>
+            <div class="wm-admin-field">
+                <label>模板名称</label>
+                <input class="wm-admin-input" @bind="editName" />
+            </div>
+            <div class="wm-admin-field">
+                <label>描述</label>
+                <textarea class="wm-admin-textarea" @bind="editDesc"></textarea>
+            </div>
+            <div class="wm-admin-field">
+                <label>标签（逗号分隔）</label>
+                <input class="wm-admin-input" @bind="editTags" />
+            </div>
+            <div class="wm-admin-grid-2">
+                <div class="wm-admin-field">
+                    <label>定价（金币）</label>
+                    <input type="number" class="wm-admin-input" @bind="editCoins" />
+                </div>
+                <div class="wm-admin-field">
+                    <label>画布类型</label>
+                    <select class="wm-admin-select" @bind="editCanvasType">
+                        <option value="0">普通模板 (0)</option>
+                        <option value="1">拼图模板 (1)</option>
+                    </select>
+                </div>
+            </div>
+        }
+    </ChildContent>
+    <FooterContent>
+        <button type="button" class="wm-admin-btn" @onclick="() => editing = null">取消</button>
+        <button type="button" class="wm-admin-btn wm-admin-btn-primary" disabled="@submitting" @onclick="SaveEditAsync">保存修改</button>
+    </FooterContent>
+</AdminDrawer>
+
+@code {
+    private PagedResult<AdminTemplateItemDto>? list;
+    private AdminTemplateItemDto? editing;
+    private string keyword = "";
+    private string stateFilter = "";
+    private string canvasFilter = "";
+    private string recommendFilter = "";
+    private string sortBy = "created";
+    private int currentPage = 1;
+    private bool loading;
+    private bool submitting;
+    private string? feedback;
+    private bool feedbackIsError;
+
+    private string editName = "";
+    private string editDesc = "";
+    private string editTags = "";
+    private int editCoins;
+    private int editCanvasType;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+    private Task SearchAsync() { currentPage = 1; return LoadAsync(); }
+    private Task ChangePageAsync(int p) { currentPage = p; return LoadAsync(); }
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        try
+        {
+            var url = AdminApiClient.BuildQuery("/api/admin/templates",
+                ("keyword", keyword),
+                ("state", stateFilter),
+                ("canvasType", canvasFilter),
+                ("recommend", recommendFilter),
+                ("sortBy", sortBy),
+                ("page", currentPage.ToString()),
+                ("pageSize", "20"));
+            list = await Api.GetAsync<PagedResult<AdminTemplateItemDto>>(url);
+        }
+        catch (AdminSessionExpiredException) { Nav.NavigateTo("/admin/login", forceLoad: true); }
+        catch (Exception ex) { SetFeedback(ex.Message, true); }
+        finally { loading = false; }
+    }
+
+    private async Task ToggleStateAsync(AdminTemplateItemDto t)
+    {
+        var next = t.State == "A" ? "D" : "A";
+        try
+        {
+            await Api.PostAsync<AdminTemplateItemDto>($"/api/admin/templates/{Uri.EscapeDataString(t.Id)}/state", new { state = next });
+            SetFeedback($"模板「{t.Name}」已{(next == "A" ? "上架" : "下架")}。", false);
+            await LoadAsync();
+        }
+        catch (AdminSessionExpiredException) { Nav.NavigateTo("/admin/login", forceLoad: true); }
+        catch (Exception ex) { SetFeedback(ex.Message, true); }
+    }
+
+    private async Task ToggleRecommendAsync(AdminTemplateItemDto t)
+    {
+        var next = t.Recommend == 1 ? 0 : 1;
+        try
+        {
+            await Api.PostAsync<AdminTemplateItemDto>($"/api/admin/templates/{Uri.EscapeDataString(t.Id)}/recommend", new { recommend = next });
+            SetFeedback($"模板「{t.Name}」已{(next == 1 ? "设为推荐" : "取消推荐")}。", false);
+            await LoadAsync();
+        }
+        catch (AdminSessionExpiredException) { Nav.NavigateTo("/admin/login", forceLoad: true); }
+        catch (Exception ex) { SetFeedback(ex.Message, true); }
+    }
+
+    private void OpenEdit(AdminTemplateItemDto t)
+    {
+        editing = t;
+        editName = t.Name;
+        editDesc = t.Desc;
+        editTags = t.Tags;
+        editCoins = t.Coins;
+        editCanvasType = t.CanvasType;
+    }
+
+    private async Task SaveEditAsync()
+    {
+        if (editing == null) return;
+        submitting = true;
+        try
+        {
+            await Api.PutAsync<AdminTemplateItemDto>($"/api/admin/templates/{Uri.EscapeDataString(editing.Id)}", new
+            {
+                name = editName,
+                desc = editDesc,
+                tags = editTags,
+                coins = editCoins,
+                canvasType = editCanvasType,
+            });
+            SetFeedback($"模板「{editName}」信息已更新。", false);
+            editing = null;
+            await LoadAsync();
+        }
+        catch (AdminSessionExpiredException) { Nav.NavigateTo("/admin/login", forceLoad: true); }
+        catch (Exception ex) { SetFeedback(ex.Message, true); }
+        finally { submitting = false; }
+    }
+
+    private void SetFeedback(string msg, bool isErr) { feedback = msg; feedbackIsError = isErr; }
+}

@@ -1,0 +1,25 @@
+<div class="wm-admin-pagination">
+    <span>共 <strong class="wm-admin-mono">@Total</strong> 条 · 第 @Page / @TotalPages 页</span>
+    <div class="wm-admin-pagination-actions">
+        <button type="button" class="wm-admin-btn wm-admin-btn-sm" disabled="@(Page <= 1 || Loading)" @onclick="() => ChangePage(1)">首页</button>
+        <button type="button" class="wm-admin-btn wm-admin-btn-sm" disabled="@(Page <= 1 || Loading)" @onclick="() => ChangePage(Page - 1)">上一页</button>
+        <button type="button" class="wm-admin-btn wm-admin-btn-sm" disabled="@(Page >= TotalPages || Loading)" @onclick="() => ChangePage(Page + 1)">下一页</button>
+        <button type="button" class="wm-admin-btn wm-admin-btn-sm" disabled="@(Page >= TotalPages || Loading)" @onclick="() => ChangePage(TotalPages)">末页</button>
+    </div>
+</div>
+
+@code {
+    [Parameter] public int Page { get; set; } = 1;
+    [Parameter] public int PageSize { get; set; } = 20;
+    [Parameter] public int Total { get; set; }
+    [Parameter] public bool Loading { get; set; }
+    [Parameter] public EventCallback<int> OnPageChanged { get; set; }
+
+    private int TotalPages => PageSize <= 0 ? 1 : Math.Max(1, (int)Math.Ceiling((double)Total / PageSize));
+
+    private Task ChangePage(int next)
+    {
+        var clamped = Math.Clamp(next, 1, TotalPages);
+        return clamped == Page ? Task.CompletedTask : OnPageChanged.InvokeAsync(clamped);
+    }
+}

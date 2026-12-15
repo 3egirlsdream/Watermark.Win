@@ -1,0 +1,58 @@
+@page "/admin/login"
+@layout Layout.MainLayout
+@using System.Security.Claims
+@inject IHttpContextAccessor ContextAccessor
+@inject NavigationManager Nav
+
+<PageTitle>管理员登录｜轻影后台管理</PageTitle>
+<HeadContent>
+    <meta name="robots" content="noindex, nofollow" />
+    <link rel="stylesheet" href="admin.css?v=20261215" />
+</HeadContent>
+
+<div class="wm-admin-login-page">
+    <section class="wm-admin-login-card" aria-label="管理员登录">
+        <div class="wm-admin-login-head">
+            <img src="images/home/app-icon.svg" alt="" />
+            <div>
+                <h1>轻影全业务后台</h1>
+                <p>m.thankful.top · 仅限授权管理员（xlz / cxk）</p>
+            </div>
+        </div>
+
+        <form id="admin-login-form" autocomplete="on">
+            <div class="wm-admin-field">
+                <label for="admin-user">管理员账号</label>
+                <input id="admin-user" class="wm-admin-input" name="user" autocomplete="username" placeholder="xlz 或 cxk" maxlength="254" required />
+            </div>
+
+            <div class="wm-admin-field">
+                <label for="admin-password">密码</label>
+                <input id="admin-password" class="wm-admin-input" name="password" type="password" autocomplete="current-password" placeholder="请输入账号密码" maxlength="128" required />
+            </div>
+
+            <button id="admin-submit" type="submit" class="wm-admin-btn wm-admin-btn-primary" style="width:100%; height:40px; font-size:14px;">
+                登录后台
+            </button>
+            <p id="admin-login-status" class="wm-admin-login-status" role="status" aria-live="polite"></p>
+        </form>
+
+        <div class="wm-admin-login-foot">
+            <span>独立加密会话 · 8 小时有效</span>
+            <a href="https://thankful.top" style="color:var(--adm-accent); text-decoration:none;">返回官网</a>
+        </div>
+    </section>
+</div>
+
+<script src="admin-login.js?v=20261215"></script>
+
+@code {
+    protected override void OnInitialized()
+    {
+        var user = ContextAccessor.HttpContext?.User;
+        if (user?.Identity?.IsAuthenticated == true && !string.IsNullOrWhiteSpace(user.FindFirstValue(AdminAuthConstants.SessionClaim)))
+        {
+            Nav.NavigateTo("/admin", forceLoad: true);
+        }
+    }
+}

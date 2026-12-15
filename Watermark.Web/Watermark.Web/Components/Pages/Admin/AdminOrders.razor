@@ -1,0 +1,246 @@
+@page "/admin/orders"
+@layout AdminLayout
+@rendermode InteractiveServer
+@inject AdminApiClient Api
+@inject NavigationManager Nav
+
+<PageTitle>订单与 Apple 订阅｜轻影管理台</PageTitle>
+
+<div class="wm-admin-page-head">
+    <div>
+        <h1>订单与 Apple 订阅</h1>
+        <p>查看轻影支付宝订单流水（SYS_BILL）与 Apple App Store 订阅台账（WM_APPLE_SUBSCRIPTION）</p>
+    </div>
+    <div class="wm-admin-tabs">
+        <button type="button" class="wm-admin-tab @(activeTab == "bills" ? "is-active" : "")" @onclick='() => SwitchTabAsync("bills")'>支付宝订单</button>
+        <button type="button" class="wm-admin-tab @(activeTab == "apple" ? "is-active" : "")" @onclick='() => SwitchTabAsync("apple")'>Apple 订阅</button>
+    </div>
+</div>
+
+@if (!string.IsNullOrEmpty(error))
+{
+    <div class="wm-admin-alert is-error"><span>@error</span></div>
+}
+
+@if (activeTab == "bills")
+{
+    <div class="wm-admin-filters">
+        <input class="wm-admin-input" style="min-width:220px;" placeholder="单号 / 支付宝交易号 / 用户" @bind="billKeyword" />
+        <select class="wm-admin-select" @bind="billStatus">
+            <option value="">全部状态</option>
+            <option value="PAID">已支付 (PAID/10000)</option>
+            <option value="PENDING">待支付 (PENDING)</option>
+        </select>
+        <input type="date" class="wm-admin-input" @bind="billStart" />
+        <span>至</span>
+        <input type="date" class="wm-admin-input" @bind="billEnd" />
+        <label style="display:inline-flex; align-items:center; gap:6px; font-size:13px;">
+            <input type="checkbox" @bind="includeTest" /> 包含测试单
+        </label>
+        <button type="button" class="wm-admin-btn wm-admin-btn-primary" disabled="@loading" @onclick="SearchBillsAsync">查询</button>
+        <a class="wm-admin-btn" href="@($"/admin/export/bills?startDate={billStart:yyyy-MM-dd}&endDate={billEnd:yyyy-MM-dd}")" target="_blank">导出 CSV</a>
+    </div>
+
+    @if (bills != null)
+    {
+        <div class="wm-admin-kpi-grid" style="grid-template-columns: repeat(auto-fit, minmax(220px, 320px));">
+            <div class="wm-admin-kpi wm-admin-kpi-success">
+                <span class="wm-admin-kpi-label">当前筛选实付金额</span>
+                <span class="wm-admin-kpi-value">¥@bills.PaidRevenue.ToString("N2")</span>
+            </div>
+            <div class="wm-admin-kpi wm-admin-kpi-accent">
+                <span class="wm-admin-kpi-label">已支付订单 / 筛选总单数</span>
+                <span class="wm-admin-kpi-value">@bills.PaidCount / @bills.Page.Total</span>
+            </div>
+        </div>
+
+        <section class="wm-admin-card">
+            <div class="wm-admin-table-wrap">
+                <table class="wm-admin-table">
+                    <thead>
+                        <tr>
+                            <th>创建时间</th>
+                            <th>商户单号 / 支付宝交易号</th>
+                            <th>用户</th>
+                            <th>套餐</th>
+                            <th class="wm-admin-num">金额</th>
+                            <th>状态</th>
+                            <th>说明</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @if (bills.Page.Items.Count == 0)
+                        {
+                            <tr><td colspan="7" class="wm-admin-empty">暂无订单记录</td></tr>
+                        }
+                        else
+                        {
+                            @foreach (var b in bills.Page.Items)
+                            {
+                                <tr>
+                                    <td class="wm-admin-mono">@b.CreatedAt.ToString("yyyy-MM-dd HH:mm:ss")</td>
+                                    <td>
+                                        <div class="wm-admin-mono">@b.OutTradeNo</div>
+                                        @if (!string.IsNullOrEmpty(b.TradeNo))
+                                        {
+                                            <div class="wm-admin-mono" style="color:var(--adm-ink-muted);">@b.TradeNo</div>
+                                        }
+                                    </td>
+                                    <td>
+                                        <div>@(string.IsNullOrEmpty(b.Username) ? "-" : b.Username)</div>
+                                        <div class="wm-admin-mono" style="color:var(--adm-ink-muted);">@b.UserId</div>
+                                    </td>
+                                    <td>
+                                        @b.TradeName
+                                        @if (b.IsTest) { <span class="wm-admin-badge is-warn">测试</span> }
+                                    </td>
+                                    <td class="wm-admin-num wm-admin-mono"><strong>¥@b.TotalAmount</strong></td>
+                                    <td><span class="wm-admin-badge @(b.IsPaid ? "is-success" : "is-muted")">@b.Code</span></td>
+                                    <td style="max-width:220px; color:var(--adm-ink-2);">@b.Msg</td>
+                                </tr>
+                            }
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <AdminPagination Page="@billPage" PageSize="20" Total="@bills.Page.Total" Loading="@loading" OnPageChanged="ChangeBillPageAsync" />
+        </section>
+    }
+}
+else
+{
+    <div class="wm-admin-filters">
+        <input class="wm-admin-input" style="min-width:220px;" placeholder="OriginalId / TransactionId / 用户" @bind="appleKeyword" />
+        <select class="wm-admin-select" @bind="appleEnv">
+            <option value="">全部环境</option>
+            <option value="Production">Production</option>
+            <option value="Sandbox">Sandbox</option>
+        </select>
+        <select class="wm-admin-select" @bind="appleActive">
+            <option value="">全部状态</option>
+            <option value="true">生效中</option>
+            <option value="false">已过期/已撤销</option>
+        </select>
+        <button type="button" class="wm-admin-btn wm-admin-btn-primary" disabled="@loading" @onclick="SearchAppleAsync">查询</button>
+    </div>
+
+    <section class="wm-admin-card">
+        <div class="wm-admin-table-wrap">
+            <table class="wm-admin-table">
+                <thead>
+                    <tr>
+                        <th>环境</th>
+                        <th>Original ID / Transaction ID</th>
+                        <th>绑定用户</th>
+                        <th>购买时间 (UTC)</th>
+                        <th>到期时间 (UTC)</th>
+                        <th>状态</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (apple == null || apple.Items.Count == 0)
+                    {
+                        <tr><td colspan="6" class="wm-admin-empty">暂无 Apple 订阅记录</td></tr>
+                    }
+                    else
+                    {
+                        @foreach (var s in apple.Items)
+                        {
+                            <tr>
+                                <td><span class="wm-admin-badge @(s.Environment == "Production" ? "is-info" : "is-warn")">@s.Environment</span></td>
+                                <td>
+                                    <div class="wm-admin-mono">@s.OriginalId</div>
+                                    <div class="wm-admin-mono" style="color:var(--adm-ink-muted);">@s.TransactionId</div>
+                                </td>
+                                <td>
+                                    <div>@(string.IsNullOrEmpty(s.Username) ? "-" : s.Username)</div>
+                                    <div class="wm-admin-mono" style="color:var(--adm-ink-muted);">@s.UserId</div>
+                                </td>
+                                <td class="wm-admin-mono">@s.PurchasedUtc.ToString("yyyy-MM-dd HH:mm")</td>
+                                <td class="wm-admin-mono">@(s.ExpiresUtc?.ToString("yyyy-MM-dd HH:mm") ?? "已撤销/无")</td>
+                                <td><span class="wm-admin-badge @(s.IsActive ? "is-success" : "is-muted")">@(s.IsActive ? "生效中" : "未生效")</span></td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+        @if (apple != null)
+        {
+            <AdminPagination Page="@applePage" PageSize="20" Total="@apple.Total" Loading="@loading" OnPageChanged="ChangeApplePageAsync" />
+        }
+    </section>
+}
+
+@code {
+    private string activeTab = "bills";
+    private bool loading;
+    private string? error;
+
+    private AdminBillsPageDto? bills;
+    private string billKeyword = "";
+    private string billStatus = "";
+    private bool includeTest;
+    private DateTime billStart = DateTime.Today.AddDays(-29);
+    private DateTime billEnd = DateTime.Today;
+    private int billPage = 1;
+
+    private PagedResult<AdminAppleSubscriptionItemDto>? apple;
+    private string appleKeyword = "";
+    private string appleEnv = "";
+    private string appleActive = "";
+    private int applePage = 1;
+
+    protected override Task OnInitializedAsync() => LoadBillsAsync();
+
+    private Task SwitchTabAsync(string tab)
+    {
+        activeTab = tab;
+        return tab == "bills" ? LoadBillsAsync() : LoadAppleAsync();
+    }
+
+    private Task SearchBillsAsync() { billPage = 1; return LoadBillsAsync(); }
+    private Task ChangeBillPageAsync(int p) { billPage = p; return LoadBillsAsync(); }
+    private Task SearchAppleAsync() { applePage = 1; return LoadAppleAsync(); }
+    private Task ChangeApplePageAsync(int p) { applePage = p; return LoadAppleAsync(); }
+
+    private async Task LoadBillsAsync()
+    {
+        loading = true;
+        error = null;
+        try
+        {
+            var url = AdminApiClient.BuildQuery("/api/admin/orders/bills",
+                ("keyword", billKeyword),
+                ("status", billStatus),
+                ("includeTest", includeTest ? "true" : "false"),
+                ("startDate", billStart.ToString("yyyy-MM-dd")),
+                ("endDate", billEnd.ToString("yyyy-MM-dd")),
+                ("page", billPage.ToString()),
+                ("pageSize", "20"));
+            bills = await Api.GetAsync<AdminBillsPageDto>(url);
+        }
+        catch (AdminSessionExpiredException) { Nav.NavigateTo("/admin/login", forceLoad: true); }
+        catch (Exception ex) { error = ex.Message; }
+        finally { loading = false; }
+    }
+
+    private async Task LoadAppleAsync()
+    {
+        loading = true;
+        error = null;
+        try
+        {
+            var url = AdminApiClient.BuildQuery("/api/admin/orders/apple",
+                ("keyword", appleKeyword),
+                ("environment", appleEnv),
+                ("activeOnly", appleActive),
+                ("page", applePage.ToString()),
+                ("pageSize", "20"));
+            apple = await Api.GetAsync<PagedResult<AdminAppleSubscriptionItemDto>>(url);
+        }
+        catch (AdminSessionExpiredException) { Nav.NavigateTo("/admin/login", forceLoad: true); }
+        catch (Exception ex) { error = ex.Message; }
+        finally { loading = false; }
+    }
+}

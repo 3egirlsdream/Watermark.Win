@@ -1,10 +1,13 @@
 using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
 using Watermark.Razor.Workspace;
 using Watermark.Shared.Models;
 using Watermark.Web.Components;
 using Watermark.Web.Services;
+using Watermark.Web.Services.Admin;
 
 namespace Watermark.Web;
 
@@ -17,10 +20,23 @@ public class Program
         // Kestrel 只监听明文 4396，对外统一走 Caddy 终结 TLS 的公共入口。
         APIHelper.HOST = "https://thankful.top";
 
+        var adminOptions = new AdminOptions
+        {
+            BackendBaseUrl = Environment.GetEnvironmentVariable("ADMIN_BACKEND_URL")
+                ?? builder.Configuration["Admin:BackendBaseUrl"]
+                ?? "https://thankful.top",
+            Host = Environment.GetEnvironmentVariable("ADMIN_HOST")
+                ?? builder.Configuration["Admin:Host"]
+                ?? "m.thankful.top",
+        };
+        builder.Services.AddSingleton(adminOptions);
+
         builder.Services.AddRazorComponents()
             .AddInteractiveServerComponents();
         builder.Services.AddMemoryCache();
         builder.Services.AddHttpClient<WMAndroidDownload>(client => client.Timeout = TimeSpan.FromSeconds(3))
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+        builder.Services.AddHttpClient(AdminAuthConstants.HttpClientName, client => client.Timeout = TimeSpan.FromSeconds(30))
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
         builder.Services.AddSingleton<APIHelper>();
         builder.Services.AddRateLimiter(options =>
@@ -29,10 +45,15 @@ public class Program
             options.AddPolicy("account", context => RateLimitPartition.GetFixedWindowLimiter(
                 context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
                 _ => new FixedWindowRateLimiterOptions { PermitLimit = 60, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+            options.AddPolicy("admin-auth", context => RateLimitPartition.GetFixedWindowLimiter(
+                context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
         });
         builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddSingleton<WMWebsiteLoginTickets>();
         builder.Services.AddHttpContextAccessor();
+        builder.Services.AddAuthorizationCore();
+        builder.Services.AddCascadingAuthenticationState();
         builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
             .AddCookie(options =>
             {
@@ -42,11 +63,32 @@ public class Program
                 options.Cookie.SameSite = SameSiteMode.Strict;
                 options.ExpireTimeSpan = TimeSpan.FromMinutes(30);
                 options.SlidingExpiration = false;
+            })
+            .AddCookie(AdminAuthConstants.CookieScheme, options =>
+            {
+                var isDev = builder.Environment.IsDevelopment();
+                options.Cookie.Name = isDev ? "Litograph.Admin" : "__Host-Litograph.Admin";
+                options.Cookie.HttpOnly = true;
+                options.Cookie.SecurePolicy = isDev ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
+                options.Cookie.SameSite = SameSiteMode.Strict;
+                options.Cookie.Path = "/";
+                options.ExpireTimeSpan = TimeSpan.FromHours(8);
+                options.SlidingExpiration = true;
+                options.LoginPath = "/admin/login";
             });
         builder.Services.AddScoped<IWMAccountService, WMWebAccountService>();
         builder.Services.AddScoped<IWMExternalActionService, WMWebExternalActionService>();
+        builder.Services.AddScoped<AdminApiClient>();
 
         var app = builder.Build();
+
+        var forwardedOptions = new ForwardedHeadersOptions
+        {
+            ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto,
+        };
+        forwardedOptions.KnownIPNetworks.Clear();
+        forwardedOptions.KnownProxies.Clear();
+        app.UseForwardedHeaders(forwardedOptions);
 
         if (!app.Environment.IsDevelopment())
         {
@@ -61,20 +103,62 @@ public class Program
 
         app.Use(async (context, next) =>
         {
-            if (context.Request.Path.StartsWithSegments("/account"))
+            var host = context.Request.Host.Host;
+            var isAdminHost = string.Equals(host, adminOptions.Host, StringComparison.OrdinalIgnoreCase);
+            var isAdminPath = context.Request.Path.StartsWithSegments("/admin");
+
+            if (isAdminHost && context.Request.Path == "/")
+            {
+                context.Response.Redirect("/admin", permanent: false);
+                return;
+            }
+
+            if (!app.Environment.IsDevelopment() && !isAdminHost && isAdminPath)
+            {
+                var target = $"https://{adminOptions.Host}{context.Request.Path}{context.Request.QueryString}";
+                context.Response.Redirect(target, permanent: false);
+                return;
+            }
+
+            if (isAdminHost || isAdminPath)
+            {
+                context.Response.Headers.CacheControl = "no-store";
+                context.Response.Headers["Referrer-Policy"] = "no-referrer";
+                context.Response.Headers["X-Frame-Options"] = "DENY";
+                context.Response.Headers["X-Robots-Tag"] = "noindex, nofollow";
+            }
+            else if (context.Request.Path.StartsWithSegments("/account"))
             {
                 context.Response.Headers.CacheControl = "no-store";
                 context.Response.Headers["Referrer-Policy"] = "no-referrer";
                 context.Response.Headers["Content-Security-Policy"] = "frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
                 context.Response.Headers["X-Frame-Options"] = "DENY";
             }
+
             await next();
         });
+
         app.UseStaticFiles();
         app.UseRateLimiter();
         app.UseAuthentication();
+
+        // Bridge AdminCookie principal into Blazor InteractiveServer circuits for /admin and /_blazor.
+        app.Use(async (context, next) =>
+        {
+            if (context.Request.Path.StartsWithSegments("/admin") || context.Request.Path.StartsWithSegments("/_blazor"))
+            {
+                var adminAuth = await context.AuthenticateAsync(AdminAuthConstants.CookieScheme);
+                if (adminAuth.Succeeded && adminAuth.Principal != null)
+                {
+                    context.User = adminAuth.Principal;
+                }
+            }
+            await next();
+        });
+
         app.UseAntiforgery();
         app.MapWebsiteLogin();
+        app.MapAdminAuth(adminOptions);
 
         app.MapMethods("/download/android", [HttpMethods.Get, HttpMethods.Head],
             (WMAndroidDownload download, HttpContext context) => download.RedirectAsync(context));

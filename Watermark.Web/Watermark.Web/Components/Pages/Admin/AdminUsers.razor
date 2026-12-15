@@ -1,0 +1,380 @@
+@page "/admin/users"
+@layout AdminLayout
+@rendermode InteractiveServer
+@inject AdminApiClient Api
+@inject NavigationManager Nav
+
+<PageTitle>用户与会员｜轻影管理台</PageTitle>
+
+<div class="wm-admin-page-head">
+    <div>
+        <h1>轻影用户与会员管理</h1>
+        <p>检索 SYS_USER 用户档案、查看订单与权益全景，支持 VIP 调期、金币调整与账号启停</p>
+    </div>
+    <div class="wm-admin-toolbar">
+        <a class="wm-admin-btn wm-admin-btn-sm" href="@($"/admin/export/users?startDate={DateTime.Today.AddDays(-29):yyyy-MM-dd}&endDate={DateTime.Today:yyyy-MM-dd}")" target="_blank">导出近30天新用户 CSV</a>
+    </div>
+</div>
+
+<div class="wm-admin-filters">
+    <input class="wm-admin-input" style="min-width:240px;" placeholder="搜索 ID / 账号 / 昵称" @bind="keyword" @bind:event="oninput" />
+    <select class="wm-admin-select" @bind="vipStatus">
+        <option value="">全部会员状态</option>
+        <option value="active">有效 VIP</option>
+        <option value="expired">已过期 VIP</option>
+        <option value="none">从未开通</option>
+    </select>
+    <select class="wm-admin-select" @bind="stateFilter">
+        <option value="">全部账号状态</option>
+        <option value="A">正常 (A)</option>
+        <option value="D">已停用 (D)</option>
+    </select>
+    <select class="wm-admin-select" @bind="sortBy">
+        <option value="created">按注册时间</option>
+        <option value="lastlogin">按最后登录</option>
+        <option value="logintimes">按登录次数</option>
+        <option value="coins">按金币余额</option>
+        <option value="expire">按 VIP 到期</option>
+    </select>
+    <button type="button" class="wm-admin-btn wm-admin-btn-primary" disabled="@loading" @onclick="SearchAsync">搜索</button>
+</div>
+
+@if (!string.IsNullOrEmpty(feedback))
+{
+    <div class="wm-admin-alert @(feedbackIsError ? "is-error" : "is-success")"><span>@feedback</span></div>
+}
+
+<section class="wm-admin-card">
+    <div class="wm-admin-table-wrap">
+        <table class="wm-admin-table">
+            <thead>
+                <tr>
+                    <th>账号 / 昵称</th>
+                    <th>状态</th>
+                    <th>VIP 权益</th>
+                    <th class="wm-admin-num">金币</th>
+                    <th class="wm-admin-num">登录次数</th>
+                    <th>最后登录</th>
+                    <th>注册时间</th>
+                    <th>操作</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (loading && list == null)
+                {
+                    <tr><td colspan="8" class="wm-admin-empty">正在加载用户列表…</td></tr>
+                }
+                else if (list == null || list.Items.Count == 0)
+                {
+                    <tr><td colspan="8" class="wm-admin-empty">未找到匹配用户</td></tr>
+                }
+                else
+                {
+                    @foreach (var u in list.Items)
+                    {
+                        <tr>
+                            <td>
+                                <strong>@u.DisplayName</strong>
+                                <div class="wm-admin-mono" style="color:var(--adm-ink-muted);">@u.Username</div>
+                            </td>
+                            <td>
+                                <span class="wm-admin-badge @(u.State == "A" ? "is-success" : "is-danger")">@(u.State == "A" ? "正常" : "停用")</span>
+                            </td>
+                            <td>
+                                @if (u.IsVipActive)
+                                {
+                                    <span class="wm-admin-badge is-info">VIP 至 @u.ExpireDate?.ToString("yyyy-MM-dd")</span>
+                                }
+                                else if (u.ExpireDate.HasValue)
+                                {
+                                    <span class="wm-admin-badge is-muted">已过期 (@u.ExpireDate.Value.ToString("yyyy-MM-dd"))</span>
+                                }
+                                else
+                                {
+                                    <span class="wm-admin-badge is-muted">普通用户</span>
+                                }
+                            </td>
+                            <td class="wm-admin-num wm-admin-mono">@u.Coins.ToString("N0")</td>
+                            <td class="wm-admin-num wm-admin-mono">@u.LoginTimes</td>
+                            <td class="wm-admin-mono">@(u.LastLoginDate?.ToString("yyyy-MM-dd HH:mm") ?? "-")</td>
+                            <td class="wm-admin-mono">@u.CreatedAt.ToString("yyyy-MM-dd")</td>
+                            <td>
+                                <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                                    <button type="button" class="wm-admin-btn wm-admin-btn-sm" @onclick="() => OpenDetailAsync(u.Id)">详情</button>
+                                    <button type="button" class="wm-admin-btn wm-admin-btn-sm" @onclick="() => OpenVipModal(u)">VIP</button>
+                                    <button type="button" class="wm-admin-btn wm-admin-btn-sm" @onclick="() => OpenCoinsModal(u)">金币</button>
+                                    <button type="button" class="wm-admin-btn wm-admin-btn-sm @(u.State == "A" ? "wm-admin-btn-danger" : "")" @onclick="() => ToggleStateAsync(u)">
+                                        @(u.State == "A" ? "停用" : "启用")
+                                    </button>
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </div>
+    @if (list != null)
+    {
+        <AdminPagination Page="@currentPage" PageSize="@pageSize" Total="@list.Total" Loading="@loading" OnPageChanged="ChangePageAsync" />
+    }
+</section>
+
+<AdminDrawer Open="@(detail != null)" Title="@($"用户全景档案 · {detail?.User.Username}")" OnClose="() => detail = null">
+    @if (detail != null)
+    {
+        <div class="wm-admin-kv-grid">
+            <div class="wm-admin-kv"><span>用户 ID</span><strong class="wm-admin-mono">@detail.User.Id</strong></div>
+            <div class="wm-admin-kv"><span>账号</span><strong>@detail.User.Username</strong></div>
+            <div class="wm-admin-kv"><span>昵称</span><strong>@detail.User.DisplayName</strong></div>
+            <div class="wm-admin-kv"><span>金币 / VIP 到期</span><strong>@detail.User.Coins · @(detail.User.ExpireDate?.ToString("yyyy-MM-dd HH:mm") ?? "未开通")</strong></div>
+            <div class="wm-admin-kv"><span>发布 / 已购模板</span><strong>@detail.TemplateCount / @detail.PurchasedTemplateCount</strong></div>
+            <div class="wm-admin-kv"><span>点赞 / 关注 / 粉丝</span><strong>@detail.LikeCount / @detail.FollowingCount / @detail.FollowerCount</strong></div>
+            <div class="wm-admin-kv"><span>云同步记录</span><strong>@detail.CloudStorageCount 条</strong></div>
+            <div class="wm-admin-kv"><span>插件发布者</span><strong>@(detail.IsPluginPublisher ? (detail.PluginPublisherBlocked ? "已封禁" : (detail.PluginPublisherVerified ? "已认证" : "未认证")) : "否")</strong></div>
+        </div>
+
+        <h4 style="margin:14px 0 8px;">近期支付宝订单（@detail.RecentBills.Count）</h4>
+        <div class="wm-admin-table-wrap" style="margin-bottom:16px;">
+            <table class="wm-admin-table">
+                <thead><tr><th>时间</th><th>套餐</th><th>金额</th><th>状态</th></tr></thead>
+                <tbody>
+                    @if (detail.RecentBills.Count == 0)
+                    {
+                        <tr><td colspan="4" class="wm-admin-empty">无订单记录</td></tr>
+                    }
+                    else
+                    {
+                        @foreach (var b in detail.RecentBills)
+                        {
+                            <tr>
+                                <td class="wm-admin-mono">@b.CreatedAt.ToString("yyyy-MM-dd HH:mm")</td>
+                                <td>@b.TradeName</td>
+                                <td class="wm-admin-mono">¥@b.TotalAmount</td>
+                                <td><span class="wm-admin-badge @(b.IsPaid ? "is-success" : "is-muted")">@b.Code</span></td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <h4 style="margin:14px 0 8px;">Apple 订阅记录（@detail.AppleSubscriptions.Count）</h4>
+        <div class="wm-admin-table-wrap">
+            <table class="wm-admin-table">
+                <thead><tr><th>环境</th><th>原始单号</th><th>到期 (UTC)</th><th>状态</th></tr></thead>
+                <tbody>
+                    @if (detail.AppleSubscriptions.Count == 0)
+                    {
+                        <tr><td colspan="4" class="wm-admin-empty">无 Apple 订阅记录</td></tr>
+                    }
+                    else
+                    {
+                        @foreach (var s in detail.AppleSubscriptions)
+                        {
+                            <tr>
+                                <td>@s.Environment</td>
+                                <td class="wm-admin-mono">@s.OriginalId</td>
+                                <td class="wm-admin-mono">@(s.ExpiresUtc?.ToString("yyyy-MM-dd HH:mm") ?? "-")</td>
+                                <td><span class="wm-admin-badge @(s.IsActive ? "is-success" : "is-muted")">@(s.IsActive ? "生效中" : "已过期")</span></td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</AdminDrawer>
+
+<AdminModal Open="@(vipTarget != null)" Title="@($"调整 VIP · {vipTarget?.Username}")" OnClose="() => vipTarget = null">
+    <ChildContent>
+        <div class="wm-admin-field">
+            <label>操作方式</label>
+            <select class="wm-admin-select" @bind="vipMode">
+                <option value="add">在当前有效期上顺延月数</option>
+                <option value="set">指定确切到期日期</option>
+                <option value="clear">清除 VIP 权益</option>
+            </select>
+        </div>
+        @if (vipMode == "add")
+        {
+            <div class="wm-admin-field">
+                <label>顺延月数（正数增加，负数缩减）</label>
+                <input type="number" class="wm-admin-input" @bind="vipMonths" />
+            </div>
+        }
+        else if (vipMode == "set")
+        {
+            <div class="wm-admin-field">
+                <label>到期日期</label>
+                <input type="date" class="wm-admin-input" @bind="vipExactDate" />
+            </div>
+        }
+        <div class="wm-admin-field">
+            <label>操作原因（记入审计日志）</label>
+            <input class="wm-admin-input" placeholder="例如：客服补发 1 个月会员" @bind="actionReason" />
+        </div>
+    </ChildContent>
+    <FooterContent>
+        <button type="button" class="wm-admin-btn" @onclick="() => vipTarget = null">取消</button>
+        <button type="button" class="wm-admin-btn wm-admin-btn-primary" disabled="@submitting" @onclick="SubmitVipAsync">确认保存</button>
+    </FooterContent>
+</AdminModal>
+
+<AdminModal Open="@(coinsTarget != null)" Title="@($"调整金币 · {coinsTarget?.Username}")" OnClose="() => coinsTarget = null">
+    <ChildContent>
+        <p style="margin:0 0 12px; font-size:13px; color:var(--adm-ink-2);">当前金币余额：<strong class="wm-admin-mono">@coinsTarget?.Coins</strong></p>
+        <div class="wm-admin-field">
+            <label>增减金币数量（正数增加，负数扣减）</label>
+            <input type="number" class="wm-admin-input" @bind="coinsDelta" />
+        </div>
+        <div class="wm-admin-field">
+            <label>操作原因（记入审计日志）</label>
+            <input class="wm-admin-input" placeholder="例如：活动奖励发放" @bind="actionReason" />
+        </div>
+    </ChildContent>
+    <FooterContent>
+        <button type="button" class="wm-admin-btn" @onclick="() => coinsTarget = null">取消</button>
+        <button type="button" class="wm-admin-btn wm-admin-btn-primary" disabled="@submitting" @onclick="SubmitCoinsAsync">确认调整</button>
+    </FooterContent>
+</AdminModal>
+
+@code {
+    private PagedResult<AdminUserItemDto>? list;
+    private AdminUserDetailDto? detail;
+    private AdminUserItemDto? vipTarget;
+    private AdminUserItemDto? coinsTarget;
+
+    private string keyword = "";
+    private string vipStatus = "";
+    private string stateFilter = "";
+    private string sortBy = "created";
+    private int currentPage = 1;
+    private const int pageSize = 20;
+    private bool loading;
+    private bool submitting;
+    private string? feedback;
+    private bool feedbackIsError;
+
+    private string vipMode = "add";
+    private int vipMonths = 1;
+    private DateTime vipExactDate = DateTime.Today.AddMonths(1);
+    private int coinsDelta = 50;
+    private string actionReason = "";
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private Task SearchAsync()
+    {
+        currentPage = 1;
+        return LoadAsync();
+    }
+
+    private Task ChangePageAsync(int next)
+    {
+        currentPage = next;
+        return LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        try
+        {
+            var url = AdminApiClient.BuildQuery("/api/admin/users",
+                ("keyword", keyword),
+                ("vipStatus", vipStatus),
+                ("state", stateFilter),
+                ("sortBy", sortBy),
+                ("page", currentPage.ToString()),
+                ("pageSize", pageSize.ToString()));
+            list = await Api.GetAsync<PagedResult<AdminUserItemDto>>(url);
+        }
+        catch (AdminSessionExpiredException) { Nav.NavigateTo("/admin/login", forceLoad: true); }
+        catch (Exception ex) { SetFeedback(ex.Message, true); }
+        finally { loading = false; }
+    }
+
+    private async Task OpenDetailAsync(string id)
+    {
+        try
+        {
+            detail = await Api.GetAsync<AdminUserDetailDto>($"/api/admin/users/{Uri.EscapeDataString(id)}");
+        }
+        catch (AdminSessionExpiredException) { Nav.NavigateTo("/admin/login", forceLoad: true); }
+        catch (Exception ex) { SetFeedback(ex.Message, true); }
+    }
+
+    private void OpenVipModal(AdminUserItemDto u)
+    {
+        vipTarget = u;
+        vipMode = "add";
+        vipMonths = 1;
+        vipExactDate = (u.ExpireDate ?? DateTime.Today).AddMonths(1);
+        actionReason = "";
+    }
+
+    private void OpenCoinsModal(AdminUserItemDto u)
+    {
+        coinsTarget = u;
+        coinsDelta = 50;
+        actionReason = "";
+    }
+
+    private async Task SubmitVipAsync()
+    {
+        if (vipTarget == null) return;
+        submitting = true;
+        try
+        {
+            object payload = vipMode switch
+            {
+                "clear" => new { clearVip = true, reason = actionReason },
+                "set" => new { setExpireDate = vipExactDate, reason = actionReason },
+                _ => new { addMonths = vipMonths, reason = actionReason },
+            };
+            await Api.PostAsync<AdminUserItemDto>($"/api/admin/users/{Uri.EscapeDataString(vipTarget.Id)}/vip", payload);
+            SetFeedback($"已更新 {vipTarget.Username} 的 VIP 到期时间。", false);
+            vipTarget = null;
+            await LoadAsync();
+        }
+        catch (AdminSessionExpiredException) { Nav.NavigateTo("/admin/login", forceLoad: true); }
+        catch (Exception ex) { SetFeedback(ex.Message, true); }
+        finally { submitting = false; }
+    }
+
+    private async Task SubmitCoinsAsync()
+    {
+        if (coinsTarget == null) return;
+        submitting = true;
+        try
+        {
+            await Api.PostAsync<AdminUserItemDto>($"/api/admin/users/{Uri.EscapeDataString(coinsTarget.Id)}/coins", new { delta = coinsDelta, reason = actionReason });
+            SetFeedback($"已调整 {coinsTarget.Username} 的金币余额。", false);
+            coinsTarget = null;
+            await LoadAsync();
+        }
+        catch (AdminSessionExpiredException) { Nav.NavigateTo("/admin/login", forceLoad: true); }
+        catch (Exception ex) { SetFeedback(ex.Message, true); }
+        finally { submitting = false; }
+    }
+
+    private async Task ToggleStateAsync(AdminUserItemDto u)
+    {
+        var next = u.State == "A" ? "D" : "A";
+        try
+        {
+            await Api.PostAsync<AdminUserItemDto>($"/api/admin/users/{Uri.EscapeDataString(u.Id)}/state", new { state = next, reason = "后台快捷切换状态" });
+            SetFeedback($"用户 {u.Username} 状态已变更为 {(next == "A" ? "正常" : "停用")}。", false);
+            await LoadAsync();
+        }
+        catch (AdminSessionExpiredException) { Nav.NavigateTo("/admin/login", forceLoad: true); }
+        catch (Exception ex) { SetFeedback(ex.Message, true); }
+    }
+
+    private void SetFeedback(string msg, bool isErr)
+    {
+        feedback = msg;
+        feedbackIsError = isErr;
+    }
+}

@@ -1,0 +1,215 @@
+@page "/admin/telemetry"
+@layout AdminLayout
+@rendermode InteractiveServer
+@inject AdminApiClient Api
+@inject NavigationManager Nav
+
+<PageTitle>流量与日志｜轻影管理台</PageTitle>
+
+<div class="wm-admin-page-head">
+    <div>
+        <h1>访问流量与客户端日志</h1>
+        <p>查看页面访问统计明细（PAGE_VISIT_RECORD）与客户端异常日志（APP_LOG）</p>
+    </div>
+    <div class="wm-admin-tabs">
+        <button type="button" class="wm-admin-tab @(activeTab == "visits" ? "is-active" : "")" @onclick='() => SwitchTabAsync("visits")'>页面访问明细</button>
+        <button type="button" class="wm-admin-tab @(activeTab == "logs" ? "is-active" : "")" @onclick='() => SwitchTabAsync("logs")'>客户端日志</button>
+    </div>
+</div>
+
+@if (!string.IsNullOrEmpty(feedback))
+{
+    <div class="wm-admin-alert @(feedbackIsError ? "is-error" : "is-success")"><span>@feedback</span></div>
+}
+
+@if (activeTab == "visits")
+{
+    <div class="wm-admin-filters">
+        <input class="wm-admin-input" placeholder="平台（如 Windows/macOS/iOS）" @bind="visitPlatform" />
+        <input class="wm-admin-input" placeholder="页面名称" @bind="visitPageName" />
+        <input type="date" class="wm-admin-input" @bind="visitStart" />
+        <span>至</span>
+        <input type="date" class="wm-admin-input" @bind="visitEnd" />
+        <button type="button" class="wm-admin-btn wm-admin-btn-primary" disabled="@loading" @onclick="SearchVisitsAsync">查询</button>
+    </div>
+
+    <section class="wm-admin-card">
+        <div class="wm-admin-table-wrap">
+            <table class="wm-admin-table">
+                <thead>
+                    <tr>
+                        <th>日期</th>
+                        <th>平台</th>
+                        <th>页面名称</th>
+                        <th class="wm-admin-num">访问次数</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (visits == null || visits.Items.Count == 0)
+                    {
+                        <tr><td colspan="4" class="wm-admin-empty">暂无访问记录</td></tr>
+                    }
+                    else
+                    {
+                        @foreach (var v in visits.Items)
+                        {
+                            <tr>
+                                <td class="wm-admin-mono">@v.Date.ToString("yyyy-MM-dd")</td>
+                                <td><span class="wm-admin-badge is-info">@v.Platform</span></td>
+                                <td>@v.PageName</td>
+                                <td class="wm-admin-num wm-admin-mono"><strong>@v.Count.ToString("N0")</strong></td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+        @if (visits != null)
+        {
+            <AdminPagination Page="@visitPage" PageSize="20" Total="@visits.Total" Loading="@loading" OnPageChanged="ChangeVisitPageAsync" />
+        }
+    </section>
+}
+else
+{
+    <div class="wm-admin-filters">
+        <input class="wm-admin-input" placeholder="设备标识" @bind="logDevice" />
+        <input class="wm-admin-input" style="min-width:240px;" placeholder="日志内容关键词" @bind="logKeyword" />
+        <input type="date" class="wm-admin-input" @bind="logStart" />
+        <span>至</span>
+        <input type="date" class="wm-admin-input" @bind="logEnd" />
+        <button type="button" class="wm-admin-btn wm-admin-btn-primary" disabled="@loading" @onclick="SearchLogsAsync">搜索</button>
+        <button type="button" class="wm-admin-btn wm-admin-btn-danger" @onclick="() => showPurgeModal = true">清理历史日志</button>
+    </div>
+
+    <section class="wm-admin-card">
+        <div class="wm-admin-table-wrap">
+            <table class="wm-admin-table">
+                <thead>
+                    <tr>
+                        <th>时间</th>
+                        <th>设备</th>
+                        <th>日志信息</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (logs == null || logs.Items.Count == 0)
+                    {
+                        <tr><td colspan="3" class="wm-admin-empty">暂无日志记录</td></tr>
+                    }
+                    else
+                    {
+                        @foreach (var l in logs.Items)
+                        {
+                            <tr>
+                                <td class="wm-admin-mono" style="white-space:nowrap;">@l.CreatedAt.ToString("yyyy-MM-dd HH:mm:ss")</td>
+                                <td class="wm-admin-mono">@l.Device</td>
+                                <td style="max-width:760px; word-break:break-word; font-size:12.5px;">@l.Message</td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+        @if (logs != null)
+        {
+            <AdminPagination Page="@logPage" PageSize="30" Total="@logs.Total" Loading="@loading" OnPageChanged="ChangeLogPageAsync" />
+        }
+    </section>
+}
+
+<AdminModal Open="@showPurgeModal" Title="清理历史客户端日志" OnClose="() => showPurgeModal = false">
+    <ChildContent>
+        <p style="margin:0 0 12px; font-size:13px; color:var(--adm-danger);">此操作将永久删除指定日期之前的 APP_LOG 记录，并写入管理员审计日志。</p>
+        <div class="wm-admin-field">
+            <label>删除此日期之前的日志（不含当日）</label>
+            <input type="date" class="wm-admin-input" @bind="purgeBeforeDate" />
+        </div>
+    </ChildContent>
+    <FooterContent>
+        <button type="button" class="wm-admin-btn" @onclick="() => showPurgeModal = false">取消</button>
+        <button type="button" class="wm-admin-btn wm-admin-btn-danger" disabled="@submitting" @onclick="PurgeLogsAsync">确认清理</button>
+    </FooterContent>
+</AdminModal>
+
+@code {
+    private string activeTab = "visits";
+    private bool loading;
+    private bool submitting;
+    private string? feedback;
+    private bool feedbackIsError;
+
+    private PagedResult<AdminVisitItemDto>? visits;
+    private string visitPlatform = "";
+    private string visitPageName = "";
+    private DateTime visitStart = DateTime.Today.AddDays(-13);
+    private DateTime visitEnd = DateTime.Today;
+    private int visitPage = 1;
+
+    private PagedResult<AdminLogItemDto>? logs;
+    private string logDevice = "";
+    private string logKeyword = "";
+    private DateTime logStart = DateTime.Today.AddDays(-6);
+    private DateTime logEnd = DateTime.Today;
+    private int logPage = 1;
+
+    private bool showPurgeModal;
+    private DateTime purgeBeforeDate = DateTime.Today.AddDays(-30);
+
+    protected override Task OnInitializedAsync() => LoadVisitsAsync();
+    private Task SwitchTabAsync(string tab) { activeTab = tab; return tab == "visits" ? LoadVisitsAsync() : LoadLogsAsync(); }
+    private Task SearchVisitsAsync() { visitPage = 1; return LoadVisitsAsync(); }
+    private Task ChangeVisitPageAsync(int p) { visitPage = p; return LoadVisitsAsync(); }
+    private Task SearchLogsAsync() { logPage = 1; return LoadLogsAsync(); }
+    private Task ChangeLogPageAsync(int p) { logPage = p; return LoadLogsAsync(); }
+
+    private async Task LoadVisitsAsync()
+    {
+        loading = true;
+        try
+        {
+            var url = AdminApiClient.BuildQuery("/api/admin/telemetry/visits",
+                ("platform", visitPlatform), ("pageName", visitPageName),
+                ("startDate", visitStart.ToString("yyyy-MM-dd")), ("endDate", visitEnd.ToString("yyyy-MM-dd")),
+                ("page", visitPage.ToString()), ("pageSize", "20"));
+            visits = await Api.GetAsync<PagedResult<AdminVisitItemDto>>(url);
+        }
+        catch (AdminSessionExpiredException) { Nav.NavigateTo("/admin/login", forceLoad: true); }
+        catch (Exception ex) { SetFeedback(ex.Message, true); }
+        finally { loading = false; }
+    }
+
+    private async Task LoadLogsAsync()
+    {
+        loading = true;
+        try
+        {
+            var url = AdminApiClient.BuildQuery("/api/admin/telemetry/logs",
+                ("device", logDevice), ("keyword", logKeyword),
+                ("startDate", logStart.ToString("yyyy-MM-dd")), ("endDate", logEnd.ToString("yyyy-MM-dd")),
+                ("page", logPage.ToString()), ("pageSize", "30"));
+            logs = await Api.GetAsync<PagedResult<AdminLogItemDto>>(url);
+        }
+        catch (AdminSessionExpiredException) { Nav.NavigateTo("/admin/login", forceLoad: true); }
+        catch (Exception ex) { SetFeedback(ex.Message, true); }
+        finally { loading = false; }
+    }
+
+    private async Task PurgeLogsAsync()
+    {
+        submitting = true;
+        try
+        {
+            var res = await Api.PostAsync<Dictionary<string, int>>("/api/admin/telemetry/logs/purge", new { beforeDate = purgeBeforeDate });
+            var count = res.TryGetValue("deleted", out var c) ? c : 0;
+            SetFeedback($"已清理 {count} 条历史日志。", false);
+            showPurgeModal = false;
+            await LoadLogsAsync();
+        }
+        catch (AdminSessionExpiredException) { Nav.NavigateTo("/admin/login", forceLoad: true); }
+        catch (Exception ex) { SetFeedback(ex.Message, true); }
+        finally { submitting = false; }
+    }
+
+    private void SetFeedback(string msg, bool isErr) { feedback = msg; feedbackIsError = isErr; }
+}

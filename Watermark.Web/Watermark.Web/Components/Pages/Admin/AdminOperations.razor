@@ -1,0 +1,493 @@
+@page "/admin/operations"
+@layout AdminLayout
+@rendermode InteractiveServer
+@inject AdminApiClient Api
+@inject NavigationManager Nav
+
+<PageTitle>版本 · 文章 · 字体｜轻影管理台</PageTitle>
+
+<div class="wm-admin-page-head">
+    <div>
+        <h1>内容与系统运营</h1>
+        <p>统一管理客户端版本发布（CLIENT_VERSION）、文章与缓存（ARTICLE）、云字体（CLOUD_FONT）及云同步数据</p>
+    </div>
+    <div class="wm-admin-tabs">
+        <button type="button" class="wm-admin-tab @(activeTab == "versions" ? "is-active" : "")" @onclick='() => SwitchTabAsync("versions")'>客户端版本</button>
+        <button type="button" class="wm-admin-tab @(activeTab == "articles" ? "is-active" : "")" @onclick='() => SwitchTabAsync("articles")'>文章管理</button>
+        <button type="button" class="wm-admin-tab @(activeTab == "fonts" ? "is-active" : "")" @onclick='() => SwitchTabAsync("fonts")'>云字体</button>
+        <button type="button" class="wm-admin-tab @(activeTab == "cloud" ? "is-active" : "")" @onclick='() => SwitchTabAsync("cloud")'>云同步记录</button>
+    </div>
+</div>
+
+@if (!string.IsNullOrEmpty(feedback))
+{
+    <div class="wm-admin-alert @(feedbackIsError ? "is-error" : "is-success")"><span>@feedback</span></div>
+}
+
+@if (activeTab == "versions")
+{
+    <div class="wm-admin-filters">
+        <input class="wm-admin-input" placeholder="客户端标识（如 Watermark/OSX/Android）" @bind="verClientFilter" />
+        <button type="button" class="wm-admin-btn wm-admin-btn-primary" @onclick="SearchVersionsAsync">查询</button>
+        <button type="button" class="wm-admin-btn" @onclick="OpenNewVersion">＋ 新增/更新版本</button>
+    </div>
+    <section class="wm-admin-card">
+        <div class="wm-admin-table-wrap">
+            <table class="wm-admin-table">
+                <thead>
+                    <tr><th>客户端</th><th>版本号</th><th>下载地址</th><th>更新日志</th><th>发布时间</th><th>操作</th></tr>
+                </thead>
+                <tbody>
+                    @if (versions == null || versions.Items.Count == 0)
+                    {
+                        <tr><td colspan="6" class="wm-admin-empty">暂无版本记录</td></tr>
+                    }
+                    else
+                    {
+                        @foreach (var v in versions.Items)
+                        {
+                            <tr>
+                                <td><span class="wm-admin-badge is-info">@v.Client</span></td>
+                                <td class="wm-admin-mono"><strong>@v.Version</strong></td>
+                                <td class="wm-admin-mono" style="max-width:260px; word-break:break-all;">@v.Path</td>
+                                <td style="max-width:340px; white-space:pre-line; font-size:12.5px;">@(v.Memo.Length > 140 ? v.Memo[..140] + "…" : v.Memo)</td>
+                                <td class="wm-admin-mono">@v.DateTime.ToString("yyyy-MM-dd HH:mm")</td>
+                                <td>
+                                    <div style="display:flex; gap:6px;">
+                                        <button type="button" class="wm-admin-btn wm-admin-btn-sm" @onclick="() => OpenEditVersion(v)">编辑</button>
+                                        <button type="button" class="wm-admin-btn wm-admin-btn-sm wm-admin-btn-danger" @onclick="() => DeleteVersionAsync(v)">删除</button>
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+        @if (versions != null)
+        {
+            <AdminPagination Page="@verPage" PageSize="20" Total="@versions.Total" Loading="@loading" OnPageChanged="ChangeVerPageAsync" />
+        }
+    </section>
+}
+else if (activeTab == "articles")
+{
+    <div class="wm-admin-filters">
+        <input class="wm-admin-input" style="min-width:220px;" placeholder="搜索文章标题或正文" @bind="artKeyword" />
+        <select class="wm-admin-select" @bind="artState">
+            <option value="">全部状态</option>
+            <option value="A">已发布 (A)</option>
+            <option value="D">已下架 (D)</option>
+        </select>
+        <button type="button" class="wm-admin-btn wm-admin-btn-primary" @onclick="SearchArticlesAsync">查询</button>
+        <button type="button" class="wm-admin-btn" @onclick="OpenNewArticle">＋ 新增文章</button>
+        <button type="button" class="wm-admin-btn" @onclick="RefreshArticleCacheAsync">刷新 Redis 缓存</button>
+    </div>
+    <section class="wm-admin-card">
+        <div class="wm-admin-table-wrap">
+            <table class="wm-admin-table">
+                <thead>
+                    <tr><th>标题</th><th>分类</th><th>作者</th><th>状态</th><th>创建时间</th><th>操作</th></tr>
+                </thead>
+                <tbody>
+                    @if (articles == null || articles.Items.Count == 0)
+                    {
+                        <tr><td colspan="6" class="wm-admin-empty">暂无文章</td></tr>
+                    }
+                    else
+                    {
+                        @foreach (var a in articles.Items)
+                        {
+                            <tr>
+                                <td>
+                                    <strong>@a.Title</strong>
+                                    <div style="font-size:12px; color:var(--adm-ink-muted); max-width:420px;">@a.ContentPreview</div>
+                                </td>
+                                <td><span class="wm-admin-badge is-info">@a.Category</span></td>
+                                <td class="wm-admin-mono">@a.UserCreated</td>
+                                <td><span class="wm-admin-badge @(a.State == "A" ? "is-success" : "is-muted")">@(a.State == "A" ? "已发布" : "已下架")</span></td>
+                                <td class="wm-admin-mono">@a.CreatedAt.ToString("yyyy-MM-dd HH:mm")</td>
+                                <td>
+                                    <div style="display:flex; gap:6px;">
+                                        <button type="button" class="wm-admin-btn wm-admin-btn-sm" @onclick="() => OpenEditArticleAsync(a.Id)">编辑</button>
+                                        @if (a.State == "A")
+                                        {
+                                            <button type="button" class="wm-admin-btn wm-admin-btn-sm wm-admin-btn-danger" @onclick="() => DeleteArticleAsync(a)">下架</button>
+                                        }
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+        @if (articles != null)
+        {
+            <AdminPagination Page="@artPage" PageSize="20" Total="@articles.Total" Loading="@loading" OnPageChanged="ChangeArtPageAsync" />
+        }
+    </section>
+}
+else if (activeTab == "fonts")
+{
+    <div class="wm-admin-filters">
+        <input class="wm-admin-input" placeholder="搜索字体名称" @bind="fontKeyword" />
+        <button type="button" class="wm-admin-btn wm-admin-btn-primary" @onclick="LoadFontsAsync">查询</button>
+        <button type="button" class="wm-admin-btn" @onclick="OpenNewFont">＋ 新增云字体</button>
+    </div>
+    <section class="wm-admin-card">
+        <div class="wm-admin-table-wrap">
+            <table class="wm-admin-table">
+                <thead>
+                    <tr><th>字体名称</th><th>主链接 (URL)</th><th>备用链接 (URL_B)</th><th>操作</th></tr>
+                </thead>
+                <tbody>
+                    @if (fonts == null || fonts.Count == 0)
+                    {
+                        <tr><td colspan="4" class="wm-admin-empty">暂无云字体</td></tr>
+                    }
+                    else
+                    {
+                        @foreach (var f in fonts)
+                        {
+                            <tr>
+                                <td><strong>@f.Name</strong></td>
+                                <td class="wm-admin-mono" style="word-break:break-all;">@f.Url</td>
+                                <td class="wm-admin-mono" style="word-break:break-all;">@f.UrlB</td>
+                                <td>
+                                    <div style="display:flex; gap:6px;">
+                                        <button type="button" class="wm-admin-btn wm-admin-btn-sm" @onclick="() => OpenEditFont(f)">编辑</button>
+                                        <button type="button" class="wm-admin-btn wm-admin-btn-sm wm-admin-btn-danger" @onclick="() => DeleteFontAsync(f)">删除</button>
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
+}
+else
+{
+    <div class="wm-admin-filters">
+        <input class="wm-admin-input" placeholder="按用户标识筛选" @bind="cloudUser" />
+        <button type="button" class="wm-admin-btn wm-admin-btn-primary" @onclick="SearchCloudAsync">查询</button>
+    </div>
+    <section class="wm-admin-card">
+        <div class="wm-admin-table-wrap">
+            <table class="wm-admin-table">
+                <thead>
+                    <tr><th>时间</th><th>用户</th><th class="wm-admin-num">内容长度</th><th>内容预览</th></tr>
+                </thead>
+                <tbody>
+                    @if (cloud == null || cloud.Items.Count == 0)
+                    {
+                        <tr><td colspan="4" class="wm-admin-empty">暂无云同步记录</td></tr>
+                    }
+                    else
+                    {
+                        @foreach (var c in cloud.Items)
+                        {
+                            <tr>
+                                <td class="wm-admin-mono">@c.DateTime.ToString("yyyy-MM-dd HH:mm:ss")</td>
+                                <td class="wm-admin-mono">@c.User</td>
+                                <td class="wm-admin-num wm-admin-mono">@c.ContentLength.ToString("N0")</td>
+                                <td class="wm-admin-mono" style="max-width:520px; word-break:break-all;">@c.ContentPreview</td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+        @if (cloud != null)
+        {
+            <AdminPagination Page="@cloudPage" PageSize="20" Total="@cloud.Total" Loading="@loading" OnPageChanged="ChangeCloudPageAsync" />
+        }
+    </section>
+}
+
+<AdminModal Open="@showVersionModal" Title="保存客户端版本" OnClose="() => showVersionModal = false">
+    <ChildContent>
+        <div class="wm-admin-field"><label>客户端标识 (Client)</label><input class="wm-admin-input" @bind="verClient" placeholder="如 Watermark / OSX_ARM64 / Android" /></div>
+        <div class="wm-admin-field"><label>版本号 (Version)</label><input class="wm-admin-input" @bind="verNumber" placeholder="如 2.1.0" /></div>
+        <div class="wm-admin-field"><label>包路径/链接 (Path)</label><input class="wm-admin-input" @bind="verPath" /></div>
+        <div class="wm-admin-field"><label>更新日志 (Memo)</label><textarea class="wm-admin-textarea" style="min-height:140px;" @bind="verMemo"></textarea></div>
+    </ChildContent>
+    <FooterContent>
+        <button type="button" class="wm-admin-btn" @onclick="() => showVersionModal = false">取消</button>
+        <button type="button" class="wm-admin-btn wm-admin-btn-primary" disabled="@submitting" @onclick="SaveVersionAsync">保存</button>
+    </FooterContent>
+</AdminModal>
+
+<AdminDrawer Open="@showArticleDrawer" Title="@(string.IsNullOrEmpty(artEditId) ? "新增文章" : "编辑文章")" OnClose="() => showArticleDrawer = false">
+    <ChildContent>
+        <div class="wm-admin-field"><label>文章标题</label><input class="wm-admin-input" @bind="artEditTitle" /></div>
+        <div class="wm-admin-grid-2">
+            <div class="wm-admin-field"><label>分类</label><input class="wm-admin-input" @bind="artEditCategory" placeholder="如 教程 / 公告" /></div>
+            <div class="wm-admin-field">
+                <label>状态</label>
+                <select class="wm-admin-select" @bind="artEditState">
+                    <option value="A">已发布 (A)</option>
+                    <option value="D">已下架 (D)</option>
+                </select>
+            </div>
+        </div>
+        <div class="wm-admin-field"><label>正文内容</label><textarea class="wm-admin-textarea" style="min-height:320px;" @bind="artEditContent"></textarea></div>
+    </ChildContent>
+    <FooterContent>
+        <button type="button" class="wm-admin-btn" @onclick="() => showArticleDrawer = false">取消</button>
+        <button type="button" class="wm-admin-btn wm-admin-btn-primary" disabled="@submitting" @onclick="SaveArticleAsync">保存并同步缓存</button>
+    </FooterContent>
+</AdminDrawer>
+
+<AdminModal Open="@showFontModal" Title="@(string.IsNullOrEmpty(fontEditId) ? "新增云字体" : "编辑云字体")" OnClose="() => showFontModal = false">
+    <ChildContent>
+        <div class="wm-admin-field"><label>字体名称</label><input class="wm-admin-input" @bind="fontEditName" /></div>
+        <div class="wm-admin-field"><label>主链接 (URL)</label><input class="wm-admin-input" @bind="fontEditUrl" /></div>
+        <div class="wm-admin-field"><label>备用链接 (URL_B)</label><input class="wm-admin-input" @bind="fontEditUrlB" /></div>
+    </ChildContent>
+    <FooterContent>
+        <button type="button" class="wm-admin-btn" @onclick="() => showFontModal = false">取消</button>
+        <button type="button" class="wm-admin-btn wm-admin-btn-primary" disabled="@submitting" @onclick="SaveFontAsync">保存</button>
+    </FooterContent>
+</AdminModal>
+
+@code {
+    private string activeTab = "versions";
+    private bool loading;
+    private bool submitting;
+    private string? feedback;
+    private bool feedbackIsError;
+
+    // Versions
+    private PagedResult<AdminClientVersionDto>? versions;
+    private string verClientFilter = "";
+    private int verPage = 1;
+    private bool showVersionModal;
+    private string verClient = "";
+    private string verNumber = "";
+    private string verPath = "";
+    private string verMemo = "";
+
+    // Articles
+    private PagedResult<AdminArticleItemDto>? articles;
+    private string artKeyword = "";
+    private string artState = "";
+    private int artPage = 1;
+    private bool showArticleDrawer;
+    private string? artEditId;
+    private string artEditTitle = "";
+    private string artEditCategory = "";
+    private string artEditState = "A";
+    private string artEditContent = "";
+
+    // Fonts
+    private List<AdminFontDto>? fonts;
+    private string fontKeyword = "";
+    private bool showFontModal;
+    private string? fontEditId;
+    private string fontEditName = "";
+    private string fontEditUrl = "";
+    private string fontEditUrlB = "";
+
+    // Cloud storage
+    private PagedResult<AdminCloudStorageItemDto>? cloud;
+    private string cloudUser = "";
+    private int cloudPage = 1;
+
+    protected override Task OnInitializedAsync() => LoadVersionsAsync();
+
+    private Task SwitchTabAsync(string tab)
+    {
+        activeTab = tab;
+        return tab switch
+        {
+            "articles" => LoadArticlesAsync(),
+            "fonts" => LoadFontsAsync(),
+            "cloud" => LoadCloudAsync(),
+            _ => LoadVersionsAsync()
+        };
+    }
+
+    private Task SearchVersionsAsync() { verPage = 1; return LoadVersionsAsync(); }
+    private Task ChangeVerPageAsync(int p) { verPage = p; return LoadVersionsAsync(); }
+    private Task SearchArticlesAsync() { artPage = 1; return LoadArticlesAsync(); }
+    private Task ChangeArtPageAsync(int p) { artPage = p; return LoadArticlesAsync(); }
+    private Task SearchCloudAsync() { cloudPage = 1; return LoadCloudAsync(); }
+    private Task ChangeCloudPageAsync(int p) { cloudPage = p; return LoadCloudAsync(); }
+
+    private async Task LoadVersionsAsync()
+    {
+        loading = true;
+        try
+        {
+            var url = AdminApiClient.BuildQuery("/api/admin/ops/versions", ("client", verClientFilter), ("page", verPage.ToString()), ("pageSize", "20"));
+            versions = await Api.GetAsync<PagedResult<AdminClientVersionDto>>(url);
+        }
+        catch (AdminSessionExpiredException) { Nav.NavigateTo("/admin/login", forceLoad: true); }
+        catch (Exception ex) { SetFeedback(ex.Message, true); }
+        finally { loading = false; }
+    }
+
+    private void OpenNewVersion() { verClient = ""; verNumber = ""; verPath = ""; verMemo = ""; showVersionModal = true; }
+    private void OpenEditVersion(AdminClientVersionDto v) { verClient = v.Client; verNumber = v.Version; verPath = v.Path; verMemo = v.Memo; showVersionModal = true; }
+
+    private async Task SaveVersionAsync()
+    {
+        submitting = true;
+        try
+        {
+            await Api.PostAsync<AdminClientVersionDto>("/api/admin/ops/versions", new { client = verClient, version = verNumber, path = verPath, memo = verMemo });
+            SetFeedback($"版本 {verClient} {verNumber} 已保存。", false);
+            showVersionModal = false;
+            await LoadVersionsAsync();
+        }
+        catch (AdminSessionExpiredException) { Nav.NavigateTo("/admin/login", forceLoad: true); }
+        catch (Exception ex) { SetFeedback(ex.Message, true); }
+        finally { submitting = false; }
+    }
+
+    private async Task DeleteVersionAsync(AdminClientVersionDto v)
+    {
+        try
+        {
+            await Api.DeleteAsync($"/api/admin/ops/versions/{Uri.EscapeDataString(v.Id)}");
+            SetFeedback($"已删除版本 {v.Client} {v.Version}。", false);
+            await LoadVersionsAsync();
+        }
+        catch (AdminSessionExpiredException) { Nav.NavigateTo("/admin/login", forceLoad: true); }
+        catch (Exception ex) { SetFeedback(ex.Message, true); }
+    }
+
+    private async Task LoadArticlesAsync()
+    {
+        loading = true;
+        try
+        {
+            var url = AdminApiClient.BuildQuery("/api/admin/ops/articles", ("keyword", artKeyword), ("state", artState), ("page", artPage.ToString()), ("pageSize", "20"));
+            articles = await Api.GetAsync<PagedResult<AdminArticleItemDto>>(url);
+        }
+        catch (AdminSessionExpiredException) { Nav.NavigateTo("/admin/login", forceLoad: true); }
+        catch (Exception ex) { SetFeedback(ex.Message, true); }
+        finally { loading = false; }
+    }
+
+    private void OpenNewArticle() { artEditId = null; artEditTitle = ""; artEditCategory = ""; artEditState = "A"; artEditContent = ""; showArticleDrawer = true; }
+
+    private async Task OpenEditArticleAsync(string id)
+    {
+        try
+        {
+            var d = await Api.GetAsync<AdminArticleDetailDto>($"/api/admin/ops/articles/{Uri.EscapeDataString(id)}");
+            artEditId = d.Id; artEditTitle = d.Title; artEditCategory = d.Category; artEditState = d.State; artEditContent = d.Content;
+            showArticleDrawer = true;
+        }
+        catch (AdminSessionExpiredException) { Nav.NavigateTo("/admin/login", forceLoad: true); }
+        catch (Exception ex) { SetFeedback(ex.Message, true); }
+    }
+
+    private async Task SaveArticleAsync()
+    {
+        submitting = true;
+        try
+        {
+            var payload = new { title = artEditTitle, category = artEditCategory, state = artEditState, content = artEditContent };
+            if (string.IsNullOrEmpty(artEditId))
+                await Api.PostAsync<AdminArticleDetailDto>("/api/admin/ops/articles", payload);
+            else
+                await Api.PutAsync<AdminArticleDetailDto>($"/api/admin/ops/articles/{Uri.EscapeDataString(artEditId)}", payload);
+            SetFeedback($"文章《{artEditTitle}》已保存。", false);
+            showArticleDrawer = false;
+            await LoadArticlesAsync();
+        }
+        catch (AdminSessionExpiredException) { Nav.NavigateTo("/admin/login", forceLoad: true); }
+        catch (Exception ex) { SetFeedback(ex.Message, true); }
+        finally { submitting = false; }
+    }
+
+    private async Task DeleteArticleAsync(AdminArticleItemDto a)
+    {
+        try
+        {
+            await Api.DeleteAsync($"/api/admin/ops/articles/{Uri.EscapeDataString(a.Id)}");
+            SetFeedback($"文章《{a.Title}》已下架。", false);
+            await LoadArticlesAsync();
+        }
+        catch (AdminSessionExpiredException) { Nav.NavigateTo("/admin/login", forceLoad: true); }
+        catch (Exception ex) { SetFeedback(ex.Message, true); }
+    }
+
+    private async Task RefreshArticleCacheAsync()
+    {
+        try
+        {
+            await Api.PostAsync<object>("/api/admin/ops/articles/refresh-cache");
+            SetFeedback("已触发文章 Redis 缓存刷新。", false);
+        }
+        catch (AdminSessionExpiredException) { Nav.NavigateTo("/admin/login", forceLoad: true); }
+        catch (Exception ex) { SetFeedback(ex.Message, true); }
+    }
+
+    private async Task LoadFontsAsync()
+    {
+        loading = true;
+        try
+        {
+            var url = AdminApiClient.BuildQuery("/api/admin/ops/fonts", ("keyword", fontKeyword));
+            fonts = await Api.GetAsync<List<AdminFontDto>>(url);
+        }
+        catch (AdminSessionExpiredException) { Nav.NavigateTo("/admin/login", forceLoad: true); }
+        catch (Exception ex) { SetFeedback(ex.Message, true); }
+        finally { loading = false; }
+    }
+
+    private void OpenNewFont() { fontEditId = null; fontEditName = ""; fontEditUrl = ""; fontEditUrlB = ""; showFontModal = true; }
+    private void OpenEditFont(AdminFontDto f) { fontEditId = f.Id; fontEditName = f.Name; fontEditUrl = f.Url; fontEditUrlB = f.UrlB; showFontModal = true; }
+
+    private async Task SaveFontAsync()
+    {
+        submitting = true;
+        try
+        {
+            var payload = new { name = fontEditName, url = fontEditUrl, urlB = fontEditUrlB };
+            if (string.IsNullOrEmpty(fontEditId))
+                await Api.PostAsync<AdminFontDto>("/api/admin/ops/fonts", payload);
+            else
+                await Api.PutAsync<AdminFontDto>($"/api/admin/ops/fonts/{Uri.EscapeDataString(fontEditId)}", payload);
+            SetFeedback($"云字体「{fontEditName}」已保存。", false);
+            showFontModal = false;
+            await LoadFontsAsync();
+        }
+        catch (AdminSessionExpiredException) { Nav.NavigateTo("/admin/login", forceLoad: true); }
+        catch (Exception ex) { SetFeedback(ex.Message, true); }
+        finally { submitting = false; }
+    }
+
+    private async Task DeleteFontAsync(AdminFontDto f)
+    {
+        try
+        {
+            await Api.DeleteAsync($"/api/admin/ops/fonts/{Uri.EscapeDataString(f.Id)}");
+            SetFeedback($"云字体「{f.Name}」已删除。", false);
+            await LoadFontsAsync();
+        }
+        catch (AdminSessionExpiredException) { Nav.NavigateTo("/admin/login", forceLoad: true); }
+        catch (Exception ex) { SetFeedback(ex.Message, true); }
+    }
+
+    private async Task LoadCloudAsync()
+    {
+        loading = true;
+        try
+        {
+            var url = AdminApiClient.BuildQuery("/api/admin/ops/cloud-storage", ("user", cloudUser), ("page", cloudPage.ToString()), ("pageSize", "20"));
+            cloud = await Api.GetAsync<PagedResult<AdminCloudStorageItemDto>>(url);
+        }
+        catch (AdminSessionExpiredException) { Nav.NavigateTo("/admin/login", forceLoad: true); }
+        catch (Exception ex) { SetFeedback(ex.Message, true); }
+        finally { loading = false; }
+    }
+
+    private void SetFeedback(string msg, bool isErr) { feedback = msg; feedbackIsError = isErr; }
+}

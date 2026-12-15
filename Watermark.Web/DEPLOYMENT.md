@@ -52,10 +52,11 @@ curl --version
 
 部署前请确认：
 
-- `thankful.top` 的 A/AAAA 记录指向该服务器；
+- `thankful.top` 和后台入口域名 `m.thankful.top` 的 A/AAAA 记录均指向该服务器；
 - 防火墙和云安全组同时放行 TCP 80、443；
 - 80、443 未被其他 Web 服务占用；
-- 首次部署后通过 `https://thankful.top/private` 检查证书、状态码和隐私政策正文。
+- 首次部署后通过 `https://thankful.top/private` 检查证书与正文，并通过 `https://m.thankful.top` 验证后台管理系统入口及 `xlz`/`cxk` 管理员登录。
+- 如需让 `Watermark.Web` 在内网直连后端，可在容器环境变量中设置 `ADMIN_BACKEND_URL=http://host.docker.internal:4396`（默认通过 `https://thankful.top` 访问）。
 
 ## 创建部署专用密钥
 

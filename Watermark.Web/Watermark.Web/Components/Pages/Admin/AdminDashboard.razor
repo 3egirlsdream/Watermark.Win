@@ -1,0 +1,339 @@
+@page "/admin"
+@layout AdminLayout
+@rendermode InteractiveServer
+@using System.Text.Json
+@inject AdminApiClient Api
+@inject NavigationManager Nav
+
+<PageTitle>经营驾驶舱｜轻影管理台</PageTitle>
+
+<div class="wm-admin-page-head">
+    <div>
+        <h1>全局经营驾驶舱</h1>
+        <p>聚合轻影主业务、Apple 订阅、插件市场与 RVC Studio &amp; Store 核心指标</p>
+    </div>
+    <div class="wm-admin-toolbar">
+        <button type="button" class="wm-admin-btn wm-admin-btn-sm @(activePreset == 7 ? "wm-admin-btn-primary" : "")" @onclick="() => ApplyPresetAsync(7)">近 7 天</button>
+        <button type="button" class="wm-admin-btn wm-admin-btn-sm @(activePreset == 30 ? "wm-admin-btn-primary" : "")" @onclick="() => ApplyPresetAsync(30)">近 30 天</button>
+        <button type="button" class="wm-admin-btn wm-admin-btn-sm @(activePreset == 90 ? "wm-admin-btn-primary" : "")" @onclick="() => ApplyPresetAsync(90)">近 90 天</button>
+        <input type="date" class="wm-admin-input" style="height:30px;" @bind="startDate" />
+        <span style="color:var(--adm-ink-muted);">至</span>
+        <input type="date" class="wm-admin-input" style="height:30px;" @bind="endDate" />
+        <button type="button" class="wm-admin-btn wm-admin-btn-sm" disabled="@loading" @onclick="() => LoadAsync(false)">查询</button>
+        <button type="button" class="wm-admin-btn wm-admin-btn-sm" disabled="@loading" @onclick="() => LoadAsync(true)">强制刷新</button>
+        <a class="wm-admin-btn wm-admin-btn-sm" href="@ExportUrl" target="_blank">导出 CSV</a>
+    </div>
+</div>
+
+@if (!string.IsNullOrEmpty(error))
+{
+    <div class="wm-admin-alert is-error"><span>@error</span></div>
+}
+
+@if (loading && data == null)
+{
+    <div class="wm-admin-card wm-admin-empty">正在加载跨产品数据概览…</div>
+}
+else if (data != null)
+{
+    @if (data.Rvc.FailedJobs > 0)
+    {
+        <div class="wm-admin-alert is-warn">
+            <span>检测到 <strong>@data.Rvc.FailedJobs</strong> 个 RVC 音色发布任务失败，请前往 RVC 管理查看或重试。</span>
+            <a class="wm-admin-btn wm-admin-btn-sm" href="/admin/rvc">立即处理</a>
+        </div>
+    }
+
+    <section class="wm-admin-kpi-grid">
+        <div class="wm-admin-kpi wm-admin-kpi-accent">
+            <span class="wm-admin-kpi-label">区间跨产品实收</span>
+            <span class="wm-admin-kpi-value">¥@data.Totals.TotalPaidRevenue.ToString("N2")</span>
+            <span class="wm-admin-kpi-sub">轻影 ¥@data.Watermark.PaidRevenue.ToString("N2") · RVC ¥@data.Rvc.PaidRevenue.ToString("N2")</span>
+        </div>
+        <div class="wm-admin-kpi wm-admin-kpi-success">
+            <span class="wm-admin-kpi-label">区间付费订单数</span>
+            <span class="wm-admin-kpi-value">@data.Totals.TotalPaidOrders.ToString("N0")</span>
+            <span class="wm-admin-kpi-sub">轻影 @data.Watermark.PaidOrders 单 · RVC @data.Rvc.PaidOrders 单 · Apple +@data.Apple.NewProductionSubscriptions</span>
+        </div>
+        <div class="wm-admin-kpi wm-admin-kpi-purple">
+            <span class="wm-admin-kpi-label">全平台累计用户</span>
+            <span class="wm-admin-kpi-value">@data.Totals.TotalAccounts.ToString("N0")</span>
+            <span class="wm-admin-kpi-sub">区间新增 +@data.Totals.NewAccounts（轻影 @data.Watermark.NewUsers · RVC @data.Rvc.NewUsers）</span>
+        </div>
+        <div class="wm-admin-kpi wm-admin-kpi-warn">
+            <span class="wm-admin-kpi-label">有效付费会员总数</span>
+            <span class="wm-admin-kpi-value">@data.Totals.ActivePaidUsers.ToString("N0")</span>
+            <span class="wm-admin-kpi-sub">轻影 VIP @data.Watermark.ActiveVipUsers · Apple @data.Apple.ActiveProductionSubscriptions · RVC @data.Rvc.ActiveMembers</span>
+        </div>
+        <div class="wm-admin-kpi">
+            <span class="wm-admin-kpi-label">区间页面访问量</span>
+            <span class="wm-admin-kpi-value">@data.Watermark.Visits.ToString("N0")</span>
+            <span class="wm-admin-kpi-sub">累计下载 @data.Watermark.TotalDownloads.ToString("N0") · 点赞 @data.Watermark.TotalLikes.ToString("N0")</span>
+        </div>
+        <div class="wm-admin-kpi">
+            <span class="wm-admin-kpi-label">内容与生态资产</span>
+            <span class="wm-admin-kpi-value">@data.Watermark.TotalTemplates.ToString("N0")</span>
+            <span class="wm-admin-kpi-sub">模板（+@data.Watermark.NewTemplates）· 上架插件 @data.Plugins.ListedPlugins/@data.Plugins.TotalPlugins · 音色 @data.Rvc.PublishedModels/@data.Rvc.TotalModels</span>
+        </div>
+    </section>
+
+    <div class="wm-admin-grid-2">
+        <section class="wm-admin-card">
+            <div class="wm-admin-card-head">
+                <div>
+                    <h2>每日营收与付费订单趋势</h2>
+                    <span class="wm-admin-card-sub">@data.Range.StartDate.ToString("yyyy-MM-dd") ~ @data.Range.EndDate.ToString("yyyy-MM-dd")</span>
+                </div>
+            </div>
+            <AdminChart OptionJson="@revenueTrendOption" Height="300" />
+        </section>
+
+        <section class="wm-admin-card">
+            <div class="wm-admin-card-head">
+                <div>
+                    <h2>每日新增用户与访问流量</h2>
+                    <span class="wm-admin-card-sub">轻影注册 · RVC 注册 · 页面访问</span>
+                </div>
+            </div>
+            <AdminChart OptionJson="@growthTrendOption" Height="300" />
+        </section>
+    </div>
+
+    <div class="wm-admin-grid-3">
+        <section class="wm-admin-card">
+            <div class="wm-admin-card-head">
+                <h2>套餐营收分布</h2>
+                <span class="wm-admin-card-sub">轻影 + RVC</span>
+            </div>
+            <AdminChart OptionJson="@planBreakdownOption" Height="260" />
+        </section>
+
+        <section class="wm-admin-card">
+            <div class="wm-admin-card-head">
+                <h2>访问平台分布</h2>
+                <span class="wm-admin-card-sub">PAGE_VISIT_RECORD</span>
+            </div>
+            <AdminChart OptionJson="@platformBreakdownOption" Height="260" />
+        </section>
+
+        <section class="wm-admin-card">
+            <div class="wm-admin-card-head">
+                <h2>业务线健康快照</h2>
+                <span class="wm-admin-card-sub">生成于 @data.Range.GeneratedAt.ToString("HH:mm:ss")</span>
+            </div>
+            <div class="wm-admin-kv-grid">
+                <div class="wm-admin-kv">
+                    <span>轻影活跃关注</span>
+                    <strong>@data.Watermark.ActiveSubscriptions.ToString("N0") (+@data.Watermark.NewSubscriptions)</strong>
+                </div>
+                <div class="wm-admin-kv">
+                    <span>Apple 订阅总数</span>
+                    <strong>@data.Apple.TotalSubscriptions (Sandbox @data.Apple.SandboxSubscriptions)</strong>
+                </div>
+                <div class="wm-admin-kv">
+                    <span>插件发布者</span>
+                    <strong>@data.Plugins.TotalPublishers (已认证 @data.Plugins.VerifiedPublishers)</strong>
+                </div>
+                <div class="wm-admin-kv">
+                    <span>插件版本 / 封禁</span>
+                    <strong>@data.Plugins.TotalVersions 版本 · @data.Plugins.BlockedPlugins 封禁</strong>
+                </div>
+                <div class="wm-admin-kv">
+                    <span>RVC 模型状态</span>
+                    <strong>已发布 @data.Rvc.PublishedModels / 总 @data.Rvc.TotalModels</strong>
+                </div>
+                <div class="wm-admin-kv">
+                    <span>RVC 发布队列</span>
+                    <strong>进行中 @data.Rvc.PendingJobs · 失败 @data.Rvc.FailedJobs</strong>
+                </div>
+            </div>
+        </section>
+    </div>
+
+    <section class="wm-admin-card">
+        <div class="wm-admin-card-head">
+            <div>
+                <h2>Top 10 热门模板排行</h2>
+                <span class="wm-admin-card-sub">按累计下载量与点赞数综合排序</span>
+            </div>
+            <a class="wm-admin-btn wm-admin-btn-sm" href="/admin/templates">全部模板 →</a>
+        </div>
+        <div class="wm-admin-table-wrap">
+            <table class="wm-admin-table">
+                <thead>
+                    <tr>
+                        <th>#</th>
+                        <th>模板名称</th>
+                        <th>作者</th>
+                        <th>类型</th>
+                        <th>状态</th>
+                        <th class="wm-admin-num">下载量</th>
+                        <th class="wm-admin-num">点赞</th>
+                        <th>创建时间</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (data.TopTemplates.Count == 0)
+                    {
+                        <tr><td colspan="8" class="wm-admin-empty">暂无模板数据</td></tr>
+                    }
+                    else
+                    {
+                        @for (var i = 0; i < data.TopTemplates.Count; i++)
+                        {
+                            var t = data.TopTemplates[i];
+                            <tr>
+                                <td class="wm-admin-mono">@(i + 1)</td>
+                                <td><strong>@t.Name</strong><div class="wm-admin-mono" style="color:var(--adm-ink-muted);">@t.Id</div></td>
+                                <td>@t.Author</td>
+                                <td><span class="wm-admin-badge is-info">@t.CanvasType</span></td>
+                                <td><span class="wm-admin-badge @(t.State == "已上架" ? "is-success" : "is-muted")">@t.State</span></td>
+                                <td class="wm-admin-num wm-admin-mono">@t.Downloads.ToString("N0")</td>
+                                <td class="wm-admin-num wm-admin-mono">@t.Likes.ToString("N0")</td>
+                                <td class="wm-admin-mono">@t.CreatedAt.ToString("yyyy-MM-dd")</td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
+}
+
+@code {
+    private AdminOverviewDto? data;
+    private bool loading = true;
+    private string? error;
+    private int activePreset = 30;
+    private DateTime endDate = DateTime.Today;
+    private DateTime startDate = DateTime.Today.AddDays(-29);
+
+    private string revenueTrendOption = "{}";
+    private string growthTrendOption = "{}";
+    private string planBreakdownOption = "{}";
+    private string platformBreakdownOption = "{}";
+
+    private string ExportUrl => $"/admin/export/overview?startDate={startDate:yyyy-MM-dd}&endDate={endDate:yyyy-MM-dd}";
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync(false);
+    }
+
+    private Task ApplyPresetAsync(int days)
+    {
+        activePreset = days;
+        endDate = DateTime.Today;
+        startDate = endDate.AddDays(-(days - 1));
+        return LoadAsync(false);
+    }
+
+    private async Task LoadAsync(bool refresh)
+    {
+        loading = true;
+        error = null;
+        try
+        {
+            var url = AdminApiClient.BuildQuery("/api/admin/analytics/overview",
+                ("startDate", startDate.ToString("yyyy-MM-dd")),
+                ("endDate", endDate.ToString("yyyy-MM-dd")),
+                ("refresh", refresh ? "true" : null));
+            data = await Api.GetAsync<AdminOverviewDto>(url);
+            BuildCharts(data);
+        }
+        catch (AdminSessionExpiredException)
+        {
+            Nav.NavigateTo("/admin/login", forceLoad: true);
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private void BuildCharts(AdminOverviewDto dto)
+    {
+        var dates = dto.DailySeries.Select(x => x.Date.ToString("MM-dd")).ToArray();
+
+        revenueTrendOption = JsonSerializer.Serialize(new
+        {
+            tooltip = new { trigger = "axis" },
+            legend = new { bottom = 0 },
+            grid = new { left = 46, right = 46, top = 20, bottom = 42 },
+            xAxis = new { type = "category", data = dates },
+            yAxis = new object[]
+            {
+                new { type = "value", name = "营收(¥)" },
+                new { type = "value", name = "订单数" }
+            },
+            series = new object[]
+            {
+                new { name = "轻影营收", type = "bar", stack = "rev", itemStyle = new { color = "#2463d4", borderRadius = new[] { 3, 3, 0, 0 } }, data = dto.DailySeries.Select(x => x.WatermarkPaidRevenue).ToArray() },
+                new { name = "RVC营收", type = "bar", stack = "rev", itemStyle = new { color = "#7c3aed", borderRadius = new[] { 3, 3, 0, 0 } }, data = dto.DailySeries.Select(x => x.RvcPaidRevenue).ToArray() },
+                new { name = "总付费单", type = "line", yAxisIndex = 1, smooth = true, itemStyle = new { color = "#16a34a" }, data = dto.DailySeries.Select(x => x.WatermarkPaidOrders + x.RvcPaidOrders).ToArray() }
+            }
+        });
+
+        growthTrendOption = JsonSerializer.Serialize(new
+        {
+            tooltip = new { trigger = "axis" },
+            legend = new { bottom = 0 },
+            grid = new { left = 46, right = 48, top = 20, bottom = 42 },
+            xAxis = new { type = "category", data = dates },
+            yAxis = new object[]
+            {
+                new { type = "value", name = "注册数" },
+                new { type = "value", name = "访问量" }
+            },
+            series = new object[]
+            {
+                new { name = "轻影新增用户", type = "line", smooth = true, areaStyle = new { opacity = 0.12 }, itemStyle = new { color = "#2463d4" }, data = dto.DailySeries.Select(x => x.WatermarkSignUps).ToArray() },
+                new { name = "RVC新增用户", type = "line", smooth = true, itemStyle = new { color = "#7c3aed" }, data = dto.DailySeries.Select(x => x.RvcSignUps).ToArray() },
+                new { name = "页面访问", type = "bar", yAxisIndex = 1, itemStyle = new { color = "rgba(14,165,233,0.28)" }, data = dto.DailySeries.Select(x => x.Visits).ToArray() }
+            }
+        });
+
+        var combinedPlans = dto.OrderPlans.Concat(dto.RvcOrderPlans)
+            .OrderByDescending(x => x.Revenue)
+            .Take(8)
+            .ToList();
+        planBreakdownOption = JsonSerializer.Serialize(new
+        {
+            tooltip = new { trigger = "item", formatter = "{b}: ¥{c} ({d}%)" },
+            legend = new { bottom = 0, type = "scroll" },
+            series = new object[]
+            {
+                new
+                {
+                    type = "pie",
+                    radius = new[] { "42%", "70%" },
+                    center = new[] { "50%", "44%" },
+                    label = new { show = false },
+                    data = combinedPlans.Select(x => new { name = x.Name, value = x.Revenue }).ToArray()
+                }
+            }
+        });
+
+        var platforms = dto.VisitPlatforms.Take(8).ToList();
+        platformBreakdownOption = JsonSerializer.Serialize(new
+        {
+            tooltip = new { trigger = "axis" },
+            grid = new { left = 80, right = 20, top = 12, bottom = 24 },
+            xAxis = new { type = "value" },
+            yAxis = new { type = "category", inverse = true, data = platforms.Select(x => x.Name).ToArray() },
+            series = new object[]
+            {
+                new
+                {
+                    type = "bar",
+                    itemStyle = new { color = "#2463d4", borderRadius = new[] { 0, 4, 4, 0 } },
+                    data = platforms.Select(x => x.Count).ToArray()
+                }
+            }
+        });
+    }
+}

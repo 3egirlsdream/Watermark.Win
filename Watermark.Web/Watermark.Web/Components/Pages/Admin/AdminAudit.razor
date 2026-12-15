@@ -1,0 +1,132 @@
+@page "/admin/audit"
+@layout AdminLayout
+@rendermode InteractiveServer
+@inject AdminApiClient Api
+@inject NavigationManager Nav
+
+<PageTitle>操作审计日志｜轻影管理台</PageTitle>
+
+<div class="wm-admin-page-head">
+    <div>
+        <h1>管理员操作审计日志</h1>
+        <p>完整追溯 xlz / cxk 的全部登录与写操作记录，敏感凭证字段已自动脱敏</p>
+    </div>
+</div>
+
+<div class="wm-admin-filters">
+    <select class="wm-admin-select" @bind="adminFilter">
+        <option value="">全部管理员</option>
+        <option value="xlz">xlz</option>
+        <option value="cxk">cxk</option>
+    </select>
+    <select class="wm-admin-select" @bind="moduleFilter">
+        <option value="">全部模块</option>
+        <option value="auth">认证 (auth)</option>
+        <option value="users">用户 (users)</option>
+        <option value="templates">模板 (templates)</option>
+        <option value="telemetry">日志 (telemetry)</option>
+        <option value="operations">运营 (operations)</option>
+        <option value="plugins">插件市场 (plugins)</option>
+        <option value="rvc">RVC (rvc)</option>
+    </select>
+    <input class="wm-admin-input" style="min-width:200px;" placeholder="摘要或目标 ID 关键词" @bind="keyword" />
+    <button type="button" class="wm-admin-btn wm-admin-btn-primary" disabled="@loading" @onclick="SearchAsync">查询</button>
+</div>
+
+@if (!string.IsNullOrEmpty(error))
+{
+    <div class="wm-admin-alert is-error"><span>@error</span></div>
+}
+
+<section class="wm-admin-card">
+    <div class="wm-admin-table-wrap">
+        <table class="wm-admin-table">
+            <thead>
+                <tr>
+                    <th>时间</th>
+                    <th>管理员</th>
+                    <th>模块 / 动作</th>
+                    <th>摘要</th>
+                    <th>来源 IP</th>
+                    <th>详情</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (list == null || list.Items.Count == 0)
+                {
+                    <tr><td colspan="6" class="wm-admin-empty">暂无审计日志</td></tr>
+                }
+                else
+                {
+                    @foreach (var item in list.Items)
+                    {
+                        <tr>
+                            <td class="wm-admin-mono" style="white-space:nowrap;">@item.CreatedAt.ToString("yyyy-MM-dd HH:mm:ss")</td>
+                            <td><span class="wm-admin-badge is-info">@item.AdminUsername</span></td>
+                            <td class="wm-admin-mono">@item.Module / @item.Action</td>
+                            <td>@item.Summary</td>
+                            <td class="wm-admin-mono">@(item.IpAddress ?? "-")</td>
+                            <td>
+                                <button type="button" class="wm-admin-btn wm-admin-btn-sm" @onclick="() => selected = item">快照</button>
+                            </td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </div>
+    @if (list != null)
+    {
+        <AdminPagination Page="@currentPage" PageSize="20" Total="@list.Total" Loading="@loading" OnPageChanged="ChangePageAsync" />
+    }
+</section>
+
+<AdminDrawer Open="@(selected != null)" Title="审计变更快照" OnClose="() => selected = null">
+    @if (selected != null)
+    {
+        <div class="wm-admin-kv-grid">
+            <div class="wm-admin-kv"><span>操作人</span><strong>@selected.AdminUsername (@selected.AdminUserId)</strong></div>
+            <div class="wm-admin-kv"><span>时间</span><strong class="wm-admin-mono">@selected.CreatedAt.ToString("yyyy-MM-dd HH:mm:ss")</strong></div>
+            <div class="wm-admin-kv"><span>模块 / 动作</span><strong class="wm-admin-mono">@selected.Module / @selected.Action</strong></div>
+            <div class="wm-admin-kv"><span>目标 ID / IP</span><strong class="wm-admin-mono">@(selected.TargetId ?? "-") · @(selected.IpAddress ?? "-")</strong></div>
+        </div>
+        <p style="font-size:13.5px; margin:0 0 14px;"><strong>摘要：</strong>@selected.Summary</p>
+
+        <h4 style="margin:10px 0 6px;">变更前 (Before)</h4>
+        <pre class="wm-admin-code">@(string.IsNullOrWhiteSpace(selected.BeforeJson) ? "（无）" : selected.BeforeJson)</pre>
+
+        <h4 style="margin:14px 0 6px;">变更后 (After)</h4>
+        <pre class="wm-admin-code">@(string.IsNullOrWhiteSpace(selected.AfterJson) ? "（无）" : selected.AfterJson)</pre>
+    }
+</AdminDrawer>
+
+@code {
+    private PagedResult<AdminAuditLogDto>? list;
+    private AdminAuditLogDto? selected;
+    private string adminFilter = "";
+    private string moduleFilter = "";
+    private string keyword = "";
+    private int currentPage = 1;
+    private bool loading;
+    private string? error;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+    private Task SearchAsync() { currentPage = 1; return LoadAsync(); }
+    private Task ChangePageAsync(int p) { currentPage = p; return LoadAsync(); }
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        error = null;
+        try
+        {
+            var url = AdminApiClient.BuildQuery("/api/admin/audit",
+                ("adminUsername", adminFilter), ("module", moduleFilter), ("keyword", keyword),
+                ("page", currentPage.ToString()), ("pageSize", "20"));
+            list = await Api.GetAsync<PagedResult<AdminAuditLogDto>>(url);
+        }
+        catch (AdminSessionExpiredException) { Nav.NavigateTo("/admin/login", forceLoad: true); }
+        catch (Exception ex) { error = ex.Message; }
+        finally { loading = false; }
+    }
+}
