@@ -128,18 +128,32 @@ public sealed class MobilePhotoBrowserStateStore
 
     public async Task<MobilePhotoBrowserStateRecord> SetViewOptionsAsync(int gridColumns, PhotoListOptions options, CancellationToken ct = default)
     {
-        if (gridColumns is not (0 or 3 or 4)) throw new ArgumentOutOfRangeException(nameof(gridColumns));
+        if (gridColumns != 0 && gridColumns is < 2 or > 8) throw new ArgumentOutOfRangeException(nameof(gridColumns));
         await EnsureMigratedAsync(ct).ConfigureAwait(false);
         return await database.WriteAsync((conn, tx, _) =>
         {
-            WMSettingsStore.SetBatch(conn, tx, SettingsNs,
-            [
+            var batch = new List<KeyValuePair<string, string>>(5)
+            {
                 new("grid_columns", gridColumns.ToString(CultureInfo.InvariantCulture)),
                 new("sort_field", options.Sort.ToString()),
                 new("sort_descending", options.Descending.ToString()),
                 new("group_field", options.Group.ToString())
-            ]);
+            };
+            if (gridColumns >= 2)
+                batch.Add(new("thumbnail_columns", gridColumns.ToString(CultureInfo.InvariantCulture)));
+            WMSettingsStore.SetBatch(conn, tx, SettingsNs, batch);
             return Task.FromResult(ReadSnapshot(conn, tx));
+        }, ct).ConfigureAwait(false);
+    }
+
+    public async Task<int> ReadThumbnailColumnsAsync(CancellationToken ct = default)
+    {
+        await EnsureMigratedAsync(ct).ConfigureAwait(false);
+        return await database.ReadAsync((conn, _) =>
+        {
+            var raw = WMSettingsStore.GetNamespace(conn, null, SettingsNs).GetValueOrDefault("thumbnail_columns");
+            var cols = int.TryParse(raw, CultureInfo.InvariantCulture, out var parsed) ? parsed : 3;
+            return Task.FromResult(Math.Clamp(cols, 2, 8));
         }, ct).ConfigureAwait(false);
     }
 

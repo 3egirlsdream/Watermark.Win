@@ -18,7 +18,18 @@ namespace Watermark.MobileUI.Studios;
 public sealed class MobileColorStudioPage : MobileMediaStudioPage
 {
     private sealed record Adjustment(string Label, string Icon, Func<WMColorGradeSettings, float> Read,
-        Action<WMColorGradeSettings, float> Write, double Limit = 100, double Step = 1, string Unit = "");
+        Action<WMColorGradeSettings, float> Write, double Limit = 100, double Step = 1, string Unit = "",
+        IBrush? RailGradient = null);
+
+    private static readonly IBrush TempGradient = DesktopColorSlider.HorizontalGradient(
+        (0, "#3B82F6"), (0.46, "#CBD5E1"), (0.54, "#CBD5E1"), (1, "#F59E0B"));
+    private static readonly IBrush TintGradient = DesktopColorSlider.HorizontalGradient(
+        (0, "#22C55E"), (0.46, "#CBD5E1"), (0.54, "#CBD5E1"), (1, "#EC4899"));
+    private static readonly IBrush SaturationGradient = DesktopColorSlider.HorizontalGradient(
+        (0, "#94A3B8"), (0.55, "#818CF8"), (1, "#EC4899"));
+    private static readonly IBrush HueGradient = DesktopColorSlider.HorizontalGradient(
+        (0, "#EF4444"), (0.17, "#F59E0B"), (0.33, "#22C55E"), (0.5, "#06B6D4"),
+        (0.67, "#3B82F6"), (0.83, "#A855F7"), (1, "#EF4444"));
 
     private static readonly Adjustment[] Light =
     [
@@ -32,24 +43,24 @@ public sealed class MobileColorStudioPage : MobileMediaStudioPage
 
     private static readonly Adjustment[] ColorAdjustments =
     [
-        new("色温", "thermometer", g => g.Temperature, (g, v) => g.Temperature = v),
-        new("色调", "drop-half", g => g.Tint, (g, v) => g.Tint = v),
-        new("自然饱和", "swatches", g => g.Vibrance, (g, v) => g.Vibrance = v),
-        new("饱和度", "palette", g => g.Saturation, (g, v) => g.Saturation = v)
+        new("色温", "thermometer", g => g.Temperature, (g, v) => g.Temperature = v, RailGradient: TempGradient),
+        new("色调", "drop-half", g => g.Tint, (g, v) => g.Tint = v, RailGradient: TintGradient),
+        new("自然饱和", "swatches", g => g.Vibrance, (g, v) => g.Vibrance = v, RailGradient: SaturationGradient),
+        new("饱和度", "palette", g => g.Saturation, (g, v) => g.Saturation = v, RailGradient: SaturationGradient)
     ];
 
     private static readonly (WMHslBand Band, string Name, string Tint)[] Bands =
     [
-        (WMHslBand.Red, "红", "#E85A64"), (WMHslBand.Orange, "橙", "#EA863D"),
-        (WMHslBand.Yellow, "黄", "#D7A61C"), (WMHslBand.Green, "绿", "#41A76A"),
-        (WMHslBand.Aqua, "青", "#2AA9AC"), (WMHslBand.Blue, "蓝", "#4D83E7"),
-        (WMHslBand.Purple, "紫", "#9664D7"), (WMHslBand.Magenta, "洋红", "#D25A9E")
+        (WMHslBand.Red, "红", "#EF4444"), (WMHslBand.Orange, "橙", "#F28C28"),
+        (WMHslBand.Yellow, "黄", "#E5B700"), (WMHslBand.Green, "绿", "#2CA56C"),
+        (WMHslBand.Aqua, "青", "#16A6B6"), (WMHslBand.Blue, "蓝", "#3478F6"),
+        (WMHslBand.Purple, "紫", "#8657D8"), (WMHslBand.Magenta, "洋红", "#D946A8")
     ];
 
     private static readonly string[] Channels = ["RGB", "R", "G", "B"];
-    private static readonly WMColorRecipe[] FilmLooks =
+    private static readonly WMColorRecipe[] BuiltInFilmLooks = WMFilmLooks.CreatePresets();
+    private static readonly WMColorRecipe[] LegacyFilmLooks =
     [
-        .. WMFilmLooks.CreatePresets(),
         new() { Id = WMFilmLooks.ClassicChrome, FilmLookId = WMFilmLooks.ClassicChrome, Name = "经典正片 · 旧版" },
         new() { Id = WMFilmLooks.ClassicNeg, FilmLookId = WMFilmLooks.ClassicNeg, Name = "经典负片 · 旧版" }
     ];
@@ -62,10 +73,11 @@ public sealed class MobileColorStudioPage : MobileMediaStudioPage
     private readonly Dictionary<string, NativePreviewBitmapCache.Lease> referenceImages = new(StringComparer.Ordinal);
     private readonly List<MobileNumericField> fields = [];
     private ColorCurveEditor? curve;
+    private PhotoHistogramData? latestHistogram;
     private CancellationTokenSource? referenceCancellation;
     private Task referenceOperation = Task.CompletedTask;
     private IPointer? comparePointer;
-    private bool keyboardCompare, inGesture, previewChanged, showHistogram;
+    private bool keyboardCompare, inGesture, previewChanged, showHistogram, hasGpuHistogram;
     private string? histogramUrl;
     private int historyFloor, lightIndex, colorIndex, channel;
     private WMHslBand band;
@@ -120,14 +132,19 @@ public sealed class MobileColorStudioPage : MobileMediaStudioPage
         SetTabs(
             ("配置", "aperture", () => BuildPanel(CameraProfilePanel)),
             ("胶片/LUT", "film-strip", () => BuildPanel(FilmPanel)),
-            ("光影", "sun", () => BuildPanel(() => AdjustmentPanel(Light, lightIndex, i => lightIndex = i))),
-            ("色彩", "palette", () => BuildPanel(() => AdjustmentPanel(ColorAdjustments, colorIndex, i => colorIndex = i))),
+            ("光影", "sun", () => BuildPanel(() => AdjustmentPanel(Light, lightIndex, i => lightIndex = i, ResetLightAsync))),
+            ("色彩", "palette", () => BuildPanel(() => AdjustmentPanel(ColorAdjustments, colorIndex, i => colorIndex = i, ResetColorAsync))),
             ("HSL", "swatches", () => BuildPanel(HslPanel)),
             ("曲线", "chart-line-up", () => BuildPanel(CurvePanel)),
             ("参考图", "image", () => BuildPanel(ReferencePanel)),
             ("预设", "grid-nine", () => BuildPanel(PresetPanel)));
         Start(cacheDir, "color", context, watermarkOnly: false, ct, WMWorkspaceMode.ColorGrade);
     }
+
+    // Generous fixed compact panel height keeps Curve, HSL, Camera Profile and Film panels
+    // completely unobstructed with zero vertical jitter when switching between tabs.
+    protected override double PreferredCompactPanelHeight(double viewportHeight, double filmstripHeight) =>
+        Math.Clamp(viewportHeight * 0.36 - filmstripHeight * 0.45, 224, 276);
 
     protected override async Task InitializeEditorAsync(CancellationToken ct)
     {
@@ -139,7 +156,38 @@ public sealed class MobileColorStudioPage : MobileMediaStudioPage
         foreach (var (id, json) in Controller.GetGalleryColorAssignments()) savedRecipes[id] = json;
         historyFloor = State.HistoryCursor;
         AttachPreview();
+        Preview.GpuHistogramUpdated += OnGpuHistogramUpdated;
         if (State.Media.Count > 1) BuildFilmstrip();
+        UpdateTabIndicators();
+    }
+
+    private void OnGpuHistogramUpdated(PhotoHistogramData? data)
+    {
+        if (Disposing || data is null) return;
+        hasGpuHistogram = true;
+        latestHistogram = data;
+        curve?.SetHistogram(data);
+        if (showHistogram)
+            histogram.Present(ToMobileHistogram(data));
+    }
+
+    private static MobileRgbHistogram ToMobileHistogram(PhotoHistogramData data)
+    {
+        var len = data.Red.Length;
+        var r = new float[len];
+        var g = new float[len];
+        var b = new float[len];
+        var l = new float[len];
+        var peak = Math.Max(1f, data.Peak);
+        var lPeak = Math.Max(1f, data.LuminancePeak);
+        for (var i = 0; i < len; i++)
+        {
+            r[i] = MathF.Sqrt(data.Red[i] / peak);
+            g[i] = MathF.Sqrt(data.Green[i] / peak);
+            b[i] = MathF.Sqrt(data.Blue[i] / peak);
+            l[i] = MathF.Sqrt(data.Luminance[i] / lPeak);
+        }
+        return new(r, g, b, l);
     }
 
     private void BuildFilmstrip()
@@ -186,8 +234,39 @@ public sealed class MobileColorStudioPage : MobileMediaStudioPage
         foreach (var (id, button) in thumbnailButtons)
             button.BorderBrush = id == state.CurrentMediaId ? MobileGalleryUi.Amber : Brushes.Transparent;
         cancelReference.IsVisible = state.ColorGradeTool.ReferenceImportPending;
+        UpdateTabIndicators();
         PresentHistogram();
     }
+
+    private void UpdateTabIndicators()
+    {
+        if (!Ready || Session is null) return;
+        var g = Draft.Grade;
+        var hasProfile = Controller.IsCurrentMediaRaw()
+            && !string.IsNullOrWhiteSpace(Draft.CameraProfileId)
+            && Draft.CameraProfileId != WMCameraProfiles.DefaultRawProfileId;
+        var hasFilm = !string.IsNullOrWhiteSpace(Draft.FilmLookId);
+        var hasLight = Math.Abs(g.Exposure) > .01f || Math.Abs(g.Contrast) > .4f
+            || Math.Abs(g.Highlights) > .4f || Math.Abs(g.Shadows) > .4f
+            || Math.Abs(g.Whites) > .4f || Math.Abs(g.Blacks) > .4f;
+        var hasColor = Math.Abs(g.Temperature) > .4f || Math.Abs(g.Tint) > .4f
+            || Math.Abs(g.Vibrance) > .4f || Math.Abs(g.Saturation) > .4f;
+        var hasHsl = g.Hsl.Values.Any(v => Math.Abs(v.Hue) > .4f || Math.Abs(v.Saturation) > .4f || Math.Abs(v.Luminance) > .4f);
+        var hasCurve = IsCurveModified(g.MasterCurve) || IsCurveModified(g.RedCurve)
+            || IsCurveModified(g.GreenCurve) || IsCurveModified(g.BlueCurve);
+        var hasRef = Draft.ReferenceProfile is not null && Draft.ReferenceMapping.Enabled;
+
+        SetTabModified(0, hasProfile);
+        SetTabModified(1, hasFilm);
+        SetTabModified(2, hasLight);
+        SetTabModified(3, hasColor);
+        SetTabModified(4, hasHsl);
+        SetTabModified(5, hasCurve);
+        SetTabModified(6, hasRef);
+    }
+
+    private static bool IsCurveModified(IReadOnlyList<WMCurvePoint> pts) =>
+        pts.Any(p => Math.Abs(p.X - p.Y) > 0.008f);
 
     private void PresentHistogram()
     {
@@ -198,10 +277,24 @@ public sealed class MobileColorStudioPage : MobileMediaStudioPage
             if (showHistogram) circle.BorderBrush = MobileGalleryUi.Amber;
             else MobileGalleryUi.BorderLine(circle, "MobileFloatingRimBrush");
         }
-        if (!showHistogram || Preview?.DisplayedBitmap is not { } bitmap || State.HasTransientEdits
-            || histogramUrl == Preview.DisplayedUrl) return;
+        if (Preview?.DisplayedBitmap is not { } bitmap || State.HasTransientEdits) return;
+        if (hasGpuHistogram && latestHistogram is not null)
+        {
+            curve?.SetHistogram(latestHistogram);
+            if (showHistogram) histogram.Present(ToMobileHistogram(latestHistogram));
+            return;
+        }
+        if (histogramUrl == Preview.DisplayedUrl && latestHistogram is not null)
+        {
+            if (showHistogram) histogram.Present(ToMobileHistogram(latestHistogram));
+            return;
+        }
         histogramUrl = Preview.DisplayedUrl;
-        histogram.Present(MobileThumbnailAndMetadataService.ComputeHistogram(bitmap, Token));
+        if (!showHistogram && curve is null) return;
+        latestHistogram = PhotoHistogramData.FromBitmap(bitmap);
+        curve?.SetHistogram(latestHistogram);
+        if (showHistogram && latestHistogram is not null)
+            histogram.Present(ToMobileHistogram(latestHistogram));
     }
 
     private void WireCompare()
@@ -260,21 +353,33 @@ public sealed class MobileColorStudioPage : MobileMediaStudioPage
         curve = null;
     }
 
-    private Button Chip(string label, bool selected, Func<Task> change) =>
-        MobileGalleryUi.SubTabButton(label, selected, () => _ = change(), pillWhenSelected: true);
-
-    private Control AdjustmentPanel(Adjustment[] options, int selected, Action<int> select)
+    private Control AdjustmentPanel(Adjustment[] options, int selected, Action<int> select, Func<Task> resetGroup)
     {
         var current = options[selected];
+        var anyChanged = options.Any(spec => Math.Abs(spec.Read(Draft.Grade)) > 0.001);
+
+        var header = new Grid { ColumnDefinitions = new("*,Auto"), Margin = new(2, 0) };
+        var title = MobileVisuals.Text(current.Label, 13, CurrentInk, FontWeight.SemiBold);
+        title.VerticalAlignment = VerticalAlignment.Center;
+        header.Children.Add(title);
+
+        var resetBtn = ActionButton("重置", resetGroup, icon: "arrow-counter-clockwise", height: 28);
+        resetBtn.IsEnabled = anyChanged;
+        resetBtn.Opacity = anyChanged ? 1 : 0.4;
+        Grid.SetColumn(resetBtn, 1);
+        header.Children.Add(resetBtn);
+
         var slider = Field(current.Label, current.Read(Draft.Grade),
             -current.Limit, current.Limit, current.Step, current.Unit, 0,
-            (recipe, value) => current.Write(recipe.Grade, value), showLabel: false);
+            (recipe, value) => current.Write(recipe.Grade, value), showLabel: false, railGradient: current.RailGradient);
+
         var cards = Row(8, options.Select((spec, index) =>
         {
             var isSelected = index == selected;
-            var changed = Math.Abs(spec.Read(Draft.Grade)) > 0.001;
-            var iconHost = new Grid { Width = 28, Height = 26 };
-            iconHost.Children.Add(MobileVisuals.Icon(spec.Icon, 22, CurrentInk));
+            var val = spec.Read(Draft.Grade);
+            var changed = Math.Abs(val) > 0.001;
+            var iconHost = new Grid { Width = 34, Height = 26 };
+            iconHost.Children.Add(MobileVisuals.Icon(spec.Icon, 21, isSelected ? MobileGalleryUi.Amber : CurrentInk));
             if (changed)
             {
                 iconHost.Children.Add(new Border
@@ -290,54 +395,99 @@ public sealed class MobileColorStudioPage : MobileMediaStudioPage
                 CloseInputs();
                 select(index);
                 RefreshPanel();
-            }, width: 70, height: 70);
+            }, width: 72, height: 70);
         }).ToArray());
-        return PanelContent(slider, Horizontal(cards));
+        return PanelContent(header, slider, Horizontal(cards));
     }
+
+    private Task ResetLightAsync() => CommitChangeAsync(r =>
+    {
+        r.Grade.Exposure = 0;
+        r.Grade.Contrast = 0;
+        r.Grade.Highlights = 0;
+        r.Grade.Shadows = 0;
+        r.Grade.Whites = 0;
+        r.Grade.Blacks = 0;
+    });
+
+    private Task ResetColorAsync() => CommitChangeAsync(r =>
+    {
+        r.Grade.Temperature = 0;
+        r.Grade.Tint = 0;
+        r.Grade.Vibrance = 0;
+        r.Grade.Saturation = 0;
+    });
 
     private Control HslPanel()
     {
-        var choices = Row(6);
-        foreach (var (color, name, tint) in Bands)
+        var bandGrid = new Grid { ColumnDefinitions = new("*,*,*,*,*,*,*,*,Auto"), ColumnSpacing = 2 };
+        var selectedBand = band;
+        var selectedTint = "#EF4444";
+
+        for (var i = 0; i < Bands.Length; i++)
         {
+            var (color, name, tint) = Bands[i];
+            if (color == selectedBand) selectedTint = tint;
             var adjustment = Draft.Grade.Hsl[color];
+            var modified = Math.Abs(adjustment.Hue) > .4f || Math.Abs(adjustment.Saturation) > .4f || Math.Abs(adjustment.Luminance) > .4f;
+
             var dot = new Border
             {
-                Width = 24, Height = 24, CornerRadius = new(12),
+                Width = 22, Height = 22, CornerRadius = new(11),
                 Background = StudioTheme.Brush(tint),
-                BorderThickness = new(2), BorderBrush = color == band ? Brushes.White : Brushes.Transparent
+                BorderThickness = new(color == selectedBand ? 2 : 0.8),
+                BorderBrush = color == selectedBand ? Brushes.White : MobileVisuals.Brush("#26000000")
             };
-            if (adjustment.Hue != 0 || adjustment.Saturation != 0 || adjustment.Luminance != 0)
+            if (modified)
                 dot.Child = new Border
                 {
-                    Width = 5, Height = 5, CornerRadius = new(3), Background = Brushes.White,
+                    Width = 5, Height = 5, CornerRadius = new(2.5), Background = Brushes.White,
                     HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
                 };
             var ring = new Border
             {
-                Width = 36, Height = 36, CornerRadius = new(18),
-                BorderThickness = new(color == band ? 2.2 : 0),
-                BorderBrush = color == band ? MobileGalleryUi.Amber : Brushes.Transparent,
+                Width = 32, Height = 32, CornerRadius = new(16),
+                BorderThickness = new(color == selectedBand ? 2 : 0),
+                BorderBrush = color == selectedBand ? MobileGalleryUi.Amber : Brushes.Transparent,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
                 Child = dot
             };
             MobileGalleryUi.Surface(ring, "MobileToolTileBrush");
             var button = MobileMotion.CapsuleButton(MobileVisuals.Button($"{name} HSL", ring));
-            button.Width = button.Height = 42;
+            button.Height = button.MinHeight = 36;
+            button.MinWidth = 34;
             button.Padding = new(0);
+            button.HorizontalAlignment = HorizontalAlignment.Stretch;
             button.HorizontalContentAlignment = HorizontalAlignment.Center;
             button.Click += (_, _) => SelectBand(color);
-            choices.Children.Add(button);
+            Grid.SetColumn(button, i);
+            bandGrid.Children.Add(button);
         }
-        var selected = band;
-        var current = Draft.Grade.Hsl[selected];
-        var hslBody = Column(Horizontal(choices),
-            Field("色相", current.Hue, -100, 100, 1, "", 0, (r, v) => r.Grade.Hsl[selected].Hue = v, compact: true),
-            Field("饱和度", current.Saturation, -100, 100, 1, "", 0, (r, v) => r.Grade.Hsl[selected].Saturation = v, compact: true),
-            Field("明度", current.Luminance, -100, 100, 1, "", 0, (r, v) => r.Grade.Hsl[selected].Luminance = v, compact: true));
-        hslBody.Spacing = 4;
-        hslBody.Margin = new(12, 4);
+
+        var current = Draft.Grade.Hsl[selectedBand];
+        var bandModified = Math.Abs(current.Hue) > .4f || Math.Abs(current.Saturation) > .4f || Math.Abs(current.Luminance) > .4f;
+        var resetBand = ActionButton("重置分色", () => CommitChangeAsync(r => r.Grade.Hsl[selectedBand] = new WMHslAdjustment()),
+            icon: "arrow-counter-clockwise", height: 32);
+        resetBand.IsEnabled = bandModified;
+        resetBand.Opacity = bandModified ? 1 : 0.4;
+        Grid.SetColumn(resetBand, 8);
+        bandGrid.Children.Add(resetBand);
+
+        var satGrad = DesktopColorSlider.HorizontalGradient((0, "#94A3B8"), (1, selectedTint));
+        var lumGrad = DesktopColorSlider.HorizontalGradient((0, "#1E293B"), (0.5, selectedTint), (1, "#F8FAFC"));
+
+        var hueField = Field("色相", current.Hue, -100, 100, 1, "", 0, (r, v) => r.Grade.Hsl[selectedBand].Hue = v, compact: true, railGradient: HueGradient);
+        var satField = Field("饱和度", current.Saturation, -100, 100, 1, "", 0, (r, v) => r.Grade.Hsl[selectedBand].Saturation = v, compact: true, railGradient: satGrad);
+        var lumField = Field("明度", current.Luminance, -100, 100, 1, "", 0, (r, v) => r.Grade.Hsl[selectedBand].Luminance = v, compact: true, railGradient: lumGrad);
+        hueField.MinHeight = satField.MinHeight = lumField.MinHeight = 42;
+
+        var hslBody = new StackPanel
+        {
+            Spacing = 4,
+            Margin = new(12, 6, 12, 6),
+            Children = { bandGrid, hueField, satField, lumField }
+        };
         return Vertical(hslBody);
     }
 
@@ -351,14 +501,77 @@ public sealed class MobileColorStudioPage : MobileMediaStudioPage
 
     private Control CurvePanel()
     {
-        var chips = Row(6, Channels.Select((key, index) => Chip(index == 0 ? "主" : key, channel == index, () =>
+        var channelMeta = new[]
         {
-            SelectCurveChannel(index);
-            return Task.CompletedTask;
-        })).ToArray());
-        chips.Children.Add(ActionButton("重置当前通道", ResetCurveAsync));
-        curve = new ColorCurveEditor { MobileStyle = true, Height = double.NaN, MinHeight = 132, VerticalAlignment = VerticalAlignment.Stretch };
+            (Index: 0, AutoName: "主", Display: "RGB", Hex: "#94A3B8"),
+            (Index: 1, AutoName: "R", Display: "R", Hex: "#EF4444"),
+            (Index: 2, AutoName: "G", Display: "G", Hex: "#22C55E"),
+            (Index: 3, AutoName: "B", Display: "B", Hex: "#3B82F6")
+        };
+
+        var segGrid = new Grid { ColumnDefinitions = new("1.4*,*,*,*"), ColumnSpacing = 3 };
+        for (var i = 0; i < channelMeta.Length; i++)
+        {
+            var meta = channelMeta[i];
+            var active = channel == meta.Index;
+            var dot = new Border
+            {
+                Width = 6, Height = 6, CornerRadius = new(3),
+                Background = StudioTheme.Brush(meta.Hex),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            var lbl = MobileVisuals.Text(meta.Display, 12, active ? CurrentInk : MobileVisuals.Muted,
+                active ? FontWeight.SemiBold : FontWeight.Medium);
+            var pill = new Border
+            {
+                Height = 28,
+                CornerRadius = new(8),
+                Padding = new(8, 0),
+                Child = Row(4, dot, lbl)
+            };
+            ((StackPanel)pill.Child!).HorizontalAlignment = HorizontalAlignment.Center;
+            if (active) MobileGalleryUi.Surface(pill, "SurfaceBrush");
+            else pill.Background = Brushes.Transparent;
+
+            var btn = MobileMotion.CapsuleButton(MobileVisuals.Button(meta.AutoName, pill));
+            btn.MinHeight = 32;
+            btn.MinWidth = 42;
+            btn.Padding = new(0);
+            btn.HorizontalAlignment = HorizontalAlignment.Stretch;
+            btn.Click += (_, _) => SelectCurveChannel(meta.Index);
+            Grid.SetColumn(btn, i);
+            segGrid.Children.Add(btn);
+        }
+
+        var segHost = new Border
+        {
+            CornerRadius = new(10),
+            Padding = new(2),
+            Child = segGrid
+        };
+        MobileGalleryUi.Surface(segHost, "MobileSegmentedTrackBrush");
+
+        var sCurve = ActionButton("S 曲线", ApplySCurveAsync, height: 30);
+        var reset = ActionButton("重置当前通道", ResetCurveAsync, icon: "arrow-counter-clockwise", height: 30);
+        var actions = Row(6, sCurve, reset);
+
+        var header = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 8 };
+        header.Children.Add(segHost);
+        Grid.SetColumn(actions, 1);
+        header.Children.Add(actions);
+
+        curve = new ColorCurveEditor
+        {
+            MobileStyle = true,
+            Height = double.NaN,
+            MinHeight = 148,
+            VerticalAlignment = VerticalAlignment.Stretch,
+            HorizontalAlignment = HorizontalAlignment.Stretch
+        };
         curve.SetPoints(GetCurve(Draft.Grade), SelectedCurveChannel);
+        if (latestHistogram is null && Preview?.DisplayedBitmap is { } bmp)
+            latestHistogram = PhotoHistogramData.FromBitmap(bmp);
+        curve.SetHistogram(latestHistogram);
         curve.MobileGestureStarted += BeginContinuous;
         curve.MobileGestureEnded += cancelled => { if (cancelled) CancelContinuous(); else EndContinuous(); };
         curve.PointsChanged += points =>
@@ -367,12 +580,22 @@ public sealed class MobileColorStudioPage : MobileMediaStudioPage
             if (inGesture) UpdateContinuous(r => SetCurve(r.Grade, points));
             else _ = CommitChangeAsync(r => SetCurve(r.Grade, points), refresh: false);
         };
-        var layout = new Grid { RowDefinitions = new("Auto,*"), RowSpacing = 6, Margin = new(12, 4, 12, 6) };
-        layout.Children.Add(Horizontal(chips));
+
+        var layout = new Grid { RowDefinitions = new("Auto,*"), RowSpacing = 6, Margin = new(12, 6, 12, 8) };
+        layout.Children.Add(header);
         Grid.SetRow(curve, 1);
         layout.Children.Add(curve);
         return layout;
     }
+
+    private Task ApplySCurveAsync() => CommitChangeAsync(r => SetCurve(r.Grade,
+    [
+        new() { X = 0f, Y = 0f },
+        new() { X = 0.25f, Y = 0.20f },
+        new() { X = 0.50f, Y = 0.50f },
+        new() { X = 0.75f, Y = 0.80f },
+        new() { X = 1f, Y = 1f }
+    ]));
 
     public void SelectCurveChannel(int index)
     {
@@ -404,12 +627,18 @@ public sealed class MobileColorStudioPage : MobileMediaStudioPage
         var rawMeta = Controller.GetCurrentMediaRawColorMetadata();
         if (rawMeta is null)
         {
-            var note = MobileVisuals.Text("当前为非 RAW 图像，相机配置文件仅对 RAW 照片生效。你可以预先导入 .dcp 配置文件供后续 RAW 使用。", 12, MobileVisuals.Muted);
+            var (_, _, allImported) = WMCameraProfiles.MatchForCamera(null, null, null);
+            var note = MobileVisuals.Text(
+                allImported.Count > 0
+                    ? $"当前为非 RAW 图像，相机配置文件仅对 RAW 生效。已导入 {allImported.Count} 个 .dcp 配置文件。"
+                    : "当前为非 RAW 图像，相机配置文件仅对 RAW 照片生效。可预先导入 .dcp / .zip 配置文件供后续 RAW 使用。",
+                12.5, MobileVisuals.Muted);
             note.TextWrapping = TextWrapping.Wrap;
             var actions = Row(8,
                 ActionButton("导入 .dcp / .zip", ImportDcpAsync, icon: "file-arrow-up"),
+                ActionButton("管理配置", OpenCameraProfileManagerAsync, icon: "sliders-horizontal"),
                 ActionButton("获取指引", ShowCameraProfileGuideAsync, icon: "info"));
-            return PanelContent(note, actions);
+            return PanelContent(note, Horizontal(actions));
         }
 
         var (builtIn, matched, _) = Controller.GetCameraProfilesForCurrentMedia();
@@ -418,17 +647,20 @@ public sealed class MobileColorStudioPage : MobileMediaStudioPage
             : Draft.CameraProfileId!;
 
         var header = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 8 };
-        var matchSuffix = matched.Count > 0 ? $"匹配 {matched.Count} 个 .dcp" : "已用内置机型矩阵";
+        var matchSuffix = matched.Count > 0 ? $"匹配 {matched.Count} 个 .dcp" : "内置开源矩阵";
         var modelText = MobileVisuals.Text(
             string.IsNullOrWhiteSpace(rawMeta.DisplayCameraName)
                 ? $"RAW · {matchSuffix}"
                 : $"{rawMeta.DisplayCameraName} · {matchSuffix}",
-            11.5, MobileVisuals.Muted);
+            12, MobileVisuals.Muted);
         modelText.VerticalAlignment = VerticalAlignment.Center;
         header.Children.Add(modelText);
-        var guideBtn = ActionButton("获取/导入", ShowCameraProfileGuideAsync, icon: "arrow-square-out", height: 28);
-        Grid.SetColumn(guideBtn, 1);
-        header.Children.Add(guideBtn);
+
+        var headerActions = Row(6,
+            ActionButton("管理", OpenCameraProfileManagerAsync, icon: "sliders-horizontal", height: 28),
+            ActionButton("指引", ShowCameraProfileGuideAsync, icon: "info", height: 28));
+        Grid.SetColumn(headerActions, 1);
+        header.Children.Add(headerActions);
 
         var row = Row(8);
         foreach (var item in builtIn)
@@ -441,7 +673,7 @@ public sealed class MobileColorStudioPage : MobileMediaStudioPage
 
         var importVisual = MobileVisuals.Icon("plus", 22, CurrentInk);
         row.Children.Add(MobileGalleryUi.StudioToolCard("导入 .dcp", "导入 .dcp", importVisual, false,
-            () => _ = ImportDcpAsync(), width: 78, height: 74));
+            () => _ = ImportDcpAsync(), width: 80, height: 78));
 
         return PanelContent(header, Horizontal(row));
     }
@@ -454,16 +686,111 @@ public sealed class MobileColorStudioPage : MobileMediaStudioPage
             WMCameraProfileMode.BuiltinNeutral => "sliders-horizontal",
             WMCameraProfileMode.BuiltinVivid => "sparkle",
             WMCameraProfileMode.BuiltinAgx => "film-strip",
-            _ => "aperture"
+            _ => "file-code"
         };
         var badge = MobileVisuals.Icon(iconName, 22, selected ? MobileGalleryUi.Amber : CurrentInk);
         var shortName = ShortFilmLabel(item.Name);
         return MobileGalleryUi.StudioToolCard(item.Name, shortName, badge, selected,
-            () => _ = SelectCameraProfileAsync(item.Id), width: 78, height: 74);
+            () => _ = SelectCameraProfileAsync(item.Id), width: 80, height: 78);
     }
 
     public Task SelectCameraProfileAsync(string profileId) =>
         CommitChangeAsync(r => r.CameraProfileId = profileId);
+
+    private Task OpenCameraProfileManagerAsync()
+    {
+        var rawMeta = Controller.GetCurrentMediaRawColorMetadata();
+        var isRaw = rawMeta is not null;
+        var (builtIn, matched, others) = WMCameraProfiles.MatchForCamera(rawMeta?.Make, rawMeta?.Model, rawMeta?.UniqueCameraModel);
+        var activeId = string.IsNullOrWhiteSpace(Draft.CameraProfileId)
+            ? WMCameraProfiles.DefaultRawProfileId
+            : Draft.CameraProfileId!;
+
+        MobileDialog<bool>? dialog = null;
+        var close = MobileGalleryUi.CloseCircleButton("关闭配置文件管理", () => dialog?.Close());
+        var title = MobileGalleryUi.Text("相机配置文件 (.dcp)", 17, true);
+        title.HorizontalAlignment = HorizontalAlignment.Center;
+        var header = MobileGalleryUi.Bar(new Border { Width = 44 }, title, close, 44);
+
+        var list = new StackPanel { Spacing = 8 };
+        if (isRaw && !string.IsNullOrWhiteSpace(rawMeta!.DisplayCameraName))
+            list.Children.Add(MobileGalleryUi.MutedText($"当前机身：{rawMeta.DisplayCameraName}", 12.5));
+
+        AddGroup("内置开源基准配置", builtIn, allowDelete: false);
+        if (matched.Count > 0) AddGroup("匹配当前机型的 .dcp", matched, allowDelete: true);
+        if (others.Count > 0) AddGroup("已导入的其他 .dcp", others, allowDelete: true);
+
+        var actions = Row(8,
+            ActionButton("导入 .dcp / .zip", async () => { dialog?.Close(); await ImportDcpAsync(); }, icon: "file-arrow-up", primary: true),
+            ActionButton("获取指引", async () => { dialog?.Close(); await ShowCameraProfileGuideAsync(); }, icon: "info"));
+        list.Children.Add(Horizontal(actions));
+
+        var body = new Grid { RowDefinitions = new("Auto,*"), RowSpacing = 10, Margin = new(16, 4, 16, 18) };
+        body.Children.Add(header);
+        var scroller = Vertical(list);
+        Grid.SetRow(scroller, 1);
+        body.Children.Add(scroller);
+        dialog = Gallery.ShowSheet<bool>(body);
+        return Task.CompletedTask;
+
+        void AddGroup(string groupTitle, IReadOnlyList<WMCameraProfileDescriptor> items, bool allowDelete)
+        {
+            list.Children.Add(MobileGalleryUi.SectionLabel(groupTitle, new Thickness(4, 6, 0, 2)));
+            var rows = new List<Control>(items.Count);
+            foreach (var item in items)
+            {
+                var selected = isRaw && activeId == item.Id;
+                var sub = item.Source == WMCameraProfileSource.BuiltInOpenSource
+                    ? "内置开源"
+                    : string.IsNullOrWhiteSpace(item.UniqueCameraModel) ? "外部 .dcp" : item.UniqueCameraModel;
+                var labels = MobileGalleryUi.Column(2,
+                    MobileGalleryUi.Text(item.Name, 14.5, selected, selected ? MobileGalleryUi.AmberText : null),
+                    MobileGalleryUi.MutedText(sub, 11.5));
+                labels.VerticalAlignment = VerticalAlignment.Center;
+
+                var row = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 8 };
+                row.Children.Add(labels);
+
+                var right = Row(4);
+                if (selected) right.Children.Add(MobileGalleryUi.Icon("check", 18, MobileGalleryUi.AmberText));
+                if (allowDelete && item.Source == WMCameraProfileSource.UserImported)
+                {
+                    var del = MobileMotion.ChromeButton(MobileGalleryUi.Button("删除配置 " + item.Name, () =>
+                    {
+                        if (WMCameraProfiles.RemoveImported(item.Id))
+                        {
+                            dialog?.Close();
+                            if (activeId == item.Id && isRaw)
+                                _ = SelectCameraProfileAsync(WMCameraProfiles.DefaultRawProfileId);
+                            else
+                                RefreshPanel();
+                            Gallery.ShowToast($"已删除「{item.Name}」");
+                        }
+                    }, "trash", ink: MobileGalleryUi.AppleRed));
+                    del.Width = del.Height = 36;
+                    del.CornerRadius = new(18);
+                    right.Children.Add(del);
+                }
+                Grid.SetColumn(right, 1);
+                row.Children.Add(right);
+
+                var btn = MobileMotion.RowButton(MobileGalleryUi.Button(item.Name, () =>
+                {
+                    if (!isRaw) { Gallery.ShowToast("相机配置仅对 RAW 照片生效"); return; }
+                    dialog?.Close();
+                    _ = SelectCameraProfileAsync(item.Id);
+                }));
+                btn.HorizontalAlignment = HorizontalAlignment.Stretch;
+                btn.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+                btn.MinHeight = 52;
+                btn.Padding = new(14, 8);
+                btn.CornerRadius = new(0);
+                btn.Content = row;
+                rows.Add(btn);
+            }
+            list.Children.Add(MobileGalleryUi.InsetGroup(14, "SurfaceBrush", rows.ToArray()));
+        }
+    }
 
     private Task ImportDcpAsync() => Run(async () =>
     {
@@ -532,14 +859,49 @@ public sealed class MobileColorStudioPage : MobileMediaStudioPage
 
     private Control FilmPanel()
     {
+        var activeId = Draft.FilmLookId;
+        var activeName = activeId is null
+            ? "未应用胶片模拟"
+            : BuiltInFilmLooks.FirstOrDefault(l => l.FilmLookId == activeId)?.Name
+                ?? DraftPresets.FirstOrDefault(l => l.FilmLookId == activeId)?.Name
+                ?? LegacyFilmLooks.FirstOrDefault(l => l.FilmLookId == activeId)?.Name
+                ?? "胶片模拟";
+        var spaceNote = WMFilmLooks.InputSpaceNote(activeId);
+
+        var header = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 8, Margin = new(2, 0) };
+        var labelStack = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
+        labelStack.Children.Add(MobileVisuals.Text(activeName, 12.5, CurrentInk, FontWeight.SemiBold));
+        if (!string.IsNullOrWhiteSpace(spaceNote))
+        {
+            var note = MobileVisuals.Text(spaceNote, 10.5, MobileVisuals.Muted);
+            note.TextTrimming = TextTrimming.CharacterEllipsis;
+            labelStack.Children.Add(note);
+        }
+        header.Children.Add(labelStack);
+
+        if (activeId is not null && DraftPresets.FirstOrDefault(p => IsCube(p) && p.FilmLookId == activeId) is { } activeCube)
+        {
+            var deleteCube = ActionButton("删除 LUT", () => Run(async () =>
+            {
+                if (!await Gallery.Dialogs.ConfirmAsync("删除 LUT", $"删除「{activeCube.Name}」？", "删除", Token)) return;
+                await Controller.DeleteColorPresetAsync(activeCube.Id, Token);
+                RefreshPanel();
+            }, exclusive: true), icon: "trash", height: 28);
+            Grid.SetColumn(deleteCube, 1);
+            header.Children.Add(deleteCube);
+        }
+
         var row = Row(8, FilmCard("无", null));
-        foreach (var look in FilmLooks)
+        foreach (var look in BuiltInFilmLooks)
             row.Children.Add(FilmCard(look.Name, look.FilmLookId));
         foreach (var look in DraftPresets.Where(IsCube))
             row.Children.Add(FilmCard(look.Name, look.FilmLookId));
+        // Only show retired legacy looks if currently active on this photo.
+        foreach (var legacy in LegacyFilmLooks.Where(l => l.FilmLookId == activeId))
+            row.Children.Add(FilmCard(legacy.Name, legacy.FilmLookId));
         var importVisual = MobileVisuals.Icon("plus", 22, CurrentInk);
-        row.Children.Add(MobileGalleryUi.StudioToolCard("导入 .cube", "导入 LUT", importVisual, false, () => _ = ImportCubeAsync(), width: 76, height: 78));
-        return PanelContent(Horizontal(row));
+        row.Children.Add(MobileGalleryUi.StudioToolCard("导入 .cube", "导入 LUT", importVisual, false, () => _ = ImportCubeAsync(), width: 78, height: 80));
+        return PanelContent(header, Horizontal(row));
     }
 
     private Button FilmCard(string label, string? id)
@@ -552,19 +914,18 @@ public sealed class MobileColorStudioPage : MobileMediaStudioPage
         }
         else
         {
-            // Reuse desktop's original vector FilmPresetIcon film-frame mark directly
             var presetIcon = new FilmPresetIcon(id)
             {
-                Width = 38,
+                Width = 40,
                 Height = 30,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center
             };
-            global::Avalonia.Controls.Documents.TextElement.SetForeground(presetIcon, CurrentInk);
+            global::Avalonia.Controls.Documents.TextElement.SetForeground(presetIcon, selected ? MobileGalleryUi.Amber : CurrentInk);
             visual = presetIcon;
         }
         var displayName = ShortFilmLabel(label);
-        return MobileGalleryUi.StudioToolCard(label, displayName, visual, selected, () => _ = SelectFilmAsync(id), width: 76, height: 78);
+        return MobileGalleryUi.StudioToolCard(label, displayName, visual, selected, () => _ = SelectFilmAsync(id), width: 78, height: 80);
     }
 
     private static string ShortFilmLabel(string label)
@@ -602,15 +963,34 @@ public sealed class MobileColorStudioPage : MobileMediaStudioPage
         var choose = ActionButton("选择参考图", PickReferenceAsync, icon: "image");
         if (Draft.ReferenceProfile is not { } reference) return PanelContent(choose);
         var source = ReferenceImage(reference);
-        var image = new Image { Width = 48, Height = 44, Source = source, Stretch = Stretch.UniformToFill,
+        var image = new Image { Width = 44, Height = 36, Source = source, Stretch = Stretch.UniformToFill,
             IsVisible = source is not null };
-        var heading = Row(6, image, MobileVisuals.Text(reference.SourceName, 12, CurrentInk));
-        return PanelContent(heading,
-            Field("迁移强度", Draft.ReferenceMapping.Strength, 0, 100, 1, "%", 55,
-                (r, v) => { r.ReferenceMapping.Strength = v; r.ReferenceMapping.IsConfigured = true; }),
-            Toggle("保留亮度", Draft.ReferenceMapping.PreserveLuminance, value =>
-                CommitChangeAsync(r => { r.ReferenceMapping.PreserveLuminance = value; r.ReferenceMapping.IsConfigured = true; })),
-            Horizontal(Row(4, choose, ActionButton("清除参考图", ClearReferenceAsync))));
+        var imageFrame = new Border { CornerRadius = new(6), ClipToBounds = true, Child = image, IsVisible = source is not null };
+        var enableToggle = Toggle("启用", Draft.ReferenceMapping.Enabled, value =>
+            CommitChangeAsync(r => { r.ReferenceMapping.Enabled = value; r.ReferenceMapping.IsConfigured = true; }));
+        var heading = new Grid { ColumnDefinitions = new("Auto,*,Auto"), ColumnSpacing = 8 };
+        heading.Children.Add(imageFrame);
+        var nameText = MobileVisuals.Text(reference.SourceName, 12.5, CurrentInk, FontWeight.Medium);
+        nameText.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(nameText, 1);
+        heading.Children.Add(nameText);
+        Grid.SetColumn(enableToggle, 2);
+        heading.Children.Add(enableToggle);
+
+        var strengthField = Field("迁移强度", Draft.ReferenceMapping.Strength, 0, 100, 1, "%", 55,
+            (r, v) => { r.ReferenceMapping.Strength = v; r.ReferenceMapping.IsConfigured = true; }, compact: true);
+        strengthField.IsEnabled = Draft.ReferenceMapping.Enabled;
+
+        var bottomRow = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 8 };
+        var preserve = Toggle("保留亮度", Draft.ReferenceMapping.PreserveLuminance, value =>
+            CommitChangeAsync(r => { r.ReferenceMapping.PreserveLuminance = value; r.ReferenceMapping.IsConfigured = true; }));
+        preserve.IsEnabled = Draft.ReferenceMapping.Enabled;
+        bottomRow.Children.Add(preserve);
+        var actions = Row(6, choose, ActionButton("清除参考图", ClearReferenceAsync));
+        Grid.SetColumn(actions, 1);
+        bottomRow.Children.Add(actions);
+
+        return PanelContent(heading, strengthField, bottomRow);
     }
 
     private IImage? ReferenceImage(WMColorReferenceProfile reference)
@@ -724,15 +1104,16 @@ public sealed class MobileColorStudioPage : MobileMediaStudioPage
     }, exclusive: true);
 
     private MobileNumericField Field(string label, double value, double min, double max, double step, string unit,
-        double reset, Action<WMColorRecipe, float> change, bool showLabel = true, bool compact = false)
+        double reset, Action<WMColorRecipe, float> change, bool showLabel = true, bool compact = false, IBrush? railGradient = null)
     {
         var field = new MobileNumericField(Services.Haptic, Services.Back, reset, inlineTrackLabel: compact)
         {
             Label = label, Value = 0, Minimum = min, Maximum = max, Step = step, Unit = unit, ShowLabel = showLabel
         };
         field.Value = value;
+        if (railGradient is not null) field.SetRailGradient(railGradient);
         field.InteractionStarted += BeginContinuous;
-        field.ValueChanged += value => UpdateContinuous(r => change(r, (float)value));
+        field.ValueChanged += next => UpdateContinuous(r => change(r, (float)next));
         field.InteractionEnded += EndContinuous;
         field.InteractionCancelled += CancelContinuous;
         fields.Add(field);
@@ -771,7 +1152,7 @@ public sealed class MobileColorStudioPage : MobileMediaStudioPage
         _ = Run(async () =>
         {
             await CommitDraftAsync(WMApplyScope.Current);
-            if (ActiveTab == 3) RefreshPanel();
+            UpdateTabIndicators();
         }, exclusive: true);
     }
 
@@ -795,6 +1176,7 @@ public sealed class MobileColorStudioPage : MobileMediaStudioPage
         await Controller.UpdateColorDraftAsync(recipe, Token);
         await CommitDraftAsync(WMApplyScope.Current);
         if (refresh) RefreshPanel();
+        else UpdateTabIndicators();
     }, exclusive: true);
 
     private Task CommitDraftAsync(WMApplyScope scope) => Controller.CommitColorDraftAsync(scope, Token);
@@ -887,6 +1269,7 @@ public sealed class MobileColorStudioPage : MobileMediaStudioPage
     protected override void ReleaseFeatureControls()
     {
         FinishCompare();
+        if (Preview is not null) Preview.GpuHistogramUpdated -= OnGpuHistogramUpdated;
         referenceCancellation?.Cancel();
         DisposePanelControls();
         foreach (var image in referenceImages.Values) image.Dispose();

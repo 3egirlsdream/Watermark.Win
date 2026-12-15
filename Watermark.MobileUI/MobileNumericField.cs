@@ -34,6 +34,8 @@ public sealed class MobileNumericField : Grid, Watermark.Avalonia.Controls.INati
     private IDisposable? backRegistration;
     private Gesture? gesture;
     private readonly Slider? slider;
+    private readonly Border? gradientRail;
+    private readonly Border? zeroTick;
     private readonly double resetValue;
     private readonly bool inlineTrackLabel;
     private IPointer? sliderPointer;
@@ -44,6 +46,15 @@ public sealed class MobileNumericField : Grid, Watermark.Avalonia.Controls.INati
     private bool ready, disposed, applyingInput, interacting, keyboardToggle;
     public Control View => this;
     public void SetValue(double value) => Value = value;
+    public void SetRailGradient(IBrush? brush)
+    {
+        if (gradientRail is null || slider is null) return;
+        gradientRail.Background = brush;
+        gradientRail.IsVisible = brush is not null;
+        slider.Classes.Set("gradient-rail", brush is not null);
+        if (zeroTick is not null)
+            zeroTick.IsVisible = brush is not null && Min < 0 && Max > 0;
+    }
     public void CloseEditor() => ClosePicker();
     public Button Trigger { get; }
     public bool IsPickerOpen => picker.IsOpen;
@@ -115,13 +126,34 @@ public sealed class MobileNumericField : Grid, Watermark.Avalonia.Controls.INati
         if (trackReset is { } reset)
         {
             resetValue = reset;
+            gradientRail = new Border
+            {
+                Height = 12,
+                CornerRadius = new CornerRadius(6),
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(9, 0),
+                IsHitTestVisible = false,
+                IsVisible = false
+            };
+            zeroTick = new Border
+            {
+                Width = 1.5,
+                Height = 14,
+                CornerRadius = new CornerRadius(1),
+                Background = new SolidColorBrush(Color.FromArgb(140, 255, 255, 255)),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                IsHitTestVisible = false,
+                IsVisible = false
+            };
             slider = new Slider { Height = 38, MinWidth = 44, VerticalAlignment = VerticalAlignment.Center,
                 TickPlacement = TickPlacement.None };
-            Children.Add(slider);
+            var sliderHost = new Grid { Children = { gradientRail, zeroTick, slider } };
+            Children.Add(sliderHost);
             if (inlineTrackLabel)
             {
                 ColumnDefinitions = new("54,*,Auto");
-                SetColumn(slider, 1);
+                SetColumn(sliderHost, 1);
                 SetColumn(Trigger, 2);
                 Trigger.Height = Trigger.MinHeight = 36;
                 Trigger.Background = Brushes.Transparent;
@@ -135,9 +167,9 @@ public sealed class MobileNumericField : Grid, Watermark.Avalonia.Controls.INati
                 SetRow(caption, 0);
                 SetColumn(Trigger, 1);
                 SetRow(Trigger, 0);
-                SetColumn(slider, 0);
-                SetRow(slider, 1);
-                SetColumnSpan(slider, 2);
+                SetColumn(sliderHost, 0);
+                SetRow(sliderHost, 1);
+                SetColumnSpan(sliderHost, 2);
                 Trigger.Height = Trigger.MinHeight = 32;
                 Trigger.Background = Brushes.Transparent;
                 Trigger.HorizontalContentAlignment = HorizontalAlignment.Right;
@@ -187,6 +219,7 @@ public sealed class MobileNumericField : Grid, Watermark.Avalonia.Controls.INati
         caption.Text = Label; caption.IsVisible = ShowLabel; ColumnSpacing = ShowLabel ? 10 : 0;
         if (slider is not null)
         {
+            var sliderHost = slider.Parent as Control ?? slider;
             if (!inlineTrackLabel)
             {
                 RowDefinitions[0].Height = ShowLabel ? GridLength.Auto : new GridLength(0);
@@ -194,19 +227,21 @@ public sealed class MobileNumericField : Grid, Watermark.Avalonia.Controls.INati
                 {
                     SetRow(Trigger, 0);
                     SetColumn(Trigger, 1);
-                    SetRow(slider, 1);
-                    SetColumn(slider, 0);
-                    SetColumnSpan(slider, 2);
+                    SetRow(sliderHost, 1);
+                    SetColumn(sliderHost, 0);
+                    SetColumnSpan(sliderHost, 2);
                 }
                 else
                 {
-                    SetRow(slider, 1);
-                    SetColumn(slider, 0);
-                    SetColumnSpan(slider, 1);
+                    SetRow(sliderHost, 1);
+                    SetColumn(sliderHost, 0);
+                    SetColumnSpan(sliderHost, 1);
                     SetRow(Trigger, 1);
                     SetColumn(Trigger, 1);
                 }
             }
+            if (zeroTick is not null)
+                zeroTick.IsVisible = gradientRail?.IsVisible == true && Min < 0 && Max > 0;
             projectingSlider = true;
             try
             {

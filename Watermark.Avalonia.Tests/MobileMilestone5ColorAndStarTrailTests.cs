@@ -89,6 +89,9 @@ public sealed class MobileMilestone5ColorAndStarTrailTests : IDisposable
         Assert.Equal("R", page.SelectedCurveChannel);
         var curve = Assert.Single(page.GetVisualDescendants().OfType<ColorCurveEditor>());
         var plot = curve.PlotBounds;
+        // Verify curve plot fits comfortably inside the mobile panel without clipping bottom controls.
+        Assert.True(curve.Bounds.Height >= 140, $"Curve height too small: {curve.Bounds.Height}");
+        Assert.True(plot.Bottom <= curve.Bounds.Height - 16, $"Curve plot clipped at bottom: plot.Bottom={plot.Bottom}, bounds.Height={curve.Bounds.Height}");
         var center = curve.TranslatePoint(plot.Center, window)!.Value;
         var beforeCurve = controller.State.HistoryCursor;
         window.MouseDown(center, MouseButton.Left);

@@ -43,6 +43,7 @@ public sealed class MainActivity : AvaloniaMainActivity
         // returns before configuring the decor. Apply AndroidX's window setup so
         // system-bar drawing and the insets observed by Avalonia agree.
         if (OperatingSystem.IsAndroidVersionAtLeast(35)) AndroidX.Activity.EdgeToEdge.Enable(this);
+        EnableHighRefreshRate();
         MobileApp.AttachActivity();
         using var media = new IntentFilter();
         media.AddAction(Intent.ActionMediaMounted);
@@ -246,7 +247,43 @@ public sealed class MainActivity : AvaloniaMainActivity
     protected override void OnResume()
     {
         base.OnResume();
+        EnableHighRefreshRate();
         MobileApp.SetForegroundWindow(this, true);
+    }
+
+    private void EnableHighRefreshRate()
+    {
+        try
+        {
+            if (Window is not { Attributes: { } attrs } window) return;
+            global::Android.Views.Display? display = OperatingSystem.IsAndroidVersionAtLeast(30)
+                ? Display
+#pragma warning disable CA1422
+                : WindowManager?.DefaultDisplay;
+#pragma warning restore CA1422
+            if (display is null) return;
+            var current = display.GetMode();
+            var supported = display.GetSupportedModes();
+            if (current is null || supported is null || supported.Length == 0) return;
+
+            var best = current;
+            foreach (var mode in supported)
+            {
+                if (mode.PhysicalWidth == current.PhysicalWidth &&
+                    mode.PhysicalHeight == current.PhysicalHeight &&
+                    mode.RefreshRate > best.RefreshRate)
+                {
+                    best = mode;
+                }
+            }
+            if (best.ModeId != attrs.PreferredDisplayModeId || Math.Abs(attrs.PreferredRefreshRate - best.RefreshRate) > 0.5f)
+            {
+                attrs.PreferredDisplayModeId = best.ModeId;
+                attrs.PreferredRefreshRate = best.RefreshRate;
+                window.Attributes = attrs;
+            }
+        }
+        catch { }
     }
 
     protected override void OnPause()

@@ -262,6 +262,12 @@
   <Style Selector="Slider:horizontal">
     <Setter Property="Theme" Value="{StaticResource AppleSliderTheme}" />
   </Style>
+  <Style Selector="Slider.gradient-rail /template/ Border#SliderRail">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="Slider.gradient-rail /template/ Border#SliderFill">
+    <Setter Property="IsVisible" Value="False" />
+  </Style>
   <Style Selector="ProgressBar">
     <Setter Property="CornerRadius" Value="999" />
     <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />

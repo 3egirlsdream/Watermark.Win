@@ -27,7 +27,11 @@ public sealed class ColorCurveEditor : Control, IDisposable
     internal event Action<bool>? MobileGestureEnded;
     internal void FinishMobileGesture() { if (MobileStyle) EndGesture(); }
     public IReadOnlyList<WMCurvePoint> Points => points.Select(p => new WMCurvePoint { X = p.X, Y = p.Y }).ToArray();
-    public Rect PlotBounds => DesktopInspectorStyle ? new Rect((Bounds.Width-320*SvgScale)/2+18*SvgScale,(Bounds.Height-240*SvgScale)/2+18*SvgScale,284*SvgScale,204*SvgScale) : new(18, 18, Math.Max(1, Bounds.Width - 36), Math.Max(1, Bounds.Height - 36));
+    public Rect PlotBounds => DesktopInspectorStyle
+        ? new Rect((Bounds.Width - 320 * SvgScale) / 2 + 18 * SvgScale, (Bounds.Height - 240 * SvgScale) / 2 + 18 * SvgScale, 284 * SvgScale, 204 * SvgScale)
+        : MobileStyle
+            ? new Rect(18, 14, Math.Max(1, Bounds.Width - 36), Math.Max(1, Bounds.Height - 36))
+            : new(18, 18, Math.Max(1, Bounds.Width - 36), Math.Max(1, Bounds.Height - 36));
     private double SvgScale=>Math.Max(.001,Math.Min(Bounds.Width/320,Bounds.Height/240));
     protected override Size MeasureOverride(Size availableSize)=>DesktopInspectorStyle?new Size(double.IsFinite(availableSize.Width)?availableSize.Width:320,Math.Max(214,(double.IsFinite(availableSize.Width)?availableSize.Width:320)*.75)):base.MeasureOverride(availableSize);
 
@@ -64,8 +68,32 @@ public sealed class ColorCurveEditor : Control, IDisposable
         var plot = PlotBounds;
         var grid = new Pen(new SolidColorBrush(Color.Parse(MobileStyle ? "#21FFFFFF" : "#E1E5EC")), MobileStyle ? .8 : 1,
             MobileStyle ? new DashStyle([3d, 3d], 0) : null);
-        context.DrawRectangle(MobileStyle ? new SolidColorBrush(Color.Parse("#20252D")) : Brushes.White,
-            MobileStyle ? null : grid, new RoundedRect(MobileStyle ? Bounds.WithX(0).WithY(0) : plot, MobileStyle ? 12 : 8));
+        context.DrawRectangle(MobileStyle ? new SolidColorBrush(Color.Parse("#1B2028")) : Brushes.White,
+            MobileStyle ? new Pen(new SolidColorBrush(Color.Parse("#2D3542")), 1) : grid,
+            new RoundedRect(MobileStyle ? Bounds.WithX(0).WithY(0) : plot, MobileStyle ? 12 : 8));
+        if (MobileStyle && histogram is { LuminancePeak: > 0 } hist)
+        {
+            var bins = channel switch { "R" => hist.Red, "G" => hist.Green, "B" => hist.Blue, _ => hist.Luminance };
+            var peak = channel == "RGB" ? hist.LuminancePeak : hist.Peak;
+            var fill = new SolidColorBrush(Color.Parse(channel switch
+            {
+                "R" => "#28F87171", "G" => "#284ADE80", "B" => "#2860A5FA", _ => "#1CFFFFFF"
+            }));
+            var hGeo = new StreamGeometry();
+            using (var hg = hGeo.Open())
+            {
+                hg.BeginFigure(new Point(plot.X, plot.Bottom), true);
+                for (var i = 0; i < bins.Length; i++)
+                {
+                    var x = plot.X + plot.Width * i / (bins.Length - 1);
+                    var y = plot.Bottom - plot.Height * 0.82 * Math.Sqrt((double)bins[i] / Math.Max(1, peak));
+                    hg.LineTo(new Point(x, y));
+                }
+                hg.LineTo(new Point(plot.Right, plot.Bottom));
+                hg.EndFigure(true);
+            }
+            context.DrawGeometry(fill, null, hGeo);
+        }
         for (var i = 1; i < 4; i++)
         {
             context.DrawLine(grid, new Point(plot.X + plot.Width * i / 4, plot.Y), new Point(plot.X + plot.Width * i / 4, plot.Bottom));
@@ -75,11 +103,15 @@ public sealed class ColorCurveEditor : Control, IDisposable
         {
             context.DrawLine(grid, plot.TopLeft, plot.BottomLeft); context.DrawLine(grid, plot.TopRight, plot.BottomRight);
             context.DrawLine(grid, plot.TopLeft, plot.TopRight); context.DrawLine(grid, plot.BottomLeft, plot.BottomRight);
+            var diag = new Pen(new SolidColorBrush(Color.Parse("#30FFFFFF")), 1, new DashStyle([3d, 3d], 0));
+            context.DrawLine(diag, new Point(plot.X, plot.Bottom), new Point(plot.Right, plot.Y));
             var labels = new SolidColorBrush(Color.Parse("#8CFFFFFF"));
-            FormattedText Text(string value) => new(value, System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface("Inter"), 9, labels);
-            context.DrawText(Text("0"), new Point(18, Bounds.Height - 13)); context.DrawText(Text("255"), new Point(Bounds.Width - 35, Bounds.Height - 13));
+            FormattedText Text(string value) => new(value, System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface(StudioTheme.UiFont), 9.5, labels);
+            var labelY = Math.Min(Bounds.Height - 13, plot.Bottom + 7);
+            context.DrawText(Text("0"), new Point(plot.X + 10, labelY));
+            context.DrawText(Text("255"), new Point(Math.Max(plot.X + 24, plot.Right - 22), labelY));
         }
-        var brush = new SolidColorBrush(Color.Parse(MobileStyle && channel == "RGB" ? "#F7F7F7" : channel switch { "R" => "#EF5350", "G" => "#45A86A", "B" => "#4285E8", _ => "#344054" }));
+        var brush = new SolidColorBrush(Color.Parse(MobileStyle && channel == "RGB" ? "#F7F7F7" : channel switch { "R" => "#F87171", "G" => "#4ADE80", "B" => "#60A5FA", _ => "#344054" }));
         var path = new StreamGeometry();
         using (var geometry = path.Open())
         {
@@ -95,10 +127,26 @@ public sealed class ColorCurveEditor : Control, IDisposable
             }
             geometry.EndFigure(false);
         }
-        context.DrawGeometry(null, new Pen(brush, MobileStyle ? 2.2 : 2), path);
+        context.DrawGeometry(null, new Pen(brush, MobileStyle ? 2.2 : 2, lineCap: PenLineCap.Round), path);
         for (var i = 0; i < points.Count; i++)
-            context.DrawEllipse(MobileStyle ? new SolidColorBrush(Color.Parse("#FFC200")) : i == selected ? brush : Brushes.White,
-                new Pen(MobileStyle ? Brushes.White : brush, MobileStyle ? 2.4 : 2), Map(points[i]), MobileStyle ? 7 : 6, MobileStyle ? 7 : 6);
+        {
+            var isActive = i == selected;
+            var radius = MobileStyle ? (isActive ? 8.5 : 6.5) : 6.0;
+            context.DrawEllipse(
+                MobileStyle ? (isActive ? new SolidColorBrush(Color.Parse("#F5B324")) : new SolidColorBrush(Color.Parse("#1B2028"))) : (isActive ? brush : Brushes.White),
+                new Pen(MobileStyle ? (isActive ? Brushes.White : brush) : brush, MobileStyle ? 2.4 : 2),
+                Map(points[i]), radius, radius);
+        }
+        if (MobileStyle && selected >= 0 && selected < points.Count)
+        {
+            var pt = points[selected];
+            var readout = new FormattedText($"入 {pt.X * 255:0} · 出 {pt.Y * 255:0}",
+                System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+                new Typeface(StudioTheme.UiFont, weight: FontWeight.SemiBold), 10, Brushes.White);
+            var pill = new Rect(plot.X + 4, plot.Y + 4, readout.Width + 12, readout.Height + 6);
+            context.DrawRectangle(new SolidColorBrush(Color.Parse("#B80F172A")), null, new RoundedRect(pill, 6));
+            context.DrawText(readout, new Point(pill.X + 6, pill.Y + 3));
+        }
     }
 
     private void RenderDesktopInspector(DrawingContext context)
@@ -159,10 +207,12 @@ public sealed class ColorCurveEditor : Control, IDisposable
             var top = TopLevel.GetTopLevel(this); var origin = top is null ? null : this.TranslatePoint(new Point(), top);
             var unit = top is null ? null : this.TranslatePoint(new Point(1, 0), top);
             var scale = origin.HasValue && unit.HasValue ? ((Vector)(unit.Value - origin.Value)).Length : 1;
-            hitRadius = 22 / Math.Max(.01, scale);
+            hitRadius = 26 / Math.Max(.01, scale);
         }
         if (hit.Distance > hitRadius) return;
-        selected = hit.index; gesture = Points.ToList(); pointer = e.Pointer; Focus(); e.Pointer.Capture(this); e.Handled = true; InvalidateVisual();
+        selected = hit.index; gesture = Points.ToList(); pointer = e.Pointer; Focus(); e.Pointer.Capture(this);
+        if (MobileStyle) e.PreventGestureRecognition();
+        e.Handled = true; InvalidateVisual();
         if (MobileStyle) MobileGestureStarted?.Invoke();
     }
 

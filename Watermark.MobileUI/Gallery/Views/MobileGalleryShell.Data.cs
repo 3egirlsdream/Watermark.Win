@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Threading;
 using Watermark.Avalonia.Controls;
 using Watermark.MobileUI.Platform;
@@ -13,12 +14,15 @@ public sealed partial class MobileGalleryShell
         var token = lifetime.Token;
         var galleriesTask = catalog.ReadAsync(token);
         var stateTask = preferences.ReadAsync(token);
-        await Task.WhenAll(galleriesTask, stateTask);
+        var thumbColsTask = preferences.ReadThumbnailColumnsAsync(token);
+        await Task.WhenAll(galleriesTask, stateTask, thumbColsTask);
         galleries = galleriesTask.Result;
         state = stateTask.Result;
+        lastThumbnailColumns = state.GridColumns >= 2 ? Math.Clamp(state.GridColumns, 2, 8) : thumbColsTask.Result;
         ordering = new(Parse(state.SortField, PhotoSort.Added), state.SortDescending, Parse(state.GroupField, PhotoGroup.None));
         active = state.ActiveGalleryId is { } id && (galleries.Any(item => item.Id == id) ||
             id == Favorites || id.StartsWith(TagPrefix, StringComparison.Ordinal)) ? id : galleries[0].Id;
+        RefreshLayout();
         await ReloadAsync(refreshCatalog: false);
 
         static T Parse<T>(string value, T fallback) where T : struct, Enum => Enum.TryParse<T>(value, out var parsed) ? parsed : fallback;
@@ -286,10 +290,26 @@ public sealed partial class MobileGalleryShell
 
     private async Task CycleLayoutAsync()
     {
-        var next = state.GridColumns switch { 3 => 4, 4 => 0, _ => 3 };
+        // Only 2 views: Thumbnail Grid <-> File List. Remember last thumbnail size when toggling back.
+        var next = state.GridColumns == 0 ? Math.Clamp(lastThumbnailColumns, 2, 8) : 0;
+        if (state.GridColumns >= 2) lastThumbnailColumns = state.GridColumns;
+        state = state with { GridColumns = next };
+        RefreshLayout(); RenderToolbar();
         state = await preferences.SetViewOptionsAsync(next, ordering, lifetime.Token);
         if (disposed) return;
         RefreshLayout(); RenderToolbar();
+    }
+
+    private async Task OnPinchColumnsChangedAsync(int columns)
+    {
+        if (disposed || state.GridColumns == 0) return;
+        var clamped = Math.Clamp(columns, 2, 8);
+        lastThumbnailColumns = clamped;
+        state = state with { GridColumns = clamped };
+        var scale = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
+        var edgePx = photos.MobileCellEdge * scale;
+        photos.SetThumbnailPixels(edgePx <= 170 ? 160 : edgePx <= 340 ? 320 : 480);
+        state = await preferences.SetViewOptionsAsync(clamped, ordering, lifetime.Token);
     }
 
     private string[] CameraBrands() => metadata.Values.Select(PhotoFilter.CameraBrand).OfType<string>()

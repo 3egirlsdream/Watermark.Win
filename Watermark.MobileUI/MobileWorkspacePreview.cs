@@ -42,6 +42,7 @@ public sealed class MobileWorkspacePreview : UserControl, IDisposable
     public bool HasImage => image.Source is not null;
     public string? DisplayedUrl { get; private set; }
     public event Action<string, bool>? Notice;
+    internal event Action<PhotoHistogramData?>? GpuHistogramUpdated;
 
     public MobileWorkspacePreview(WMNativeWorkspaceHost host) : this(host, studio: false) { }
 
@@ -72,6 +73,7 @@ public sealed class MobileWorkspacePreview : UserControl, IDisposable
         gpu = new NativeColorPreview(host.ColorEngine) { Margin = new Thickness(12, 15), IsVisible = false };
         pixels.Children.Add(gpu); gpu.CapabilityChanged += CapabilityChanged; gpu.FrameChanged += UpdateVisibility;
         gpu.PerformanceMeasured += PerformanceMeasured;
+        gpu.HistogramUpdated += OnGpuHistogramUpdated;
         var placeholder = new StackPanel { Spacing = 10, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         placeholder.Children.Add(MobileVisuals.Icon("image", 32, MobileVisuals.Brush("#788496")));
         empty.HorizontalAlignment = HorizontalAlignment.Center; placeholder.Children.Add(empty); empty.Tag = placeholder; surface.Children.Add(placeholder);
@@ -140,6 +142,8 @@ public sealed class MobileWorkspacePreview : UserControl, IDisposable
         image.IsVisible = !gpu.IsVisible || !gpu.HasFrame;
         ((Control)empty.Tag!).IsVisible = image.Source is null && (!gpu.IsVisible || !gpu.HasFrame);
     }
+    private void OnGpuHistogramUpdated(PhotoHistogramData? data) => GpuHistogramUpdated?.Invoke(data);
+
     private async void CapabilityChanged(WMColorPreviewCapability capability)
     {
         if (disposed || paused || !OwnsCurrentSession()) return;
@@ -215,7 +219,7 @@ public sealed class MobileWorkspacePreview : UserControl, IDisposable
     public void Dispose()
     {
         if (disposed) return; viewport?.Stop(); CancelPress(); disposed = true; lifetime.Cancel(); lifetime.Dispose();
-        gpu.CapabilityChanged -= CapabilityChanged; gpu.FrameChanged -= UpdateVisibility; gpu.PerformanceMeasured -= PerformanceMeasured; gpu.Dispose();
+        gpu.CapabilityChanged -= CapabilityChanged; gpu.FrameChanged -= UpdateVisibility; gpu.PerformanceMeasured -= PerformanceMeasured; gpu.HistogramUpdated -= OnGpuHistogramUpdated; gpu.Dispose();
         image.Source = null; foreach (var bitmap in bitmaps.Values) bitmap.Dispose(); bitmaps.Clear(); BitmapCache.Dispose(); failed.Clear(); Content = null;
     }
 }

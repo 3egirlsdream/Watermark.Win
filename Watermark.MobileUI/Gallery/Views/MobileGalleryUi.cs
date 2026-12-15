@@ -45,8 +45,8 @@ internal static class MobileGalleryUi
     public static readonly BoxShadows ActiveTabPillShadow = BoxShadows.Parse("0 2 8 -1 #14000000");
     public static readonly BoxShadows AppleCardShadow = BoxShadows.Parse("0 2 10 -2 #10000000");
     public static readonly BoxShadows AppleSegmentShadow = BoxShadows.Parse("0 1 4 0 #14000000");
-    public static readonly BoxShadows AppleSheetShadow = BoxShadows.Parse("0 -8 30 -6 #22000000");
-    public static readonly BoxShadows AppleDialogShadow = BoxShadows.Parse("0 14 40 -8 #2A000000");
+    public static readonly BoxShadows AppleSheetShadow = BoxShadows.Parse("0 -4 14 -2 #1C000000");
+    public static readonly BoxShadows AppleDialogShadow = BoxShadows.Parse("0 8 20 -4 #24000000");
     public static readonly BoxShadows ApplePrimaryShadow = BoxShadows.Parse("0 3 12 -2 #261A1A1A");
 
     public static void Surface(Border border, string key = "SurfaceBrush") => Token(border, Border.BackgroundProperty, key);

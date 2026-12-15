@@ -21,6 +21,8 @@ public sealed partial class MobileGalleryShell
 
     internal void OpenViewerActionDrawer(MobilePhotoEntry entry) => OpenDrawer(entry);
 
+    private CancellationTokenSource? rightDrawerMotion;
+
     private void OpenDrawer(MobilePhotoEntry? entry)
     {
         if (disposed || Dialogs.Count != 0 || entry is null && SelectedCount == 0) return;
@@ -30,12 +32,17 @@ public sealed partial class MobileGalleryShell
         RefreshDrawerActions();
         if (drawerOpen) return;
         drawerOpen = true;
+        rightDrawerMotion?.Cancel();
+        rightDrawerMotion?.Dispose();
+        rightDrawerMotion = null;
         drawerTranslation.Transitions = null;
         drawerTranslation.X = 0;
         drawerTranslation.Y = 0;
         rightScrim.Transitions = null;
-        rightScrim.Opacity = 1;
         rightLayer.IsVisible = true;
+        rightLayer.IsHitTestVisible = true;
+        var anchor = IsCompactViewport ? new Vector(0, -1) : new Vector(-1, 0);
+        rightDrawerMotion = MobileMotion.AnimateSheet(this, rightDrawer, rightScrim, anchor, entering: true);
         RefreshInteraction();
         Dispatcher.UIThread.Post(() =>
         {
@@ -54,14 +61,25 @@ public sealed partial class MobileGalleryShell
         drawerOpen = false;
         viewerDrawerEntry = null;
         EndDrawerGesture();
+        rightDrawerMotion?.Cancel();
+        rightDrawerMotion?.Dispose();
+        rightDrawerMotion = null;
         drawerTranslation.Transitions = null;
         drawerTranslation.X = 0;
         drawerTranslation.Y = 0;
         rightScrim.Transitions = null;
-        rightScrim.Opacity = 0;
-        rightLayer.IsVisible = false;
+        rightLayer.IsHitTestVisible = false;
         actionDrawer.Dismiss();
         RefreshInteraction();
+        var anchor = IsCompactViewport ? new Vector(0, -1) : new Vector(-1, 0);
+        rightDrawerMotion = MobileMotion.AnimateSheet(this, rightDrawer, rightScrim, anchor, entering: false, () =>
+        {
+            if (!drawerOpen)
+            {
+                rightScrim.Opacity = 0;
+                rightLayer.IsVisible = false;
+            }
+        });
     }
 
     private void RefreshDrawerActions()

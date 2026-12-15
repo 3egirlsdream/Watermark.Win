@@ -211,8 +211,9 @@ public sealed class MobileMilestone2GalleryTests : IDisposable
             Assert.True(FindButton(shell, "旅途").IsVisible);
             Assert.True(FindButton(shell, "我的收藏").IsVisible);
             var fastList = Assert.Single(shell.GetVisualDescendants().OfType<FastFileList>());
-            var badges = fastList.GetVisualDescendants().OfType<FastFileList.Tile>()
-                .Select(AutomationProperties.GetHelpText).ToArray();
+            Assert.Empty(fastList.GetVisualDescendants().OfType<FastFileList.Tile>());
+            Assert.Equal(3, fastList.MobileSlotCount);
+            var badges = shell.VisibleEntries.Select(entry => fastList.GetMobileTileBadges!(entry.EntryId).FormatBadge).ToArray();
             Assert.Contains("CR3", badges);
             Assert.Contains("TIFF", badges);
             var opened = 0;
@@ -228,8 +229,9 @@ public sealed class MobileMilestone2GalleryTests : IDisposable
             Pump(window);
             Assert.Same(travelRow, FindButton(switcher, "旅途"));
             Assert.True(shell.TryHandleBack());
-            Click(shell, "勾选 A.CR3");
-            Assert.Equal(1, shell.SelectedCount);
+            // Long-press triggers selection mode (checkboxes are hidden by default in browse mode).
+            fastList.TriggerMobileLongPress("raw");
+            await WaitAsync(() => shell.SelectedCount == 1);
             Assert.Equal(1, opened);
             Pump(window);
             Assert.False(shell.IsRightDrawerOpen);
@@ -265,10 +267,20 @@ public sealed class MobileMilestone2GalleryTests : IDisposable
             Assert.Equal("A.CR3", Assert.Single(shell.VisibleEntries).DisplayName);
             await shell.ApplyFilterAsync(new(), new(PhotoSort.Name, true));
             Assert.Equal(new[] { "Z.jpg", "C.tiff", "A.CR3" }, shell.VisibleEntries.Select(entry => entry.DisplayName));
-            Click(shell, "视图切换");
-            await WaitAsync(() => !fastList.IsListView && fastList.EffectiveGridColumns == 4);
+            // Pinch / multi-size thumbnail columns + strictly 2 views (Thumbnail Grid <-> File List).
+            fastList.SetMobileColumnsAnimated(5);
+            await WaitAsync(() => !fastList.IsListView && fastList.EffectiveGridColumns == 5);
+            fastList.SetMobileColumnsAnimated(2);
+            await WaitAsync(() => !fastList.IsListView && fastList.EffectiveGridColumns == 2);
             Click(shell, "视图切换");
             await WaitAsync(() => fastList.IsListView);
+            // Compact list row height with zero extraneous horizontal margins.
+            var rowBounds = fastList.MobileItemViewportBounds(shell.VisibleEntries[0].EntryId);
+            Assert.Equal(0, rowBounds.X, 1);
+            Assert.Equal(FastFileList.MobileListRowHeight, rowBounds.Height, 1);
+            Assert.InRange(FastFileList.MobileListRowHeight, 48, 58);
+            Click(shell, "视图切换");
+            await WaitAsync(() => !fastList.IsListView && fastList.EffectiveGridColumns == 2);
             Pump(window);
         }
         finally { await CloseAsync(window, shell); }
@@ -293,10 +305,10 @@ public sealed class MobileMilestone2GalleryTests : IDisposable
             Pump(window);
             Assert.Equal(1024, shell.VisibleEntries.Count);
             var fastList = Assert.Single(shell.GetVisualDescendants().OfType<FastFileList>());
-            var realized = fastList.GetVisualDescendants().OfType<Button>().Count(button =>
-                AutomationProperties.GetName(button)?.StartsWith("查看 ", StringComparison.Ordinal) == true);
-            Assert.InRange(realized, 1, 120);
+            // Holistic single-canvas mobile rendering creates zero per-tile Button/CheckBox/Image child nodes.
+            Assert.Empty(fastList.GetVisualDescendants().OfType<Button>());
             Assert.Empty(fastList.GetVisualDescendants().OfType<Image>());
+            Assert.InRange(fastList.MobileSlotCount, 1, 120);
             Assert.Equal(1, shell.SelectionIndex(shell.VisibleEntries[10]));
             Assert.Equal(2, shell.SelectionIndex(shell.VisibleEntries[3]));
             Assert.Contains(Labels(shell), text => text.Contains("1024 张（离线）", StringComparison.Ordinal));
@@ -319,7 +331,9 @@ public sealed class MobileMilestone2GalleryTests : IDisposable
         {
             await shell.PendingLoad;
             Pump(window);
-            Click(shell, "查看 A.jpg");
+            var fastList = Assert.Single(shell.GetVisualDescendants().OfType<FastFileList>());
+            fastList.TriggerMobileTap("a");
+            Pump(window);
             var viewer = Assert.IsType<MobilePhotoViewerPage>(shell.CurrentPage);
             Assert.Equal("A.jpg", viewer.CurrentEntry.DisplayName);
             Assert.True(viewer.Move(1));
@@ -389,21 +403,13 @@ public sealed class MobileMilestone2GalleryTests : IDisposable
             await shell.PendingLoad;
             await shell.ApplyFilterAsync(new(), new(PhotoSort.Name, false));
             Pump(window);
-            Click(shell, "勾选 0.jpg");
+            var fastList = Assert.Single(shell.GetVisualDescendants().OfType<FastFileList>());
+            fastList.TriggerMobileLongPress("photo-0");
+            await WaitAsync(() => shell.SelectedCount == 1);
             Pump(window);
-            Assert.Equal(1, shell.SelectedCount);
             Assert.False(shell.IsRightDrawerOpen);
 
-            var start = FindButton(shell, "勾选 3.jpg");
-            var end = FindButton(shell, "勾选 5.jpg");
-            var startPoint = start.TranslatePoint(new Point(start.Bounds.Width / 2, start.Bounds.Height / 2), window)!.Value;
-            var endPoint = end.TranslatePoint(new Point(end.Bounds.Width / 2, end.Bounds.Height / 2), window)!.Value;
-            using var finger = new Pointer(Pointer.GetNextFreeId(), PointerType.Touch, true);
-            var properties = new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.Other);
-            start.RaiseEvent(new PointerPressedEventArgs(start, finger, window, startPoint, 0, properties, KeyModifiers.None));
-            start.RaiseEvent(new PointerEventArgs(InputElement.PointerMovedEvent, start, finger, window, endPoint, 1, properties, KeyModifiers.None));
-            start.RaiseEvent(new PointerReleasedEventArgs(start, finger, window, endPoint, 2, properties, KeyModifiers.None, MouseButton.Left));
-
+            fastList.TriggerMobileSweep(["photo-3", "photo-4", "photo-5"]);
             await WaitAsync(() => shell.SelectedCount == 4);
             Assert.Equal(new[] { 1, 0, 0, 2, 3, 4 }, shell.VisibleEntries.Select(shell.SelectionIndex));
             Assert.False(shell.IsRightDrawerOpen);

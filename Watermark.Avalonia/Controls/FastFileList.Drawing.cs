@@ -76,26 +76,43 @@ internal sealed partial class FastFileList
             DrawLoadingCards(context);
             return;
         }
+        if (mobileMode)
+        {
+            if (Grouped && realizedRange.HeaderStart >= 0)
+            {
+                var lastHeader = Math.Min(groups.Sections.Count - 1, realizedRange.HeaderEnd);
+                for (var i = realizedRange.HeaderStart; i <= lastHeader; i++)
+                {
+                    var section = groups.Sections[i];
+                    DrawGroupHeader(context, section.Label, section.Count, section.Top - drawingOffset);
+                }
+            }
+
+            var (mFirst, mEnd) = (realizedRange.First, Math.Min(items.Count, realizedRange.End));
+            for (var index = mFirst; index < mEnd; index++)
+            {
+                var row = items[index];
+                if (!mobileSlots.TryGetValue(row.Id, out var slot)) continue;
+                var bounds = MovingBounds(row.Id, groups.Bounds(index).Translate(new Vector(0, -drawingOffset)));
+                if (isListView) DrawMobileListEntry(context, slot, row, bounds);
+                else DrawMobileGridEntry(context, slot, row, bounds);
+            }
+            return;
+        }
+
         foreach (var (index, title) in headers)
         {
             var section = groups.Sections[index];
             DrawGroupHeader(context, title.Text ?? "", section.Count, section.Top - drawingOffset);
         }
 
-        var (first, end) = mobileMode
-            ? (realizedRange.First, realizedRange.End)
-            : groups.Range(drawingOffset, drawingOffset + viewport.Height);
+        var (first, end) = groups.Range(drawingOffset, drawingOffset + viewport.Height);
         for (var index = first; index < end; index++)
         {
             var row = items[index];
             if (!realized.TryGetValue(row.Id, out var tile)) continue;
             var bounds = MovingBounds(row.Id, groups.Bounds(index).Translate(new Vector(0, -drawingOffset)));
-            if (mobileMode)
-            {
-                if (isListView) DrawMobileListEntry(context, tile, row, bounds);
-                else DrawMobileGridEntry(context, tile, row, bounds);
-            }
-            else if (isListView) DrawListEntry(context, tile, row, bounds);
+            if (isListView) DrawListEntry(context, tile, row, bounds);
             else DrawGridEntry(context, tile, row, bounds, drawCaption: !captionBlur.IsVisible);
         }
     }
@@ -143,7 +160,7 @@ internal sealed partial class FastFileList
             context.DrawRectangle(rule, null, new Rect(ruleX, lineY, ruleEnd - ruleX, 0.75));
     }
 
-    private void DrawMobileGridEntry(DrawingContext context, Tile tile, DesktopAssetRow row, Rect bounds)
+    private void DrawMobileGridEntry(DrawingContext context, MobileSlot slot, DesktopAssetRow row, Rect bounds)
     {
         var dark = ActualThemeVariant == global::Avalonia.Styling.ThemeVariant.Dark;
         var matte = dark ? MobileDarkMatte : MobileLightMatte;
@@ -152,24 +169,31 @@ internal sealed partial class FastFileList
         var badges = GetMobileTileBadges?.Invoke(row.Id) ?? default;
         var selectionRank = badges.SelectionIndex > 0 ? badges.SelectionIndex : sweepPreviewRanks.GetValueOrDefault(row.Id);
         var selected = selectionRank > 0;
+        var selecting = IsMobileSelectionMode || sweepPreviewRanks.Count > 0;
+        var dense = bounds.Width < 76;
 
-        var outerRadius = selected ? 9.0 : 5.0;
-        var photoRect = selected ? bounds.Deflate(3) : bounds;
-        var photoRadius = selected ? 7.0 : 5.0;
+        var baseRadius = dense ? 2.5 : 4.5;
+        var outerRadius = selected ? (dense ? 5.0 : 8.0) : baseRadius;
+        var inset = selected ? (dense ? 2.0 : 3.0) : 0.0;
+        var photoRect = inset > 0 ? bounds.Deflate(inset) : bounds;
+        var photoRadius = selected ? Math.Max(2.0, outerRadius - 2.0) : baseRadius;
         var photoShape = new RoundedRect(photoRect, photoRadius);
 
         context.DrawRectangle(matte, null, new RoundedRect(bounds, outerRadius));
         using (context.PushClip(photoShape))
         {
-            if (tile.Pixels is { } pixels) DrawFilledImage(context, pixels, photoRect);
+            if (slot.Pixels is { } pixels) DrawFilledImage(context, pixels, photoRect);
             else if (row.Offline)
             {
                 var center = photoRect.Center;
-                DrawIcon(context, DriveIcon, new Point(center.X, center.Y - 6), 20, StudioTheme.Warning);
-                var offline = Format("离线", photoRect.Width - 8, 10, muted, FontWeight.Medium);
-                offline.Draw(context, new Point(center.X - offline.Width / 2, center.Y + 10));
+                DrawIcon(context, DriveIcon, new Point(center.X, center.Y - (dense ? 0 : 6)), dense ? 16 : 20, StudioTheme.Warning);
+                if (!dense)
+                {
+                    var offline = Format("离线", photoRect.Width - 8, 10, muted, FontWeight.Medium);
+                    offline.Draw(context, new Point(center.X - offline.Width / 2, center.Y + 10));
+                }
             }
-            else DrawIcon(context, PhotoIcon, photoRect.Center, 22, muted);
+            else DrawIcon(context, PhotoIcon, photoRect.Center, dense ? 16 : 22, muted);
 
             if (selected) context.DrawRectangle(MobileAmberTint, null, photoRect);
         }
@@ -177,109 +201,127 @@ internal sealed partial class FastFileList
         if (selected)
             context.DrawRectangle(null, dark ? MobileSelectedOutlineDarkPen : MobileSelectedOutlinePen, new RoundedRect(bounds.Deflate(1.1), outerRadius));
 
-        // Bottom-left RAW/TIFF/HEIC format pill
-        if (!string.IsNullOrEmpty(badges.FormatBadge))
-            DrawMobilePill(context, badges.FormatBadge, bounds.X + 5, bounds.Bottom - 22, bounds.Width * 0.55);
+        if (!dense)
+        {
+            // Bottom-left RAW/TIFF/HEIC format pill
+            if (!string.IsNullOrEmpty(badges.FormatBadge))
+                DrawMobilePill(context, badges.FormatBadge, bounds.X + 4, bounds.Bottom - 20, bounds.Width * 0.55, height: 16, fontSize: 9);
 
-        // Bottom-right notes pills (color dot, rating, favorite)
-        var rightX = bounds.Right - 5;
-        var pillY = bounds.Bottom - 22;
-        if (badges.HasColorRecipe)
-        {
-            var dotPill = new Rect(rightX - 18, pillY, 18, 17);
-            context.DrawRectangle(MobileBadgeBg, null, new RoundedRect(dotPill, 8.5));
-            context.DrawEllipse(amber, null, dotPill.Center, 3, 3);
-            rightX = dotPill.X - 4;
+            // Bottom-right notes pills (color dot, rating, favorite)
+            var rightX = bounds.Right - 4;
+            var pillY = bounds.Bottom - 20;
+            if (badges.HasColorRecipe)
+            {
+                var dotPill = new Rect(rightX - 16, pillY, 16, 16);
+                context.DrawRectangle(MobileBadgeBg, null, new RoundedRect(dotPill, 8));
+                context.DrawEllipse(amber, null, dotPill.Center, 2.8, 2.8);
+                rightX = dotPill.X - 3;
+            }
+            if (badges.Rating > 0)
+            {
+                var ratingText = Format(badges.Rating.ToString(), 22, 9, Brushes.White, FontWeight.SemiBold);
+                var w = ratingText.Width + 19;
+                var rect = new Rect(rightX - w, pillY, w, 16);
+                context.DrawRectangle(MobileBadgeBg, null, new RoundedRect(rect, 8));
+                DrawIcon(context, StarIcon, new Point(rect.X + 8.5, rect.Center.Y), 9, MobileOrange);
+                ratingText.Draw(context, new Point(rect.X + 14.5, rect.Center.Y - ratingText.Height / 2));
+                rightX = rect.X - 3;
+            }
+            if (badges.Favorite)
+            {
+                var rect = new Rect(rightX - 18, pillY, 18, 16);
+                context.DrawRectangle(MobileBadgeBg, null, new RoundedRect(rect, 8));
+                DrawIcon(context, HeartIcon, rect.Center, 10, MobileRed);
+            }
         }
-        if (badges.Rating > 0)
+        else if (badges.Favorite || badges.HasColorRecipe)
         {
-            var ratingText = Format(badges.Rating.ToString(), 24, 9.5, Brushes.White, FontWeight.SemiBold);
-            var w = ratingText.Width + 21;
-            var rect = new Rect(rightX - w, pillY, w, 17);
-            context.DrawRectangle(MobileBadgeBg, null, new RoundedRect(rect, 8.5));
-            DrawIcon(context, StarIcon, new Point(rect.X + 9.5, rect.Center.Y), 9.5, MobileOrange);
-            ratingText.Draw(context, new Point(rect.X + 16, rect.Center.Y - ratingText.Height / 2));
-            rightX = rect.X - 4;
-        }
-        if (badges.Favorite)
-        {
-            var rect = new Rect(rightX - 20, pillY, 20, 17);
-            context.DrawRectangle(MobileBadgeBg, null, new RoundedRect(rect, 8.5));
-            DrawIcon(context, HeartIcon, rect.Center, 10.5, MobileRed);
+            var dotCenter = new Point(bounds.Right - 7, bounds.Bottom - 7);
+            context.DrawEllipse(badges.Favorite ? MobileRed : amber, null, dotCenter, 2.5, 2.5);
         }
 
-        // Top-right selection circle
-        DrawMobileCheck(context, new Point(bounds.Right - 17, bounds.Y + 17), selectionRank, dark);
+        // Only draw selection indicator in selection mode (hidden in normal browse mode).
+        if (selecting)
+        {
+            var checkInset = dense ? 11.5 : 16.0;
+            DrawMobileCheck(context, new Point(bounds.Right - checkInset, bounds.Y + checkInset), selectionRank, dark, dense);
+        }
     }
 
-    private void DrawMobileListEntry(DrawingContext context, Tile tile, DesktopAssetRow row, Rect bounds)
+    private void DrawMobileListEntry(DrawingContext context, MobileSlot slot, DesktopAssetRow row, Rect bounds)
     {
         var dark = ActualThemeVariant == global::Avalonia.Styling.ThemeVariant.Dark;
         var surface = dark ? MobileDarkCard : MobileLightCard;
         var matte = dark ? MobileDarkMatte : MobileLightMatte;
         var ink = dark ? MobileDarkInk : MobileLightInk;
         var muted = dark ? MobileDarkMuted : MobileLightMuted;
+        var divider = dark ? MobileDarkDivider : MobileLightDivider;
         var amber = dark ? MobileAmberDark : MobileAmber;
         var badges = GetMobileTileBadges?.Invoke(row.Id) ?? default;
         var selectionRank = badges.SelectionIndex > 0 ? badges.SelectionIndex : sweepPreviewRanks.GetValueOrDefault(row.Id);
         var selected = selectionRank > 0;
+        var selecting = IsMobileSelectionMode || sweepPreviewRanks.Count > 0;
 
-        var cardRect = new RoundedRect(bounds, 14);
-        context.DrawRectangle(surface, selected ? (dark ? MobileSelectedOutlineDarkPen : MobileSelectedOutlinePen) : null, cardRect);
-        if (selected) context.DrawRectangle(MobileAmberTint, null, cardRect);
+        // Edge-to-edge compact row with zero outer card margins.
+        context.DrawRectangle(surface, null, bounds);
+        if (selected)
+        {
+            context.DrawRectangle(MobileAmberTint, null, bounds);
+            context.DrawRectangle(amber, null, new Rect(bounds.X, bounds.Y + 4, 3, Math.Max(4, bounds.Height - 8)));
+        }
 
-        var thumb = new Rect(bounds.X + 9, bounds.Center.Y - 29, 58, 58);
-        var thumbShape = new RoundedRect(thumb, 9);
+        var thumb = new Rect(bounds.X + 12, bounds.Center.Y - 21, 42, 42);
+        var thumbShape = new RoundedRect(thumb, 6);
         context.DrawRectangle(matte, null, thumbShape);
         using (context.PushClip(thumbShape))
         {
-            if (tile.Pixels is { } pixels) DrawFilledImage(context, pixels, thumb);
-            else DrawIcon(context, row.Offline ? DriveIcon : PhotoIcon, thumb.Center, 20, row.Offline ? StudioTheme.Warning : muted);
+            if (slot.Pixels is { } pixels) DrawFilledImage(context, pixels, thumb);
+            else DrawIcon(context, row.Offline ? DriveIcon : PhotoIcon, thumb.Center, 18, row.Offline ? StudioTheme.Warning : muted);
             if (!string.IsNullOrEmpty(badges.FormatBadge))
-                DrawMobilePill(context, badges.FormatBadge, thumb.X + 3, thumb.Bottom - 18, thumb.Width - 6, height: 15, fontSize: 8.5);
+                DrawMobilePill(context, badges.FormatBadge, thumb.X + 2, thumb.Bottom - 14, thumb.Width - 4, height: 12.5, fontSize: 7.5);
         }
 
-        var textX = thumb.Right + 12;
-        var textWidth = Math.Max(20, bounds.Right - 52 - textX);
-        var hasNotes = badges.Favorite || badges.Rating > 0 || badges.HasColorRecipe;
-        var nameLayout = Format(row.DisplayName, textWidth, 14, ink, FontWeight.SemiBold);
-        var detailText = $"{(string.IsNullOrEmpty(tile.TypeText) ? "PHOTO" : tile.TypeText)} · {tile.SizeText}";
-        var detailLayout = Format(detailText, textWidth, 12, muted, FontWeight.Normal);
+        var textX = thumb.Right + 10;
+        var rightReserve = selecting ? 46.0 : 12.0;
+        var textWidth = Math.Max(20, bounds.Right - rightReserve - textX);
+        var nameLayout = Format(row.DisplayName, textWidth, 13.5, ink, FontWeight.SemiBold);
 
-        var topY = bounds.Center.Y - (hasNotes ? 27 : 18);
+        var detailText = $"{(string.IsNullOrEmpty(slot.TypeText) ? "PHOTO" : slot.TypeText)} · {slot.SizeText}";
+        var noteIconsWidth = (badges.Favorite ? 16 : 0) + (badges.Rating > 0 ? 28 : 0) + (badges.HasColorRecipe ? 12 : 0);
+        var detailLayout = Format(detailText, Math.Max(20, textWidth - noteIconsWidth), 11.5, muted, FontWeight.Normal);
+
+        var totalTextHeight = nameLayout.Height + 2 + detailLayout.Height;
+        var topY = bounds.Center.Y - totalTextHeight / 2;
         nameLayout.Draw(context, new Point(textX, topY));
-        detailLayout.Draw(context, new Point(textX, topY + nameLayout.Height + 3));
 
-        if (hasNotes)
+        var detailY = topY + nameLayout.Height + 2;
+        detailLayout.Draw(context, new Point(textX, detailY));
+
+        // Inline subtle note indicators on the metadata line so every row has uniform compact height.
+        var noteX = textX + Math.Min(detailLayout.Width, Math.Max(0, textWidth - noteIconsWidth)) + 6;
+        var noteCenterY = detailY + detailLayout.Height / 2;
+        if (badges.Favorite && noteX + 12 <= bounds.Right - rightReserve)
         {
-            var noteX = textX;
-            var noteY = topY + nameLayout.Height + detailLayout.Height + 7;
-            if (badges.Favorite)
-            {
-                var rect = new Rect(noteX, noteY, 20, 16);
-                context.DrawRectangle(MobileBadgeBg, null, new RoundedRect(rect, 8));
-                DrawIcon(context, HeartIcon, rect.Center, 10, MobileRed);
-                noteX = rect.Right + 4;
-            }
-            if (badges.Rating > 0)
-            {
-                var ratingText = Format(badges.Rating.ToString(), 24, 9.5, Brushes.White, FontWeight.SemiBold);
-                var w = ratingText.Width + 20;
-                var rect = new Rect(noteX, noteY, w, 16);
-                context.DrawRectangle(MobileBadgeBg, null, new RoundedRect(rect, 8));
-                DrawIcon(context, StarIcon, new Point(rect.X + 9, rect.Center.Y), 9.5, MobileOrange);
-                ratingText.Draw(context, new Point(rect.X + 15.5, rect.Center.Y - ratingText.Height / 2));
-                noteX = rect.Right + 4;
-            }
-            if (badges.HasColorRecipe)
-            {
-                var rect = new Rect(noteX, noteY, 18, 16);
-                context.DrawRectangle(MobileBadgeBg, null, new RoundedRect(rect, 8));
-                context.DrawEllipse(amber, null, rect.Center, 3, 3);
-            }
+            DrawIcon(context, HeartIcon, new Point(noteX + 5, noteCenterY), 10, MobileRed);
+            noteX += 14;
+        }
+        if (badges.Rating > 0 && noteX + 24 <= bounds.Right - rightReserve)
+        {
+            DrawIcon(context, StarIcon, new Point(noteX + 5, noteCenterY), 9.5, MobileOrange);
+            var ratingText = Format(badges.Rating.ToString(), 14, 10, muted, FontWeight.SemiBold);
+            ratingText.Draw(context, new Point(noteX + 11, noteCenterY - ratingText.Height / 2));
+            noteX += 11 + ratingText.Width + 5;
+        }
+        if (badges.HasColorRecipe && noteX + 8 <= bounds.Right - rightReserve)
+        {
+            context.DrawEllipse(amber, null, new Point(noteX + 3, noteCenterY), 3, 3);
         }
 
-        DrawMobileCheck(context, new Point(bounds.Right - 26, bounds.Center.Y), selectionRank, dark);
+        // Crisp inset bottom divider aligned with text.
+        context.DrawRectangle(divider, null, new Rect(textX, bounds.Bottom - 0.75, Math.Max(0, bounds.Right - textX - 12), 0.75));
+
+        if (selecting)
+            DrawMobileCheck(context, new Point(bounds.Right - 24, bounds.Center.Y), selectionRank, dark, compact: false);
     }
 
     private void DrawMobilePill(DrawingContext context, string value, double x, double y, double maxWidth, double height = 17, double fontSize = 9.5)
@@ -291,18 +333,17 @@ internal sealed partial class FastFileList
         text.Draw(context, new Point(rect.X + 5.5, rect.Center.Y - text.Height / 2));
     }
 
-    private void DrawMobileCheck(DrawingContext context, Point center, int rank, bool dark)
+    private void DrawMobileCheck(DrawingContext context, Point center, int rank, bool dark, bool compact = false)
     {
         var selected = rank > 0;
-        var selecting = IsMobileSelectionMode || sweepPreviewRanks.Count > 0;
-        var size = selected ? 23.0 : selecting ? 21.0 : 19.0;
+        var size = compact ? (selected ? 18.0 : 16.0) : (selected ? 22.0 : 20.0);
         var rect = new Rect(center.X - size / 2, center.Y - size / 2, size, size);
-        var fill = selected ? (dark ? MobileAmberDark : MobileAmber) : (selecting ? MobileUnselectedSelectFill : MobileUnselectedBrowseFill);
-        var border = selected ? MobileSelectedCheckPen : (selecting ? MobileUnselectedSelectPen : MobileUnselectedBrowsePen);
+        var fill = selected ? (dark ? MobileAmberDark : MobileAmber) : MobileUnselectedSelectFill;
+        var border = selected ? MobileSelectedCheckPen : MobileUnselectedSelectPen;
         context.DrawRectangle(fill, border, new RoundedRect(rect, size / 2), selected ? MobileCheckShadow : default);
         if (selected)
         {
-            var num = Format(rank.ToString(), size - 2, 11, MobileAmberInk, FontWeight.SemiBold);
+            var num = Format(rank.ToString(), size - 2, compact ? 9.5 : 11, MobileAmberInk, FontWeight.SemiBold);
             num.Draw(context, new Point(center.X - num.Width / 2, center.Y - num.Height / 2));
         }
     }

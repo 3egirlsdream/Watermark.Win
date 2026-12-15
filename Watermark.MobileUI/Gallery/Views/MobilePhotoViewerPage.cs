@@ -12,7 +12,7 @@ using static Watermark.MobileUI.Gallery.MobileGalleryUi;
 
 namespace Watermark.MobileUI.Gallery;
 
-public sealed class MobilePhotoViewerPage : UserControl, IMobileSafeAreaAware, IMobileAsyncPage
+public sealed class MobilePhotoViewerPage : UserControl, IMobileSafeAreaAware, IMobileAsyncPage, IMobileTransitionAware
 {
     private readonly MobileGalleryShell shell;
     private readonly MobileThumbnailAndMetadataService imaging;
@@ -31,6 +31,7 @@ public sealed class MobilePhotoViewerPage : UserControl, IMobileSafeAreaAware, I
     private CancellationTokenSource? loading;
     private NativePreviewBitmapCache.Lease? pixels;
     private bool chromeVisible = true;
+    private bool transitionSettled = !MobileMotion.ShouldAnimatePages;
     private bool disposed;
     public int CurrentIndex { get; private set; }
     public MobilePhotoEntry CurrentEntry => entries[CurrentIndex];
@@ -160,6 +161,27 @@ public sealed class MobilePhotoViewerPage : UserControl, IMobileSafeAreaAware, I
         image.Source = pixels?.Bitmap;
         previous?.Dispose();
         status.Text = pixels is null ? "正在加载…" : null;
+        if (!transitionSettled)
+        {
+            PendingImage = Task.CompletedTask;
+            return;
+        }
+        StartHighResLoad(entry, source);
+    }
+
+    public void OnPageTransitionSettled()
+    {
+        if (disposed || transitionSettled) return;
+        transitionSettled = true;
+        loading?.Cancel();
+        var source = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        loading = source;
+        StartHighResLoad(CurrentEntry, source);
+    }
+
+    private void StartHighResLoad(MobilePhotoEntry entry, CancellationTokenSource source)
+    {
+        var token = source.Token;
         PendingImage = work.Run(async () =>
         {
             try

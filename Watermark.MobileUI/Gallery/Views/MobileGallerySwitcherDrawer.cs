@@ -33,6 +33,7 @@ public sealed class MobileGallerySwitcherDrawer : Grid
     private double viewportWidth, viewportHeight;
     private bool Compact => viewportWidth <= 0 || viewportWidth < 720;
     private readonly TranslateTransform slide = new();
+    private CancellationTokenSource? motion;
 
     public bool IsOpen => isOpen;
 
@@ -147,26 +148,41 @@ public sealed class MobileGallerySwitcherDrawer : Grid
         if (!ReferenceEquals(galleries, records) || !ReferenceEquals(presentedTags, userTags) || presentedGalleryId != galleryId)
             UpdateContents(records, userTags, galleryId);
         isOpen = true;
+        motion?.Cancel();
+        motion?.Dispose();
+        motion = null;
         slide.Transitions = null;
         slide.X = 0;
         slide.Y = 0;
         scrim.Transitions = null;
-        scrim.Opacity = 1;
         IsVisible = true;
         IsHitTestVisible = true;
+        var anchor = Compact ? new Vector(0, -1) : new Vector(1, 0);
+        motion = MobileMotion.AnimateSheet(this, drawer, scrim, anchor, entering: true);
     }
 
     public void Close()
     {
         EndDrag();
+        if (!isOpen && !IsVisible) return;
         isOpen = false;
         IsHitTestVisible = false;
+        motion?.Cancel();
+        motion?.Dispose();
+        motion = null;
         slide.Transitions = null;
         slide.X = 0;
         slide.Y = 0;
         scrim.Transitions = null;
-        scrim.Opacity = 0;
-        IsVisible = false;
+        var anchor = Compact ? new Vector(0, -1) : new Vector(1, 0);
+        motion = MobileMotion.AnimateSheet(this, drawer, scrim, anchor, entering: false, () =>
+        {
+            if (!isOpen)
+            {
+                scrim.Opacity = 0;
+                IsVisible = false;
+            }
+        });
     }
     public void UpdateWidth(double width) => UpdateSize(width, viewportHeight);
     public void UpdateSize(double width, double height) { viewportWidth = width; viewportHeight = height; ArrangeChrome(); }

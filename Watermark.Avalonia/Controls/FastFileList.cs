@@ -21,7 +21,7 @@ internal readonly record struct MobileTileBadges(int SelectionIndex, bool Favori
 internal sealed partial class FastFileList : Panel, ILogicalScrollable
 {
     internal const double ListRowHeight = 36;
-    internal const double MobileListRowHeight = 76;
+    internal const double MobileListRowHeight = 54;
     private const int OverscanRows = 2;
 
     private static readonly IBrush HoverFill = StudioTheme.HoverSurface;
@@ -105,7 +105,10 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
             if (mobileMode == value) return;
             mobileMode = value;
             Background = value ? Brushes.Transparent : StudioTheme.CardSurface;
+            interactionLayer.IsVisible = !value;
+            interactionLayer.IsHitTestVisible = !value;
             ClearRealizedTiles();
+            ClearMobileSlots();
             ArrangeRows();
             InvalidateMeasure();
             InvalidateRows();
@@ -144,27 +147,22 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
     internal Func<string, MobileTileBadges>? GetMobileTileBadges { get; set; }
     internal event Action<string>? LongPressed;
     internal event Action<string[]>? SweepSelected;
-    internal int RealizedTileCount => realized.Count;
+    internal int RealizedTileCount => mobileMode ? mobileSlots.Count : realized.Count;
     internal int EffectiveGridColumns => groups.Columns;
     internal double MobileCellEdge
     {
         get
         {
-            if (isListView) return 80;
+            if (isListView) return 54;
             var cols = Math.Max(1, mobileColumns);
-            var inner = Math.Max(0, viewport.Width - 6);
-            return Math.Max(44, (inner - 3.0 * (cols - 1)) / cols);
+            var inner = Math.Max(0, viewport.Width - 4);
+            return Math.Max(44, (inner - 2.0 * (cols - 1)) / cols);
         }
     }
 
     internal void RefreshMobileVisuals()
     {
         if (!mobileMode) return;
-        foreach (var tile in realized.Values)
-        {
-            if (tile.Row is { } row)
-                tile.Present(row, isSelected?.Invoke(row.Id) ?? row.IsSelected, row.Id == currentId, hasWatermark?.Invoke(row.Id) == true);
-        }
         InvalidateRows();
     }
 
@@ -206,6 +204,7 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
         interactionLayer.RenderTransformOrigin = RelativePoint.TopLeft;
         Children.Add(interactionLayer);
         ConfigureBoxSelection();
+        ConfigureMobileInput();
         viewportIdle.Tick += (_, _) => ResumeAfterScroll();
         ratioRefresh.Tick += (_, _) =>
         {
@@ -368,6 +367,7 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
 
     private void ClearRealizedTiles()
     {
+        if (mobileMode) ClearMobileSlots();
         foreach (var tile in realized.Values.ToArray())
         {
             EndHover(tile);
@@ -434,6 +434,7 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
     {
         CancelWaterfallRead();
         viewportIdle.Stop();
+        if (mobileMode) ClearMobileThumbnails();
         foreach (var tile in realized.Values)
         {
             tile.SetThumbnail(null, null);
@@ -467,7 +468,10 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
             preferredLayoutAnchor = null;
             StopMorph();
             if (RealizationRange() != realizedRange)
-                InvalidateMeasure();
+            {
+                if (mobileMode) SyncMobileSlots();
+                else InvalidateMeasure();
+            }
             else if (ScrollingThumbnailViewportChanged())
             {
                 if (mobileMode) QueueMobileThumbnailRefresh();
@@ -499,7 +503,8 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
         InvalidateRows();
         // Resolve cold misses after layout has selected the final visible and overscan rows.
         refreshThumbnails = true;
-        InvalidateMeasure();
+        if (mobileMode) SyncMobileSlots(refresh: true);
+        else InvalidateMeasure();
     }
 
     public bool BringIntoView(Control target, Rect targetRect)
@@ -528,7 +533,8 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
         if (ThumbnailPixels == value) return;
         ThumbnailPixels = value;
         refreshThumbnails = true;
-        InvalidateMeasure();
+        if (mobileMode) SyncMobileSlots(refresh: true);
+        else InvalidateMeasure();
     }
 
     private void ArrangeRows()
@@ -538,9 +544,9 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
             groups.Arrange(viewport.Width, Appearance, isListView,
                 fixedColumnCount: isListView ? 0 : mobileColumns,
                 customListRowHeight: MobileListRowHeight,
-                customGap: isListView ? 10 : 3,
-                sidePadding: isListView ? 14 : 3,
-                startPadding: isListView ? 10 : 3);
+                customGap: isListView ? 0 : 2,
+                sidePadding: isListView ? 0 : 2,
+                startPadding: isListView ? 0 : 2);
         }
         else groups.Arrange(viewport.Width, Appearance, isListView);
     }
@@ -682,6 +688,11 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         EndBoxSelection();
+        CancelMobilePrimaryGesture();
+        mobilePointers.Clear();
+        pinchActive = false;
+        StopPinchSnap();
+        ApplyPinchScale(1.0);
         ratioRefresh.Stop();
         StopMorph();
         ClearThumbnails();
@@ -718,17 +729,32 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
     {
         if (morphStarts is null) return;
         morphStarts = null;
+        morphAnchorIndex = null;
         morphGeneration++;
-        PositionInteractions();
+        if (mobileMode)
+        {
+            refreshThumbnails = true;
+            SyncMobileSlots(refresh: true);
+        }
+        else PositionInteractions();
     }
 
     private Rect MovingBounds(string id, Rect target)
     {
-        if (morphStarts is null || !morphStarts.TryGetValue(id, out var start)) return target;
+        if (morphStarts is null) return target;
         var t = Math.Clamp(Stopwatch.GetElapsedTime(morphStart).TotalMilliseconds / 240, 0, 1);
         var remaining = Math.Pow(1 - t, 3);
-        return new(target.X + (start.X - target.X) * remaining, target.Y + (start.Y - target.Y) * remaining,
-            target.Width + (start.Width - target.Width) * remaining, target.Height + (start.Height - target.Height) * remaining);
+        if (morphStarts.TryGetValue(id, out var start))
+            return new(target.X + (start.X - target.X) * remaining, target.Y + (start.Y - target.Y) * remaining,
+                target.Width + (start.Width - target.Width) * remaining, target.Height + (start.Height - target.Height) * remaining);
+        if (!mobileMode) return target;
+        // Smoothly glide newly entering off-screen tiles toward their final slots from the focal direction.
+        var scaleFrom = 0.88 + 0.12 * (1 - remaining);
+        var cx = target.Center.X + (target.Center.X - morphFocalOrigin.X) * 0.14 * remaining;
+        var cy = target.Center.Y + (target.Center.Y - morphFocalOrigin.Y) * 0.14 * remaining;
+        var w = target.Width * scaleFrom;
+        var h = target.Height * scaleFrom;
+        return new Rect(cx - w / 2, cy - h / 2, w, h);
     }
 
     private void SetViewport(Size size)
@@ -753,10 +779,13 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
         ApplyPendingScrollPosition();
         RealizeTiles();
         drawing.Measure(viewport);
-        captionBlur.Measure(viewport);
-        captions.Measure(viewport);
-        if (selectionLayer.IsVisible) selectionLayer.Measure(viewport);
-        interactionLayer.Measure(new Size(width, Math.Max(height, groups.Height)));
+        if (!mobileMode)
+        {
+            captionBlur.Measure(viewport);
+            captions.Measure(viewport);
+            if (selectionLayer.IsVisible) selectionLayer.Measure(viewport);
+            interactionLayer.Measure(new Size(width, Math.Max(height, groups.Height)));
+        }
         return viewport;
     }
 
@@ -767,14 +796,18 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
             SetViewport(finalSize);
             ApplyPendingScrollPosition();
             RealizeTiles();
-            interactionLayer.Measure(new Size(finalSize.Width, Math.Max(finalSize.Height, groups.Height)));
+            if (!mobileMode)
+                interactionLayer.Measure(new Size(finalSize.Width, Math.Max(finalSize.Height, groups.Height)));
         }
         var viewportBounds = new Rect(finalSize);
         drawing.Arrange(viewportBounds);
-        captionBlur.Arrange(viewportBounds);
-        captions.Arrange(viewportBounds);
-        if (selectionLayer.IsVisible) selectionLayer.Arrange(viewportBounds);
-        interactionLayer.Arrange(new Rect(0, 0, finalSize.Width, Math.Max(finalSize.Height, groups.Height)));
+        if (!mobileMode)
+        {
+            captionBlur.Arrange(viewportBounds);
+            captions.Arrange(viewportBounds);
+            if (selectionLayer.IsVisible) selectionLayer.Arrange(viewportBounds);
+            interactionLayer.Arrange(new Rect(0, 0, finalSize.Width, Math.Max(finalSize.Height, groups.Height)));
+        }
         return finalSize;
     }
 
@@ -807,6 +840,11 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
 
     private void RealizeTiles(bool refresh = false)
     {
+        if (mobileMode)
+        {
+            SyncMobileSlots(refresh);
+            return;
+        }
         var range = RealizationRange();
         refresh |= refreshThumbnails;
         refreshThumbnails = false;
@@ -941,7 +979,10 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
         {
             mobileThumbnailRefreshQueued = false;
             if (this.IsAttachedToVisualTree() && ScrollingThumbnailViewportChanged() && RealizationRange() == realizedRange)
-                LoadViewportThumbnails(realizedRange.First, ReadyWaterfallEnd(realizedRange.First, realizedRange.End));
+            {
+                if (mobileMode) LoadMobileViewportThumbnails(realizedRange.First, realizedRange.End);
+                else LoadViewportThumbnails(realizedRange.First, ReadyWaterfallEnd(realizedRange.First, realizedRange.End));
+            }
         });
     }
 

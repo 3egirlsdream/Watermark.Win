@@ -82,6 +82,7 @@ public sealed class MobilePageStage : Grid
             {
                 // The underlay stayed attached while a page was open; reveal it without re-realising its tree.
                 Reveal(inactiveSlot, targetPadding, activeSlot, onOutgoingFinished);
+                (target as IMobileTransitionAware)?.OnPageTransitionSettled();
                 return;
             }
             if (retainUnderlay && previous is not null)
@@ -94,15 +95,14 @@ public sealed class MobilePageStage : Grid
                 incomingSlot.IsVisible = true;
                 incomingSlot.IsHitTestVisible = true;
                 incomingSlot.ZIndex = 0;
-                incomingSlot.BorderThickness = default;
                 TransformFor(incomingSlot).X = 0;
                 underSlot.IsVisible = false;
                 underSlot.IsHitTestVisible = false;
                 underSlot.ZIndex = 0;
-                underSlot.BorderThickness = default;
                 TransformFor(underSlot).X = 0;
                 activeSlot = incomingSlot;
                 inactiveSlot = underSlot;
+                (target as IMobileTransitionAware)?.OnPageTransitionSettled();
                 return;
             }
             activeSlot.Child = target;
@@ -110,27 +110,25 @@ public sealed class MobilePageStage : Grid
             activeSlot.IsVisible = true;
             activeSlot.IsHitTestVisible = true;
             activeSlot.ZIndex = 0;
-            activeSlot.BorderThickness = default;
             TransformFor(activeSlot).X = 0;
             inactiveSlot.Child = null;
             inactiveSlot.IsVisible = false;
             inactiveSlot.IsHitTestVisible = true;
             inactiveSlot.ZIndex = 0;
-            inactiveSlot.BorderThickness = default;
             TransformFor(inactiveSlot).X = 0;
             if (previous is not null) onOutgoingFinished?.Invoke(previous);
+            (target as IMobileTransitionAware)?.OnPageTransitionSettled();
             return;
         }
 
         var version = ++transitionVersion;
         if (direction > 0)
         {
-            // Push: keep underlying page completely stationary; slide incoming page in from right.
+            // Push: keep underlying page stationary; slide incoming page in on Compositor without relayouting BorderThickness.
             var underSlot = activeSlot;
             var incomingSlot = inactiveSlot;
             underSlot.ZIndex = 0;
             underSlot.IsHitTestVisible = false;
-            underSlot.BorderThickness = default;
             TransformFor(underSlot).X = 0;
 
             if (!ReferenceEquals(incomingSlot.Child, target)) incomingSlot.Child = target;
@@ -138,7 +136,6 @@ public sealed class MobilePageStage : Grid
             incomingSlot.ZIndex = 1;
             incomingSlot.IsVisible = true;
             incomingSlot.IsHitTestVisible = true;
-            incomingSlot.BorderThickness = new Thickness(1, 0, 0, 0);
             var incomingTransform = TransformFor(incomingSlot);
             incomingTransform.X = width;
 
@@ -149,24 +146,24 @@ public sealed class MobilePageStage : Grid
             {
                 incomingTransform.X = 0;
                 incomingSlot.ZIndex = 0;
-                incomingSlot.BorderThickness = default;
                 if (retainUnderlay)
                 {
-                    // Keep the overview attached underneath: detaching it would drop every rendered
-                    // collage and force a full re-realisation when the user returns.
+                    // Keep the underlay attached underneath so returning avoids re-realising the grid.
                     underSlot.IsVisible = false;
                     underSlot.IsHitTestVisible = false;
                     underSlot.ZIndex = 0;
-                    underSlot.BorderThickness = default;
                     TransformFor(underSlot).X = 0;
-                    return;
                 }
-                var detached = underSlot.Child;
-                underSlot.Child = null;
-                underSlot.IsVisible = false;
-                underSlot.IsHitTestVisible = true;
-                TransformFor(underSlot).X = 0;
-                if (detached is not null) onOutgoingFinished?.Invoke(detached);
+                else
+                {
+                    var detached = underSlot.Child;
+                    underSlot.Child = null;
+                    underSlot.IsVisible = false;
+                    underSlot.IsHitTestVisible = true;
+                    TransformFor(underSlot).X = 0;
+                    if (detached is not null) onOutgoingFinished?.Invoke(detached);
+                }
+                (target as IMobileTransitionAware)?.OnPageTransitionSettled();
             }
 
             pendingCleanup = Complete;
@@ -174,7 +171,7 @@ public sealed class MobilePageStage : Grid
         }
         else
         {
-            // Pop: show underlying page completely stationary underneath; slide outgoing page out to right.
+            // Pop: show underlying page stationary underneath; slide outgoing page out to right.
             var outgoingSlot = activeSlot;
             var underSlot = inactiveSlot;
 
@@ -183,12 +180,10 @@ public sealed class MobilePageStage : Grid
             underSlot.ZIndex = 0;
             underSlot.IsVisible = true;
             underSlot.IsHitTestVisible = true;
-            underSlot.BorderThickness = default;
             TransformFor(underSlot).X = 0;
 
             outgoingSlot.ZIndex = 1;
             outgoingSlot.IsHitTestVisible = false;
-            outgoingSlot.BorderThickness = new Thickness(1, 0, 0, 0);
             var outgoingTransform = TransformFor(outgoingSlot);
             outgoingTransform.X = 0;
 
@@ -202,9 +197,9 @@ public sealed class MobilePageStage : Grid
                 outgoingSlot.IsVisible = false;
                 outgoingSlot.IsHitTestVisible = true;
                 outgoingSlot.ZIndex = 0;
-                outgoingSlot.BorderThickness = default;
                 outgoingTransform.X = 0;
                 if (detached is not null) onOutgoingFinished?.Invoke(detached);
+                (target as IMobileTransitionAware)?.OnPageTransitionSettled();
             }
 
             pendingCleanup = Complete;
@@ -283,12 +278,12 @@ public sealed class MobilePageStage : Grid
                 var animation = visual.Compositor.CreateVectorKeyFrameAnimation();
                 animation.Duration = duration;
                 animation.InsertKeyFrame(0f, entering ? offscreen : default);
-                animation.InsertKeyFrame(1f, entering ? default : offscreen, new CubicEaseOut());
+                animation.InsertKeyFrame(1f, entering ? default : offscreen, entering ? new CubicEaseOut() : new CubicEaseInOut());
 
                 // Swap the initial layout-independent transform and animation in the same commit.
                 transform.X = 0;
                 slidingVisual = visual;
-                visual.AnchorPoint = offscreen;
+                visual.AnchorPoint = entering ? offscreen : default;
                 visual.StartAnimation(nameof(CompositionVisual.AnchorPoint), animation);
                 slideLifetime = new CancellationTokenSource();
                 _ = FinishComposedSlideAsync(visual.Compositor, duration, version, slideLifetime.Token);

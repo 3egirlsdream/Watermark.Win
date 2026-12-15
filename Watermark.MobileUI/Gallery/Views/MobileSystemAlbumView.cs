@@ -5,15 +5,18 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.TextFormatting;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Watermark.Avalonia.Controls;
 using Watermark.MobileUI.Platform;
 using Watermark.MobileUI.Serialization;
+using Watermark.Razor.Components.Compatibility;
 using static Watermark.MobileUI.Gallery.MobileGalleryUi;
 
 namespace Watermark.MobileUI.Gallery;
 
-/// <summary>Album tab content. Only the leading photos of each system album are decoded for the preview collage.</summary>
+/// <summary>Album tab content rendered on a single virtualized canvas to avoid per-card visual tree overhead.</summary>
 public sealed class MobileSystemAlbumView : UserControl
 {
     private readonly MobileGalleryShell shell;
@@ -23,8 +26,7 @@ public sealed class MobileSystemAlbumView : UserControl
     private readonly MobileThumbnailAndMetadataService imaging;
     private readonly MobileTaskGroup work = new();
     private readonly CancellationTokenSource lifetime = new();
-    private readonly StackPanel content = new();
-    private readonly UniformGrid grid = new() { Columns = 2, ColumnSpacing = 10, RowSpacing = 10 };
+    private readonly AlbumGridCanvas canvas;
     private readonly ScrollViewer scroll;
     private readonly Border stateHost = new() { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
     private readonly Border loadingHost = new() { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
@@ -36,12 +38,9 @@ public sealed class MobileSystemAlbumView : UserControl
     };
     private readonly TextBlock loadingDetail = MutedText("正在扫描本机照片…", 12);
     private readonly Progress<MobilePhotoLibraryProgress> progress;
-    private readonly List<IDisposable> leases = [];
-    private readonly List<(Border Card, Border Collage)> cards = [];
     private IReadOnlyList<MobileSystemAlbum> albums = [];
     private string[] hidden = [];
     private long cachedScannedAtUnixMs;
-    private int renderGeneration;
     private bool loading, disposed, hydrated;
 
     private const long FreshWindowMs = 60_000;
@@ -57,14 +56,15 @@ public sealed class MobileSystemAlbumView : UserControl
         MobileSystemAlbumStore store, MobileSystemAlbumCache cache, MobileThumbnailAndMetadataService imaging)
     {
         this.shell = shell; this.library = library; this.store = store; this.cache = cache; this.imaging = imaging;
-        grid.Margin = new Thickness(12, 0, 12, 0);
-        content.Spacing = 4;
-        content.HorizontalAlignment = HorizontalAlignment.Stretch;
-        scroll = Scroll(content);
+        canvas = new AlbumGridCanvas(imaging, work, lifetime.Token);
+        canvas.AlbumOpened += album => shell.PushPage(new MobileSystemAlbumPhotosPage(shell, imaging, library, album.Id, album.Name));
+        canvas.AlbumActionsRequested += album => _ = shell.RunAsync(() => ShowAlbumActionsAsync(album));
+        canvas.HiddenSettingsRequested += () => _ = shell.RunAsync(ShowSettingsAsync);
+
+        scroll = Scroll(canvas);
         scroll.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-        scroll.Padding = new Thickness(0, 4, 0, 104);
-        scroll.SizeChanged += (_, _) => UpdateCardWidth();
         progress = new(OnProgress);
+
         var loadingTitle = Text("正在读取系统相册…", 16, true);
         loadingTitle.HorizontalAlignment = HorizontalAlignment.Center;
         loadingDetail.HorizontalAlignment = HorizontalAlignment.Center;
@@ -227,14 +227,10 @@ public sealed class MobileSystemAlbumView : UserControl
 
     private void RenderAlbums()
     {
-        ClearLeases();
-        content.Children.Clear();
-        cards.Clear();
-        grid.Children.Clear();
-        var generation = ++renderGeneration;
         var visible = albums.Where(album => !hidden.Contains(album.Id, StringComparer.Ordinal)).ToArray();
         if (visible.Length == 0)
         {
+            canvas.Present([], 0);
             Action run = hidden.Length > 0
                 ? () => _ = shell.RunAsync(() => ShowSettingsAsync())
                 : () => _ = shell.RunAsync(() => LoadAsync(force: true));
@@ -247,157 +243,8 @@ public sealed class MobileSystemAlbumView : UserControl
         stateHost.Child = null;
         stateHost.IsVisible = false;
         scroll.IsVisible = true;
-        content.Children.Add(SectionLabel($"共 {visible.Length} 个相册", new Thickness(14, 6, 0, 4)));
-        content.Children.Add(grid);
-        if (hidden.Length > 0)
-        {
-            var restore = MobileMotion.SurfaceButton(Button("管理隐藏的相册", () => _ = shell.RunAsync(ShowSettingsAsync),
-                "eye-slash", $"已隐藏 {hidden.Length} 个相册", ink: null));
-            restore.HorizontalAlignment = HorizontalAlignment.Stretch;
-            restore.MinHeight = 48;
-            restore.Margin = new Thickness(12, 10, 12, 0);
-            restore.CornerRadius = new(14);
-            Token(restore, TemplatedControl.BackgroundProperty, "SurfaceMutedBrush");
-            content.Children.Add(restore);
-        }
+        canvas.Present(visible, hidden.Length);
         Changed?.Invoke();
-        AddCardBatch(generation, visible, 0);
-    }
-
-    /// <summary>Large libraries can expose dozens of albums; fill the grid in frames instead of one long layout pass.</summary>
-    private void AddCardBatch(int generation, MobileSystemAlbum[] visible, int start)
-    {
-        if (disposed || generation != renderGeneration) return;
-        var end = Math.Min(visible.Length, start + 8);
-        for (var index = start; index < end; index++) grid.Children.Add(CreateAlbumCard(visible[index]));
-        UpdateCardWidth();
-        if (end < visible.Length)
-        {
-            Dispatcher.UIThread.Post(() => AddCardBatch(generation, visible, end), DispatcherPriority.Background);
-            return;
-        }
-        Dispatcher.UIThread.Post(UpdateCardWidth, DispatcherPriority.Loaded);
-    }
-
-    private Border CreateAlbumCard(MobileSystemAlbum album)
-    {
-        var collage = new Border
-        {
-            CornerRadius = new(11),
-            ClipToBounds = true,
-            VerticalAlignment = VerticalAlignment.Stretch
-        };
-        Surface(collage, "SurfaceMutedBrush");
-        BuildCollage(collage, album);
-        var name = Text(album.Name, 13.5, true);
-        name.TextTrimming = TextTrimming.CharacterEllipsis;
-        var detail = MutedText($"{album.PhotoCount} 张", 11.5);
-        var labels = new Grid { ColumnDefinitions = new("*,Auto"), Margin = new Thickness(2, 0, 2, 0) };
-        Grid.SetColumn(detail, 1);
-        labels.Children.Add(name);
-        labels.Children.Add(detail);
-        var body = new Grid { RowDefinitions = new("*,Auto"), RowSpacing = 7 };
-        body.Children.Add(collage);
-        Grid.SetRow(labels, 1);
-        body.Children.Add(labels);
-
-        var moreCircle = new Border
-        {
-            Width = 28, Height = 28, CornerRadius = new(14),
-            Child = Icon("dots-three", 15)
-        };
-        Surface(moreCircle, "SurfaceBrush");
-        BorderLine(moreCircle);
-        var more = new Button
-        {
-            Width = 32, Height = 32, MinWidth = 32, MinHeight = 32, Padding = new(0),
-            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
-            Margin = new(0, 6, 6, 0), CornerRadius = new(16), Background = Brushes.Transparent,
-            Content = moreCircle
-        };
-        AutomationProperties.SetName(more, album.Name + " 的相册操作");
-        more.Tapped += (_, e) => e.Handled = true;
-        more.Click += (_, e) => { e.Handled = true; _ = shell.RunAsync(() => ShowAlbumActionsAsync(album)); };
-
-        var card = new Border
-        {
-            CornerRadius = new(15),
-            Padding = new(6),
-            ClipToBounds = true
-        };
-        Surface(card, "SurfaceBrush");
-        card.Child = new Grid { Children = { body, more } };
-        AutomationProperties.SetName(card, $"{album.Name}，{album.PhotoCount} 张");
-        body.Tapped += (_, _) => shell.PushPage(new MobileSystemAlbumPhotosPage(shell, imaging, library, album.Id, album.Name));
-        cards.Add((card, collage));
-        return card;
-    }
-
-    private void BuildCollage(Border collage, MobileSystemAlbum album)
-    {
-        var previews = album.PreviewEntries.Count > 3 ? album.PreviewEntries.Take(3).ToArray() : album.PreviewEntries.ToArray();
-        if (previews.Length == 0)
-        {
-            var placeholder = new Border { Child = Icon(album.PhotoCount > 0 ? "images" : "image", 28) };
-            Surface(placeholder, "SurfaceMutedBrush");
-            collage.Child = placeholder;
-            return;
-        }
-
-        var grid = new Grid { ColumnDefinitions = new("*,*"), RowDefinitions = new("*,*") };
-        var targets = new List<(MobilePhotoEntry Entry, Image Image)>();
-        if (previews.Length == 1)
-        {
-            grid.ColumnDefinitions = new("*,*");
-            grid.RowDefinitions = new("*");
-            grid.Children.Add(CreatePreviewImage(previews[0], targets));
-        }
-        else if (previews.Length == 2)
-        {
-            grid.RowDefinitions = new("*");
-            for (var i = 0; i < 2; i++)
-            {
-                var image = CreatePreviewImage(previews[i], targets);
-                Grid.SetColumn(image, i);
-                grid.Children.Add(image);
-            }
-        }
-        else
-        {
-            var cover = CreatePreviewImage(previews[0], targets);
-            Grid.SetRowSpan(cover, 2);
-            grid.Children.Add(cover);
-            var second = CreatePreviewImage(previews[1], targets);
-            Grid.SetColumn(second, 1);
-            grid.Children.Add(second);
-            var third = CreatePreviewImage(previews[2], targets);
-            Grid.SetColumn(third, 1);
-            Grid.SetRow(third, 1);
-            grid.Children.Add(third);
-        }
-        collage.Child = grid;
-        foreach (var (entry, image) in targets)
-            _ = work.Run(async () =>
-            {
-                var lease = imaging.TryAcquireCachedThumbnail(entry, 320);
-                if (lease is not null && !disposed) { Apply(image, lease); return; }
-                var loaded = await imaging.GetThumbnailAsync(entry, 320, lifetime.Token).ConfigureAwait(true);
-                if (loaded is null || disposed) { loaded?.Dispose(); return; }
-                Apply(image, loaded);
-            });
-    }
-
-    private void Apply(Image image, NativePreviewBitmapCache.Lease lease)
-    {
-        image.Source = lease.Bitmap;
-        leases.Add(lease);
-    }
-
-    private static Image CreatePreviewImage(MobilePhotoEntry entry, List<(MobilePhotoEntry Entry, Image Image)> targets)
-    {
-        var image = new Image { Stretch = Stretch.UniformToFill, IsHitTestVisible = false };
-        targets.Add((entry, image));
-        return image;
     }
 
     private async Task ShowAlbumActionsAsync(MobileSystemAlbum album)
@@ -443,7 +290,7 @@ public sealed class MobileSystemAlbumView : UserControl
         var title = Text("相册显示设置", 17, true);
         title.HorizontalAlignment = HorizontalAlignment.Center;
         var header = Bar(new Border { Width = 44 }, title, close, 44);
-        var rows = new StackPanel { Spacing = 0 };
+        var rows = new StackPanel { Spacing = 6 };
         MobileDialog<bool>? sheet = null;
         foreach (var album in albums.OrderBy(album => album.Name, StringComparer.CurrentCultureIgnoreCase))
         {
@@ -481,8 +328,6 @@ public sealed class MobileSystemAlbumView : UserControl
 
     private void ShowState(string title, string detail, string action, Action run)
     {
-        renderGeneration++;
-        ClearLeases();
         EndLoading();
         scroll.IsVisible = false;
         var heading = Text(title, 18, true);
@@ -510,30 +355,8 @@ public sealed class MobileSystemAlbumView : UserControl
 
     public void ApplySafeArea(Thickness padding)
     {
-        scroll.Padding = new Thickness(0, 4, 0, Math.Max(padding.Bottom, 12) + 92);
+        canvas.BottomPadding = Math.Max(padding.Bottom, 12) + 96;
         stateHost.Margin = new Thickness(padding.Left + 16, padding.Top, padding.Right + 16, 84 + padding.Bottom);
-    }
-
-    private void UpdateCardWidth()
-    {
-        var available = Bounds.Width - 24;
-        if (available <= 0) return;
-        var columns = available >= 720 ? 3 : 2;
-        grid.Columns = columns;
-        var width = Math.Max(142, (available - (columns - 1) * 10) / columns);
-        foreach (var (_, collage) in cards) collage.Height = Math.Max(96, width - 14);
-    }
-
-    protected override void OnSizeChanged(SizeChangedEventArgs e)
-    {
-        base.OnSizeChanged(e);
-        if (!disposed) UpdateCardWidth();
-    }
-
-    private void ClearLeases()
-    {
-        foreach (var lease in leases) lease.Dispose();
-        leases.Clear();
     }
 
     public void Dispose()
@@ -541,7 +364,425 @@ public sealed class MobileSystemAlbumView : UserControl
         if (disposed) return;
         disposed = true;
         lifetime.Cancel();
-        ClearLeases();
+        canvas.Dispose();
         _ = work.DrainAsync().ContinueWith(task => lifetime.Dispose(), TaskScheduler.Default);
+    }
+
+    /// <summary>Single-surface virtualized canvas rendering all album cards and collages in one draw pass.</summary>
+    private sealed class AlbumGridCanvas : Control, ILogicalScrollable, IDisposable
+    {
+        private const double SideMargin = 12;
+        private const double Gap = 10;
+        private const double HeaderHeight = 28;
+        private const double FooterHeight = 58;
+        private const double LabelAreaHeight = 26;
+
+        private static readonly Geometry ImagesIcon = Geometry.Parse(WmPhosphorIconPaths.Get("images", "regular"));
+        private static readonly Geometry DotsIcon = Geometry.Parse(WmPhosphorIconPaths.Get("dots-three", "regular"));
+        private static readonly Geometry EyeSlashIcon = Geometry.Parse(WmPhosphorIconPaths.Get("eye-slash", "regular"));
+        private static readonly IBrush LightCard = new SolidColorBrush(Color.Parse("#FFFFFF"));
+        private static readonly IBrush DarkCard = new SolidColorBrush(Color.Parse("#1E1E22"));
+        private static readonly IBrush LightMatte = new SolidColorBrush(Color.Parse("#EAEAEA"));
+        private static readonly IBrush DarkMatte = new SolidColorBrush(Color.Parse("#26262B"));
+        private static readonly IBrush LightInk = new SolidColorBrush(Color.Parse("#1A1A1A"));
+        private static readonly IBrush DarkInk = new SolidColorBrush(Color.Parse("#F5F5F7"));
+        private static readonly IBrush LightMuted = new SolidColorBrush(Color.Parse("#8E8E93"));
+        private static readonly IBrush DarkMuted = new SolidColorBrush(Color.Parse("#82828A"));
+        private static readonly Pen LightRim = new(new SolidColorBrush(Color.Parse("#18000000")), 0.75);
+        private static readonly Pen DarkRim = new(new SolidColorBrush(Color.Parse("#26FFFFFF")), 0.75);
+
+        private readonly MobileThumbnailAndMetadataService imaging;
+        private readonly MobileTaskGroup work;
+        private readonly CancellationToken lifetime;
+        private readonly Dictionary<string, NativePreviewBitmapCache.Lease> loaded = new(StringComparer.Ordinal);
+        private readonly HashSet<string> inFlight = new(StringComparer.Ordinal);
+        private readonly Dictionary<(string Text, int Width, double Size, bool Bold, bool Dark, bool Muted), TextLayout> texts = [];
+
+        private MobileSystemAlbum[] items = [];
+        private int hiddenCount;
+        private Size viewport;
+        private double offset, bottomPadding = 104;
+        private int columns = 2;
+        private double cardWidth = 160, cardHeight = 186;
+        private IPointer? pressedPointer;
+        private Point pressOrigin;
+        private bool moved, repaintQueued, disposed;
+
+        public event Action<MobileSystemAlbum>? AlbumOpened;
+        public event Action<MobileSystemAlbum>? AlbumActionsRequested;
+        public event Action? HiddenSettingsRequested;
+        public event EventHandler? ScrollInvalidated;
+
+        public double BottomPadding
+        {
+            get => bottomPadding;
+            set
+            {
+                var next = Math.Max(0, value);
+                if (Math.Abs(bottomPadding - next) < 0.5) return;
+                bottomPadding = next;
+                RaiseScrollInvalidated(EventArgs.Empty);
+            }
+        }
+
+        public bool CanHorizontallyScroll { get; set; }
+        public bool CanVerticallyScroll { get; set; }
+        public bool IsLogicalScrollEnabled => true;
+        public Size Viewport => viewport;
+        public Size Extent => new(viewport.Width, TotalContentHeight());
+        public Size ScrollSize => new(0, Math.Max(40, cardHeight + Gap));
+        public Size PageScrollSize => new(0, Math.Max(cardHeight, viewport.Height - 40));
+
+        public Vector Offset
+        {
+            get => new(0, offset);
+            set
+            {
+                var max = Math.Max(0, TotalContentHeight() - viewport.Height);
+                var next = double.IsFinite(value.Y) ? Math.Clamp(value.Y, 0, max) : 0;
+                if (Math.Abs(offset - next) < 0.01) return;
+                offset = next;
+                QueueVisibleCollages();
+                InvalidateVisual();
+                RaiseScrollInvalidated(EventArgs.Empty);
+            }
+        }
+
+        public AlbumGridCanvas(MobileThumbnailAndMetadataService imaging, MobileTaskGroup work, CancellationToken lifetime)
+        {
+            this.imaging = imaging;
+            this.work = work;
+            this.lifetime = lifetime;
+            ClipToBounds = true;
+            ActualThemeVariantChanged += (_, _) => { ClearTexts(); InvalidateVisual(); };
+        }
+
+        public void Present(MobileSystemAlbum[] visible, int hidden)
+        {
+            items = visible;
+            hiddenCount = hidden;
+            var keep = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var album in items)
+                foreach (var entry in album.PreviewEntries.Take(3))
+                    keep.Add(entry.EntryId);
+            foreach (var key in loaded.Keys.Where(k => !keep.Contains(k)).ToArray())
+            {
+                loaded[key].Dispose();
+                loaded.Remove(key);
+            }
+            UpdateMetrics(viewport);
+            offset = Math.Clamp(offset, 0, Math.Max(0, TotalContentHeight() - viewport.Height));
+            QueueVisibleCollages();
+            InvalidateVisual();
+            RaiseScrollInvalidated(EventArgs.Empty);
+        }
+
+        public void RaiseScrollInvalidated(EventArgs e) => ScrollInvalidated?.Invoke(this, e);
+        public bool BringIntoView(Control target, Rect targetRect) => true;
+        public Control? GetControlInDirection(NavigationDirection direction, Control? from) => null;
+
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            var w = double.IsFinite(availableSize.Width) ? availableSize.Width : 360;
+            var h = double.IsFinite(availableSize.Height) ? availableSize.Height : 600;
+            UpdateMetrics(new Size(w, h));
+            QueueVisibleCollages();
+            return viewport;
+        }
+
+        protected override Size ArrangeOverride(Size finalSize)
+        {
+            UpdateMetrics(finalSize);
+            QueueVisibleCollages();
+            return finalSize;
+        }
+
+        private void UpdateMetrics(Size size)
+        {
+            viewport = size;
+            var available = Math.Max(120, size.Width - SideMargin * 2);
+            columns = available >= 700 ? 3 : 2;
+            cardWidth = Math.Max(120, (available - (columns - 1) * Gap) / columns);
+            var collageHeight = Math.Max(96, cardWidth - 14);
+            cardHeight = 6 + collageHeight + 7 + LabelAreaHeight + 6;
+        }
+
+        private double TotalContentHeight()
+        {
+            if (items.Length == 0) return 0;
+            var rows = (items.Length - 1) / columns + 1;
+            var gridHeight = rows * cardHeight + Math.Max(0, rows - 1) * Gap;
+            return HeaderHeight + gridHeight + (hiddenCount > 0 ? FooterHeight : 0) + bottomPadding;
+        }
+
+        private Rect CardRect(int index)
+        {
+            var row = index / columns;
+            var col = index % columns;
+            var x = SideMargin + col * (cardWidth + Gap);
+            var y = HeaderHeight + row * (cardHeight + Gap) - offset;
+            return new Rect(x, y, cardWidth, cardHeight);
+        }
+
+        private Rect MoreButtonRect(Rect card) => new(card.Right - 36, card.Y + 6, 30, 30);
+
+        private Rect HiddenPillRect()
+        {
+            var rows = items.Length == 0 ? 0 : (items.Length - 1) / columns + 1;
+            var y = HeaderHeight + rows * cardHeight + Math.Max(0, rows - 1) * Gap + 10 - offset;
+            return new Rect(SideMargin, y, Math.Max(0, viewport.Width - SideMargin * 2), 46);
+        }
+
+        private (int First, int End) VisibleCardRange(int overscanRows = 1)
+        {
+            if (items.Length == 0 || viewport.Height <= 0) return (0, 0);
+            var stride = cardHeight + Gap;
+            var firstRow = Math.Max(0, (int)Math.Floor((offset - HeaderHeight) / stride) - overscanRows);
+            var lastRow = (int)Math.Floor((offset + viewport.Height - HeaderHeight) / stride) + overscanRows;
+            var first = Math.Clamp(firstRow * columns, 0, items.Length);
+            var end = Math.Clamp((lastRow + 1) * columns, first, items.Length);
+            return (first, end);
+        }
+
+        private void QueueVisibleCollages()
+        {
+            if (disposed || items.Length == 0) return;
+            var (first, end) = VisibleCardRange(overscanRows: 1);
+            for (var i = first; i < end; i++)
+            {
+                var previews = items[i].PreviewEntries;
+                var count = Math.Min(3, previews.Count);
+                for (var p = 0; p < count; p++)
+                {
+                    var entry = previews[p];
+                    if (loaded.ContainsKey(entry.EntryId) || inFlight.Contains(entry.EntryId)) continue;
+                    var warm = imaging.TryAcquireCachedThumbnail(entry, 320) ?? imaging.TryAcquireAnyCachedThumbnail(entry);
+                    if (warm is not null)
+                    {
+                        loaded[entry.EntryId] = warm;
+                        RequestRepaint();
+                        continue;
+                    }
+                    inFlight.Add(entry.EntryId);
+                    _ = LoadEntryAsync(entry);
+                }
+            }
+        }
+
+        private async Task LoadEntryAsync(MobilePhotoEntry entry)
+        {
+            try
+            {
+                var lease = await imaging.GetThumbnailAsync(entry, 320, lifetime).ConfigureAwait(true);
+                if (lease is null || disposed) { lease?.Dispose(); return; }
+                if (loaded.TryGetValue(entry.EntryId, out var old)) old.Dispose();
+                loaded[entry.EntryId] = lease;
+                RequestRepaint();
+            }
+            catch (OperationCanceledException) { }
+            finally { inFlight.Remove(entry.EntryId); }
+        }
+
+        private void RequestRepaint()
+        {
+            if (repaintQueued || disposed) return;
+            repaintQueued = true;
+            if (TopLevel.GetTopLevel(this) is { } top)
+            {
+                top.RequestAnimationFrame(_ =>
+                {
+                    repaintQueued = false;
+                    if (!disposed && this.IsAttachedToVisualTree()) InvalidateVisual();
+                });
+            }
+            else
+            {
+                Dispatcher.UIThread.Post(() =>
+                {
+                    repaintQueued = false;
+                    if (!disposed) InvalidateVisual();
+                }, DispatcherPriority.Render);
+            }
+        }
+
+        public override void Render(DrawingContext context)
+        {
+            if (items.Length == 0 || viewport.Width <= 0 || viewport.Height <= 0) return;
+            var dark = ActualThemeVariant == global::Avalonia.Styling.ThemeVariant.Dark;
+            var cardFill = dark ? DarkCard : LightCard;
+            var matte = dark ? DarkMatte : LightMatte;
+            var ink = dark ? DarkInk : LightInk;
+            var muted = dark ? DarkMuted : LightMuted;
+            var rim = dark ? DarkRim : LightRim;
+
+            if (HeaderHeight - offset > -24)
+            {
+                var header = FormatText($"共 {items.Length} 个相册", viewport.Width - 28, 12.5, bold: false, dark: dark, muted: true);
+                header.Draw(context, new Point(14, 6 - offset));
+            }
+
+            var (first, end) = VisibleCardRange(overscanRows: 0);
+            for (var i = first; i < end; i++)
+            {
+                var album = items[i];
+                var rect = CardRect(i);
+                if (rect.Bottom < 0 || rect.Y > viewport.Height) continue;
+
+                context.DrawRectangle(cardFill, null, new RoundedRect(rect, 15));
+                var collageRect = new Rect(rect.X + 6, rect.Y + 6, rect.Width - 12, Math.Max(48, rect.Height - 12 - 7 - LabelAreaHeight));
+                var collageShape = new RoundedRect(collageRect, 11);
+                context.DrawRectangle(matte, null, collageShape);
+
+                using (context.PushClip(collageShape))
+                {
+                    var previews = album.PreviewEntries;
+                    var count = Math.Min(3, previews.Count);
+                    if (count == 0)
+                    {
+                        DrawGeometry(context, ImagesIcon, collageRect.Center, 26, muted);
+                    }
+                    else if (count == 1)
+                    {
+                        DrawSlot(context, previews[0], collageRect, matte, muted);
+                    }
+                    else if (count == 2)
+                    {
+                        var half = (collageRect.Width - 1.5) / 2;
+                        DrawSlot(context, previews[0], new Rect(collageRect.X, collageRect.Y, half, collageRect.Height), matte, muted);
+                        DrawSlot(context, previews[1], new Rect(collageRect.X + half + 1.5, collageRect.Y, half, collageRect.Height), matte, muted);
+                    }
+                    else
+                    {
+                        var leftW = (collageRect.Width - 1.5) * 0.56;
+                        var rightW = collageRect.Width - leftW - 1.5;
+                        var halfH = (collageRect.Height - 1.5) / 2;
+                        DrawSlot(context, previews[0], new Rect(collageRect.X, collageRect.Y, leftW, collageRect.Height), matte, muted);
+                        DrawSlot(context, previews[1], new Rect(collageRect.X + leftW + 1.5, collageRect.Y, rightW, halfH), matte, muted);
+                        DrawSlot(context, previews[2], new Rect(collageRect.X + leftW + 1.5, collageRect.Y + halfH + 1.5, rightW, halfH), matte, muted);
+                    }
+                }
+
+                // Top-right more circle button
+                var more = MoreButtonRect(rect);
+                var circle = new Rect(more.Center.X - 13, more.Center.Y - 13, 26, 26);
+                context.DrawRectangle(cardFill, rim, new RoundedRect(circle, 13));
+                DrawGeometry(context, DotsIcon, circle.Center, 14, ink);
+
+                // Album name + count
+                var labelY = collageRect.Bottom + 7;
+                var countText = FormatText($"{album.PhotoCount} 张", 70, 11.5, bold: false, dark: dark, muted: true);
+                var nameMaxW = Math.Max(24, rect.Width - 16 - countText.Width - 6);
+                var nameText = FormatText(album.Name, nameMaxW, 13.5, bold: true, dark: dark, muted: false);
+                nameText.Draw(context, new Point(rect.X + 8, labelY + (LabelAreaHeight - nameText.Height) / 2));
+                countText.Draw(context, new Point(rect.Right - 8 - countText.Width, labelY + (LabelAreaHeight - countText.Height) / 2));
+            }
+
+            if (hiddenCount > 0)
+            {
+                var pill = HiddenPillRect();
+                if (pill.Bottom >= 0 && pill.Y <= viewport.Height)
+                {
+                    context.DrawRectangle(matte, null, new RoundedRect(pill, 14));
+                    var label = FormatText($"已隐藏 {hiddenCount} 个相册", pill.Width - 48, 13.5, bold: true, dark: dark, muted: false);
+                    var totalW = 18 + 8 + label.Width;
+                    var startX = pill.Center.X - totalW / 2;
+                    DrawGeometry(context, EyeSlashIcon, new Point(startX + 9, pill.Center.Y), 16, ink);
+                    label.Draw(context, new Point(startX + 24, pill.Center.Y - label.Height / 2));
+                }
+            }
+        }
+
+        private void DrawSlot(DrawingContext context, MobilePhotoEntry entry, Rect frame, IBrush matte, IBrush muted)
+        {
+            if (loaded.TryGetValue(entry.EntryId, out var lease))
+            {
+                var image = lease.Bitmap;
+                if (image.Size.Width > 0 && image.Size.Height > 0 && frame.Width > 0 && frame.Height > 0)
+                {
+                    var scale = Math.Max(frame.Width / image.Size.Width, frame.Height / image.Size.Height);
+                    var sx = (image.Size.Width - frame.Width / scale) / 2;
+                    var sy = (image.Size.Height - frame.Height / scale) / 2;
+                    context.DrawImage(image, new Rect(sx, sy, frame.Width / scale, frame.Height / scale), frame);
+                    return;
+                }
+            }
+            context.DrawRectangle(matte, null, frame);
+        }
+
+        private static void DrawGeometry(DrawingContext context, Geometry icon, Point center, double size, IBrush brush)
+        {
+            using var _ = context.PushTransform(Matrix.CreateScale(size / 256, size / 256)
+                * Matrix.CreateTranslation(center.X - size / 2, center.Y - size / 2));
+            context.DrawGeometry(brush, null, icon);
+        }
+
+        private TextLayout FormatText(string text, double width, double size, bool bold, bool dark, bool muted)
+        {
+            var key = (text, (int)Math.Max(1, Math.Floor(width)), size, bold, dark, muted);
+            if (texts.TryGetValue(key, out var cached)) return cached;
+            if (texts.Count > 256) ClearTexts();
+            var brush = muted ? (dark ? DarkMuted : LightMuted) : (dark ? DarkInk : LightInk);
+            var layout = new TextLayout(text, new Typeface(StudioTheme.UiFont, weight: bold ? FontWeight.SemiBold : FontWeight.Normal),
+                size, brush, textTrimming: TextTrimming.CharacterEllipsis, maxWidth: key.Item2, maxLines: 1);
+            texts[key] = layout;
+            return layout;
+        }
+
+        private void ClearTexts()
+        {
+            foreach (var layout in texts.Values) layout.Dispose();
+            texts.Clear();
+        }
+
+        protected override void OnPointerPressed(PointerPressedEventArgs e)
+        {
+            base.OnPointerPressed(e);
+            if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+            pressedPointer = e.Pointer;
+            pressOrigin = e.GetPosition(this);
+            moved = false;
+        }
+
+        protected override void OnPointerMoved(PointerEventArgs e)
+        {
+            base.OnPointerMoved(e);
+            if (pressedPointer != e.Pointer) return;
+            if (((Vector)(e.GetPosition(this) - pressOrigin)).Length > 10) moved = true;
+        }
+
+        protected override void OnPointerReleased(PointerReleasedEventArgs e)
+        {
+            base.OnPointerReleased(e);
+            if (pressedPointer != e.Pointer) return;
+            pressedPointer = null;
+            if (moved) return;
+            var pt = e.GetPosition(this);
+            if (hiddenCount > 0 && HiddenPillRect().Contains(pt))
+            {
+                HiddenSettingsRequested?.Invoke();
+                e.Handled = true;
+                return;
+            }
+            var (first, end) = VisibleCardRange(overscanRows: 0);
+            for (var i = first; i < end; i++)
+            {
+                var rect = CardRect(i);
+                if (!rect.Contains(pt)) continue;
+                if (MoreButtonRect(rect).Contains(pt)) AlbumActionsRequested?.Invoke(items[i]);
+                else AlbumOpened?.Invoke(items[i]);
+                e.Handled = true;
+                return;
+            }
+        }
+
+        public void Dispose()
+        {
+            if (disposed) return;
+            disposed = true;
+            foreach (var lease in loaded.Values) lease.Dispose();
+            loaded.Clear();
+            inFlight.Clear();
+            ClearTexts();
+        }
     }
 }

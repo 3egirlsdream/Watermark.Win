@@ -76,7 +76,7 @@ public sealed class MobileOverlayHost : Grid, IDisposable
             if (entry?.HandleBack?.Invoke() == true) return;
             session.Dismiss();
         });
-        entry = new(layer, frame, frameBody, contentHost, content, bottomSheet, session.Dismiss, () => session.Finish(default), focused)
+        entry = new(layer, scrim, frame, frameBody, contentHost, content, bottomSheet, session.Dismiss, () => session.Finish(default), focused)
         {
             Fullscreen = appearance?.Fullscreen == true,
             MaximumHeightFraction = appearance?.MaximumHeightFraction ?? 1,
@@ -84,6 +84,12 @@ public sealed class MobileOverlayHost : Grid, IDisposable
         };
         foreach (var item in entries) item.Layer.IsEnabled = false;
         entries.Add(entry); Children.Add(layer); ResizeFrames(); IsVisible = true; Changed?.Invoke();
+        if (!entry.Fullscreen)
+        {
+            entry.Motion = entry.BottomSheet
+                ? MobileMotion.AnimateSheet(this, frame, scrim, new Vector(0, -1), entering: true)
+                : MobileMotion.AnimateDialog(this, frame, scrim, entering: true);
+        }
         Dispatcher.UIThread.Post(() =>
         {
             if (!disposed && entries.LastOrDefault() == entry)
@@ -96,16 +102,29 @@ public sealed class MobileOverlayHost : Grid, IDisposable
             if (disposed || entries.LastOrDefault() != target || !session.CanDismiss()) return false;
             entries.RemoveAt(entries.Count - 1);
             if (entries.LastOrDefault() is { } previous) previous.Layer.IsEnabled = true;
-            CleanupEntry(target);
+            target.CancelMotion();
+            target.Layer.IsHitTestVisible = false;
             Changed?.Invoke();
             session.Finish(value);
             if (target.PreviousFocus?.IsEffectivelyEnabled == true) target.PreviousFocus.Focus();
             else if (entries.LastOrDefault() is { } active) FocusContent(active.Content, active.Layer);
+
+            if (!target.Fullscreen && MobileMotion.ShouldAnimatePages && TopLevel.GetTopLevel(this) is not null)
+            {
+                target.Motion = target.BottomSheet
+                    ? MobileMotion.AnimateSheet(this, target.Frame, target.Scrim, new Vector(0, -1), entering: false, () => CleanupEntry(target))
+                    : MobileMotion.AnimateDialog(this, target.Frame, target.Scrim, entering: false, () => CleanupEntry(target));
+            }
+            else
+            {
+                CleanupEntry(target);
+            }
             return true;
         }
 
         void CleanupEntry(Entry target)
         {
+            target.CancelMotion();
             Children.Remove(target.Layer);
             target.ContentHost.Child = null;
             target.Body.Children.Clear();
@@ -219,8 +238,8 @@ public sealed class MobileOverlayHost : Grid, IDisposable
         frame.MaxWidth = bottomSheet ? double.PositiveInfinity : appearance?.MaximumWidth ?? 320;
         frame.Margin = bottomSheet ? new Thickness(0) : new Thickness(28, 24, 28, 64);
         frame.BoxShadow = bottomSheet
-            ? BoxShadows.Parse("0 -8 30 -6 #22000000")
-            : BoxShadows.Parse("0 14 40 -8 #2A000000");
+            ? BoxShadows.Parse("0 -4 14 -2 #1C000000")
+            : BoxShadows.Parse("0 8 20 -4 #24000000");
     }
 
     private static void FocusContent(Control content, Control fallback) =>
@@ -306,11 +325,12 @@ public sealed class MobileOverlayHost : Grid, IDisposable
     public void Dispose()
     {
         if (disposed) return; disposed = true;
-        foreach (var entry in entries) { entry.ContentHost.Child = null; entry.Body.Children.Clear(); entry.Frame.Child = null; entry.Abort(); } entries.Clear(); Children.Clear(); IsVisible = false; Changed?.Invoke();
+        foreach (var entry in entries) { entry.CancelMotion(); entry.ContentHost.Child = null; entry.Body.Children.Clear(); entry.Frame.Child = null; entry.Abort(); } entries.Clear(); Children.Clear(); IsVisible = false; Changed?.Invoke();
     }
-    private sealed class Entry(Grid layer, Border frame, Grid body, Border contentHost, Control content, bool bottomSheet, Func<bool> dismiss, Action abort, Control? previousFocus)
+    private sealed class Entry(Grid layer, Border scrim, Border frame, Grid body, Border contentHost, Control content, bool bottomSheet, Func<bool> dismiss, Action abort, Control? previousFocus)
     {
         public Grid Layer { get; } = layer;
+        public Border Scrim { get; } = scrim;
         public Border Frame { get; } = frame;
         public Grid Body { get; } = body;
         public Border ContentHost { get; } = contentHost;
@@ -322,6 +342,8 @@ public sealed class MobileOverlayHost : Grid, IDisposable
         public Func<bool> Dismiss { get; } = dismiss;
         public Action Abort { get; } = abort;
         public Control? PreviousFocus { get; } = previousFocus;
+        public CancellationTokenSource? Motion { get; set; }
+        public void CancelMotion() { Motion?.Cancel(); Motion?.Dispose(); Motion = null; }
     }
 }
 

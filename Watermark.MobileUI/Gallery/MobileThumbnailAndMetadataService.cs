@@ -16,8 +16,8 @@ public sealed record MobileRgbHistogram(float[] Red, float[] Green, float[] Blue
 
 public sealed class MobileThumbnailAndMetadataService : IDisposable
 {
-    private const long MemoryBudget = 32L * 1024 * 1024;
-    private const long DiskBudget = 96L * 1024 * 1024;
+    private const long MemoryBudget = 48L * 1024 * 1024;
+    private const long DiskBudget = 128L * 1024 * 1024;
     private const int StreamingPrefix = 4 * 1024 * 1024;
     private readonly NativePreviewBitmapCache memory = new(MemoryBudget, maxEntries: 4096);
     private readonly SemaphoreSlim rawWorker = new(1);
@@ -54,7 +54,9 @@ public sealed class MobileThumbnailAndMetadataService : IDisposable
     {
         if (disposed) return null;
         var key = Fingerprint(entry);
-        return memory.TryAcquireCachedPhoto(key, 160) ?? memory.TryAcquireCachedPhoto(key, 320);
+        return memory.TryAcquireCachedPhoto(key, 320)
+            ?? memory.TryAcquireCachedPhoto(key, 160)
+            ?? memory.TryAcquireCachedPhoto(key, 480);
     }
 
     public Task<NativePreviewBitmapCache.Lease?> GetDiskCachedThumbnailAsync(MobilePhotoEntry entry, int edge, CancellationToken ct = default)
@@ -123,8 +125,6 @@ public sealed class MobileThumbnailAndMetadataService : IDisposable
         {
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
             var cached = new Bitmap(stream);
-            try { File.SetLastWriteTimeUtc(path, DateTime.UtcNow); }
-            catch (Exception ex) when (CacheError(ex)) { }
             return cached;
         }
         catch (Exception ex) when (CacheError(ex))

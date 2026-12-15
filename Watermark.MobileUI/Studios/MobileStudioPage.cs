@@ -16,7 +16,7 @@ using Watermark.Shared.Models;
 
 namespace Watermark.MobileUI.Studios;
 
-public abstract class MobileStudioPage : UserControl, IMobileSafeAreaAware, IMobileAsyncPage, IMobileNavigationGuard
+public abstract class MobileStudioPage : UserControl, IMobileSafeAreaAware, IMobileAsyncPage, IMobileNavigationGuard, IMobileTransitionAware
 {
     private readonly MobileTaskGroup work = new();
     private readonly CancellationTokenSource lifetime = new();
@@ -50,6 +50,7 @@ public abstract class MobileStudioPage : UserControl, IMobileSafeAreaAware, IMob
     private readonly TemplateInspector inspector;
     private readonly MobileNudgePad nudge;
     private readonly List<Button> tabButtons = [];
+    private readonly List<Border> tabModifiedDots = [];
     private readonly List<WMZipedTemplate> marketTemplates = [];
     private NativeMarketImageCache? marketPreviews;
     private int marketStart;
@@ -57,7 +58,8 @@ public abstract class MobileStudioPage : UserControl, IMobileSafeAreaAware, IMob
     private Func<Control>[] sections = [];
     private Thickness safeArea;
     private bool darkStage;
-    private bool wide, collapsed, nudging, disposing, ready, busy;
+    private bool wide, collapsed, nudging, disposing, ready, busy, transitionSettled = !MobileMotion.ShouldAnimatePages;
+    private Action? pendingStart;
     private int tab;
     private Control? appliedFilmstrip;
     private string? selectedId;
@@ -265,37 +267,58 @@ public abstract class MobileStudioPage : UserControl, IMobileSafeAreaAware, IMob
     }
     protected virtual bool CanExport => true;
 
+    protected virtual double PreferredCompactPanelHeight(double viewportHeight, double filmstripHeight) =>
+        mediaStudio ? Math.Clamp(viewportHeight * .34 - filmstripHeight * .5, 168, 224)
+        : DesignMode ? Math.Min(210, Math.Max(0, viewportHeight * .38))
+        : Math.Min(282, Math.Max(0, viewportHeight * .38 + 72));
+
+    public void OnPageTransitionSettled()
+    {
+        if (disposing || transitionSettled) return;
+        transitionSettled = true;
+        var launch = pendingStart;
+        pendingStart = null;
+        launch?.Invoke();
+    }
+
     protected void Start(string cacheDir, string featureTag, MobileStudioLaunchContext context, bool watermarkOnly,
         CancellationToken launchCancellation, WMWorkspaceMode mode = WMWorkspaceMode.Template)
     {
         SetLoading("正在准备照片…");
-        Initialization = work.Run(async () =>
+        void Begin()
         {
-            using var linked = CancellationTokenSource.CreateLinkedTokenSource(Token, launchCancellation);
-            try
+            if (disposing) return;
+            Initialization = work.Run(async () =>
             {
-                Session = await MobileEphemeralWorkspace.CreateAsync(cacheDir, featureTag, context.Entries,
-                    Services.Storage!, Services.ExportSink, watermarkOnly, new Progress<(int, int)>(value =>
-                    {
-                        if (!disposing && !ready)
-                            message.Text = value.Item1 < value.Item2 ? $"读取照片 {value.Item1 + 1} / {value.Item2}" : "正在导入照片…";
-                    }), linked.Token, externalTemplatePreview: !mediaStudio, mode, context.Template);
-                linked.Token.ThrowIfCancellationRequested();
-                await InitializeEditorAsync(linked.Token);
-                linked.Token.ThrowIfCancellationRequested();
-                ready = true;
-                PresentSelection();
-                SetLoading(null);
-                RefreshPanel();
-            }
-            catch (OperationCanceledException) { SetLoading("照片导入已取消", false); }
-            catch (Exception ex)
-            {
-                SetLoading("照片导入失败", false);
-                if (!disposing) Gallery.ShowToast(ex.Message, true);
-            }
-            finally { if (!disposing) RefreshCommands(); }
-        });
+                using var linked = CancellationTokenSource.CreateLinkedTokenSource(Token, launchCancellation);
+                try
+                {
+                    Session = await MobileEphemeralWorkspace.CreateAsync(cacheDir, featureTag, context.Entries,
+                        Services.Storage!, Services.ExportSink, watermarkOnly, new Progress<(int, int)>(value =>
+                        {
+                            if (!disposing && !ready)
+                                message.Text = value.Item1 < value.Item2 ? $"读取照片 {value.Item1 + 1} / {value.Item2}" : "正在导入照片…";
+                        }), linked.Token, externalTemplatePreview: !mediaStudio, mode, context.Template);
+                    linked.Token.ThrowIfCancellationRequested();
+                    await InitializeEditorAsync(linked.Token);
+                    linked.Token.ThrowIfCancellationRequested();
+                    ready = true;
+                    PresentSelection();
+                    SetLoading(null);
+                    RefreshPanel();
+                }
+                catch (OperationCanceledException) { SetLoading("照片导入已取消", false); }
+                catch (Exception ex)
+                {
+                    SetLoading("照片导入失败", false);
+                    if (!disposing) Gallery.ShowToast(ex.Message, true);
+                }
+                finally { if (!disposing) RefreshCommands(); }
+            });
+        }
+
+        if (transitionSettled) Begin();
+        else pendingStart = Begin;
     }
 
     protected abstract Task InitializeEditorAsync(CancellationToken ct);
@@ -332,14 +355,28 @@ public abstract class MobileStudioPage : UserControl, IMobileSafeAreaAware, IMob
         sections = choices.Select(choice => choice.Content).ToArray();
         tabs.Children.Clear();
         tabButtons.Clear();
+        tabModifiedDots.Clear();
         tabs.Spacing = choices.Length <= 3 ? 6 : 4;
         var minTabWidth = choices.Length <= 3 ? 82 : choices.Length <= 5 ? 64 : 62;
         for (var i = 0; i < choices.Length; i++)
         {
             var index = i;
             var (label, icon, _) = choices[i];
+            var iconHost = new Grid { HorizontalAlignment = HorizontalAlignment.Center };
+            iconHost.Children.Add(MobileVisuals.Icon(icon, 20));
+            var modDot = new Border
+            {
+                Width = 5, Height = 5, CornerRadius = new(2.5),
+                Background = MobileGalleryUi.Amber,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(0, -1, -5, 0),
+                IsVisible = false,
+                IsHitTestVisible = false
+            };
+            iconHost.Children.Add(modDot);
             var content = new StackPanel { Spacing = 2.5, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
-            content.Children.Add(MobileVisuals.Icon(icon, 20));
+            content.Children.Add(iconHost);
             content.Children.Add(new TextBlock { Text = label, FontSize = 10.5, FontWeight = FontWeight.Medium, TextAlignment = TextAlignment.Center });
             var pill = new Border
             {
@@ -356,8 +393,15 @@ public abstract class MobileStudioPage : UserControl, IMobileSafeAreaAware, IMob
             button.Click += (_, _) => SelectTab(index);
             tabs.Children.Add(button);
             tabButtons.Add(button);
+            tabModifiedDots.Add(modDot);
         }
         RefreshPanel();
+    }
+
+    protected void SetTabModified(int index, bool modified)
+    {
+        if (index >= 0 && index < tabModifiedDots.Count)
+            tabModifiedDots[index].IsVisible = modified;
     }
 
     protected void SelectTab(int index)
@@ -427,9 +471,7 @@ public abstract class MobileStudioPage : UserControl, IMobileSafeAreaAware, IMob
         tools.IsVisible = DesignMode || mediaStudio;
         collapse.IsVisible = !wide;
         var targetBodyHeight = wide ? double.NaN : collapsed && (DesignMode || mediaStudio) ? 0
-            : mediaStudio ? Math.Clamp(Bounds.Height * .34 - (appliedFilmstrip?.Height ?? 0) * .5, 168, 224)
-            : DesignMode ? Math.Min(210, Math.Max(0, Bounds.Height * .38))
-            : Math.Min(282, Math.Max(0, Bounds.Height * .38 + 72));
+            : PreferredCompactPanelHeight(Bounds.Height, appliedFilmstrip?.Height ?? 0);
         panelBody.Height = targetBodyHeight;
         panelBody.MinHeight = double.IsNaN(targetBodyHeight) ? 0 : targetBodyHeight;
         panelBody.MaxHeight = double.IsNaN(targetBodyHeight) ? double.PositiveInfinity : targetBodyHeight;
@@ -454,7 +496,8 @@ public abstract class MobileStudioPage : UserControl, IMobileSafeAreaAware, IMob
                     pill.BoxShadow = default;
                 }
                 var ink = isSelected ? CurrentInk : MobileVisuals.Muted;
-                global::Avalonia.Controls.Documents.TextElement.SetForeground(content.Children[0], ink);
+                var iconControl = content.Children[0] is Grid g && g.Children.Count > 0 ? g.Children[0] : content.Children[0];
+                global::Avalonia.Controls.Documents.TextElement.SetForeground(iconControl, ink);
                 ((TextBlock)content.Children[1]).Foreground = ink;
                 ((TextBlock)content.Children[1]).FontWeight = isSelected ? FontWeight.SemiBold : FontWeight.Normal;
             }

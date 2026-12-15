@@ -10,7 +10,7 @@ using static Watermark.MobileUI.Gallery.MobileGalleryUi;
 namespace Watermark.MobileUI.Gallery;
 
 /// <summary>Full album contents, loaded only when the user opens an album from the preview tab.</summary>
-public sealed class MobileSystemAlbumPhotosPage : UserControl, IMobileSafeAreaAware, IMobileAsyncPage
+public sealed class MobileSystemAlbumPhotosPage : UserControl, IMobileSafeAreaAware, IMobileAsyncPage, IMobileTransitionAware
 {
     private readonly MobileGalleryShell shell;
     private readonly MobileThumbnailAndMetadataService imaging;
@@ -31,6 +31,7 @@ public sealed class MobileSystemAlbumPhotosPage : UserControl, IMobileSafeAreaAw
     private Dictionary<string, MobilePhotoEntry> byId = new(StringComparer.Ordinal);
     private string? loadError;
     private Thickness safe;
+    private bool loadStarted;
     private bool disposed;
 
     public Task PendingLoad { get; private set; } = Task.CompletedTask;
@@ -47,7 +48,10 @@ public sealed class MobileSystemAlbumPhotosPage : UserControl, IMobileSafeAreaAw
         photos.MobileColumns = 3;
         photos.SetThumbnailPixels(320);
         photos.Selected += OpenPhoto;
-        photos.SizeChanged += (_, _) => RefreshColumns();
+        photos.AcquireMovingThumbnail = row => byId.TryGetValue(row.Id, out var entry)
+            ? imaging.TryAcquireAnyCachedThumbnail(entry) : null;
+        photos.MobileColumnsChanged += _ => UpdateThumbnailPixels();
+        photos.SizeChanged += (_, _) => UpdateThumbnailPixels();
         scroll = Scroll(photos);
         progress = new(OnProgress);
         status.HorizontalAlignment = HorizontalAlignment.Center;
@@ -59,6 +63,7 @@ public sealed class MobileSystemAlbumPhotosPage : UserControl, IMobileSafeAreaAw
         back.Width = back.Height = 44;
         back.CornerRadius = new(22);
         var title = Text(albumName, 17, true);
+        title.HorizontalAlignment = HorizontalAlignment.Left;
         title.MaxWidth = 220;
         var titleBlock = Column(1, title, count);
         titleBlock.VerticalAlignment = VerticalAlignment.Center;
@@ -74,6 +79,13 @@ public sealed class MobileSystemAlbumPhotosPage : UserControl, IMobileSafeAreaAw
         Grid.SetRow(body, 1);
         layout.Children.Add(body);
         Content = layout;
+        if (!MobileMotion.ShouldAnimatePages) OnPageTransitionSettled();
+    }
+
+    public void OnPageTransitionSettled()
+    {
+        if (disposed || loadStarted) return;
+        loadStarted = true;
         PendingLoad = work.Run(LoadAsync);
     }
 
@@ -138,10 +150,11 @@ public sealed class MobileSystemAlbumPhotosPage : UserControl, IMobileSafeAreaAw
         if (index >= 0) shell.PushPage(new MobilePhotoViewerPage(shell, imaging, entries, index));
     }
 
-    private void RefreshColumns()
+    private void UpdateThumbnailPixels()
     {
-        photos.MobileColumns = Bounds.Width >= 720 ? 4 : 3;
-        photos.SetThumbnailPixels(Bounds.Width >= 720 ? 320 : 160);
+        var scale = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
+        var edgePx = photos.MobileCellEdge * scale;
+        photos.SetThumbnailPixels(edgePx <= 170 ? 160 : edgePx <= 340 ? 320 : 480);
     }
 
     public void ApplySafeArea(Thickness padding)
