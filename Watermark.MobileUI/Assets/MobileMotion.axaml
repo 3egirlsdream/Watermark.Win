@@ -5,93 +5,163 @@
     <ResourceDictionary>
       <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Light">
-          <!-- Warm Neutral Light-First Studio Palette (HyperOS Gallery / Editor Inspired) -->
-          <SolidColorBrush x:Key="WindowBackgroundBrush" Color="#F5F5F5" />
-          <SolidColorBrush x:Key="SurfaceBackgroundBrush" Color="#F5F5F5" />
+          <!-- Minimalist Flat Frosted Glass Palette -->
+          <SolidColorBrush x:Key="WindowBackgroundBrush" Color="#F5F6F8" />
+          <SolidColorBrush x:Key="SurfaceBackgroundBrush" Color="#F5F6F8" />
+          <SolidColorBrush x:Key="MobileEditorBackgroundBrush" Color="#F2F3F6" />
           <SolidColorBrush x:Key="ViewerCanvasBrush" Color="#FFFFFF" />
           <SolidColorBrush x:Key="SurfaceBrush" Color="#FFFFFF" />
           <SolidColorBrush x:Key="SurfaceElevatedBrush" Color="#FFFFFF" />
-          <SolidColorBrush x:Key="SurfaceMutedBrush" Color="#EAEAEA" />
-          <SolidColorBrush x:Key="WorkspaceDividerBrush" Color="#14000000" />
-          <SolidColorBrush x:Key="BorderBrush" Color="#14000000" />
-          <SolidColorBrush x:Key="BorderStrongBrush" Color="#38000000" />
-          <SolidColorBrush x:Key="InteractionHoverBrush" Color="#0F000000" />
-          <SolidColorBrush x:Key="TextPrimaryBrush" Color="#1A1A1A" />
-          <SolidColorBrush x:Key="TextSecondaryBrush" Color="#666666" />
-          <SolidColorBrush x:Key="TextMutedBrush" Color="#8E8E93" />
-          <SolidColorBrush x:Key="AccentBrush" Color="#F5B324" />
-          <SolidColorBrush x:Key="AccentHoverBrush" Color="#E09E14" />
-          <SolidColorBrush x:Key="AccentSoftBrush" Color="#2EF5B324" />
-          <SolidColorBrush x:Key="AccentTrackBrush" Color="#F7D78C" />
-          <SolidColorBrush x:Key="AccentTextBrush" Color="#B87A00" />
-          <SolidColorBrush x:Key="FocusRingBrush" Color="#F5B324" />
-          <SolidColorBrush x:Key="DangerBrush" Color="#E5484D" />
-          <SolidColorBrush x:Key="SuccessBrush" Color="#2EB85C" />
-          <SolidColorBrush x:Key="WarningBrush" Color="#F5B324" />
+          <SolidColorBrush x:Key="SurfaceMutedBrush" Color="#E2E5EA" />
+          <SolidColorBrush x:Key="WorkspaceDividerBrush" Color="#0D000000" />
+          <SolidColorBrush x:Key="BorderBrush" Color="#0F000000" />
+          <SolidColorBrush x:Key="BorderStrongBrush" Color="#3814161A" />
+          <SolidColorBrush x:Key="InteractionHoverBrush" Color="#0A000000" />
+          <SolidColorBrush x:Key="TextPrimaryBrush" Color="#14161A" />
+          <SolidColorBrush x:Key="TextSecondaryBrush" Color="#6E7582" />
+          <SolidColorBrush x:Key="TextMutedBrush" Color="#9AA1AE" />
+          <SolidColorBrush x:Key="AccentBrush" Color="#2563EB" />
+          <SolidColorBrush x:Key="AccentHoverBrush" Color="#1D4ED8" />
+          <SolidColorBrush x:Key="AccentSoftBrush" Color="#142563EB" />
+          <SolidColorBrush x:Key="AccentTrackBrush" Color="#14161A" />
+          <SolidColorBrush x:Key="AccentTextBrush" Color="#2563EB" />
+          <SolidColorBrush x:Key="FocusRingBrush" Color="#2563EB" />
+          <SolidColorBrush x:Key="DangerBrush" Color="#EF4444" />
+          <SolidColorBrush x:Key="SuccessBrush" Color="#22C55E" />
+          <SolidColorBrush x:Key="WarningBrush" Color="#F59E0B" />
           <SolidColorBrush x:Key="OverlayBrush" Color="#5C000000" />
 
-          <!-- Floating Chrome & Studio Semantic Tokens -->
-          <SolidColorBrush x:Key="MobileGroupedSheetBrush" Color="#F5F5F5" />
-          <SolidColorBrush x:Key="MobileChromeBarBrush" Color="#F5F5F5" />
-          <SolidColorBrush x:Key="MobileFloatingPillBrush" Color="#F5FFFFFF" />
-          <SolidColorBrush x:Key="MobileFloatingRimBrush" Color="#14000000" />
-          <SolidColorBrush x:Key="MobileToolTileBrush" Color="#EAEAEA" />
-          <SolidColorBrush x:Key="MobileToolTileSelectedBrush" Color="#EFEFEF" />
-          <SolidColorBrush x:Key="MobileFillBrush" Color="#EAEAEA" />
-          <SolidColorBrush x:Key="MobileFillStrongBrush" Color="#DCDCDC" />
-          <SolidColorBrush x:Key="MobileSegmentedTrackBrush" Color="#E8E8E8" />
-          <SolidColorBrush x:Key="MobileSegmentedThumbBrush" Color="#FFFFFF" />
-          <SolidColorBrush x:Key="MobilePillActiveBgBrush" Color="#1A1A1A" />
+          <!-- Floating Chrome & Studio Semantic Tokens (Frosted Glass + 120Hz GPU-tuned) -->
+          <SolidColorBrush x:Key="MobileGroupedSheetBrush" Color="#F5F6F8" />
+          <SolidColorBrush x:Key="MobileChromeBarBrush" Color="#F5F6F8" />
+          <SolidColorBrush x:Key="MobileTitlebarBrush" Color="#F2F5F6F8" />
+          <LinearGradientBrush x:Key="MobileTitlebarScrolledBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+            <GradientStop Offset="0" Color="#4AF5F6F8" />
+            <GradientStop Offset="0.5" Color="#14F5F6F8" />
+            <GradientStop Offset="1" Color="#00F5F6F8" />
+          </LinearGradientBrush>
+          <LinearGradientBrush x:Key="MobileGlassButtonBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+            <GradientStop Offset="0" Color="#F2FFFFFF" />
+            <GradientStop Offset="1" Color="#E3F2F5FA" />
+          </LinearGradientBrush>
+          <SolidColorBrush x:Key="MobileGlassButtonRimBrush" Color="#00000000" />
+          <LinearGradientBrush x:Key="MobileGlassSelectedBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+            <GradientStop Offset="0" Color="#F2EEF5FF" />
+            <GradientStop Offset="1" Color="#E6DCEBFF" />
+          </LinearGradientBrush>
+          <SolidColorBrush x:Key="MobileTitlebarPillBrush" Color="#E6FFFFFF" />
+          <LinearGradientBrush x:Key="MobileFloatingPillBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+            <GradientStop Offset="0" Color="#EBFFFFFF" />
+            <GradientStop Offset="1" Color="#DCF2F5FA" />
+          </LinearGradientBrush>
+          <LinearGradientBrush x:Key="MobileFloatingFabBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+            <GradientStop Offset="0" Color="#F0FFFFFF" />
+            <GradientStop Offset="1" Color="#E0F2F5FA" />
+          </LinearGradientBrush>
+          <SolidColorBrush x:Key="MobileFloatingRimBrush" Color="#00000000" />
+          <LinearGradientBrush x:Key="MobileLiquidGlassBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+            <GradientStop Offset="0" Color="#EBFFFFFF" />
+            <GradientStop Offset="1" Color="#D9F2F5FA" />
+          </LinearGradientBrush>
+          <SolidColorBrush x:Key="MobileLiquidGlassRimBrush" Color="#00000000" />
+          <SolidColorBrush x:Key="MobileGlassBarBrush" Color="#EBF5F6F8" />
+          <SolidColorBrush x:Key="MobileGlassBarRimBrush" Color="#00000000" />
+          <SolidColorBrush x:Key="MobileToolSheetBrush" Color="#E8FFFFFF" />
+          <SolidColorBrush x:Key="MobileDockActiveTabBrush" Color="#1414161A" />
+          <SolidColorBrush x:Key="MobileEditorTabActiveBrush" Color="#142563EB" />
+          <SolidColorBrush x:Key="MobileSubtleFillBrush" Color="#B8FFFFFF" />
+          <SolidColorBrush x:Key="MobileToolTileBrush" Color="#B8FFFFFF" />
+          <SolidColorBrush x:Key="MobileToolTileSelectedBrush" Color="#F2EFF6FF" />
+          <SolidColorBrush x:Key="MobileFillBrush" Color="#E2E5EA" />
+          <SolidColorBrush x:Key="MobileFillStrongBrush" Color="#D4D8E0" />
+          <SolidColorBrush x:Key="MobileSegmentedTrackBrush" Color="#1214161A" />
+          <SolidColorBrush x:Key="MobileSegmentedThumbBrush" Color="#EBFFFFFF" />
+          <SolidColorBrush x:Key="MobilePillActiveBgBrush" Color="#E614161A" />
           <SolidColorBrush x:Key="MobilePillActiveFgBrush" Color="#FFFFFF" />
-          <SolidColorBrush x:Key="MobilePrimaryCtaBgBrush" Color="#1A1A1A" />
+          <SolidColorBrush x:Key="MobilePrimaryCtaBgBrush" Color="#E614161A" />
           <SolidColorBrush x:Key="MobilePrimaryCtaFgBrush" Color="#FFFFFF" />
-          <SolidColorBrush x:Key="MobileSwitchOffBrush" Color="#DCDCE0" />
-          <SolidColorBrush x:Key="MobileSliderRailBrush" Color="#E4E4E4" />
+          <SolidColorBrush x:Key="MobileSwitchOffBrush" Color="#D8DCE3" />
+          <SolidColorBrush x:Key="MobileSliderRailBrush" Color="#DCE0E7" />
         </ResourceDictionary>
 
         <ResourceDictionary x:Key="Dark">
-          <!-- Warm Neutral Dark Studio Palette -->
-          <SolidColorBrush x:Key="WindowBackgroundBrush" Color="#111113" />
-          <SolidColorBrush x:Key="SurfaceBackgroundBrush" Color="#111113" />
-          <SolidColorBrush x:Key="ViewerCanvasBrush" Color="#0B0B0D" />
-          <SolidColorBrush x:Key="SurfaceBrush" Color="#1E1E22" />
-          <SolidColorBrush x:Key="SurfaceElevatedBrush" Color="#26262B" />
-          <SolidColorBrush x:Key="SurfaceMutedBrush" Color="#26262B" />
-          <SolidColorBrush x:Key="WorkspaceDividerBrush" Color="#24FFFFFF" />
-          <SolidColorBrush x:Key="BorderBrush" Color="#24FFFFFF" />
-          <SolidColorBrush x:Key="BorderStrongBrush" Color="#52FFFFFF" />
-          <SolidColorBrush x:Key="InteractionHoverBrush" Color="#1AFFFFFF" />
-          <SolidColorBrush x:Key="TextPrimaryBrush" Color="#F5F5F7" />
-          <SolidColorBrush x:Key="TextSecondaryBrush" Color="#B2B2B8" />
-          <SolidColorBrush x:Key="TextMutedBrush" Color="#82828A" />
-          <SolidColorBrush x:Key="AccentBrush" Color="#F8BD38" />
-          <SolidColorBrush x:Key="AccentHoverBrush" Color="#FFD062" />
-          <SolidColorBrush x:Key="AccentSoftBrush" Color="#3DF8BD38" />
-          <SolidColorBrush x:Key="AccentTrackBrush" Color="#88F8BD38" />
-          <SolidColorBrush x:Key="AccentTextBrush" Color="#F8BD38" />
-          <SolidColorBrush x:Key="FocusRingBrush" Color="#F8BD38" />
-          <SolidColorBrush x:Key="DangerBrush" Color="#FF5C60" />
-          <SolidColorBrush x:Key="SuccessBrush" Color="#34C768" />
-          <SolidColorBrush x:Key="WarningBrush" Color="#F8BD38" />
+          <!-- Minimalist Flat Frosted Dark Palette -->
+          <SolidColorBrush x:Key="WindowBackgroundBrush" Color="#111318" />
+          <SolidColorBrush x:Key="SurfaceBackgroundBrush" Color="#111318" />
+          <SolidColorBrush x:Key="MobileEditorBackgroundBrush" Color="#0E1014" />
+          <SolidColorBrush x:Key="ViewerCanvasBrush" Color="#0B0C10" />
+          <SolidColorBrush x:Key="SurfaceBrush" Color="#1A1D23" />
+          <SolidColorBrush x:Key="SurfaceElevatedBrush" Color="#22262E" />
+          <SolidColorBrush x:Key="SurfaceMutedBrush" Color="#252932" />
+          <SolidColorBrush x:Key="WorkspaceDividerBrush" Color="#14FFFFFF" />
+          <SolidColorBrush x:Key="BorderBrush" Color="#1AFFFFFF" />
+          <SolidColorBrush x:Key="BorderStrongBrush" Color="#4DFFFFFF" />
+          <SolidColorBrush x:Key="InteractionHoverBrush" Color="#14FFFFFF" />
+          <SolidColorBrush x:Key="TextPrimaryBrush" Color="#F3F4F6" />
+          <SolidColorBrush x:Key="TextSecondaryBrush" Color="#9CA3AF" />
+          <SolidColorBrush x:Key="TextMutedBrush" Color="#6B7280" />
+          <SolidColorBrush x:Key="AccentBrush" Color="#3B82F6" />
+          <SolidColorBrush x:Key="AccentHoverBrush" Color="#60A5FA" />
+          <SolidColorBrush x:Key="AccentSoftBrush" Color="#243B82F6" />
+          <SolidColorBrush x:Key="AccentTrackBrush" Color="#F3F4F6" />
+          <SolidColorBrush x:Key="AccentTextBrush" Color="#60A5FA" />
+          <SolidColorBrush x:Key="FocusRingBrush" Color="#3B82F6" />
+          <SolidColorBrush x:Key="DangerBrush" Color="#F87171" />
+          <SolidColorBrush x:Key="SuccessBrush" Color="#4ADE80" />
+          <SolidColorBrush x:Key="WarningBrush" Color="#FBBF24" />
           <SolidColorBrush x:Key="OverlayBrush" Color="#7D000000" />
 
-          <!-- Floating Chrome & Studio Semantic Tokens -->
-          <SolidColorBrush x:Key="MobileGroupedSheetBrush" Color="#18181B" />
-          <SolidColorBrush x:Key="MobileChromeBarBrush" Color="#111113" />
-          <SolidColorBrush x:Key="MobileFloatingPillBrush" Color="#EB242429" />
-          <SolidColorBrush x:Key="MobileFloatingRimBrush" Color="#26FFFFFF" />
-          <SolidColorBrush x:Key="MobileToolTileBrush" Color="#26262B" />
-          <SolidColorBrush x:Key="MobileToolTileSelectedBrush" Color="#2E2E34" />
-          <SolidColorBrush x:Key="MobileFillBrush" Color="#26262B" />
-          <SolidColorBrush x:Key="MobileFillStrongBrush" Color="#35353C" />
-          <SolidColorBrush x:Key="MobileSegmentedTrackBrush" Color="#26262B" />
-          <SolidColorBrush x:Key="MobileSegmentedThumbBrush" Color="#3A3A42" />
-          <SolidColorBrush x:Key="MobilePillActiveBgBrush" Color="#F5F5F7" />
-          <SolidColorBrush x:Key="MobilePillActiveFgBrush" Color="#1A1A1A" />
-          <SolidColorBrush x:Key="MobilePrimaryCtaBgBrush" Color="#F5F5F7" />
-          <SolidColorBrush x:Key="MobilePrimaryCtaFgBrush" Color="#1A1A1A" />
-          <SolidColorBrush x:Key="MobileSwitchOffBrush" Color="#3A3A40" />
-          <SolidColorBrush x:Key="MobileSliderRailBrush" Color="#2C2C32" />
+          <!-- Floating Chrome & Studio Semantic Tokens (Dark Frosted Glass) -->
+          <SolidColorBrush x:Key="MobileGroupedSheetBrush" Color="#14161C" />
+          <SolidColorBrush x:Key="MobileChromeBarBrush" Color="#111318" />
+          <SolidColorBrush x:Key="MobileTitlebarBrush" Color="#F2111318" />
+          <LinearGradientBrush x:Key="MobileTitlebarScrolledBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+            <GradientStop Offset="0" Color="#4A111318" />
+            <GradientStop Offset="0.5" Color="#14111318" />
+            <GradientStop Offset="1" Color="#00111318" />
+          </LinearGradientBrush>
+          <LinearGradientBrush x:Key="MobileGlassButtonBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+            <GradientStop Offset="0" Color="#E62A303C" />
+            <GradientStop Offset="1" Color="#D620252F" />
+          </LinearGradientBrush>
+          <SolidColorBrush x:Key="MobileGlassButtonRimBrush" Color="#00000000" />
+          <LinearGradientBrush x:Key="MobileGlassSelectedBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+            <GradientStop Offset="0" Color="#E6273E6B" />
+            <GradientStop Offset="1" Color="#D61E3156" />
+          </LinearGradientBrush>
+          <SolidColorBrush x:Key="MobileTitlebarPillBrush" Color="#E020252F" />
+          <LinearGradientBrush x:Key="MobileFloatingPillBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+            <GradientStop Offset="0" Color="#E6262C37" />
+            <GradientStop Offset="1" Color="#D91C2029" />
+          </LinearGradientBrush>
+          <LinearGradientBrush x:Key="MobileFloatingFabBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+            <GradientStop Offset="0" Color="#EB2A303C" />
+            <GradientStop Offset="1" Color="#DC1E222B" />
+          </LinearGradientBrush>
+          <SolidColorBrush x:Key="MobileFloatingRimBrush" Color="#00000000" />
+          <LinearGradientBrush x:Key="MobileLiquidGlassBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+            <GradientStop Offset="0" Color="#E3282E3A" />
+            <GradientStop Offset="1" Color="#D41E222B" />
+          </LinearGradientBrush>
+          <SolidColorBrush x:Key="MobileLiquidGlassRimBrush" Color="#00000000" />
+          <SolidColorBrush x:Key="MobileGlassBarBrush" Color="#EB111318" />
+          <SolidColorBrush x:Key="MobileGlassBarRimBrush" Color="#00000000" />
+          <SolidColorBrush x:Key="MobileToolSheetBrush" Color="#E6181B21" />
+          <SolidColorBrush x:Key="MobileDockActiveTabBrush" Color="#1FFFFFFF" />
+          <SolidColorBrush x:Key="MobileEditorTabActiveBrush" Color="#2E3B82F6" />
+          <SolidColorBrush x:Key="MobileSubtleFillBrush" Color="#B822262E" />
+          <SolidColorBrush x:Key="MobileToolTileBrush" Color="#B822262E" />
+          <SolidColorBrush x:Key="MobileToolTileSelectedBrush" Color="#D6253A63" />
+          <SolidColorBrush x:Key="MobileFillBrush" Color="#252932" />
+          <SolidColorBrush x:Key="MobileFillStrongBrush" Color="#323743" />
+          <SolidColorBrush x:Key="MobileSegmentedTrackBrush" Color="#1FFFFFFF" />
+          <SolidColorBrush x:Key="MobileSegmentedThumbBrush" Color="#E62C313D" />
+          <SolidColorBrush x:Key="MobilePillActiveBgBrush" Color="#EBF3F4F6" />
+          <SolidColorBrush x:Key="MobilePillActiveFgBrush" Color="#14161A" />
+          <SolidColorBrush x:Key="MobilePrimaryCtaBgBrush" Color="#EBF3F4F6" />
+          <SolidColorBrush x:Key="MobilePrimaryCtaFgBrush" Color="#14161A" />
+          <SolidColorBrush x:Key="MobileSwitchOffBrush" Color="#353A45" />
+          <SolidColorBrush x:Key="MobileSliderRailBrush" Color="#2A2E37" />
         </ResourceDictionary>
       </ResourceDictionary.ThemeDictionaries>
 
@@ -169,7 +239,7 @@
         </Style>
       </ControlTheme>
 
-      <!-- HyperOS Pill-Track Tactile Slider (Thick 22px Rounded Rail + White Disc / Warm Amber Ring Thumb) -->
+      <!-- Flat Minimalist Frosted Slider (6px Track + 18px Crisp White/Ink Thumb) -->
       <ControlTheme x:Key="AppleSliderTrackButtonTheme" TargetType="RepeatButton">
         <Setter Property="Focusable" Value="False" />
         <Setter Property="Template">
@@ -180,38 +250,38 @@
       </ControlTheme>
 
       <ControlTheme x:Key="AppleSliderThumbTheme" TargetType="Thumb">
-        <Setter Property="Width" Value="26" />
-        <Setter Property="Height" Value="26" />
+        <Setter Property="Width" Value="22" />
+        <Setter Property="Height" Value="22" />
         <Setter Property="ClipToBounds" Value="False" />
         <Setter Property="Template">
           <ControlTemplate>
-            <Grid Background="Transparent">
-              <Border Name="AppleThumbKnob" Width="24" Height="24" CornerRadius="12"
+            <Grid Background="Transparent" ClipToBounds="False">
+              <Border Name="AppleThumbKnob" Width="18" Height="18" CornerRadius="9"
                       HorizontalAlignment="Center" VerticalAlignment="Center"
                       Background="#FFFFFF"
-                      BorderBrush="{DynamicResource AccentBrush}" BorderThickness="3.2"
-                      BoxShadow="0 2 6 0 #1E000000" />
+                      BorderThickness="0"
+                      BoxShadow="0 1 5 0 #38000000" />
             </Grid>
           </ControlTemplate>
         </Setter>
         <Style Selector="^:pressed /template/ Border#AppleThumbKnob">
-          <Setter Property="BoxShadow" Value="0 3 8 0 #2C000000" />
+          <Setter Property="BoxShadow" Value="0 1 7 0 #5C2563EB" />
         </Style>
       </ControlTheme>
 
       <ControlTheme x:Key="AppleSliderTheme" TargetType="Slider">
-        <Setter Property="Height" Value="38" />
+        <Setter Property="Height" Value="26" />
         <Setter Property="ClipToBounds" Value="False" />
         <Setter Property="FocusAdorner" Value="{x:Null}" />
         <Setter Property="Template">
           <ControlTemplate>
             <Grid Background="Transparent">
-              <Border Name="SliderRail" Height="22" VerticalAlignment="Center"
-                      CornerRadius="11" Background="{DynamicResource MobileSliderRailBrush}"
+              <Border Name="SliderRail" Height="6" VerticalAlignment="Center"
+                      CornerRadius="3" Background="{DynamicResource MobileSliderRailBrush}"
                       ClipToBounds="True" IsHitTestVisible="False">
                 <Grid>
-                  <Border Name="SliderFill" HorizontalAlignment="Left" Padding="0,0,13,0"
-                          CornerRadius="11" Background="{DynamicResource AccentTrackBrush}">
+                  <Border Name="SliderFill" HorizontalAlignment="Left" Padding="0,0,9,0"
+                          CornerRadius="3" Background="{DynamicResource AccentBrush}" Opacity="0.32">
                     <Border Width="{Binding #PART_DecreaseButton.Bounds.Width}" />
                   </Border>
                 </Grid>
@@ -253,7 +323,7 @@
     <Setter Property="Background" Value="#FFFFFF" />
   </Style>
   <Style Selector="ToggleSwitch.inspector-inset-switch:focus-visible /template/ Border#SwitchTrack">
-    <Setter Property="BoxShadow" Value="0 0 0 2 #40F5B324" />
+    <Setter Property="BoxShadow" Value="0 0 0 2 #402563EB" />
   </Style>
   <Style Selector="CheckBox:not(.desktop-media-selection):not(.applied-scope-check):checked /template/ Border#NormalRectangle,
                    CheckBox:not(.desktop-media-selection):not(.applied-scope-check):indeterminate /template/ Border#NormalRectangle">
@@ -277,20 +347,27 @@
     <Setter Property="CornerRadius" Value="14" />
     <Setter Property="Background" Value="{DynamicResource MobileFillBrush}" />
     <Setter Property="BorderBrush" Value="Transparent" />
-    <Setter Property="BorderThickness" Value="1.2" />
+    <Setter Property="BorderThickness" Value="0" />
     <Setter Property="Padding" Value="14,8" />
     <Setter Property="FontSize" Value="15" />
   </Style>
   <Style Selector="TextBox:focus /template/ Border#PART_BorderElement">
-    <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
-    <Setter Property="BorderThickness" Value="1.6" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
     <Setter Property="Background" Value="{DynamicResource SurfaceBrush}" />
+    <Setter Property="BoxShadow" Value="0 1 6 0 #282563EB" />
   </Style>
 
   <!-- Filled mobile cards, primary CTAs, chips, option tiles (instant crisp feedback, zero scale/transition jitter) -->
   <Style Selector="Button.mobile-surface">
     <Setter Property="Theme" Value="{StaticResource MobileSurfaceButtonTheme}" />
     <Setter Property="Transitions" Value="{x:Null}" />
+  </Style>
+  <Style Selector="Button.mobile-surface.mobile-shadow /template/ Border#PART_ButtonSurface">
+    <Setter Property="BoxShadow" Value="0 1 5 0 #16000000" />
+  </Style>
+  <Style Selector="Button.mobile-surface.mobile-shadow-selected /template/ Border#PART_ButtonSurface">
+    <Setter Property="BoxShadow" Value="0 2 8 0 #302563EB" />
   </Style>
   <Style Selector="Button.mobile-surface:pointerover">
     <Setter Property="Opacity" Value="0.95" />

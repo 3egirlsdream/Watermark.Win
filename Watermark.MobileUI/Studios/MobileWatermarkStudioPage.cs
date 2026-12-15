@@ -90,7 +90,7 @@ public sealed class MobileWatermarkStudioPage : MobileStudioPage
     public string? CurrentMediaId => currentId;
 
     private static Button CompareButton() =>
-        MobileGalleryUi.FloatingCircleButton("按住对比原图", "eye", () => { }, circleSize: 40, iconSize: 19);
+        MobileGalleryUi.FloatingCircleButton("按住对比原图", "eye", () => { }, circleSize: 34, iconSize: 17);
 
     protected override async Task InitializeEditorAsync(CancellationToken ct)
     {
@@ -124,7 +124,7 @@ public sealed class MobileWatermarkStudioPage : MobileStudioPage
         foreach (var item in media)
         {
             var border = new Border { Width = 40, Height = 40, ClipToBounds = true, CornerRadius = new(7),
-                BorderThickness = new(2), Child = new Image { Source = MediaThumbnail(item), Stretch = Stretch.UniformToFill } };
+                BorderThickness = new(0), Child = new Image { Source = MediaThumbnail(item), Stretch = Stretch.UniformToFill } };
             filmBorders[item.Id] = border;
             var button = MobileVisuals.Button(item.DisplayName, border);
             button.MinHeight = 48;
@@ -193,7 +193,7 @@ public sealed class MobileWatermarkStudioPage : MobileStudioPage
     private void UpdateFilmstrip()
     {
         foreach (var (id, border) in filmBorders)
-            border.BorderBrush = id == currentId ? MobileGalleryUi.Amber : Brushes.Transparent;
+            border.BoxShadow = id == currentId ? MobileGalleryUi.SelectedCardGlow : MobileGalleryUi.LiquidGlassShadow;
     }
 
     public bool SetCompareOriginal(bool show)

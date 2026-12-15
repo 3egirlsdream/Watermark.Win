@@ -47,6 +47,13 @@ public sealed class MobileSystemAlbumView : UserControl
     private const long DeltaWindowMs = 12 * 60 * 60 * 1000L;
 
     public event Action? Changed;
+    public event Action<double>? ScrollOffsetChanged;
+    public double CurrentScrollOffset => canvas.Offset.Y;
+    public double TopPadding
+    {
+        get => canvas.TopPadding;
+        set => canvas.TopPadding = value;
+    }
     public int AlbumCount => albums.Count;
     public int VisibleCount => albums.Count(album => !hidden.Contains(album.Id, StringComparer.Ordinal));
     public int HiddenCount => hidden.Length;
@@ -60,6 +67,7 @@ public sealed class MobileSystemAlbumView : UserControl
         canvas.AlbumOpened += album => shell.PushPage(new MobileSystemAlbumPhotosPage(shell, imaging, library, album.Id, album.Name));
         canvas.AlbumActionsRequested += album => _ = shell.RunAsync(() => ShowAlbumActionsAsync(album));
         canvas.HiddenSettingsRequested += () => _ = shell.RunAsync(ShowSettingsAsync);
+        canvas.ScrollOffsetChanged += y => ScrollOffsetChanged?.Invoke(y);
 
         scroll = Scroll(canvas);
         scroll.HorizontalContentAlignment = HorizontalAlignment.Stretch;
@@ -355,7 +363,7 @@ public sealed class MobileSystemAlbumView : UserControl
 
     public void ApplySafeArea(Thickness padding)
     {
-        canvas.BottomPadding = Math.Max(padding.Bottom, 12) + 96;
+        canvas.BottomPadding = 110 + Math.Max(0, padding.Bottom - 18);
         stateHost.Margin = new Thickness(padding.Left + 16, padding.Top, padding.Right + 16, 84 + padding.Bottom);
     }
 
@@ -368,32 +376,29 @@ public sealed class MobileSystemAlbumView : UserControl
         _ = work.DrainAsync().ContinueWith(task => lifetime.Dispose(), TaskScheduler.Default);
     }
 
-    /// <summary>Single-surface virtualized canvas rendering all album cards and collages in one draw pass.</summary>
-    private sealed class AlbumGridCanvas : Control, ILogicalScrollable, IDisposable
+    /// <summary>Single-surface virtualized canvas using a retained drawing layer + compositor translation for 120Hz scrolling.</summary>
+    private sealed class AlbumGridCanvas : Panel, ILogicalScrollable, IDisposable
     {
-        private const double SideMargin = 12;
-        private const double Gap = 10;
-        private const double HeaderHeight = 28;
+        private const double SideMargin = 14;
+        private const double Gap = 14;
+        private const double HeaderHeight = 27;
         private const double FooterHeight = 58;
-        private const double LabelAreaHeight = 26;
+        private const double LabelAreaHeight = 46;
+        private const int BufferOverscanRows = 2;
 
-        private static readonly Geometry ImagesIcon = Geometry.Parse(WmPhosphorIconPaths.Get("images", "regular"));
         private static readonly Geometry DotsIcon = Geometry.Parse(WmPhosphorIconPaths.Get("dots-three", "regular"));
         private static readonly Geometry EyeSlashIcon = Geometry.Parse(WmPhosphorIconPaths.Get("eye-slash", "regular"));
-        private static readonly IBrush LightCard = new SolidColorBrush(Color.Parse("#FFFFFF"));
-        private static readonly IBrush DarkCard = new SolidColorBrush(Color.Parse("#1E1E22"));
-        private static readonly IBrush LightMatte = new SolidColorBrush(Color.Parse("#EAEAEA"));
-        private static readonly IBrush DarkMatte = new SolidColorBrush(Color.Parse("#26262B"));
-        private static readonly IBrush LightInk = new SolidColorBrush(Color.Parse("#1A1A1A"));
-        private static readonly IBrush DarkInk = new SolidColorBrush(Color.Parse("#F5F5F7"));
-        private static readonly IBrush LightMuted = new SolidColorBrush(Color.Parse("#8E8E93"));
-        private static readonly IBrush DarkMuted = new SolidColorBrush(Color.Parse("#82828A"));
-        private static readonly Pen LightRim = new(new SolidColorBrush(Color.Parse("#18000000")), 0.75);
-        private static readonly Pen DarkRim = new(new SolidColorBrush(Color.Parse("#26FFFFFF")), 0.75);
+        private static readonly IBrush LightInk = new SolidColorBrush(Color.Parse("#14161A"));
+        private static readonly IBrush DarkInk = new SolidColorBrush(Color.Parse("#F3F4F6"));
+        private static readonly IBrush LightMuted = new SolidColorBrush(Color.Parse("#6E7582"));
+        private static readonly IBrush DarkMuted = new SolidColorBrush(Color.Parse("#9CA3AF"));
 
         private readonly MobileThumbnailAndMetadataService imaging;
         private readonly MobileTaskGroup work;
         private readonly CancellationToken lifetime;
+        private readonly AlbumDrawingLayer drawing;
+        private readonly TranslateTransform drawingTranslation = new();
+        private readonly DispatcherTimer idleTimer = new(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(90) };
         private readonly Dictionary<string, NativePreviewBitmapCache.Lease> loaded = new(StringComparer.Ordinal);
         private readonly HashSet<string> inFlight = new(StringComparer.Ordinal);
         private readonly Dictionary<(string Text, int Width, double Size, bool Bold, bool Dark, bool Muted), TextLayout> texts = [];
@@ -401,9 +406,10 @@ public sealed class MobileSystemAlbumView : UserControl
         private MobileSystemAlbum[] items = [];
         private int hiddenCount;
         private Size viewport;
-        private double offset, bottomPadding = 104;
+        private double offset, drawingOffset, bottomPadding = 110, topPadding;
+        private (int First, int End) renderedRange;
         private int columns = 2;
-        private double cardWidth = 160, cardHeight = 186;
+        private double cardWidth = 160, cardHeight = 196;
         private IPointer? pressedPointer;
         private Point pressOrigin;
         private bool moved, repaintQueued, disposed;
@@ -411,6 +417,7 @@ public sealed class MobileSystemAlbumView : UserControl
         public event Action<MobileSystemAlbum>? AlbumOpened;
         public event Action<MobileSystemAlbum>? AlbumActionsRequested;
         public event Action? HiddenSettingsRequested;
+        public event Action<double>? ScrollOffsetChanged;
         public event EventHandler? ScrollInvalidated;
 
         public double BottomPadding
@@ -421,6 +428,19 @@ public sealed class MobileSystemAlbumView : UserControl
                 var next = Math.Max(0, value);
                 if (Math.Abs(bottomPadding - next) < 0.5) return;
                 bottomPadding = next;
+                RaiseScrollInvalidated(EventArgs.Empty);
+            }
+        }
+
+        public double TopPadding
+        {
+            get => topPadding;
+            set
+            {
+                var next = Math.Max(0, value);
+                if (Math.Abs(topPadding - next) < 0.5) return;
+                topPadding = next;
+                InvalidateCanvas();
                 RaiseScrollInvalidated(EventArgs.Empty);
             }
         }
@@ -442,9 +462,21 @@ public sealed class MobileSystemAlbumView : UserControl
                 var next = double.IsFinite(value.Y) ? Math.Clamp(value.Y, 0, max) : 0;
                 if (Math.Abs(offset - next) < 0.01) return;
                 offset = next;
-                QueueVisibleCollages();
-                InvalidateVisual();
+                drawingTranslation.Y = drawingOffset - offset;
+                idleTimer.Stop();
+                idleTimer.Start();
+                var visible = VisibleCardRange(overscanRows: 0);
+                if (visible.First < renderedRange.First || visible.End > renderedRange.End)
+                {
+                    InvalidateCanvas();
+                    QueueVisibleCollages(warmOnly: true);
+                }
+                else
+                {
+                    QueueVisibleCollages(warmOnly: true);
+                }
                 RaiseScrollInvalidated(EventArgs.Empty);
+                ScrollOffsetChanged?.Invoke(offset);
             }
         }
 
@@ -453,8 +485,29 @@ public sealed class MobileSystemAlbumView : UserControl
             this.imaging = imaging;
             this.work = work;
             this.lifetime = lifetime;
+            Background = Brushes.Transparent;
             ClipToBounds = true;
-            ActualThemeVariantChanged += (_, _) => { ClearTexts(); InvalidateVisual(); };
+            drawing = new AlbumDrawingLayer(this)
+            {
+                IsHitTestVisible = false,
+                RenderTransform = drawingTranslation,
+                RenderTransformOrigin = RelativePoint.TopLeft
+            };
+            Children.Add(drawing);
+            idleTimer.Tick += (_, _) =>
+            {
+                idleTimer.Stop();
+                if (!disposed) QueueVisibleCollages(warmOnly: false);
+            };
+            ActualThemeVariantChanged += (_, _) => { ClearTexts(); InvalidateCanvas(); };
+        }
+
+        private void InvalidateCanvas()
+        {
+            drawingOffset = offset;
+            drawingTranslation.Y = 0;
+            renderedRange = VisibleCardRange(BufferOverscanRows);
+            drawing.InvalidateVisual();
         }
 
         public void Present(MobileSystemAlbum[] visible, int hidden)
@@ -472,8 +525,8 @@ public sealed class MobileSystemAlbumView : UserControl
             }
             UpdateMetrics(viewport);
             offset = Math.Clamp(offset, 0, Math.Max(0, TotalContentHeight() - viewport.Height));
-            QueueVisibleCollages();
-            InvalidateVisual();
+            QueueVisibleCollages(warmOnly: false);
+            InvalidateCanvas();
             RaiseScrollInvalidated(EventArgs.Empty);
         }
 
@@ -485,15 +538,21 @@ public sealed class MobileSystemAlbumView : UserControl
         {
             var w = double.IsFinite(availableSize.Width) ? availableSize.Width : 360;
             var h = double.IsFinite(availableSize.Height) ? availableSize.Height : 600;
+            var changed = Math.Abs(viewport.Width - w) > 0.5 || Math.Abs(viewport.Height - h) > 0.5;
             UpdateMetrics(new Size(w, h));
-            QueueVisibleCollages();
+            drawing.Measure(viewport);
+            if (changed) InvalidateCanvas();
+            QueueVisibleCollages(warmOnly: idleTimer.IsEnabled);
             return viewport;
         }
 
         protected override Size ArrangeOverride(Size finalSize)
         {
+            var changed = Math.Abs(viewport.Width - finalSize.Width) > 0.5 || Math.Abs(viewport.Height - finalSize.Height) > 0.5;
             UpdateMetrics(finalSize);
-            QueueVisibleCollages();
+            drawing.Arrange(new Rect(finalSize));
+            if (changed) InvalidateCanvas();
+            QueueVisibleCollages(warmOnly: idleTimer.IsEnabled);
             return finalSize;
         }
 
@@ -503,8 +562,8 @@ public sealed class MobileSystemAlbumView : UserControl
             var available = Math.Max(120, size.Width - SideMargin * 2);
             columns = available >= 700 ? 3 : 2;
             cardWidth = Math.Max(120, (available - (columns - 1) * Gap) / columns);
-            var collageHeight = Math.Max(96, cardWidth - 14);
-            cardHeight = 6 + collageHeight + 7 + LabelAreaHeight + 6;
+            // Desktop home page folded-thumbnail stage (0.86 aspect) + centered title/count footer.
+            cardHeight = Math.Round(cardWidth * 0.86) + LabelAreaHeight;
         }
 
         private double TotalContentHeight()
@@ -512,24 +571,28 @@ public sealed class MobileSystemAlbumView : UserControl
             if (items.Length == 0) return 0;
             var rows = (items.Length - 1) / columns + 1;
             var gridHeight = rows * cardHeight + Math.Max(0, rows - 1) * Gap;
-            return HeaderHeight + gridHeight + (hiddenCount > 0 ? FooterHeight : 0) + bottomPadding;
+            return topPadding + HeaderHeight + gridHeight + (hiddenCount > 0 ? FooterHeight : 0) + bottomPadding;
         }
 
-        private Rect CardRect(int index)
+        private Rect CardRect(int index) => CardRectAt(index, offset);
+
+        private Rect CardRectAt(int index, double scrollY)
         {
             var row = index / columns;
             var col = index % columns;
             var x = SideMargin + col * (cardWidth + Gap);
-            var y = HeaderHeight + row * (cardHeight + Gap) - offset;
+            var y = topPadding + HeaderHeight + row * (cardHeight + Gap) - scrollY;
             return new Rect(x, y, cardWidth, cardHeight);
         }
 
-        private Rect MoreButtonRect(Rect card) => new(card.Right - 36, card.Y + 6, 30, 30);
+        private Rect MoreButtonRect(Rect card) => new(card.Right - 30, card.Y + 4, 26, 26);
 
-        private Rect HiddenPillRect()
+        private Rect HiddenPillRect() => HiddenPillRectAt(offset);
+
+        private Rect HiddenPillRectAt(double scrollY)
         {
             var rows = items.Length == 0 ? 0 : (items.Length - 1) / columns + 1;
-            var y = HeaderHeight + rows * cardHeight + Math.Max(0, rows - 1) * Gap + 10 - offset;
+            var y = topPadding + HeaderHeight + rows * cardHeight + Math.Max(0, rows - 1) * Gap + 10 - scrollY;
             return new Rect(SideMargin, y, Math.Max(0, viewport.Width - SideMargin * 2), 46);
         }
 
@@ -537,17 +600,18 @@ public sealed class MobileSystemAlbumView : UserControl
         {
             if (items.Length == 0 || viewport.Height <= 0) return (0, 0);
             var stride = cardHeight + Gap;
-            var firstRow = Math.Max(0, (int)Math.Floor((offset - HeaderHeight) / stride) - overscanRows);
-            var lastRow = (int)Math.Floor((offset + viewport.Height - HeaderHeight) / stride) + overscanRows;
+            var contentStart = topPadding + HeaderHeight;
+            var firstRow = Math.Max(0, (int)Math.Floor((offset - contentStart) / stride) - overscanRows);
+            var lastRow = (int)Math.Floor((offset + viewport.Height - contentStart) / stride) + overscanRows;
             var first = Math.Clamp(firstRow * columns, 0, items.Length);
             var end = Math.Clamp((lastRow + 1) * columns, first, items.Length);
             return (first, end);
         }
 
-        private void QueueVisibleCollages()
+        private void QueueVisibleCollages(bool warmOnly)
         {
             if (disposed || items.Length == 0) return;
-            var (first, end) = VisibleCardRange(overscanRows: 1);
+            var (first, end) = VisibleCardRange(overscanRows: warmOnly ? 1 : 2);
             for (var i = first; i < end; i++)
             {
                 var previews = items[i].PreviewEntries;
@@ -563,10 +627,30 @@ public sealed class MobileSystemAlbumView : UserControl
                         RequestRepaint();
                         continue;
                     }
+                    if (warmOnly)
+                    {
+                        inFlight.Add(entry.EntryId);
+                        _ = LoadDiskCachedEntryAsync(entry);
+                        continue;
+                    }
                     inFlight.Add(entry.EntryId);
                     _ = LoadEntryAsync(entry);
                 }
             }
+        }
+
+        private async Task LoadDiskCachedEntryAsync(MobilePhotoEntry entry)
+        {
+            try
+            {
+                var lease = await imaging.GetDiskCachedThumbnailAsync(entry, 320, lifetime).ConfigureAwait(true);
+                if (lease is null || disposed) { lease?.Dispose(); return; }
+                if (loaded.TryGetValue(entry.EntryId, out var old)) old.Dispose();
+                loaded[entry.EntryId] = lease;
+                RequestRepaint();
+            }
+            catch (OperationCanceledException) { }
+            finally { inFlight.Remove(entry.EntryId); }
         }
 
         private async Task LoadEntryAsync(MobilePhotoEntry entry)
@@ -592,7 +676,7 @@ public sealed class MobileSystemAlbumView : UserControl
                 top.RequestAnimationFrame(_ =>
                 {
                     repaintQueued = false;
-                    if (!disposed && this.IsAttachedToVisualTree()) InvalidateVisual();
+                    if (!disposed && this.IsAttachedToVisualTree()) InvalidateCanvas();
                 });
             }
             else
@@ -600,113 +684,74 @@ public sealed class MobileSystemAlbumView : UserControl
                 Dispatcher.UIThread.Post(() =>
                 {
                     repaintQueued = false;
-                    if (!disposed) InvalidateVisual();
+                    if (!disposed) InvalidateCanvas();
                 }, DispatcherPriority.Render);
             }
         }
 
-        public override void Render(DrawingContext context)
+        private void DrawAlbums(DrawingContext context)
         {
             if (items.Length == 0 || viewport.Width <= 0 || viewport.Height <= 0) return;
             var dark = ActualThemeVariant == global::Avalonia.Styling.ThemeVariant.Dark;
-            var cardFill = dark ? DarkCard : LightCard;
-            var matte = dark ? DarkMatte : LightMatte;
             var ink = dark ? DarkInk : LightInk;
-            var muted = dark ? DarkMuted : LightMuted;
-            var rim = dark ? DarkRim : LightRim;
 
-            if (HeaderHeight - offset > -24)
+            if (topPadding + HeaderHeight - drawingOffset > -viewport.Height)
             {
-                var header = FormatText($"共 {items.Length} 个相册", viewport.Width - 28, 12.5, bold: false, dark: dark, muted: true);
-                header.Draw(context, new Point(14, 6 - offset));
+                var header = FormatText($"共 {items.Length} 个相册", viewport.Width - 32, 12.5, bold: false, dark: dark, muted: true);
+                header.Draw(context, new Point(16, topPadding - drawingOffset));
             }
 
-            var (first, end) = VisibleCardRange(overscanRows: 0);
+            var (first, end) = renderedRange.End > renderedRange.First ? renderedRange : VisibleCardRange(BufferOverscanRows);
+            end = Math.Min(items.Length, end);
             for (var i = first; i < end; i++)
             {
                 var album = items[i];
-                var rect = CardRect(i);
-                if (rect.Bottom < 0 || rect.Y > viewport.Height) continue;
+                var rect = CardRectAt(i, drawingOffset);
+                var stageHeight = Math.Max(64, rect.Height - LabelAreaHeight);
+                var stageRect = new Rect(rect.X, rect.Y, rect.Width, stageHeight);
 
-                context.DrawRectangle(cardFill, null, new RoundedRect(rect, 15));
-                var collageRect = new Rect(rect.X + 6, rect.Y + 6, rect.Width - 12, Math.Max(48, rect.Height - 12 - 7 - LabelAreaHeight));
-                var collageShape = new RoundedRect(collageRect, 11);
-                context.DrawRectangle(matte, null, collageShape);
-
-                using (context.PushClip(collageShape))
+                // Desktop home page style: static fanned/folded photographic prints without outer folder or animation.
+                var previews = album.PreviewEntries;
+                var count = Math.Min(3, previews.Count);
+                var bitmaps = new global::Avalonia.Media.Imaging.Bitmap?[count];
+                for (var p = 0; p < count; p++)
                 {
-                    var previews = album.PreviewEntries;
-                    var count = Math.Min(3, previews.Count);
-                    if (count == 0)
-                    {
-                        DrawGeometry(context, ImagesIcon, collageRect.Center, 26, muted);
-                    }
-                    else if (count == 1)
-                    {
-                        DrawSlot(context, previews[0], collageRect, matte, muted);
-                    }
-                    else if (count == 2)
-                    {
-                        var half = (collageRect.Width - 1.5) / 2;
-                        DrawSlot(context, previews[0], new Rect(collageRect.X, collageRect.Y, half, collageRect.Height), matte, muted);
-                        DrawSlot(context, previews[1], new Rect(collageRect.X + half + 1.5, collageRect.Y, half, collageRect.Height), matte, muted);
-                    }
-                    else
-                    {
-                        var leftW = (collageRect.Width - 1.5) * 0.56;
-                        var rightW = collageRect.Width - leftW - 1.5;
-                        var halfH = (collageRect.Height - 1.5) / 2;
-                        DrawSlot(context, previews[0], new Rect(collageRect.X, collageRect.Y, leftW, collageRect.Height), matte, muted);
-                        DrawSlot(context, previews[1], new Rect(collageRect.X + leftW + 1.5, collageRect.Y, rightW, halfH), matte, muted);
-                        DrawSlot(context, previews[2], new Rect(collageRect.X + leftW + 1.5, collageRect.Y + halfH + 1.5, rightW, halfH), matte, muted);
-                    }
+                    if (loaded.TryGetValue(previews[p].EntryId, out var lease))
+                        bitmaps[p] = lease.Bitmap;
                 }
+                SubAlbumFolderRenderer.DrawStaticAlbumStack(context, stageRect, bitmaps, dark);
 
-                // Top-right more circle button
-                var more = MoreButtonRect(rect);
-                var circle = new Rect(more.Center.X - 13, more.Center.Y - 13, 26, 26);
-                context.DrawRectangle(cardFill, rim, new RoundedRect(circle, 13));
+                // Top-right frosted more circle button (26x26, borderless frosted satin + convergent shadow)
+                var circle = MoreButtonRect(rect);
+                FrostedGlassBackdrop.Draw(context, circle, new CornerRadius(13), FrostedGlassTone.Floating, FrostedShadowLevel.Button,
+                    liveBlur: false, blurSigma: 0, dark: dark);
                 DrawGeometry(context, DotsIcon, circle.Center, 14, ink);
 
-                // Album name + count
-                var labelY = collageRect.Bottom + 7;
-                var countText = FormatText($"{album.PhotoCount} 张", 70, 11.5, bold: false, dark: dark, muted: true);
-                var nameMaxW = Math.Max(24, rect.Width - 16 - countText.Width - 6);
-                var nameText = FormatText(album.Name, nameMaxW, 13.5, bold: true, dark: dark, muted: false);
-                nameText.Draw(context, new Point(rect.X + 8, labelY + (LabelAreaHeight - nameText.Height) / 2));
-                countText.Draw(context, new Point(rect.Right - 8 - countText.Width, labelY + (LabelAreaHeight - countText.Height) / 2));
+                // Centered album title + muted photo count matching desktop home page gallery labels.
+                var labelMaxW = Math.Max(40, rect.Width - 12);
+                var nameText = FormatText(album.Name, labelMaxW, 14, bold: true, dark: dark, muted: false);
+                var countText = FormatText($"{album.PhotoCount} 张", labelMaxW, 12, bold: false, dark: dark, muted: true);
+                var titleY = stageRect.Bottom + 4;
+                nameText.Draw(context, new Point(rect.X + (rect.Width - nameText.Width) * 0.5, titleY));
+                countText.Draw(context, new Point(rect.X + (rect.Width - countText.Width) * 0.5, titleY + nameText.Height + 2));
             }
 
             if (hiddenCount > 0)
             {
-                var pill = HiddenPillRect();
-                if (pill.Bottom >= 0 && pill.Y <= viewport.Height)
-                {
-                    context.DrawRectangle(matte, null, new RoundedRect(pill, 14));
-                    var label = FormatText($"已隐藏 {hiddenCount} 个相册", pill.Width - 48, 13.5, bold: true, dark: dark, muted: false);
-                    var totalW = 18 + 8 + label.Width;
-                    var startX = pill.Center.X - totalW / 2;
-                    DrawGeometry(context, EyeSlashIcon, new Point(startX + 9, pill.Center.Y), 16, ink);
-                    label.Draw(context, new Point(startX + 24, pill.Center.Y - label.Height / 2));
-                }
+                var pill = HiddenPillRectAt(drawingOffset);
+                FrostedGlassBackdrop.Draw(context, pill, new CornerRadius(14), FrostedGlassTone.Button, FrostedShadowLevel.Button,
+                    liveBlur: false, blurSigma: 0, dark: dark);
+                var label = FormatText($"已隐藏 {hiddenCount} 个相册", pill.Width - 48, 13.5, bold: true, dark: dark, muted: false);
+                var totalW = 18 + 8 + label.Width;
+                var startX = pill.Center.X - totalW / 2;
+                DrawGeometry(context, EyeSlashIcon, new Point(startX + 9, pill.Center.Y), 16, ink);
+                label.Draw(context, new Point(startX + 24, pill.Center.Y - label.Height / 2));
             }
         }
 
-        private void DrawSlot(DrawingContext context, MobilePhotoEntry entry, Rect frame, IBrush matte, IBrush muted)
+        private sealed class AlbumDrawingLayer(AlbumGridCanvas owner) : Control
         {
-            if (loaded.TryGetValue(entry.EntryId, out var lease))
-            {
-                var image = lease.Bitmap;
-                if (image.Size.Width > 0 && image.Size.Height > 0 && frame.Width > 0 && frame.Height > 0)
-                {
-                    var scale = Math.Max(frame.Width / image.Size.Width, frame.Height / image.Size.Height);
-                    var sx = (image.Size.Width - frame.Width / scale) / 2;
-                    var sy = (image.Size.Height - frame.Height / scale) / 2;
-                    context.DrawImage(image, new Rect(sx, sy, frame.Width / scale, frame.Height / scale), frame);
-                    return;
-                }
-            }
-            context.DrawRectangle(matte, null, frame);
+            public override void Render(DrawingContext context) => owner.DrawAlbums(context);
         }
 
         private static void DrawGeometry(DrawingContext context, Geometry icon, Point center, double size, IBrush brush)
@@ -779,6 +824,7 @@ public sealed class MobileSystemAlbumView : UserControl
         {
             if (disposed) return;
             disposed = true;
+            idleTimer.Stop();
             foreach (var lease in loaded.Values) lease.Dispose();
             loaded.Clear();
             inFlight.Clear();

@@ -24,17 +24,21 @@ internal static class MobileApplicationForms
     public static Grid Header(MobilePageNavigator shell, string title, string kicker)
     {
         var row = new Grid { ColumnDefinitions = new("44,*"), ColumnSpacing = 12 };
-        var backCircle = new Border
-        {
-            Width = 36, Height = 36, CornerRadius = new(18),
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-            Child = MobileVisuals.Icon("caret-left", 19)
-        };
-        MobileVisuals.BindToken(backCircle, Border.BackgroundProperty, "SurfaceBrush");
+        var backCircle = Gallery.MobileGalleryUi.FrostedSurface(
+            MobileVisuals.Icon("caret-left", 19),
+            new CornerRadius(19),
+            Watermark.Avalonia.Controls.FrostedGlassTone.Button,
+            Watermark.Avalonia.Controls.FrostedShadowLevel.Button,
+            liveBlur: true,
+            blurSigma: 14);
+        backCircle.Width = 38;
+        backCircle.Height = 38;
+        backCircle.HorizontalAlignment = HorizontalAlignment.Center;
+        backCircle.VerticalAlignment = VerticalAlignment.Center;
         var back = MobileMotion.CapsuleButton(MobileVisuals.Button("返回上一页", backCircle));
         back.Width = back.Height = back.MinWidth = back.MinHeight = 44;
         back.Padding = new(0);
+        back.ClipToBounds = false;
         back.Click += async (_, _) => await shell.BackAsync();
         row.Children.Add(back);
 
@@ -54,7 +58,8 @@ internal static class MobileApplicationForms
             Child = content,
             BorderThickness = new(0),
             CornerRadius = new(radius),
-            ClipToBounds = true
+            BoxShadow = Gallery.MobileGalleryUi.AppleCardShadow,
+            ClipToBounds = false
         };
         MobileVisuals.BindToken(border, Border.BackgroundProperty, "SurfaceBrush");
         return border;

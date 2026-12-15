@@ -49,26 +49,22 @@ public sealed class MobilePhotoViewerPage : UserControl, IMobileSafeAreaAware, I
         canvas.AddLayer(image);
         canvas.Swipe += offset => Move(offset);
 
-        // Clean HyperOS Light-First Top Bar (minimal back chevron, title + subtitle, select & info)
-        var back = MobileMotion.ChromeButton(Button("返回图库", () => _ = shell.RunAsync(async () => await shell.PopPageAsync()), "caret-left"));
-        back.Width = back.Height = 44;
-        back.CornerRadius = new(22);
+        // Liquid Glass Top Bar (circular glass back & info buttons, translucent bar over photo)
+        var back = ChromeCircleButton("返回图库", "caret-left", () => _ = shell.RunAsync(async () => await shell.PopPageAsync()));
 
         title.MaxWidth = 220;
         var titleBlock = Column(1, title, position);
         titleBlock.VerticalAlignment = VerticalAlignment.Center;
-        titleBlock.Margin = new Thickness(4, 0, 8, 0);
+        titleBlock.Margin = new Thickness(6, 0, 8, 0);
 
         select = MobileMotion.CapsuleButton(Button("勾选当前照片", () => _ = shell.RunAsync(() => shell.ToggleSelectionAsync(CurrentEntry))));
         select.Padding = new(0);
-        var info = MobileMotion.ChromeButton(Button("信息", () => _ = shell.RunAsync(OpenInfoAsync), "info"));
-        info.Width = info.Height = 44;
-        info.CornerRadius = new(22);
+        var info = ChromeCircleButton("信息", "info", () => _ = shell.RunAsync(OpenInfoAsync));
 
-        var topBar = Bar(back, titleBlock, Row(2, select, info), 54);
+        var topBar = Bar(back, titleBlock, Row(4, select, info), 54);
         topBar.Margin = new Thickness(8, 4, 10, 4);
         top = new Border { Child = topBar, VerticalAlignment = VerticalAlignment.Top };
-        Surface(top, "ViewerCanvasBrush");
+        ApplyScrollGlassBar(top, scrolled: false, idleSurfaceKey: "ViewerCanvasBrush");
 
         // Floating Frosted-White Bottom Action Pill Dock (matching reference screenshot 8)
         favorite = MobileMotion.CapsuleButton(Button("收藏", () => _ = shell.RunAsync(() => shell.ToggleFavoriteAsync(CurrentEntry)), "heart"));
@@ -77,14 +73,14 @@ public sealed class MobilePhotoViewerPage : UserControl, IMobileSafeAreaAware, I
         rating.Width = rating.Height = double.NaN;
         var exif = ViewerAction("EXIF 与直方图", "chart-bar", () => _ = shell.RunAsync(OpenInfoAsync), displayLabel: "信息");
         var function = ViewerAction("功能菜单", "sliders-horizontal", () => shell.OpenViewerActionDrawer(CurrentEntry), displayLabel: "编辑");
-        var actions = new Grid { ColumnDefinitions = new("*,*,*,*"), Height = 60, Margin = new(8, 2) };
+        var actions = new Grid { ColumnDefinitions = new("*,*,*,*"), Height = 56, Margin = new(4, 0) };
         var buttons = new[] { function, favorite, rating, exif };
         for (var i = 0; i < buttons.Length; i++)
         {
             buttons[i].HorizontalAlignment = HorizontalAlignment.Stretch;
             Grid.SetColumn(buttons[i], i); actions.Children.Add(buttons[i]);
         }
-        var floatingDock = FloatingDock(actions, radius: 31, margin: new Thickness(18, 16, 18, 12), maxWidth: 420);
+        var floatingDock = FloatingDock(actions, radius: 28, margin: new Thickness(16, 0, 16, 6), maxWidth: 420);
         bottom = new Border { Child = floatingDock, Background = Brushes.Transparent, ClipToBounds = false, VerticalAlignment = VerticalAlignment.Bottom };
         top.RenderTransform = topTranslate;
         bottom.RenderTransform = bottomTranslate;
@@ -236,18 +232,24 @@ public sealed class MobilePhotoViewerPage : UserControl, IMobileSafeAreaAware, I
         {
             var value = i;
             var active = value <= current;
-            var btn = MobileMotion.SurfaceButton(Button($"{i} 星", () => Change(value)));
-            btn.HorizontalAlignment = HorizontalAlignment.Stretch;
-            btn.MinHeight = 60;
-            btn.Padding = new(4, 8);
-            btn.CornerRadius = new(15);
-            btn.BorderThickness = new(active ? 2 : 0);
-            btn.BorderBrush = active ? Amber : Brushes.Transparent;
-            btn.Background = active ? AmberSoft : Brushes.Transparent;
-            if (!active) Token(btn, TemplatedControl.BackgroundProperty, "SurfaceBrush");
             var label = Text($"{i} 星", 11.5, active, active ? AmberText : null);
             label.HorizontalAlignment = HorizontalAlignment.Center;
-            btn.Content = Column(4, Icon("star", 21, active ? Amber : null), label);
+            var card = FrostedSurface(
+                Column(4, Icon("star", 21, active ? Amber : null), label),
+                new CornerRadius(15),
+                tone: active ? FrostedGlassTone.Selected : FrostedGlassTone.Button,
+                shadow: active ? FrostedShadowLevel.Selected : FrostedShadowLevel.Button,
+                liveBlur: false,
+                padding: new Thickness(4, 8));
+            card.MinHeight = 60;
+            card.HorizontalAlignment = HorizontalAlignment.Stretch;
+            var btn = MobileMotion.CapsuleButton(Button($"{i} 星", () => Change(value)));
+            btn.HorizontalAlignment = HorizontalAlignment.Stretch;
+            btn.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+            btn.MinHeight = 60;
+            btn.Padding = new(0);
+            btn.ClipToBounds = false;
+            btn.Content = card;
             Grid.SetColumn(btn, i - 1);
             stars.Children.Add(btn);
         }

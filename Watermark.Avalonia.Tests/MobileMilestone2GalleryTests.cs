@@ -7,6 +7,8 @@ using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
 using Avalonia.Input;
+using Avalonia.Media;
+using Avalonia.Rendering.Composition;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using SkiaSharp;
@@ -455,6 +457,108 @@ public sealed class MobileMilestone2GalleryTests : IDisposable
         finally { await CloseAsync(window, shell); }
     }
 
+    [AvaloniaFact]
+    public async Task SingleFingerScrollDoesNotTriggerPinchZoomAndTwoFingerPinchWorks()
+    {
+        var catalog = new MobileGalleryCatalog(root);
+        var entries = Enumerable.Range(1, 18).Select(i => Entry($"p{i}", $"IMG_{i:00}.jpg", "")).ToArray();
+        var storage = new Storage { Entries = entries, Open = _ => new MemoryStream(Jpeg(64, 48)) };
+        await catalog.AddFolderAsync("default", Folder("camera"));
+        var (window, shell, _) = OpenShell(catalog, storage);
+        try
+        {
+            await shell.PendingLoad;
+            Pump(window);
+            var fastList = Assert.Single(shell.GetVisualDescendants().OfType<FastFileList>());
+            var scroll = Assert.Single(fastList.GetVisualAncestors().OfType<ScrollViewer>());
+            var initialCols = fastList.MobileColumns;
+            Assert.Equal(3, initialCols);
+
+            // Simulate single-finger scroll: press on FastFileList, ScrollViewer captures pointer and releases it
+            // so FastFileList itself never receives PointerReleased directly.
+            Point Root(Point local) => fastList.TranslatePoint(local, window)!.Value;
+            var scrollPointer = new Pointer(101, PointerType.Touch, isPrimary: true);
+            var leftDown = new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.LeftButtonPressed);
+            var leftHeld = new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.Other);
+            var leftUp = new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.LeftButtonReleased);
+
+            fastList.RaiseEvent(new PointerPressedEventArgs(fastList, scrollPointer, window, Root(new Point(120, 300)), 1, leftDown, KeyModifiers.None));
+            scrollPointer.Capture(scroll);
+            scroll.RaiseEvent(new PointerReleasedEventArgs(scroll, scrollPointer, window, Root(new Point(120, 120)), 2, leftUp, KeyModifiers.None, MouseButton.Left));
+            scrollPointer.Capture(null);
+
+            // A subsequent single-finger drag with a fresh touch pointer must NOT trigger pinch zoom.
+            var singlePointer = new Pointer(102, PointerType.Touch, isPrimary: true);
+            fastList.RaiseEvent(new PointerPressedEventArgs(fastList, singlePointer, window, Root(new Point(160, 260)), 3, leftDown, KeyModifiers.None));
+            fastList.RaiseEvent(new PointerEventArgs(InputElement.PointerMovedEvent, fastList, singlePointer, window, Root(new Point(280, 420)), 4, leftHeld, KeyModifiers.None));
+            fastList.RaiseEvent(new PointerReleasedEventArgs(fastList, singlePointer, window, Root(new Point(280, 420)), 5, leftUp, KeyModifiers.None, MouseButton.Left));
+            Assert.Equal(initialCols, fastList.MobileColumns);
+            Assert.Equal(1.0, fastList.CurrentPinchScale, 2);
+
+            // A subsequent single-finger tap must still select/open the item.
+            string? tapped = null;
+            fastList.Selected += id => tapped = id;
+            var tapPointer = new Pointer(103, PointerType.Touch, isPrimary: true);
+            var tapPoint = Root(fastList.MobileItemViewportBounds("p1").Center);
+            fastList.RaiseEvent(new PointerPressedEventArgs(fastList, tapPointer, window, tapPoint, 6, leftDown, KeyModifiers.None));
+            fastList.RaiseEvent(new PointerReleasedEventArgs(fastList, tapPointer, window, tapPoint, 7, leftUp, KeyModifiers.None, MouseButton.Left));
+            Assert.NotNull(tapped);
+
+            // Genuine two-finger pinch-in must zoom from 3 columns to 4 columns.
+            // Also verify capturing the primary pointer before the second finger arrives (long-press / scroll capture transfer)
+            // never throws IndexOutOfRangeException or loses the first pointer.
+            var p1 = new Pointer(201, PointerType.Touch, isPrimary: true);
+            var p2 = new Pointer(202, PointerType.Touch, isPrimary: false);
+            fastList.RaiseEvent(new PointerPressedEventArgs(fastList, p1, window, Root(new Point(60, 200)), 8, leftDown, KeyModifiers.None));
+            p1.Capture(fastList);
+            fastList.RaiseEvent(new PointerPressedEventArgs(fastList, p2, window, Root(new Point(320, 200)), 9, leftDown, KeyModifiers.None));
+            fastList.RaiseEvent(new PointerEventArgs(InputElement.PointerMovedEvent, fastList, p1, window, Root(new Point(140, 200)), 10, leftHeld, KeyModifiers.None));
+            fastList.RaiseEvent(new PointerEventArgs(InputElement.PointerMovedEvent, fastList, p2, window, Root(new Point(240, 200)), 11, leftHeld, KeyModifiers.None));
+            fastList.RaiseEvent(new PointerReleasedEventArgs(fastList, p2, window, Root(new Point(240, 200)), 12, leftUp, KeyModifiers.None, MouseButton.Left));
+            fastList.RaiseEvent(new PointerReleasedEventArgs(fastList, p1, window, Root(new Point(140, 200)), 13, leftUp, KeyModifiers.None, MouseButton.Left));
+            Assert.True(fastList.MobileColumns > initialCols);
+        }
+        finally { await CloseAsync(window, shell); }
+    }
+
+    [AvaloniaFact]
+    public void PageStageMultiLevelPopResetsCompositorAnchorPoint()
+    {
+        var previousAnimate = MobileMotion.PageTransitionsEnabled;
+        MobileMotion.PageTransitionsEnabled = true;
+        var stage = new MobilePageStage();
+        var home = new Border { Background = Brushes.White };
+        var page1 = new Border { Background = Brushes.LightGray };
+        var page2 = new Border { Background = Brushes.LightBlue };
+        var window = new Window { Width = 393, Height = 780, Content = stage };
+        window.Show();
+        try
+        {
+            stage.Show(home, direction: 0, default);
+            Pump(window);
+            stage.Show(page1, direction: 1, default, retainUnderlay: true);
+            Pump(window);
+            stage.Show(page2, direction: 1, default);
+            Pump(window);
+            stage.Show(page1, direction: -1, default);
+            Pump(window);
+            stage.Show(home, direction: -1, default);
+            Pump(window);
+
+            Assert.Same(home, stage.ActiveChild);
+            Assert.True(home.IsVisible);
+            var activeSlot = Assert.IsType<Border>(home.Parent);
+            Assert.True(activeSlot.IsVisible);
+            if (ElementComposition.GetElementVisual(activeSlot) is { } visual)
+                Assert.Equal(default, visual.AnchorPoint);
+        }
+        finally
+        {
+            MobileMotion.PageTransitionsEnabled = previousAnimate;
+            window.Close();
+        }
+    }
+
     private (Window Window, MobileGalleryShell Shell, MobileThumbnailAndMetadataService Imaging) OpenShell(MobileGalleryCatalog catalog, Storage storage)
     {
         var preferences = new MobilePhotoBrowserStateStore(root);
@@ -523,6 +627,7 @@ public sealed class MobileMilestone2GalleryTests : IDisposable
 
     public void Dispose()
     {
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
         if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
     }
 

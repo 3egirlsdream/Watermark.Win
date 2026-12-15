@@ -17,7 +17,7 @@ namespace Watermark.MobileUI;
 public sealed class MobileWorkspacePreview : UserControl, IDisposable
 {
     private readonly WMNativeWorkspaceHost host;
-    private readonly Image image = new() { Stretch = Stretch.Uniform, Margin = new Thickness(12, 15) };
+    private readonly Image image = new() { Stretch = Stretch.Uniform, Margin = new Thickness(14, 8) };
     private readonly TextBlock empty = MobileVisuals.Text("", 12, MobileVisuals.Brush("#788496"));
     private readonly Border original;
     private readonly StackPanel updating;
@@ -55,7 +55,7 @@ public sealed class MobileWorkspacePreview : UserControl, IDisposable
             GradientStops = [new(Color.Parse("#40435369"), 0), new(Color.Parse("#0010151E"), .58)]
         } };
         if (studio)
-            MobileVisuals.BindToken(this, BackgroundProperty, "WindowBackgroundBrush");
+            MobileVisuals.BindToken(this, BackgroundProperty, "MobileEditorBackgroundBrush");
         else
             Background = MobileVisuals.Brush("#10151E");
         var pixels = studio ? new Grid() : surface;
@@ -70,7 +70,7 @@ public sealed class MobileWorkspacePreview : UserControl, IDisposable
             surface.Children.Add(viewport);
         }
         pixels.Children.Add(image);
-        gpu = new NativeColorPreview(host.ColorEngine) { Margin = new Thickness(12, 15), IsVisible = false };
+        gpu = new NativeColorPreview(host.ColorEngine) { Margin = new Thickness(14, 8), IsVisible = false };
         pixels.Children.Add(gpu); gpu.CapabilityChanged += CapabilityChanged; gpu.FrameChanged += UpdateVisibility;
         gpu.PerformanceMeasured += PerformanceMeasured;
         gpu.HistogramUpdated += OnGpuHistogramUpdated;
@@ -80,9 +80,9 @@ public sealed class MobileWorkspacePreview : UserControl, IDisposable
         updating = new StackPanel { Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
         updating.Children.Add(new ProgressBar { IsIndeterminate = true, Width = 58, Height = 3 });
         var updatingLabel = MobileVisuals.Text("正在更新", 11, Brushes.White); updatingLabel.HorizontalAlignment = HorizontalAlignment.Center; updating.Children.Add(updatingLabel); surface.Children.Add(updating);
-        original = new Border { Child = MobileVisuals.Text("原图", 9.92, Brushes.White, FontWeight.Bold), Background = MobileVisuals.Brush("#C710151E"),
-            BorderBrush = MobileVisuals.Brush("#26FFFFFF"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(7), Padding = new Thickness(8, 5),
-            Margin = new Thickness(14), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false };
+        original = new Border { Child = MobileVisuals.Text("原图", 11, Brushes.White, FontWeight.SemiBold), Background = MobileVisuals.Brush("#B814161A"),
+            BorderThickness = new Thickness(0), CornerRadius = new CornerRadius(12), Padding = new Thickness(10, 4),
+            Margin = new Thickness(24, 18), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false };
         surface.Children.Add(original); Content = surface;
         AutomationProperties.SetName(this, "当前照片预览");
         if (!studio)

@@ -238,8 +238,8 @@ public sealed class MobileOverlayHost : Grid, IDisposable
         frame.MaxWidth = bottomSheet ? double.PositiveInfinity : appearance?.MaximumWidth ?? 320;
         frame.Margin = bottomSheet ? new Thickness(0) : new Thickness(28, 24, 28, 64);
         frame.BoxShadow = bottomSheet
-            ? BoxShadows.Parse("0 -4 14 -2 #1C000000")
-            : BoxShadows.Parse("0 8 20 -4 #24000000");
+            ? BoxShadows.Parse("0 -2 10 0 #16000000")
+            : BoxShadows.Parse("0 4 14 0 #20000000");
     }
 
     private static void FocusContent(Control content, Control fallback) =>

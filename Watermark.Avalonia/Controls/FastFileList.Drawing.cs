@@ -22,23 +22,23 @@ internal sealed partial class FastFileList
     private static readonly Geometry CheckIcon = Geometry.Parse(WmPhosphorIconPaths.Get("check", "regular"));
     private static readonly Geometry HeartIcon = Geometry.Parse(WmPhosphorIconPaths.Get("heart", "regular"));
     private static readonly Geometry StarIcon = Geometry.Parse(WmPhosphorIconPaths.Get("star", "regular"));
-    private static readonly IBrush MobileAmber = new SolidColorBrush(Color.Parse("#F5B324"));
-    private static readonly IBrush MobileAmberDark = new SolidColorBrush(Color.Parse("#F8BD38"));
-    private static readonly IBrush MobileAmberInk = new SolidColorBrush(Color.Parse("#1A1A1A"));
-    private static readonly IBrush MobileAmberTint = new SolidColorBrush(Color.Parse("#24F5B324"));
-    private static readonly IBrush MobileRed = new SolidColorBrush(Color.Parse("#E5484D"));
+    private static readonly IBrush MobileAmber = new SolidColorBrush(Color.Parse("#2563EB"));
+    private static readonly IBrush MobileAmberDark = new SolidColorBrush(Color.Parse("#3B82F6"));
+    private static readonly IBrush MobileAmberInk = new SolidColorBrush(Color.Parse("#FFFFFF"));
+    private static readonly IBrush MobileAmberTint = new SolidColorBrush(Color.Parse("#242563EB"));
+    private static readonly IBrush MobileRed = new SolidColorBrush(Color.Parse("#F43F5E"));
     private static readonly IBrush MobileOrange = new SolidColorBrush(Color.Parse("#F59E0B"));
-    private static readonly IBrush MobileBadgeBg = new SolidColorBrush(Color.Parse("#CC1C1C1E"));
+    private static readonly IBrush MobileBadgeBg = new SolidColorBrush(Color.Parse("#7314161A"));
     private static readonly IBrush MobileLightCard = new SolidColorBrush(Color.Parse("#FFFFFF"));
-    private static readonly IBrush MobileDarkCard = new SolidColorBrush(Color.Parse("#1E1E22"));
-    private static readonly IBrush MobileLightMatte = new SolidColorBrush(Color.Parse("#EAEAEA"));
-    private static readonly IBrush MobileDarkMatte = new SolidColorBrush(Color.Parse("#26262B"));
-    private static readonly IBrush MobileLightInk = new SolidColorBrush(Color.Parse("#1A1A1A"));
-    private static readonly IBrush MobileDarkInk = new SolidColorBrush(Color.Parse("#F5F5F7"));
-    private static readonly IBrush MobileLightMuted = new SolidColorBrush(Color.Parse("#8E8E93"));
-    private static readonly IBrush MobileDarkMuted = new SolidColorBrush(Color.Parse("#82828A"));
-    private static readonly IBrush MobileLightDivider = new SolidColorBrush(Color.Parse("#14000000"));
-    private static readonly IBrush MobileDarkDivider = new SolidColorBrush(Color.Parse("#24FFFFFF"));
+    private static readonly IBrush MobileDarkCard = new SolidColorBrush(Color.Parse("#1A1D23"));
+    private static readonly IBrush MobileLightMatte = new SolidColorBrush(Color.Parse("#E2E5EA"));
+    private static readonly IBrush MobileDarkMatte = new SolidColorBrush(Color.Parse("#252932"));
+    private static readonly IBrush MobileLightInk = new SolidColorBrush(Color.Parse("#14161A"));
+    private static readonly IBrush MobileDarkInk = new SolidColorBrush(Color.Parse("#F3F4F6"));
+    private static readonly IBrush MobileLightMuted = new SolidColorBrush(Color.Parse("#6E7582"));
+    private static readonly IBrush MobileDarkMuted = new SolidColorBrush(Color.Parse("#9CA3AF"));
+    private static readonly IBrush MobileLightDivider = new SolidColorBrush(Color.Parse("#0F000000"));
+    private static readonly IBrush MobileDarkDivider = new SolidColorBrush(Color.Parse("#1AFFFFFF"));
     private static readonly IBrush MobileUnselectedBrowseFill = new SolidColorBrush(Color.Parse("#24000000"));
     private static readonly IBrush MobileUnselectedSelectFill = new SolidColorBrush(Color.Parse("#58000000"));
     private static readonly Pen MobileUnselectedBrowsePen = new(new SolidColorBrush(Color.Parse("#8CFFFFFF")), 1.25);
@@ -172,14 +172,15 @@ internal sealed partial class FastFileList
         var selecting = IsMobileSelectionMode || sweepPreviewRanks.Count > 0;
         var dense = bounds.Width < 76;
 
-        var baseRadius = dense ? 2.5 : 4.5;
-        var outerRadius = selected ? (dense ? 5.0 : 8.0) : baseRadius;
+        var baseRadius = dense ? 4.0 : bounds.Width >= 90 ? 10.0 : 7.0;
+        var outerRadius = selected ? (dense ? 6.0 : 11.0) : baseRadius;
         var inset = selected ? (dense ? 2.0 : 3.0) : 0.0;
         var photoRect = inset > 0 ? bounds.Deflate(inset) : bounds;
-        var photoRadius = selected ? Math.Max(2.0, outerRadius - 2.0) : baseRadius;
+        var photoRadius = selected ? Math.Max(3.0, outerRadius - 2.0) : baseRadius;
         var photoShape = new RoundedRect(photoRect, photoRadius);
 
-        context.DrawRectangle(matte, null, new RoundedRect(bounds, outerRadius));
+        if (slot.Pixels is null || selected)
+            context.DrawRectangle(matte, null, new RoundedRect(bounds, outerRadius));
         using (context.PushClip(photoShape))
         {
             if (slot.Pixels is { } pixels) DrawFilledImage(context, pixels, photoRect);
@@ -203,13 +204,21 @@ internal sealed partial class FastFileList
 
         if (!dense)
         {
+            // Top-right 22x22 frosted favorite badge in browse mode (matching .photo-fav-badge).
+            if (badges.Favorite && !selecting)
+            {
+                var favRect = new Rect(bounds.Right - 29, bounds.Y + 7, 22, 22);
+                context.DrawRectangle(MobileBadgeBg, null, new RoundedRect(favRect, 11));
+                DrawIcon(context, HeartIcon, favRect.Center, 11, MobileRed);
+            }
+
             // Bottom-left RAW/TIFF/HEIC format pill
             if (!string.IsNullOrEmpty(badges.FormatBadge))
-                DrawMobilePill(context, badges.FormatBadge, bounds.X + 4, bounds.Bottom - 20, bounds.Width * 0.55, height: 16, fontSize: 9);
+                DrawMobilePill(context, badges.FormatBadge, bounds.X + 6, bounds.Bottom - 22, bounds.Width * 0.55, height: 16, fontSize: 9);
 
-            // Bottom-right notes pills (color dot, rating, favorite)
-            var rightX = bounds.Right - 4;
-            var pillY = bounds.Bottom - 20;
+            // Bottom-right notes pills (color dot, rating, and favorite during selection mode)
+            var rightX = bounds.Right - 6;
+            var pillY = bounds.Bottom - 22;
             if (badges.HasColorRecipe)
             {
                 var dotPill = new Rect(rightX - 16, pillY, 16, 16);
@@ -227,7 +236,7 @@ internal sealed partial class FastFileList
                 ratingText.Draw(context, new Point(rect.X + 14.5, rect.Center.Y - ratingText.Height / 2));
                 rightX = rect.X - 3;
             }
-            if (badges.Favorite)
+            if (badges.Favorite && selecting)
             {
                 var rect = new Rect(rightX - 18, pillY, 18, 16);
                 context.DrawRectangle(MobileBadgeBg, null, new RoundedRect(rect, 8));

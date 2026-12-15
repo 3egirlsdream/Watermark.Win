@@ -21,7 +21,7 @@ namespace Watermark.MobileUI;
 public enum MobileProfileDestination { Membership, Resources, Diagnostics, Admin, Privacy }
 
 /// <summary>The single mobile management and settings page. Management destinations and preferences live on the same level.</summary>
-public sealed class MobileSettingsPage:UserControl,IMobileNavigationGuard,IMobileSafeAreaAware,IMobileAsyncPage
+public sealed class MobileSettingsPage:UserControl,IMobileNavigationGuard,IMobileSafeAreaAware,IMobileAsyncPage,IMobileTransitionAware
 {
     private readonly MobileGalleryShell gallery;
     private readonly MobileApplicationServices services;
@@ -70,7 +70,7 @@ public sealed class MobileSettingsPage:UserControl,IMobileNavigationGuard,IMobil
         maintenance.Changed+=MaintenanceChanged;
         maintenance.CacheCleared+=OnCacheCleared;
         navigation.Changed+=UpdateChrome;
-        AttachedToVisualTree+=(_,_)=>{if(!started){started=true;PendingLoad=LoadAsync();}};
+        AttachedToVisualTree+=(_,_)=>{if(!MobileMotion.ShouldAnimatePages)OnPageTransitionSettled();};
         SizeChanged+=(_,_)=>Resize();
         Content=navigation;
         resourcesBody.Children.Add(HubRow("模板库","管理本地模板、模板市场与收藏","squares-four",AmberSoft,AmberText,OpenTemplates));
@@ -78,13 +78,22 @@ public sealed class MobileSettingsPage:UserControl,IMobileNavigationGuard,IMobil
         RenderAccount();RenderMaintenance();cards.IsVisible=false;
     }
 
+    public void OnPageTransitionSettled()
+    {
+        if(disposed||started)return;
+        started=true;
+        PendingLoad=LoadAsync();
+    }
+
     private Control CreateContent()
     {
-        var topBar=new Border{BorderThickness=new(0)};
-        menuTopBar=topBar;Surface(topBar,"WindowBackgroundBrush");
+        var topBar=new Border{BorderThickness=new(0),VerticalAlignment=VerticalAlignment.Top,ZIndex=2};
+        menuTopBar=topBar;ApplyScrollGlassBar(topBar,scrolled:false);
+        var backBtn=ChromeCircleButton("返回图库","caret-left",()=>_=gallery.RunAsync(async()=>await gallery.PopPageAsync()),scrolled:false);
+        var backCircle=backBtn.Content as Border;
         var headerTitle=Text("设置",18,true);headerTitle.HorizontalAlignment=HorizontalAlignment.Center;
-        var headerBar=Bar(Button("返回图库",()=>_=gallery.RunAsync(async()=>await gallery.PopPageAsync()),"caret-left"),headerTitle,new Border{Width=44},52);
-        headerBar.Margin=new Thickness(6,0);topBar.Child=headerBar;
+        var headerBar=Bar(backBtn,headerTitle,new Border{Width=36},54);
+        headerBar.Margin=new Thickness(14,0,14,0);topBar.Child=headerBar;
 
         cards.Children.Add(Card("账号与会员","user-gear",MobileVisuals.Indigo,accountBody));
         var processing=new StackPanel();
@@ -108,7 +117,22 @@ public sealed class MobileSettingsPage:UserControl,IMobileNavigationGuard,IMobil
         var body=new Grid{Margin=new Thickness(16,14,16,28),MaxWidth=680,HorizontalAlignment=HorizontalAlignment.Stretch};
         body.Children.Add(cards);
         var stage=new Grid{Children={body,loading,retry}};
-        var layout=new Grid{RowDefinitions=new("Auto,*")};layout.Children.Add(topBar);var scroller=Scroll(stage);Grid.SetRow(scroller,1);layout.Children.Add(scroller);
+        var scroller=Scroll(stage);
+        var headerScrolled=false;
+        scroller.ScrollChanged+=(_,_)=>
+        {
+            var scrolled=scroller.Offset.Y>12;
+            if(headerScrolled==scrolled)return;
+            headerScrolled=scrolled;
+            ApplyScrollGlassBar(topBar,scrolled);
+            if(backCircle is not null)StyleTitlebarIconCircle(backCircle,scrolled);
+        };
+        topBar.SizeChanged+=(_,_)=>
+        {
+            var topH=topBar.Bounds.Height>1?topBar.Bounds.Height:60;
+            body.Margin=new Thickness(16,topH+10,16,28);
+        };
+        var layout=new Grid{Children={scroller,topBar}};
         layout.Focusable=true;menuRoot=layout;return layout;
     }
 

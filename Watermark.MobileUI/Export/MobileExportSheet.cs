@@ -330,17 +330,11 @@ public sealed class MobileExportSheet : UserControl, IDisposable
 
     private static void StylizeCard(Button choice, bool selected)
     {
-        Token(choice, TemplatedControl.BackgroundProperty, "SurfaceBrush");
-        if (selected)
-        {
-            choice.BorderBrush = AppleBlue;
-            choice.BorderThickness = new(1.75);
-        }
-        else
-        {
-            choice.BorderBrush = Brushes.Transparent;
-            choice.BorderThickness = new(0);
-        }
+        Token(choice, TemplatedControl.BackgroundProperty, selected ? "MobileGlassSelectedBrush" : "SurfaceBrush");
+        choice.BorderBrush = Brushes.Transparent;
+        choice.BorderThickness = new(0);
+        choice.Classes.Set("mobile-shadow", !selected);
+        choice.Classes.Set("mobile-shadow-selected", selected);
         AutomationProperties.SetHelpText(choice, selected ? "当前选项" : "选择选项");
     }
 

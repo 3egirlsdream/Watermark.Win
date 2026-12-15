@@ -53,7 +53,12 @@ public sealed class MobileNumericField : Grid, Watermark.Avalonia.Controls.INati
         gradientRail.IsVisible = brush is not null;
         slider.Classes.Set("gradient-rail", brush is not null);
         if (zeroTick is not null)
-            zeroTick.IsVisible = brush is not null && Min < 0 && Max > 0;
+        {
+            zeroTick.IsVisible = Min < 0 && Max > 0;
+            zeroTick.Background = brush is not null
+                ? new SolidColorBrush(Color.FromArgb(224, 255, 255, 255))
+                : new SolidColorBrush(Color.FromArgb(64, 20, 22, 26));
+        }
     }
     public void CloseEditor() => ClosePicker();
     public Button Trigger { get; }
@@ -86,7 +91,7 @@ public sealed class MobileNumericField : Grid, Watermark.Avalonia.Controls.INati
         readout.Children.Add(number); readout.Children.Add(suffix);
         Trigger = MobileMotion.SurfaceButton(MobileVisuals.Button("", readout)); Trigger.Width = 76; Trigger.Height = Trigger.MinHeight = 36;
         Trigger.HorizontalContentAlignment = HorizontalAlignment.Center; Trigger.HorizontalAlignment = HorizontalAlignment.Right;
-        Trigger.Padding = new Thickness(9, 0); Trigger.BorderThickness = new Thickness(1.4); Trigger.CornerRadius = new CornerRadius(12);
+        Trigger.Padding = new Thickness(9, 0); Trigger.BorderThickness = new Thickness(0); Trigger.CornerRadius = new CornerRadius(12);
         if (trackReset is null)
             MobileVisuals.BindToken(Trigger, TemplatedControl.BackgroundProperty, "SurfaceMutedBrush");
         else
@@ -106,10 +111,9 @@ public sealed class MobileNumericField : Grid, Watermark.Avalonia.Controls.INati
             rows.Children.Add(button); choices[index] = button;
         }
         wheel = new Border { Child = rows, Padding = new Thickness(5), CornerRadius = new CornerRadius(14),
-            BorderThickness = new Thickness(1),
-            BoxShadow = new BoxShadows(new BoxShadow { OffsetY = 12, Blur = 28, Color = Color.Parse("#36000000") }), Focusable = true };
+            BorderThickness = new Thickness(0),
+            BoxShadow = Gallery.MobileGalleryUi.AppleDialogShadow, Focusable = true };
         MobileVisuals.BindToken(wheel, Border.BackgroundProperty, "SurfaceElevatedBrush");
-        MobileVisuals.BindToken(wheel, Border.BorderBrushProperty, "WorkspaceDividerBrush");
         // Use the top-level overlay: scrolling panels, drawers and toolbars cannot clip the wheel.
         picker = new Popup { Child = wheel, PlacementTarget = Trigger, Placement = PlacementMode.Center,
             ShouldUseOverlayLayer = true, IsLightDismissEnabled = true, OverlayDismissEventPassThrough = false };
@@ -126,43 +130,51 @@ public sealed class MobileNumericField : Grid, Watermark.Avalonia.Controls.INati
         if (trackReset is { } reset)
         {
             resetValue = reset;
+            caption.FontSize = 13;
+            caption.FontWeight = FontWeight.Medium;
+            number.FontSize = 12.5;
+            number.FontWeight = FontWeight.SemiBold;
             gradientRail = new Border
             {
-                Height = 12,
-                CornerRadius = new CornerRadius(6),
+                Height = 6,
+                CornerRadius = new CornerRadius(3),
                 VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(9, 0),
+                Margin = new Thickness(0),
                 IsHitTestVisible = false,
                 IsVisible = false
             };
             zeroTick = new Border
             {
-                Width = 1.5,
-                Height = 14,
+                Width = 2,
+                Height = 10,
                 CornerRadius = new CornerRadius(1),
-                Background = new SolidColorBrush(Color.FromArgb(140, 255, 255, 255)),
+                Background = new SolidColorBrush(Color.FromArgb(64, 20, 22, 26)),
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
                 IsHitTestVisible = false,
                 IsVisible = false
             };
-            slider = new Slider { Height = 38, MinWidth = 44, VerticalAlignment = VerticalAlignment.Center,
+            slider = new Slider { Height = 26, MinWidth = 44, VerticalAlignment = VerticalAlignment.Center,
                 TickPlacement = TickPlacement.None };
             var sliderHost = new Grid { Children = { gradientRail, zeroTick, slider } };
             Children.Add(sliderHost);
             if (inlineTrackLabel)
             {
+                MinHeight = 28;
                 ColumnDefinitions = new("54,*,Auto");
+                ColumnSpacing = 10;
                 SetColumn(sliderHost, 1);
                 SetColumn(Trigger, 2);
-                Trigger.Height = Trigger.MinHeight = 36;
+                Trigger.Height = Trigger.MinHeight = 28;
                 Trigger.Background = Brushes.Transparent;
                 Trigger.HorizontalContentAlignment = HorizontalAlignment.Right;
-                Trigger.Padding = new Thickness(4, 0);
+                Trigger.Padding = new Thickness(0);
             }
             else
             {
-                RowDefinitions = new("Auto,40");
+                MinHeight = 30;
+                RowDefinitions = new("Auto,28");
+                ColumnSpacing = 10;
                 SetColumn(caption, 0);
                 SetRow(caption, 0);
                 SetColumn(Trigger, 1);
@@ -170,10 +182,10 @@ public sealed class MobileNumericField : Grid, Watermark.Avalonia.Controls.INati
                 SetColumn(sliderHost, 0);
                 SetRow(sliderHost, 1);
                 SetColumnSpan(sliderHost, 2);
-                Trigger.Height = Trigger.MinHeight = 32;
+                Trigger.Height = Trigger.MinHeight = 28;
                 Trigger.Background = Brushes.Transparent;
                 Trigger.HorizontalContentAlignment = HorizontalAlignment.Right;
-                Trigger.Padding = new Thickness(4, 0);
+                Trigger.Padding = new Thickness(0);
             }
             foreach (var choice in choices) choice.Height = choice.MinHeight = choice.MinWidth = 44;
             number.FontFamily = Watermark.Avalonia.Controls.StudioTheme.MonoFont;
@@ -216,7 +228,7 @@ public sealed class MobileNumericField : Grid, Watermark.Avalonia.Controls.INati
     private void Refresh()
     {
         if (!ready || disposed) return;
-        caption.Text = Label; caption.IsVisible = ShowLabel; ColumnSpacing = ShowLabel ? 10 : 0;
+        caption.Text = Label; caption.IsVisible = ShowLabel; ColumnSpacing = ShowLabel ? (inlineTrackLabel ? 12 : 10) : (slider is not null ? 10 : 0);
         if (slider is not null)
         {
             var sliderHost = slider.Parent as Control ?? slider;
@@ -241,7 +253,7 @@ public sealed class MobileNumericField : Grid, Watermark.Avalonia.Controls.INati
                 }
             }
             if (zeroTick is not null)
-                zeroTick.IsVisible = gradientRail?.IsVisible == true && Min < 0 && Max > 0;
+                zeroTick.IsVisible = Min < 0 && Max > 0;
             projectingSlider = true;
             try
             {
@@ -256,11 +268,11 @@ public sealed class MobileNumericField : Grid, Watermark.Avalonia.Controls.INati
             AutomationProperties.SetName(slider, Label);
         }
         number.Text = Format(Value); suffix.Text = Unit; suffix.IsVisible = !string.IsNullOrEmpty(Unit);
-        Trigger.Width = wheel.Width = Unit.Length > 2 ? 96 : slider is not null ? 58 : 78;
+        Trigger.Width = wheel.Width = Unit.Length > 2 ? 92 : slider is not null ? (string.IsNullOrEmpty(Unit) ? 34 : 52) : 78;
         AutomationProperties.SetName(Trigger, $"{Label}，当前 {Format(Value)}{Unit}");
         AutomationProperties.SetHelpText(Trigger, "点击选择数值，上下滑动微调");
         ToolTip.SetTip(Trigger, Label);
-        Trigger.BorderBrush = picker.IsOpen ? Accent : Brushes.Transparent;
+        Trigger.Classes.Set("mobile-shadow-selected", picker.IsOpen);
         for (var index = 0; index < choices.Length; index++)
         {
             var raw = Value + (index - 2) * EffectiveStep; var valid = double.IsFinite(raw) && raw >= Min - EffectiveStep / 100 && raw <= Max + EffectiveStep / 100;

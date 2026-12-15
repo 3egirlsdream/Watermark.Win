@@ -97,11 +97,19 @@ public sealed partial class MobileTemplatesPage : UserControl, IMobileNavigation
         MobileVisuals.BindToken(this, BackgroundProperty, "WindowBackgroundBrush");
         MobileVisuals.BindToken(root, Panel.BackgroundProperty, "WindowBackgroundBrush");
 
-        var backCircle = new Border { Width = 36, Height = 36, CornerRadius = new(18), Child = MobileVisuals.Icon("caret-left", 19) };
-        MobileVisuals.BindToken(backCircle, Border.BackgroundProperty, "SurfaceBrush");
+        var backCircle = Gallery.MobileGalleryUi.FrostedSurface(
+            MobileVisuals.Icon("caret-left", 19),
+            new CornerRadius(19),
+            Watermark.Avalonia.Controls.FrostedGlassTone.Button,
+            Watermark.Avalonia.Controls.FrostedShadowLevel.Button,
+            liveBlur: true,
+            blurSigma: 14);
+        backCircle.Width = 38;
+        backCircle.Height = 38;
         backButton = MobileMotion.CapsuleButton(MobileVisuals.Button("返回上一页", backCircle));
-        backButton.Width = backButton.Height = backButton.MinHeight = 38;
+        backButton.Width = backButton.Height = backButton.MinHeight = 40;
         backButton.Padding = new(0);
+        backButton.ClipToBounds = false;
         backButton.VerticalAlignment = VerticalAlignment.Center;
         backButton.Click += async (_, _) => await shell.BackAsync();
         heading.Children.Add(backButton);

@@ -96,6 +96,7 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
     private bool mobileMode;
     private int mobileColumns = 3;
     private double bottomPadding;
+    private double topPadding;
     private readonly Dictionary<string, int> sweepPreviewRanks = new(StringComparer.Ordinal);
     internal bool MobileMode
     {
@@ -142,21 +143,42 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
             RaiseScrollInvalidated(EventArgs.Empty);
         }
     }
+    internal double TopPadding
+    {
+        get => topPadding;
+        set
+        {
+            var next = Math.Max(0, value);
+            if (Math.Abs(topPadding - next) < 0.5) return;
+            topPadding = next;
+            if (!mobileMode) return;
+            ArrangeRows();
+            InvalidateMeasure();
+            InvalidateRows();
+            RaiseScrollInvalidated(EventArgs.Empty);
+        }
+    }
     internal bool IsMobileSelectionMode { get; set; }
     internal int MobileSelectedCount { get; set; }
     internal Func<string, MobileTileBadges>? GetMobileTileBadges { get; set; }
     internal event Action<string>? LongPressed;
     internal event Action<string[]>? SweepSelected;
+    internal event Action<double>? ScrollOffsetChanged;
     internal int RealizedTileCount => mobileMode ? mobileSlots.Count : realized.Count;
     internal int EffectiveGridColumns => groups.Columns;
+    private double MobileGridGap => mobileColumns <= 2 ? 6.0 : mobileColumns == 3 ? 4.0 : 3.0;
+    private double MobileGridSidePadding => mobileColumns <= 3 ? 12.0 : 6.0;
+
     internal double MobileCellEdge
     {
         get
         {
             if (isListView) return 54;
             var cols = Math.Max(1, mobileColumns);
-            var inner = Math.Max(0, viewport.Width - 4);
-            return Math.Max(44, (inner - 2.0 * (cols - 1)) / cols);
+            var side = MobileGridSidePadding;
+            var gap = MobileGridGap;
+            var inner = Math.Max(0, viewport.Width - side * 2);
+            return Math.Max(44, (inner - gap * (cols - 1)) / cols);
         }
     }
 
@@ -487,12 +509,13 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
         var next = double.IsFinite(value) ? Math.Clamp(value, 0, Math.Max(0, Extent.Height - viewport.Height)) : 0;
         if (Math.Abs(offset - next) < 0.001) return false;
         offset = next;
-        scrollTranslation.Y = -offset;
+        if (!mobileMode) scrollTranslation.Y = -offset;
         drawingTranslation.Y = drawingOffset - offset;
         if (trackInput) lastViewportInput = Stopwatch.GetTimestamp();
         if (trackInput && AcquireMovingThumbnail is not null && !viewportIdle.IsEnabled)
             viewportIdle.Start();
         CloseMenus();
+        ScrollOffsetChanged?.Invoke(offset);
         return true;
     }
 
@@ -541,12 +564,14 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
     {
         if (mobileMode)
         {
+            var gap = isListView ? 0 : MobileGridGap;
+            var side = isListView ? 0 : MobileGridSidePadding;
             groups.Arrange(viewport.Width, Appearance, isListView,
                 fixedColumnCount: isListView ? 0 : mobileColumns,
                 customListRowHeight: MobileListRowHeight,
-                customGap: isListView ? 0 : 2,
-                sidePadding: isListView ? 0 : 2,
-                startPadding: isListView ? 0 : 2);
+                customGap: gap,
+                sidePadding: side,
+                startPadding: isListView ? topPadding : topPadding);
         }
         else groups.Arrange(viewport.Width, Appearance, isListView);
     }
@@ -688,9 +713,11 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         EndBoxSelection();
+        DetachMobileInputLifecycle();
         CancelMobilePrimaryGesture();
         mobilePointers.Clear();
         pinchActive = false;
+        pinchUsed = false;
         StopPinchSnap();
         ApplyPinchScale(1.0);
         ratioRefresh.Stop();
@@ -703,6 +730,7 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
+        AttachMobileInputLifecycle();
         refreshThumbnails = true;
         InvalidateMeasure();
     }
@@ -1006,16 +1034,16 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
     }
 
     private double MobileRealizationOrigin =>
-        Math.Abs(offset - mobileRealizationOffset) < Math.Max(1, groups.Stride) * 2 ? mobileRealizationOffset : offset;
+        Math.Abs(offset - mobileRealizationOffset) < Math.Max(1, groups.Stride) * 3 ? mobileRealizationOffset : offset;
 
     private (int First, int End, int HeaderStart, int HeaderEnd) RealizationRange()
     {
         if (mobileMode)
         {
             if (viewport.Width <= 0 || viewport.Height <= 0) return (0, 0, -1, -1);
-            // Keep one spare row beyond the two-row threshold at either edge.
+            // Keep one spare row beyond the three-row hysteresis threshold at either edge to cut mid-fling redraws.
             var origin = MobileRealizationOrigin;
-            var buffer = Math.Max(1, groups.Stride) * 3;
+            var buffer = Math.Max(1, groups.Stride) * 4;
             var top = Math.Max(0, origin - buffer);
             var bottom = origin + viewport.Height + buffer;
             var (first, end) = groups.Range(top, bottom);

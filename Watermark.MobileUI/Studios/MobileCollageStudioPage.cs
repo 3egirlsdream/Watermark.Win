@@ -66,19 +66,17 @@ public sealed class MobileCollageStudioPage : MobileStudioPage
         segGrid.Children.Add(posterMode);
         Grid.SetColumn(lineMode, 1);
         segGrid.Children.Add(lineMode);
-        var segTrack = new Border
-        {
-            Child = segGrid,
-            Height = 40,
-            CornerRadius = new(20),
-            Padding = new(3),
-            BorderThickness = new(0.75),
-            BoxShadow = MobileGalleryUi.FloatingCircleShadow,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center
-        };
-        MobileGalleryUi.Surface(segTrack, "MobileFloatingPillBrush");
-        MobileGalleryUi.BorderLine(segTrack, "MobileFloatingRimBrush");
+        var segTrack = MobileGalleryUi.FrostedSurface(
+            segGrid,
+            new CornerRadius(20),
+            FrostedGlassTone.Floating,
+            FrostedShadowLevel.Floating,
+            liveBlur: true,
+            blurSigma: 14,
+            padding: new Thickness(3));
+        segTrack.Height = 40;
+        segTrack.HorizontalAlignment = HorizontalAlignment.Center;
+        segTrack.VerticalAlignment = VerticalAlignment.Center;
         Heading.Child = segTrack;
         var lineFrame = new Border
         {
@@ -683,8 +681,8 @@ public sealed class MobileCollageStudioPage : MobileStudioPage
                 Width = 28,
                 Height = 28,
                 CornerRadius = new(14),
-                BorderThickness = new(1),
-                BorderBrush = StudioTheme.Border,
+                BorderThickness = new(0),
+                BoxShadow = MobileGalleryUi.LiquidGlassShadow,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center
             };
@@ -693,8 +691,10 @@ public sealed class MobileCollageStudioPage : MobileStudioPage
                 Width = 36,
                 Height = 36,
                 CornerRadius = new(18),
-                BorderThickness = new(isSelected ? 2.2 : 0),
-                BorderBrush = isSelected ? MobileGalleryUi.Amber : Brushes.Transparent,
+                BorderThickness = new(0),
+                Background = isSelected ? Brushes.White : Brushes.Transparent,
+                BoxShadow = isSelected ? MobileGalleryUi.SelectedCardGlow : default,
+                ClipToBounds = false,
                 Child = swatch
             };
             var button = MobileMotion.CapsuleButton(MobileVisuals.Button(name, ring));

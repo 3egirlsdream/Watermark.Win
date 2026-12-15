@@ -20,6 +20,9 @@ public sealed class MobileSystemAlbumPhotosPage : UserControl, IMobileSafeAreaAw
     private readonly FastFileList photos = new() { MobileMode = true, BottomPadding = 24 };
     private readonly ScrollViewer scroll;
     private readonly Border top = new();
+    private readonly Border titlePill;
+    private readonly TextBlock titleText;
+    private readonly Border? backCircle;
     private readonly TextBlock status = MutedText("正在读取相册照片…", 13);
     private readonly ProgressBar progressBar = new() { Height = 4, Minimum = 0, Maximum = 1, IsIndeterminate = true, Width = 198 };
     private readonly StackPanel loading = new() { Spacing = 10, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
@@ -32,6 +35,7 @@ public sealed class MobileSystemAlbumPhotosPage : UserControl, IMobileSafeAreaAw
     private string? loadError;
     private Thickness safe;
     private bool loadStarted;
+    private bool headerScrolled;
     private bool disposed;
 
     public Task PendingLoad { get; private set; } = Task.CompletedTask;
@@ -59,27 +63,64 @@ public sealed class MobileSystemAlbumPhotosPage : UserControl, IMobileSafeAreaAw
         loading.Children.Add(progressBar);
         loading.Children.Add(status);
 
-        var back = MobileMotion.ChromeButton(Button("返回相册", () => _ = shell.RunAsync(async () => await shell.PopPageAsync()), "caret-left"));
-        back.Width = back.Height = 44;
-        back.CornerRadius = new(22);
-        var title = Text(albumName, 17, true);
-        title.HorizontalAlignment = HorizontalAlignment.Left;
-        title.MaxWidth = 220;
-        var titleBlock = Column(1, title, count);
-        titleBlock.VerticalAlignment = VerticalAlignment.Center;
-        titleBlock.Margin = new Thickness(4, 0, 8, 0);
-        var bar = Bar(back, titleBlock, new Border { Width = 44 }, 54);
-        bar.Margin = new Thickness(8, 4, 8, 4);
+        var back = ChromeCircleButton("返回相册", "caret-left", () => _ = shell.RunAsync(async () => await shell.PopPageAsync()), scrolled: false);
+        backCircle = back.Content as Border;
+        titleText = Text(albumName, 18, true);
+        titleText.FontWeight = FontWeight.Bold;
+        titleText.MaxWidth = 200;
+        count.FontSize = 12;
+        Token(count, TextBlock.ForegroundProperty, "TextSecondaryBrush");
+        var titleRow = Row(6, titleText, count);
+        titleRow.VerticalAlignment = VerticalAlignment.Center;
+        titlePill = FrostedSurface(
+            titleRow,
+            new CornerRadius(18),
+            tone: FrostedGlassTone.Floating,
+            shadow: FrostedShadowLevel.Floating,
+            liveBlur: false,
+            blurSigma: 16,
+            padding: new Thickness(2, 0),
+            active: false);
+        titlePill.Height = 36;
+        titlePill.VerticalAlignment = VerticalAlignment.Center;
+        titlePill.HorizontalAlignment = HorizontalAlignment.Left;
+        var leftGroup = Row(6, back, titlePill);
+        leftGroup.VerticalAlignment = VerticalAlignment.Center;
+        var bar = new Grid { Height = 54, Margin = new Thickness(14, 0, 14, 0), Children = { leftGroup } };
         top.Child = bar;
-        Surface(top, "WindowBackgroundBrush");
+        top.VerticalAlignment = VerticalAlignment.Top;
+        top.ZIndex = 2;
+        ApplyScrollGlassBar(top, scrolled: false);
+        top.SizeChanged += (_, _) => UpdateScrollTopPadding();
+        photos.ScrollOffsetChanged += UpdateHeaderGlass;
 
-        var body = new Grid { Children = { scroll, loading } };
-        var layout = new Grid { RowDefinitions = new("Auto,*") };
-        layout.Children.Add(top);
-        Grid.SetRow(body, 1);
-        layout.Children.Add(body);
+        var layout = new Grid { Children = { scroll, loading, top } };
         Content = layout;
         if (!MobileMotion.ShouldAnimatePages) OnPageTransitionSettled();
+    }
+
+    private void UpdateHeaderGlass(double offsetY)
+    {
+        var scrolled = offsetY > 12;
+        if (headerScrolled == scrolled) return;
+        headerScrolled = scrolled;
+        ApplyScrollGlassBar(top, scrolled);
+        if (backCircle is not null) StyleTitlebarIconCircle(backCircle, scrolled);
+        if (GetFrostedBackdrop(titlePill) is { } pillGlass)
+        {
+            pillGlass.Active = scrolled;
+            pillGlass.LiveBlur = scrolled;
+        }
+        if (GetFrostedContentHost(titlePill) is { } pillHost)
+            pillHost.Padding = scrolled ? new Thickness(12, 0) : new Thickness(2, 0);
+        titleText.FontSize = scrolled ? 15 : 18;
+        count.FontSize = scrolled ? 11.5 : 12;
+    }
+
+    private void UpdateScrollTopPadding()
+    {
+        var height = top.Bounds.Height > 1 ? top.Bounds.Height : safe.Top + 54;
+        photos.TopPadding = height + 8;
     }
 
     public void OnPageTransitionSettled()
@@ -162,6 +203,7 @@ public sealed class MobileSystemAlbumPhotosPage : UserControl, IMobileSafeAreaAw
         safe = MobileSafeArea.Normalize(padding);
         top.Padding = new Thickness(safe.Left, safe.Top, safe.Right, 0);
         scroll.Padding = new Thickness(0, 0, 0, Math.Max(safe.Bottom, 12));
+        UpdateScrollTopPadding();
     }
 
     public void Dispose()

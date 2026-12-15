@@ -46,9 +46,9 @@ public abstract class MobileStudioPage : UserControl, IMobileSafeAreaAware, IMob
     };
     private readonly ProgressBar loading = new() { Height = 4, VerticalAlignment = VerticalAlignment.Top, IsIndeterminate = true };
     private readonly ComponentDesignHost design = new();
-    private readonly DesignerLayerTree layers = new(true);
-    private readonly TemplateInspector inspector;
-    private readonly MobileNudgePad nudge;
+    private DesignerLayerTree? layers;
+    private TemplateInspector? inspector;
+    private MobileNudgePad? nudge;
     private readonly List<Button> tabButtons = [];
     private readonly List<Border> tabModifiedDots = [];
     private readonly List<WMZipedTemplate> marketTemplates = [];
@@ -75,13 +75,36 @@ public abstract class MobileStudioPage : UserControl, IMobileSafeAreaAware, IMob
         Preferences = preferences;
         TopLevel.SetAutoSafeAreaPadding(this, false);
 
-        // HyperOS-style Floating Top Action Bar: (×) (↶) (↷)  ...  (导出) (extra)
-        var heading = new Grid { ColumnDefinitions = new("Auto,*,Auto"), Height = 60, Margin = new(14, 6, 14, 8), ClipToBounds = false };
-        var leftCommands = Row(8, FloatingTopCircle("返回", "x", () => Gallery.PopPageAsync()));
+        // Minimalist Flat Frosted Top Action Bar: (×) [↶|↷]  ...  [extra] [导出]
+        var heading = new Grid { ColumnDefinitions = new("Auto,*,Auto"), Height = 52, Margin = new(14, 0, 14, 0), ClipToBounds = false };
+        var leftCommands = Row(8, FloatingTopCircle("返回", "x", () => Gallery.PopPageAsync(), circleSize: 34, iconSize: 17));
+        leftCommands.VerticalAlignment = VerticalAlignment.Center;
         leftCommands.ClipToBounds = false;
-        undo = FloatingTopCircle("撤销", "arrow-counter-clockwise", () => MoveHistoryAsync(false));
-        redo = FloatingTopCircle("重做", "arrow-clockwise", () => MoveHistoryAsync(true));
-        if (showHistory) leftCommands.Children.AddRange([undo, redo]);
+        undo = CapsuleHistoryButton("撤销", "arrow-counter-clockwise", () => MoveHistoryAsync(false));
+        redo = CapsuleHistoryButton("重做", "arrow-clockwise", () => MoveHistoryAsync(true));
+        if (showHistory)
+        {
+            var undoSep = new Border
+            {
+                Width = 1, Height = 14, Margin = new(2, 0),
+                VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false,
+                Opacity = 0.5
+            };
+            MobileGalleryUi.Token(undoSep, Border.BackgroundProperty, "WorkspaceDividerBrush");
+            var undoRow = Row(0, undo, undoSep, redo);
+            undoRow.VerticalAlignment = VerticalAlignment.Center;
+            var undoCapsule = MobileGalleryUi.FrostedSurface(
+                undoRow,
+                new CornerRadius(17),
+                FrostedGlassTone.Button,
+                FrostedShadowLevel.Floating,
+                liveBlur: true,
+                blurSigma: 14,
+                padding: new Thickness(4, 0));
+            undoCapsule.Height = 34;
+            undoCapsule.VerticalAlignment = VerticalAlignment.Center;
+            leftCommands.Children.Add(undoCapsule);
+        }
         heading.Children.Add(leftCommands);
 
         Heading.Margin = new Thickness(8, 0, 8, 0);
@@ -90,30 +113,31 @@ public abstract class MobileStudioPage : UserControl, IMobileSafeAreaAware, IMob
         heading.Children.Add(Heading);
 
         var rightCommands = Row(8);
+        rightCommands.VerticalAlignment = VerticalAlignment.Center;
         rightCommands.ClipToBounds = false;
+        if (extraToolbar is not null)
+            foreach (var command in extraToolbar) rightCommands.Children.Add(command);
+
         export = MobileMotion.CapsuleButton(ActionButton("导出", ExportAsync, exportName, primary: false));
         export.Background = Brushes.Transparent;
         export.Padding = new(0);
-        export.Height = export.MinHeight = 44;
-        export.MinWidth = 72;
+        export.Height = export.MinHeight = 34;
+        export.MinWidth = 58;
         export.ClipToBounds = false;
-        var exportText = MobileVisuals.Text("导出", 14, weight: FontWeight.SemiBold);
+        var exportText = MobileVisuals.Text("导出", 13, weight: FontWeight.SemiBold);
+        MobileVisuals.BindToken(exportText, TextBlock.ForegroundProperty, "MobilePrimaryCtaFgBrush");
         exportText.HorizontalAlignment = HorizontalAlignment.Center;
-        var exportCapsule = new Border
-        {
-            Height = 40, MinWidth = 72, CornerRadius = new(20),
-            BorderThickness = new(0.75),
-            BoxShadow = MobileGalleryUi.FloatingCircleShadow,
-            Padding = new Thickness(18, 0),
-            VerticalAlignment = VerticalAlignment.Center,
-            Child = exportText
-        };
-        MobileGalleryUi.Surface(exportCapsule, "MobileFloatingPillBrush");
-        MobileGalleryUi.BorderLine(exportCapsule, "MobileFloatingRimBrush");
+        var exportCapsule = MobileGalleryUi.FrostedSurface(
+            exportText,
+            new CornerRadius(17),
+            FrostedGlassTone.PrimaryCta,
+            FrostedShadowLevel.Primary,
+            liveBlur: false,
+            padding: new Thickness(16, 0));
+        exportCapsule.Height = 34;
+        exportCapsule.VerticalAlignment = VerticalAlignment.Center;
         export.Content = exportCapsule;
         rightCommands.Children.Add(export);
-        if (extraToolbar is not null)
-            foreach (var command in extraToolbar) rightCommands.Children.Add(command);
         Grid.SetColumn(rightCommands, 2);
         heading.Children.Add(rightCommands);
         header.Child = heading;
@@ -122,19 +146,27 @@ public abstract class MobileStudioPage : UserControl, IMobileSafeAreaAware, IMob
         header.ZIndex = 2;
         root.Children.Add(header);
 
-        Canvas.IsVisible = !mediaStudio;
-        Stage.Children.Add(Canvas);
+        if (!mediaStudio)
+        {
+            Canvas.IsVisible = true;
+            Stage.Children.Add(Canvas);
+        }
+        else
+        {
+            Canvas.IsVisible = false;
+        }
         zoom = MobileVisuals.Text("100%", 11.5, weight: FontWeight.SemiBold);
         zoom.FontFamily = StudioTheme.MonoFont;
-        var zoomPill = new Border
-        {
-            Height = 30, CornerRadius = new(15),
-            BorderThickness = new(0.75),
-            BoxShadow = MobileGalleryUi.FloatingCircleShadow,
-            Padding = new(11, 0), VerticalAlignment = VerticalAlignment.Center, Child = zoom
-        };
-        MobileGalleryUi.Surface(zoomPill, "MobileFloatingPillBrush");
-        MobileGalleryUi.BorderLine(zoomPill, "MobileFloatingRimBrush");
+        var zoomPill = MobileGalleryUi.FrostedSurface(
+            zoom,
+            new CornerRadius(15),
+            FrostedGlassTone.Floating,
+            FrostedShadowLevel.Floating,
+            liveBlur: true,
+            blurSigma: 14,
+            padding: new Thickness(11, 0));
+        zoomPill.Height = 30;
+        zoomPill.VerticalAlignment = VerticalAlignment.Center;
         fit = MobileMotion.CapsuleButton(MobileVisuals.Button("画布归位", zoomPill));
         fit.HorizontalAlignment = HorizontalAlignment.Left;
         fit.VerticalAlignment = VerticalAlignment.Top;
@@ -160,7 +192,7 @@ public abstract class MobileStudioPage : UserControl, IMobileSafeAreaAware, IMob
         stageAppearance.IsVisible = !mediaStudio;
         Stage.Children.Add(stageAppearance);
         canvasActions.BoxShadow = MobileGalleryUi.FloatingDockShadow;
-        canvasActions.BorderThickness = new(0.8);
+        canvasActions.BorderThickness = new(0);
         canvasActions.Padding = new(6, 0);
         canvasActions.Margin = new(16, 12, 16, 14);
         Stage.Children.Add(canvasActions);
@@ -176,26 +208,40 @@ public abstract class MobileStudioPage : UserControl, IMobileSafeAreaAware, IMob
             RefreshPanel();
             return Task.CompletedTask;
         }));
-        collapse.Width = 44;
-        collapse.Height = collapse.MinHeight = 44;
-        collapse.CornerRadius = new(22);
-        collapse.Margin = new(2, 0, 10, 0);
+        collapse.Width = 30;
+        collapse.Height = collapse.MinWidth = collapse.MinHeight = 30;
+        collapse.CornerRadius = new(15);
+        collapse.Margin = new(4, 0, 0, 0);
         collapse.VerticalAlignment = VerticalAlignment.Center;
         var tabScroll = Horizontal(tabs);
         tabScroll.Padding = new(0);
-        tabs.Spacing = 4;
-        tabs.Margin = new Thickness(14, 10, 14, 12);
+        tabs.Spacing = 2;
+        tabs.Margin = new Thickness(0);
         tabs.ClipToBounds = false;
-        var rail = new Grid { ColumnDefinitions = new("*,Auto"), Height = 72, ClipToBounds = false };
+        var rail = new Grid { ColumnDefinitions = new("*,Auto"), Height = 42, ClipToBounds = false };
         rail.Children.Add(tabScroll);
         Grid.SetColumn(collapse, 1);
         rail.Children.Add(collapse);
         tools.Child = rail;
         tools.BorderThickness = new(0);
+        tools.Padding = new(0, 8, 0, 0);
+        tools.Margin = new(0, 8, 0, 8);
         tools.ClipToBounds = false;
         inspectorPanel.ClipToBounds = false;
+        inspectorPanel.BorderThickness = new(0);
         inspectorPanel.ZIndex = 1;
-        inspectorPanel.Child = panel;
+        var sheetBackdrop = new FrostedGlassBackdrop
+        {
+            CornerRadius = new(22, 22, 0, 0),
+            Tone = FrostedGlassTone.Sheet,
+            Shadow = FrostedShadowLevel.Sheet,
+            LiveBlur = true,
+            BlurSigma = 18
+        };
+        var sheetHost = new Grid { ClipToBounds = false };
+        sheetHost.Children.Add(sheetBackdrop);
+        sheetHost.Children.Add(panel);
+        inspectorPanel.Child = sheetHost;
         Grid.SetRow(inspectorPanel, 1);
         workspace.Children.Add(inspectorPanel);
         Grid.SetRow(workspace, 1);
@@ -204,24 +250,7 @@ public abstract class MobileStudioPage : UserControl, IMobileSafeAreaAware, IMob
         root.Children.Add(inset);
         Content = root;
 
-        inspector = new()
-        {
-            MobileStyle = true,
-            NumericFactory = request => MobileDesignerFields.Create(request, Services.Haptic, Services.Back),
-            GetFrame = () => Canvas.CurrentFrame,
-            ReportError = error => Gallery.ShowToast(error, true),
-            DeleteRequested = id => Run(() => layers.DeleteAsync(id)),
-            DuplicateRequested = layers.Duplicate,
-            EditTextContentRequested = EditTextAsync,
-            PickResourceAsync = kind => PickFileAsync(kind == InspectorResourceKind.Font ? "选择字体" : "选择图片",
-                kind == InspectorResourceKind.Font ? ["*.ttf", "*.otf"] : ["*.png", "*.jpg", "*.jpeg", "*.webp"])
-        };
-        layers.GetFrame = () => Canvas.CurrentFrame;
-        layers.AddRequested = AddAsync;
-        layers.ConfirmDeleteAsync = (name, count) => Gallery.Dialogs.ConfirmAsync("删除图层",
-            count == 0 ? $"删除“{name}”？" : $"删除“{name}”及其 {count} 个子图层？", "删除", Token);
-        layers.Failed += error => Gallery.ShowToast(error, true);
-        nudge = new(() => Editor, () => Canvas.CurrentFrame, Services.Haptic);
+        if (!mediaStudio) EnsureDesignerControls();
         SizeChanged += (_, _) => ArrangeStudio();
         ActualThemeVariantChanged += (_, _) => PresentTheme();
         KeyDown += (_, e) =>
@@ -246,8 +275,33 @@ public abstract class MobileStudioPage : UserControl, IMobileSafeAreaAware, IMob
     protected int ActiveTab => tab;
     protected Border Heading { get; } = new();
     protected Grid Stage { get; } = new() { ClipToBounds = true };
-    protected DesignerLayerTree Layers => layers;
-    protected TemplateInspector Inspector => inspector;
+    private void EnsureDesignerControls()
+    {
+        if (inspector is not null) return;
+        layers = new(true);
+        inspector = new()
+        {
+            MobileStyle = true,
+            NumericFactory = request => MobileDesignerFields.Create(request, Services.Haptic, Services.Back),
+            GetFrame = () => Canvas.CurrentFrame,
+            ReportError = error => Gallery.ShowToast(error, true),
+            DeleteRequested = id => Run(() => Layers.DeleteAsync(id)),
+            DuplicateRequested = id => Layers.Duplicate(id),
+            EditTextContentRequested = EditTextAsync,
+            PickResourceAsync = kind => PickFileAsync(kind == InspectorResourceKind.Font ? "选择字体" : "选择图片",
+                kind == InspectorResourceKind.Font ? ["*.ttf", "*.otf"] : ["*.png", "*.jpg", "*.jpeg", "*.webp"])
+        };
+        layers.GetFrame = () => Canvas.CurrentFrame;
+        layers.AddRequested = AddAsync;
+        layers.ConfirmDeleteAsync = (name, count) => Gallery.Dialogs.ConfirmAsync("删除图层",
+            count == 0 ? $"删除“{name}”？" : $"删除“{name}”及其 {count} 个子图层？", "删除", Token);
+        layers.Failed += error => Gallery.ShowToast(error, true);
+        nudge = new(() => Editor, () => Canvas.CurrentFrame, Services.Haptic);
+    }
+
+    protected DesignerLayerTree Layers { get { EnsureDesignerControls(); return layers!; } }
+    protected TemplateInspector Inspector { get { EnsureDesignerControls(); return inspector!; } }
+    private MobileNudgePad Nudge { get { EnsureDesignerControls(); return nudge!; } }
     protected WMPreTemplateProxy? Proxy => proxy;
     protected NativePreviewBitmapCache Bitmaps { get; } = new();
     private readonly Dictionary<string, NativePreviewBitmapCache.Lease> thumbs = new(StringComparer.Ordinal);
@@ -271,6 +325,11 @@ public abstract class MobileStudioPage : UserControl, IMobileSafeAreaAware, IMob
         mediaStudio ? Math.Clamp(viewportHeight * .34 - filmstripHeight * .5, 168, 224)
         : DesignMode ? Math.Min(210, Math.Max(0, viewportHeight * .38))
         : Math.Min(282, Math.Max(0, viewportHeight * .38 + 72));
+
+    protected virtual bool AdaptiveCompactPanelHeight => false;
+
+    protected virtual double MaxCompactPanelHeight(double viewportHeight, double filmstripHeight) =>
+        Math.Clamp(viewportHeight * .44 - filmstripHeight * .4, 220, 320);
 
     public void OnPageTransitionSettled()
     {
@@ -341,8 +400,8 @@ public abstract class MobileStudioPage : UserControl, IMobileSafeAreaAware, IMob
             Editor = editor;
             Canvas.Editor = editor;
             editor.Changed += OnEditorChanged;
-            layers.Present(editor);
-            inspector.Display(editor);
+            Layers.Present(editor);
+            Inspector.Display(editor);
         }
         design.Attach(editor, Canvas, proxy);
         selectedId = editor.SelectedControlId;
@@ -356,18 +415,18 @@ public abstract class MobileStudioPage : UserControl, IMobileSafeAreaAware, IMob
         tabs.Children.Clear();
         tabButtons.Clear();
         tabModifiedDots.Clear();
-        tabs.Spacing = choices.Length <= 3 ? 6 : 4;
-        var minTabWidth = choices.Length <= 3 ? 82 : choices.Length <= 5 ? 64 : 62;
+        tabs.Spacing = 2;
+        var minTabWidth = choices.Length <= 5 ? 62 : 56;
         for (var i = 0; i < choices.Length; i++)
         {
             var index = i;
             var (label, icon, _) = choices[i];
             var iconHost = new Grid { HorizontalAlignment = HorizontalAlignment.Center };
-            iconHost.Children.Add(MobileVisuals.Icon(icon, 20));
+            iconHost.Children.Add(MobileVisuals.Icon(icon, 17));
             var modDot = new Border
             {
-                Width = 5, Height = 5, CornerRadius = new(2.5),
-                Background = MobileGalleryUi.Amber,
+                Width = 4, Height = 4, CornerRadius = new(2),
+                Background = MobileVisuals.Primary,
                 HorizontalAlignment = HorizontalAlignment.Right,
                 VerticalAlignment = VerticalAlignment.Top,
                 Margin = new Thickness(0, -1, -5, 0),
@@ -375,20 +434,20 @@ public abstract class MobileStudioPage : UserControl, IMobileSafeAreaAware, IMob
                 IsHitTestVisible = false
             };
             iconHost.Children.Add(modDot);
-            var content = new StackPanel { Spacing = 2.5, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
+            var content = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
             content.Children.Add(iconHost);
-            content.Children.Add(new TextBlock { Text = label, FontSize = 10.5, FontWeight = FontWeight.Medium, TextAlignment = TextAlignment.Center });
+            content.Children.Add(new TextBlock { Text = label, FontSize = 10.5, FontWeight = FontWeight.SemiBold, TextAlignment = TextAlignment.Center });
             var pill = new Border
             {
-                Height = 48,
+                Height = 42,
                 MinWidth = minTabWidth,
-                CornerRadius = new(24),
-                Padding = new Thickness(12, 4),
+                CornerRadius = new(12),
+                Padding = new Thickness(8, 0),
                 Child = content
             };
             var button = MobileMotion.CapsuleButton(MobileVisuals.Button(label, pill));
             button.MinWidth = minTabWidth;
-            button.Height = button.MinHeight = 50;
+            button.Height = button.MinHeight = 42;
             button.Padding = new(0);
             button.Click += (_, _) => SelectTab(index);
             tabs.Children.Add(button);
@@ -446,13 +505,20 @@ public abstract class MobileStudioPage : UserControl, IMobileSafeAreaAware, IMob
         wide = Bounds.Width >= 720;
         root.Margin = new(safeArea.Left, 0, safeArea.Right, 0);
         header.Padding = new(0, safeArea.Top, 0, 0);
-        inset.Height = safeArea.Bottom;
+        inset.Height = Math.Max(safeArea.Bottom, 14);
         workspace.ColumnDefinitions[1].Width = new(wide ? 320 : 0);
         Grid.SetColumn(inspectorPanel, wide ? 1 : 0);
         Grid.SetRow(inspectorPanel, wide ? 0 : 1);
-        inspectorPanel.BorderThickness = wide ? new(0.8, 0, 0, 0) : new(0);
-        inspectorPanel.CornerRadius = new(0);
+        inspectorPanel.BorderThickness = new(0);
+        inspectorPanel.CornerRadius = wide ? new(0) : new(22, 22, 0, 0);
+        inspectorPanel.Padding = new(0);
+        panel.Margin = wide ? new(14, 12, 14, 0) : new(16, 14, 16, 0);
         inspectorPanel.BoxShadow = default;
+        if (MobileGalleryUi.GetFrostedBackdrop(inspectorPanel) is { } sheetGlass)
+        {
+            sheetGlass.CornerRadius = wide ? new(0) : new(22, 22, 0, 0);
+            sheetGlass.Shadow = wide ? FrostedShadowLevel.None : FrostedShadowLevel.Sheet;
+        }
         ArrangePanel();
     }
 
@@ -470,11 +536,45 @@ public abstract class MobileStudioPage : UserControl, IMobileSafeAreaAware, IMob
         Grid.SetRow(panelBody, railFirst ? 1 : 0);
         tools.IsVisible = DesignMode || mediaStudio;
         collapse.IsVisible = !wide;
-        var targetBodyHeight = wide ? double.NaN : collapsed && (DesignMode || mediaStudio) ? 0
-            : PreferredCompactPanelHeight(Bounds.Height, appliedFilmstrip?.Height ?? 0);
-        panelBody.Height = targetBodyHeight;
-        panelBody.MinHeight = double.IsNaN(targetBodyHeight) ? 0 : targetBodyHeight;
-        panelBody.MaxHeight = double.IsNaN(targetBodyHeight) ? double.PositiveInfinity : targetBodyHeight;
+        var isCollapsed = !wide && collapsed && (DesignMode || mediaStudio);
+        tools.Margin = isCollapsed ? new(0, 0, 0, 8) : new(0, 8, 0, 8);
+        tools.Padding = isCollapsed ? new(0) : new(0, 8, 0, 0);
+        tools.BorderThickness = new(0);
+        if (wide)
+        {
+            panelBody.Height = double.NaN;
+            panelBody.MinHeight = 0;
+            panelBody.MaxHeight = double.PositiveInfinity;
+        }
+        else if (isCollapsed)
+        {
+            panelBody.Height = 0;
+            panelBody.MinHeight = 0;
+            panelBody.MaxHeight = 0;
+        }
+        else if (AdaptiveCompactPanelHeight)
+        {
+            var preferred = PreferredCompactPanelHeight(Bounds.Height, appliedFilmstrip?.Height ?? 0);
+            if (double.IsNaN(preferred))
+            {
+                panelBody.Height = double.NaN;
+                panelBody.MinHeight = 0;
+                panelBody.MaxHeight = MaxCompactPanelHeight(Bounds.Height, appliedFilmstrip?.Height ?? 0);
+            }
+            else
+            {
+                panelBody.Height = preferred;
+                panelBody.MinHeight = preferred;
+                panelBody.MaxHeight = preferred;
+            }
+        }
+        else
+        {
+            var targetBodyHeight = PreferredCompactPanelHeight(Bounds.Height, appliedFilmstrip?.Height ?? 0);
+            panelBody.Height = targetBodyHeight;
+            panelBody.MinHeight = double.IsNaN(targetBodyHeight) ? 0 : targetBodyHeight;
+            panelBody.MaxHeight = double.IsNaN(targetBodyHeight) ? double.PositiveInfinity : targetBodyHeight;
+        }
     }
 
     protected void RefreshPanel()
@@ -485,34 +585,48 @@ public abstract class MobileStudioPage : UserControl, IMobileSafeAreaAware, IMob
             var isSelected = index == tab && !nudging;
             if (button.Content is Border pill && pill.Child is StackPanel content)
             {
+                pill.BorderThickness = new(0);
                 if (isSelected)
                 {
-                    MobileGalleryUi.Surface(pill, "SurfaceBrush");
-                    pill.BoxShadow = MobileGalleryUi.ActiveTabPillShadow;
+                    MobileGalleryUi.Surface(pill, "MobileGlassSelectedBrush");
+                    pill.BorderBrush = Brushes.Transparent;
+                    pill.BoxShadow = MobileGalleryUi.SelectedCardGlow;
                 }
                 else
                 {
                     pill.Background = Brushes.Transparent;
+                    pill.BorderBrush = Brushes.Transparent;
                     pill.BoxShadow = default;
                 }
-                var ink = isSelected ? CurrentInk : MobileVisuals.Muted;
                 var iconControl = content.Children[0] is Grid g && g.Children.Count > 0 ? g.Children[0] : content.Children[0];
-                global::Avalonia.Controls.Documents.TextElement.SetForeground(iconControl, ink);
-                ((TextBlock)content.Children[1]).Foreground = ink;
-                ((TextBlock)content.Children[1]).FontWeight = isSelected ? FontWeight.SemiBold : FontWeight.Normal;
+                var labelText = (TextBlock)content.Children[1];
+                if (isSelected)
+                {
+                    MobileVisuals.BindToken(iconControl, global::Avalonia.Controls.Documents.TextElement.ForegroundProperty, "AccentTextBrush");
+                    MobileVisuals.BindToken(labelText, TextBlock.ForegroundProperty, "AccentTextBrush");
+                }
+                else
+                {
+                    global::Avalonia.Controls.Documents.TextElement.SetForeground(iconControl, CurrentSecondaryInk);
+                    labelText.Foreground = CurrentSecondaryInk;
+                }
+                labelText.FontWeight = FontWeight.SemiBold;
             }
         }
-        var collapsePill = new Border
-        {
-            Width = 34, Height = 26, CornerRadius = new(13),
-            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-            Child = MobileVisuals.Icon(collapsed ? "caret-up" : "caret-down", 15, CurrentInk)
-        };
-        MobileGalleryUi.Surface(collapsePill, "MobileToolTileBrush");
+        var collapsePill = MobileGalleryUi.FrostedSurface(
+            MobileVisuals.Icon(collapsed ? "caret-up" : "caret-down", 15, CurrentSecondaryInk),
+            new CornerRadius(15),
+            FrostedGlassTone.Button,
+            FrostedShadowLevel.Button,
+            liveBlur: false);
+        collapsePill.Width = 30;
+        collapsePill.Height = 30;
+        collapsePill.HorizontalAlignment = HorizontalAlignment.Center;
+        collapsePill.VerticalAlignment = VerticalAlignment.Center;
         collapse.Content = collapsePill;
         global::Avalonia.Automation.AutomationProperties.SetName(collapse, collapsed ? "展开检查器" : "收起检查器");
         panelBody.Content = !Ready ? null : !DesignMode && !mediaStudio ? AlternatePanel()
-            : collapsed && !wide ? null : nudging ? Vertical(nudge)
+            : collapsed && !wide ? null : nudging ? Vertical(Nudge)
             : tab < sections.Length ? sections[tab]() : null;
         ArrangePanel();
     }
@@ -566,7 +680,7 @@ public abstract class MobileStudioPage : UserControl, IMobileSafeAreaAware, IMob
         if (selected is WMText) row.Children.Add(Compact("改字", "pencil-simple", () => EditTextAsync(selected.ID)));
         if (selected is WMLogo) row.Children.Add(Compact("换图", "image", () => ReplaceLogoAsync(selected.ID)));
         row.Children.Add(Compact("微调", "arrows-out-cardinal", () => { OpenNudge(); return Task.CompletedTask; }));
-        row.Children.Add(Compact("复制", "copy", () => { layers.Duplicate(selected.ID); return Task.CompletedTask; }));
+        row.Children.Add(Compact("复制", "copy", () => { Layers.Duplicate(selected.ID); return Task.CompletedTask; }));
         row.Children.Add(Compact("锁定", "lock-simple", () =>
         {
             var editor = Editor!;
@@ -574,7 +688,7 @@ public abstract class MobileStudioPage : UserControl, IMobileSafeAreaAware, IMob
                 editor.Mutate("锁定图层", () => current.IsLocked = true, WMTemplateChangeKind.Paint, [current.ID]);
             return Task.CompletedTask;
         }));
-        row.Children.Add(Compact("删除", "trash", () => Run(() => layers.DeleteAsync(selected.ID))));
+        row.Children.Add(Compact("删除", "trash", () => Run(() => Layers.DeleteAsync(selected.ID))));
         return Horizontal(row);
     }
 
@@ -632,12 +746,12 @@ public abstract class MobileStudioPage : UserControl, IMobileSafeAreaAware, IMob
             _ => WMTemplateMobileInspectorSection.Container
         };
         var row = Row(4);
-        row.Children.Add(SectionChip("样式", inspector.SectionFilter == styleSection, () => { inspector.SectionFilter = styleSection; RefreshPanel(); }));
-        row.Children.Add(SectionChip("布局", inspector.SectionFilter == WMTemplateMobileInspectorSection.Position, () => { inspector.SectionFilter = WMTemplateMobileInspectorSection.Position; RefreshPanel(); }));
+        row.Children.Add(SectionChip("样式", Inspector.SectionFilter == styleSection, () => { Inspector.SectionFilter = styleSection; RefreshPanel(); }));
+        row.Children.Add(SectionChip("布局", Inspector.SectionFilter == WMTemplateMobileInspectorSection.Position, () => { Inspector.SectionFilter = WMTemplateMobileInspectorSection.Position; RefreshPanel(); }));
         if (Selected is WMText)
-            row.Children.Add(SectionChip("排版", inspector.SectionFilter == WMTemplateMobileInspectorSection.TextTypography, () => { inspector.SectionFilter = WMTemplateMobileInspectorSection.TextTypography; RefreshPanel(); }));
-        row.Children.Add(SectionChip("全部", inspector.SectionFilter is null, () => { inspector.SectionFilter = null; RefreshPanel(); }));
-        return Column(Horizontal(row), inspector);
+            row.Children.Add(SectionChip("排版", Inspector.SectionFilter == WMTemplateMobileInspectorSection.TextTypography, () => { Inspector.SectionFilter = WMTemplateMobileInspectorSection.TextTypography; RefreshPanel(); }));
+        row.Children.Add(SectionChip("全部", Inspector.SectionFilter is null, () => { Inspector.SectionFilter = null; RefreshPanel(); }));
+        return Column(Horizontal(row), Inspector);
 
         Button SectionChip(string label, bool active, Action click) =>
             MobileGalleryUi.SubTabButton(label, active, click, pillWhenSelected: true);
@@ -888,9 +1002,10 @@ public abstract class MobileStudioPage : UserControl, IMobileSafeAreaAware, IMob
             TextTrimming = TextTrimming.CharacterEllipsis,
             HorizontalAlignment = HorizontalAlignment.Center,
             TextAlignment = TextAlignment.Center,
-            MaxWidth = 76,
-            Foreground = CurrentInk
+            MaxWidth = 76
         };
+        if (selected) MobileVisuals.BindToken(label, TextBlock.ForegroundProperty, "AccentTextBrush");
+        else label.Foreground = CurrentInk;
         var body = new StackPanel
         {
             Spacing = 5,
@@ -898,16 +1013,29 @@ public abstract class MobileStudioPage : UserControl, IMobileSafeAreaAware, IMob
             VerticalAlignment = VerticalAlignment.Center,
             Children = { thumbFrame, label }
         };
-        var frame = new Border
+        var frameLayers = new Grid { Children = { body } };
+        if (selected)
         {
-            Width = 86, Height = 96,
-            CornerRadius = new(15),
-            Padding = new Thickness(5, 5, 5, 5),
-            BorderThickness = new(selected ? 2.2 : 0),
-            BorderBrush = selected ? MobileGalleryUi.Amber : Brushes.Transparent,
-            Child = body
-        };
-        MobileGalleryUi.Surface(frame, selected ? "MobileToolTileSelectedBrush" : "MobileToolTileBrush");
+            var dot = new Border
+            {
+                Width = 6, Height = 6, CornerRadius = new(3),
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(0, 1, 1, 0),
+                IsHitTestVisible = false
+            };
+            MobileVisuals.BindToken(dot, Border.BackgroundProperty, "AccentBrush");
+            frameLayers.Children.Add(dot);
+        }
+        var frame = MobileGalleryUi.FrostedSurface(
+            frameLayers,
+            new CornerRadius(14),
+            selected ? FrostedGlassTone.Selected : FrostedGlassTone.Button,
+            selected ? FrostedShadowLevel.Selected : FrostedShadowLevel.Button,
+            liveBlur: false,
+            padding: new Thickness(5));
+        frame.Width = 86;
+        frame.Height = 96;
 
         var button = MobileMotion.CapsuleButton(MobileVisuals.Button(name, frame));
         button.MinWidth = 86;
@@ -963,10 +1091,10 @@ public abstract class MobileStudioPage : UserControl, IMobileSafeAreaAware, IMob
 
     protected bool CloseInputs()
     {
-        nudge.Finish();
-        layers.CommitPendingRename();
-        var valid = inspector.CommitPendingInputs();
-        inspector.CloseEditors();
+        nudge?.Finish();
+        layers?.CommitPendingRename();
+        var valid = inspector?.CommitPendingInputs() ?? true;
+        inspector?.CloseEditors();
         return valid && CommitFeatureInputs() && Editor?.IsTransactionActive != true && !Canvas.IsInteracting;
     }
 
@@ -1004,25 +1132,43 @@ public abstract class MobileStudioPage : UserControl, IMobileSafeAreaAware, IMob
         Services.Haptic?.Perform();
     }
 
-    protected IBrush CurrentInk => ActualThemeVariant == ThemeVariant.Dark ? MobileVisuals.Brush("#F5F5F7") : MobileVisuals.Ink;
+    protected IBrush CurrentInk => ActualThemeVariant == ThemeVariant.Dark ? MobileVisuals.Brush("#F3F4F6") : MobileVisuals.Ink;
+    protected IBrush CurrentSecondaryInk => ActualThemeVariant == ThemeVariant.Dark ? MobileVisuals.Brush("#9CA3AF") : MobileVisuals.Secondary;
+
     private void PresentTheme()
     {
         var dark = ActualThemeVariant == ThemeVariant.Dark;
-        var studioBg = MobileVisuals.Brush(dark ? "#111113" : "#F5F5F5");
-        var floatingSurface = MobileVisuals.Brush(dark ? "#EB242429" : "#F5FFFFFF");
-        var divider = MobileVisuals.Brush(dark ? "#24FFFFFF" : "#14000000");
-        header.Background = inspectorPanel.Background = inset.Background = studioBg;
+        var studioBg = MobileVisuals.Brush(dark ? "#0E1014" : "#F2F3F6");
+        var sheetBg = MobileVisuals.Brush(dark ? "#EB161920" : "#F0F7F9FC");
+        var floatingSurface = MobileVisuals.Brush(dark ? "#D61E222A" : "#D9F7F9FC");
+        Background = studioBg;
+        header.Background = studioBg;
+        inspectorPanel.Background = Brushes.Transparent;
+        inset.Background = sheetBg;
         canvasActions.Background = floatingSurface;
-        header.BorderBrush = inspectorPanel.BorderBrush = tools.BorderBrush = canvasActions.BorderBrush = divider;
-        foreach (var icon in header.GetVisualDescendants().OfType<PhosphorIcon>())
-            global::Avalonia.Controls.Documents.TextElement.SetForeground(icon, CurrentInk);
-        var stageBg = dark || darkStage ? MobileVisuals.Brush("#111113") : MobileVisuals.Brush("#F5F5F5");
+        header.BorderBrush = inspectorPanel.BorderBrush = canvasActions.BorderBrush = tools.BorderBrush = Brushes.Transparent;
+        var stageBg = dark || darkStage ? MobileVisuals.Brush("#0E1014") : studioBg;
         Canvas.StageBackground = Stage.Background = workspace.Background = stageBg;
         if (stageAppearance.Content is Border appearanceCircle)
-            appearanceCircle.Child = MobileVisuals.Icon(darkStage ? "sun" : "moon", 17, CurrentInk);
+        {
+            var host = MobileGalleryUi.GetFrostedContentHost(appearanceCircle) ?? appearanceCircle;
+            host.Child = MobileVisuals.Icon(darkStage ? "sun" : "moon", 17, CurrentInk);
+        }
     }
 
-    protected Button FloatingTopCircle(string name, string icon, Func<Task> action, double circleSize = 40, double iconSize = 19) =>
+    private Button CapsuleHistoryButton(string name, string icon, Func<Task> action)
+    {
+        var button = MobileMotion.CapsuleButton(MobileVisuals.Button(name, MobileVisuals.Icon(icon, 16)));
+        button.Width = button.MinWidth = 30;
+        button.Height = button.MinHeight = 28;
+        button.CornerRadius = new(14);
+        button.HorizontalContentAlignment = HorizontalAlignment.Center;
+        button.Padding = new(0);
+        button.Click += async (_, _) => await action();
+        return button;
+    }
+
+    protected Button FloatingTopCircle(string name, string icon, Func<Task> action, double circleSize = 34, double iconSize = 17) =>
         MobileGalleryUi.FloatingCircleButton(name, icon, () => _ = action(), circleSize, iconSize);
 
     public void ApplySafeArea(Thickness padding) { safeArea = MobileSafeArea.Normalize(padding); ArrangeStudio(); }
@@ -1036,7 +1182,7 @@ public abstract class MobileStudioPage : UserControl, IMobileSafeAreaAware, IMob
         }
         if (nudging)
         {
-            nudge.Finish();
+            nudge?.Finish();
             nudging = false;
             RefreshPanel();
             return false;
@@ -1058,9 +1204,9 @@ public abstract class MobileStudioPage : UserControl, IMobileSafeAreaAware, IMob
         lifetime.Cancel();
         if (Editor is not null) Editor.Changed -= OnEditorChanged;
         ReleaseFeatureControls();
-        nudge.Dispose();
-        inspector.Dispose();
-        layers.Dispose();
+        nudge?.Dispose();
+        inspector?.Dispose();
+        layers?.Dispose();
         var rendering = design.WaitForIdleAsync();
         design.Dispose();
         Canvas.Dispose();
@@ -1099,14 +1245,17 @@ public abstract class MobileStudioPage : UserControl, IMobileSafeAreaAware, IMob
             if (primary) MobileVisuals.BindToken(glyph, global::Avalonia.Controls.Documents.TextElement.ForegroundProperty, "MobilePrimaryCtaFgBrush");
             content = Row(6, glyph, text);
         }
+        var pillHeight = Math.Max(36, height);
         var button = MobileMotion.SurfaceButton(MobileVisuals.Button(automation ?? label, content));
-        button.Padding = new(16, 0);
-        button.MinHeight = Math.Max(44, height);
+        button.Padding = new(14, 0);
+        button.MinHeight = pillHeight;
         button.MinWidth = 44;
         button.HorizontalContentAlignment = HorizontalAlignment.Center;
-        button.CornerRadius = new(height / 2);
-        if (primary) button.Bind(TemplatedControl.BackgroundProperty, new global::Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("MobilePrimaryCtaBgBrush"));
-        else button.Background = Brushes.Transparent;
+        button.CornerRadius = new(pillHeight / 2);
+        button.BorderThickness = new(0);
+        button.Classes.Add("mobile-shadow");
+        button.Bind(TemplatedControl.BackgroundProperty, new global::Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension(
+            primary ? "MobilePrimaryCtaBgBrush" : "MobileGlassButtonBrush"));
         button.Click += async (_, _) => await action();
         return button;
     }
@@ -1161,7 +1310,7 @@ public abstract class MobileStudioPage : UserControl, IMobileSafeAreaAware, IMob
     protected static ScrollViewer PanelContent(params Control[] children)
     {
         var body = Column(children);
-        body.Margin = new(12, 6);
+        body.Margin = new(0);
         return Vertical(body);
     }
 

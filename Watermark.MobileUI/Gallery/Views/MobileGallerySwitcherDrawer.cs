@@ -43,7 +43,7 @@ public sealed class MobileGallerySwitcherDrawer : Grid
         IsVisible = false;
         scrim.PointerPressed += (_, _) => owner.CloseSwitcher();
         Surface(drawer, "WindowBackgroundBrush");
-        BorderLine(drawer);
+        drawer.BorderThickness = new(0);
         var title = Text("图库与相册", 17, true);
         title.HorizontalAlignment = HorizontalAlignment.Center;
         contents.Children.Add(Bar(new Border { Width = 44 }, title, CloseCircleButton("关闭图库切换", owner.CloseSwitcher), 46));
@@ -199,7 +199,7 @@ public sealed class MobileGallerySwitcherDrawer : Grid
             drawer.MaxWidth = 600;
             drawer.MaxHeight = viewportHeight > 0 ? Math.Max(340, viewportHeight * 0.80) : 640;
             drawer.CornerRadius = new(26, 26, 0, 0);
-            drawer.BorderThickness = new(0, 0.8, 0, 0);
+            drawer.BorderThickness = new(0);
             drawer.Padding = new(16 + safe.Left, 0, 16 + safe.Right, Math.Max(safe.Bottom, 16));
             drawer.BoxShadow = AppleSheetShadow;
         }
@@ -211,9 +211,9 @@ public sealed class MobileGallerySwitcherDrawer : Grid
             drawer.MaxWidth = 340;
             drawer.MaxHeight = double.PositiveInfinity;
             drawer.CornerRadius = new(0, 20, 20, 0);
-            drawer.BorderThickness = new(0, 0, 1, 0);
+            drawer.BorderThickness = new(0);
             drawer.Padding = new(14 + safe.Left, safe.Top + 10, 14, Math.Max(safe.Bottom, 16));
-            drawer.BoxShadow = BoxShadows.Parse("6 0 22 -6 #36000000");
+            drawer.BoxShadow = BoxShadows.Parse("2 0 12 0 #1C000000");
         }
     }
 

@@ -31,12 +31,31 @@ internal static class SubAlbumFolderRenderer
         for (var i = 0; i < cardCount && i < coverPixels.Length; i++)
             bitmaps[i] = coverPixels[i] as Bitmap;
 
-        context.Custom(new StaticCardStackDrawOperation(bounds, bitmaps, (float)cornerRadius));
+        context.Custom(new StaticCardStackDrawOperation(bounds, bitmaps, (float)cornerRadius, drawBackdrop: true, dark: false));
     }
 
-    private sealed class StaticCardStackDrawOperation(Rect bounds, Bitmap?[] bitmaps, float cornerRadius) : ICustomDrawOperation
+    /// <summary>
+    /// Draws purely static fanned/folded photographic print cards without any outer folder shell,
+    /// card box, or animation — matching the desktop home page's inner card stack aesthetic.
+    /// </summary>
+    public static void DrawStaticAlbumStack(
+        DrawingContext context,
+        Rect bounds,
+        Bitmap?[] bitmaps,
+        bool dark)
     {
-        public Rect Bounds => bounds;
+        if (bounds.Width <= 4 || bounds.Height <= 4) return;
+        context.Custom(new StaticCardStackDrawOperation(bounds, bitmaps, cornerRadius: 0f, drawBackdrop: false, dark: dark));
+    }
+
+    private sealed class StaticCardStackDrawOperation(
+        Rect bounds,
+        Bitmap?[] bitmaps,
+        float cornerRadius,
+        bool drawBackdrop,
+        bool dark) : ICustomDrawOperation
+    {
+        public Rect Bounds => drawBackdrop ? bounds : bounds.Inflate(16);
         public bool HitTest(Point p) => bounds.Contains(p);
         public bool Equals(ICustomDrawOperation? other) => ReferenceEquals(this, other);
         public void Dispose() { }
@@ -58,51 +77,65 @@ internal static class SubAlbumFolderRenderer
                     (float)bounds.Right,
                     (float)bounds.Bottom);
 
-                using (var tileClip = new SKRoundRect(tileRect, cornerRadius))
-                    canvas.ClipRoundRect(tileClip, antialias: true);
+                if (drawBackdrop)
+                {
+                    using (var tileClip = new SKRoundRect(tileRect, cornerRadius))
+                        canvas.ClipRoundRect(tileClip, antialias: true);
 
-                // Clean studio mat surface behind the folded cards
-                using (var bgPaint = new SKPaint
-                {
-                    IsAntialias = true,
-                    Shader = SKShader.CreateLinearGradient(
-                        new SKPoint(tileRect.Left, tileRect.Top),
-                        new SKPoint(tileRect.Right, tileRect.Bottom),
-                        [SKColor.Parse("#F5F7FB"), SKColor.Parse("#E7EDF6")],
-                        SKShaderTileMode.Clamp)
-                })
-                {
-                    canvas.DrawRect(tileRect, bgPaint);
+                    // Clean studio mat surface behind the folded cards
+                    using (var bgPaint = new SKPaint
+                    {
+                        IsAntialias = true,
+                        Shader = SKShader.CreateLinearGradient(
+                            new SKPoint(tileRect.Left, tileRect.Top),
+                            new SKPoint(tileRect.Right, tileRect.Bottom),
+                            [SKColor.Parse("#F5F7FB"), SKColor.Parse("#E7EDF6")],
+                            SKShaderTileMode.Clamp)
+                    })
+                    {
+                        canvas.DrawRect(tileRect, bgPaint);
+                    }
                 }
 
                 var w = tileRect.Width;
                 var h = tileRect.Height;
 
                 // Generous card dimensions without outer folder chrome
-                var cardW = w * 0.62f;
-                var cardH = h * 0.72f;
+                var cardW = w * (drawBackdrop ? 0.62f : 0.60f);
+                var cardH = h * (drawBackdrop ? 0.72f : 0.78f);
                 var baseLeft = tileRect.Left + (w - cardW) * 0.5f;
-                var baseTop = tileRect.Top + (h - cardH) * 0.48f;
+                var baseTop = tileRect.Top + (h - cardH) * (drawBackdrop ? 0.48f : 0.54f);
 
                 if (bitmaps.Length >= 3)
                 {
                     // Back card (index 2) - fanned right
                     DrawStaticCard(canvas, baseLeft, baseTop, cardW, cardH, bitmaps[2], 2,
-                        txPct: 0.19f, tyPct: 0.01f, rotDeg: 11.5f, scale: 0.93f);
+                        txPct: 0.19f, tyPct: 0.01f, rotDeg: 11.5f, scale: 0.93f, dark, drawRim: drawBackdrop);
                     // Middle card (index 1) - slight lift center-right
                     DrawStaticCard(canvas, baseLeft, baseTop, cardW, cardH, bitmaps[1], 1,
-                        txPct: 0.03f, tyPct: -0.05f, rotDeg: 1.5f, scale: 0.97f);
+                        txPct: 0.03f, tyPct: -0.05f, rotDeg: 1.5f, scale: 0.97f, dark, drawRim: drawBackdrop);
                     // Front card (index 0) - fanned left-front
                     DrawStaticCard(canvas, baseLeft, baseTop, cardW, cardH, bitmaps[0], 0,
-                        txPct: -0.12f, tyPct: 0.02f, rotDeg: -8.0f, scale: 1.00f);
+                        txPct: -0.12f, tyPct: 0.02f, rotDeg: -8.0f, scale: 1.00f, dark, drawRim: drawBackdrop);
+                }
+                else if (bitmaps.Length == 2)
+                {
+                    // 2-shot stack: balanced 2-card fan
+                    DrawStaticCard(canvas, baseLeft, baseTop, cardW, cardH, bitmaps[1], 1,
+                        txPct: 0.14f, tyPct: -0.02f, rotDeg: 8.5f, scale: 0.95f, dark, drawRim: drawBackdrop);
+                    DrawStaticCard(canvas, baseLeft, baseTop, cardW, cardH, bitmaps[0], 0,
+                        txPct: -0.10f, tyPct: 0.02f, rotDeg: -6.5f, scale: 1.00f, dark, drawRim: drawBackdrop);
                 }
                 else
                 {
-                    // 2-shot stack: balanced 2-card fan
-                    DrawStaticCard(canvas, baseLeft, baseTop, cardW, cardH, bitmaps.Length > 1 ? bitmaps[1] : null, 1,
-                        txPct: 0.14f, tyPct: -0.02f, rotDeg: 8.5f, scale: 0.95f);
-                    DrawStaticCard(canvas, baseLeft, baseTop, cardW, cardH, bitmaps.Length > 0 ? bitmaps[0] : null, 0,
-                        txPct: -0.10f, tyPct: 0.02f, rotDeg: -6.5f, scale: 1.00f);
+                    // 1-shot or empty stack: single clean slightly-tilted photographic print card
+                    var singleW = w * 0.66f;
+                    var singleH = h * 0.80f;
+                    var singleLeft = tileRect.Left + (w - singleW) * 0.5f;
+                    var singleTop = tileRect.Top + (h - singleH) * 0.52f;
+                    DrawStaticCard(canvas, singleLeft, singleTop, singleW, singleH,
+                        bitmaps.Length > 0 ? bitmaps[0] : null, 0,
+                        txPct: 0f, tyPct: 0f, rotDeg: -2.5f, scale: 1.00f, dark, drawRim: drawBackdrop);
                 }
             }
             finally
@@ -116,7 +149,9 @@ internal static class SubAlbumFolderRenderer
             float left, float top, float cardW, float cardH,
             Bitmap? bitmap,
             int slotIndex,
-            float txPct, float tyPct, float rotDeg, float scale)
+            float txPct, float tyPct, float rotDeg, float scale,
+            bool dark,
+            bool drawRim)
         {
             var save = canvas.Save();
             try
@@ -130,31 +165,43 @@ internal static class SubAlbumFolderRenderer
                 canvas.Translate(-ox, -oy);
 
                 var cardRect = new SKRect(left, top, left + cardW, top + cardH);
-                var cardRadius = Math.Clamp(cardW * 0.075f, 4f, 9f);
+                var cardRadius = Math.Clamp(cardW * 0.085f, 5f, 10f);
 
-                // Dual layered soft drop shadow
+                // Dual layered uniform restrained convergent drop shadow (replaces border lines)
                 var mainShadow = cardRect;
-                mainShadow.Offset(0, Math.Max(2f, cardH * 0.04f));
-                using (var mask = SKMaskFilter.CreateBlur(SKBlurStyle.Normal, Math.Max(3f, cardW * 0.055f)))
-                using (var shadow = new SKPaint { IsAntialias = true, MaskFilter = mask, Color = new SKColor(15, 23, 42, 46) })
+                mainShadow.Offset(0, Math.Max(2f, cardH * 0.032f));
+                using (var mask = SKMaskFilter.CreateBlur(SKBlurStyle.Normal, Math.Max(3.2f, cardW * 0.048f)))
+                using (var shadow = new SKPaint
+                {
+                    IsAntialias = true,
+                    MaskFilter = mask,
+                    Color = dark ? new SKColor(0, 0, 0, 110) : new SKColor(15, 23, 42, 34)
+                })
                     canvas.DrawRoundRect(mainShadow, cardRadius, cardRadius, shadow);
 
                 var contactShadow = cardRect;
-                contactShadow.Offset(0, 1f);
-                using (var mask = SKMaskFilter.CreateBlur(SKBlurStyle.Normal, 1.5f))
-                using (var shadow = new SKPaint { IsAntialias = true, MaskFilter = mask, Color = new SKColor(15, 23, 42, 26) })
+                contactShadow.Offset(0, 0.8f);
+                using (var mask = SKMaskFilter.CreateBlur(SKBlurStyle.Normal, 1.4f))
+                using (var shadow = new SKPaint
+                {
+                    IsAntialias = true,
+                    MaskFilter = mask,
+                    Color = dark ? new SKColor(0, 0, 0, 72) : new SKColor(15, 23, 42, 22)
+                })
                     canvas.DrawRoundRect(contactShadow, cardRadius, cardRadius, shadow);
 
-                // Crisp white photographic mat frame
-                using (var mat = new SKPaint { Color = SKColors.White, IsAntialias = true })
+                // Crisp photographic mat frame
+                using (var mat = new SKPaint { Color = dark ? new SKColor(36, 41, 52) : SKColors.White, IsAntialias = true })
                     canvas.DrawRoundRect(cardRect, cardRadius, cardRadius, mat);
 
-                // Subtle hairline rim on white mat so overlapping white cards separate cleanly
-                var rimRect = new SKRect(cardRect.Left + 0.4f, cardRect.Top + 0.4f, cardRect.Right - 0.4f, cardRect.Bottom - 0.4f);
-                using (var rim = new SKPaint { Color = new SKColor(15, 23, 42, 24), IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 0.8f })
+                if (drawRim)
+                {
+                    var rimRect = new SKRect(cardRect.Left + 0.4f, cardRect.Top + 0.4f, cardRect.Right - 0.4f, cardRect.Bottom - 0.4f);
+                    using var rim = new SKPaint { Color = new SKColor(15, 23, 42, 24), IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 0.8f };
                     canvas.DrawRoundRect(rimRect, Math.Max(1f, cardRadius - 0.4f), Math.Max(1f, cardRadius - 0.4f), rim);
+                }
 
-                var matPad = Math.Clamp(cardW * 0.042f, 2f, 4.5f);
+                var matPad = Math.Clamp(cardW * 0.042f, 2.5f, 4.5f);
                 var innerRect = new SKRect(cardRect.Left + matPad, cardRect.Top + matPad, cardRect.Right - matPad, cardRect.Bottom - matPad);
                 if (innerRect.Width > 2 && innerRect.Height > 2)
                 {

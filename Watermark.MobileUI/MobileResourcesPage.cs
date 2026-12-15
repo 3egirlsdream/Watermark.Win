@@ -60,9 +60,16 @@ public sealed class MobileResourcesPage : UserControl, IMobileNavigationGuard, I
         this.shell = shell; session = new(resources); this.picker = picker ?? PickAsync; Focusable = true; MobileVisuals.BindToken(this, BackgroundProperty, "WindowBackgroundBrush");
         TopLevel.SetAutoSafeAreaPadding(this, false);
         logoImages = new(previewLoader, NativeResourceImport.MaximumBytes, 240, 96); fontImages = new(previewLoader, NativeResourceImport.MaximumBytes, 520, 96);
-        var backCircle = new Border { Width = 36, Height = 36, CornerRadius = new(18), Child = MobileVisuals.Icon("caret-left", 19) };
-        MobileVisuals.BindToken(backCircle, Border.BackgroundProperty, "SurfaceBrush");
-        back = MobileMotion.CapsuleButton(MobileVisuals.Button("返回上一页", backCircle)); back.Width = back.Height = back.MinHeight = 46; back.Padding = new(0); back.VerticalAlignment = VerticalAlignment.Center; back.Click += async (_, _) => await shell.BackAsync(); header.Children.Add(back);
+        var backCircle = Gallery.MobileGalleryUi.FrostedSurface(
+            MobileVisuals.Icon("caret-left", 19),
+            new CornerRadius(19),
+            Watermark.Avalonia.Controls.FrostedGlassTone.Button,
+            Watermark.Avalonia.Controls.FrostedShadowLevel.Button,
+            liveBlur: true,
+            blurSigma: 14);
+        backCircle.Width = 38;
+        backCircle.Height = 38;
+        back = MobileMotion.CapsuleButton(MobileVisuals.Button("返回上一页", backCircle)); back.Width = back.Height = back.MinHeight = 46; back.Padding = new(0); back.ClipToBounds = false; back.VerticalAlignment = VerticalAlignment.Center; back.Click += async (_, _) => await shell.BackAsync(); header.Children.Add(back);
         var title = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center }; title.Children.Add(MobileVisuals.Text("素材资源", 11.5, MobileVisuals.PrimaryText, FontWeight.SemiBold)); title.Children.Add(heading); Grid.SetColumn(title, 1); header.Children.Add(title); page.Children.Add(header);
         logos = Tab("个人图标", "image", WMResourceKind.Logo); fonts = Tab("字体库", "text-aa", WMResourceKind.Font); tabs.Children.Add(TabSurface(logos)); var fontSurface = TabSurface(fonts); Grid.SetColumn(fontSurface, 1); tabs.Children.Add(fontSurface);
         var tabFrame = new Border { Child = tabs, Padding = new(3), CornerRadius = new(11), Margin = new(0, 0, 0, 14) }; MobileVisuals.BindToken(tabFrame, Border.BackgroundProperty, "SurfaceMutedBrush"); Grid.SetRow(tabFrame, 1); page.Children.Add(tabFrame);
@@ -139,14 +146,14 @@ public sealed class MobileResourcesPage : UserControl, IMobileNavigationGuard, I
         {
             var font = item.Kind == WMResourceKind.Font; var grid = new Grid { ColumnDefinitions = new(font ? "*,Auto" : "62,*,Auto"), RowDefinitions = new(font ? "82,Auto" : "Auto"), ColumnSpacing = 11, RowSpacing = 11 };
             var fallback = MobileVisuals.Icon(font ? "text-aa" : "image", 32, MobileVisuals.Muted); var image = new Image { Stretch = font ? Stretch.UniformToFill : Stretch.Uniform }; AutomationProperties.SetAutomationId(image, "resource-preview-" + item.Id); var preview = new Grid(); preview.Children.Add(fallback); preview.Children.Add(image);
-            var picture = new Border { Child = preview, Height = font ? 82 : 62, Width = font ? double.NaN : 62, ClipToBounds = true, CornerRadius = new(font ? 11 : 12), Background = MobileVisuals.Brush("#F6F7F9"), BorderBrush = MobileVisuals.Brush("#0D1E293B"), BorderThickness = new(1) }; if (font) Grid.SetColumnSpan(picture, 2); grid.Children.Add(picture);
+            var picture = new Border { Child = preview, Height = font ? 82 : 62, Width = font ? double.NaN : 62, ClipToBounds = true, CornerRadius = new(font ? 11 : 12), Background = MobileVisuals.Brush("#F6F7F9"), BorderThickness = new(0) }; if (font) Grid.SetColumnSpan(picture, 2); grid.Children.Add(picture);
             if (!string.IsNullOrWhiteSpace(item.PreviewUrl)) previews.Add(new(picture, image, fallback, item.PreviewUrl));
             var meta = new StackPanel { Spacing = 4, VerticalAlignment = VerticalAlignment.Center }; var name = Copy(Path.GetFileNameWithoutExtension(item.Name), 16, MobileVisuals.Ink, FontWeight.Bold); name.TextWrapping = TextWrapping.NoWrap; name.TextTrimming = TextTrimming.CharacterEllipsis; ToolTip.SetTip(name, item.Name); meta.Children.Add(name); meta.Children.Add(Copy(item.Installed ? "本地可用" : "云端字体", 11.52)); Grid.SetColumn(meta, font ? 0 : 1); Grid.SetRow(meta, font ? 1 : 0); grid.Children.Add(meta);
             var download = font && !item.Installed;
             var action = MobileApplicationForms.Action((download ? "下载字体 " : "删除资源 ") + item.Name, download ? "下载" : "", download ? MobileVisuals.PrimarySoft : MobileVisuals.RedSoft, download ? MobileVisuals.PrimaryText : MobileVisuals.Red);
             if (download) { if (action.Content is TextBlock text) { text.FontSize = 12.16; text.FontWeight = FontWeight.Bold; } } else action.Content = MobileVisuals.Icon("trash", 24, MobileVisuals.Brush("#BD3B3B"));
             action.MinHeight = 44; action.MinWidth = 50; action.Padding = new(download ? 12 : 0, 0); action.CornerRadius = new(11); action.VerticalAlignment = VerticalAlignment.Center; action.IsEnabled = !IsBusy; action.Click += (_, _) => { if (Current && version == cardVersion) PendingAction = download ? DownloadAsync(item) : DeleteAsync(item); }; actions.Add(action); Grid.SetColumn(action, font ? 1 : 2); Grid.SetRow(action, font ? 1 : 0); grid.Children.Add(action);
-            cards.Children.Add(new Border { Child = grid, Padding = new(11), Background = Brushes.White, BorderBrush = MobileVisuals.Divider, BorderThickness = new(1), CornerRadius = new(16) });
+            cards.Children.Add(new Border { Child = grid, Padding = new(11), Background = Brushes.White, BorderThickness = new(0), CornerRadius = new(16), BoxShadow = Gallery.MobileGalleryUi.AppleCardShadow });
         }
         body.Children.Add(cards); ArrangeCards(); QueueImages();
     }

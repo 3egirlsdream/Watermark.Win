@@ -139,7 +139,7 @@ public sealed class MobileDiagnosticsPage : UserControl, IMobileSafeAreaAware, I
     }
     private static TextBlock Copy(string text, double size, IBrush? brush = null, FontWeight? weight = null) { var label = MobileVisuals.Text(text, size, brush ?? MobileVisuals.Muted, weight); label.TextWrapping = TextWrapping.Wrap; return label; }
     private static TextBlock Section(string text) { var label = Copy(text, 14.4, weight: FontWeight.Bold); label.Margin = new(2, 24, 2, 10); return label; }
-    private static Border Card(Control content, double padding) => new() { Child = content, Padding = new(padding), Background = Brushes.White, CornerRadius = new(18), BorderBrush = MobileVisuals.Brush("#141E293B"), BorderThickness = new(1) };
+    private static Border Card(Control content, double padding) => new() { Child = content, Padding = new(padding), Background = Brushes.White, CornerRadius = new(18), BorderThickness = new(0), BoxShadow = Gallery.MobileGalleryUi.AppleCardShadow };
     private static Border Glyph(string icon, bool ready) => new() { Width = 44, Height = 44, CornerRadius = new(13), Background = MobileVisuals.Brush(ready ? "#E8F6EF" : "#FFF1E8"), Child = MobileVisuals.Icon(icon, 24, MobileVisuals.Brush(ready ? "#17734B" : "#B24E12")) };
     private static Button Command(string name, string icon, Control text, IBrush foreground, IBrush background)
     {
@@ -148,9 +148,24 @@ public sealed class MobileDiagnosticsPage : UserControl, IMobileSafeAreaAware, I
     }
     private static Button HeaderAction(string name, string icon)
     {
-        var button = MobileApplicationForms.Action(name, "", Brushes.White); button.Content = MobileVisuals.Icon(icon, 24); button.Width = button.Height = button.MinHeight = 48; button.CornerRadius = new(14); button.Padding = new(0); return button;
+        var circle = Gallery.MobileGalleryUi.FrostedSurface(
+            MobileVisuals.Icon(icon, 20),
+            new CornerRadius(19),
+            Watermark.Avalonia.Controls.FrostedGlassTone.Button,
+            Watermark.Avalonia.Controls.FrostedShadowLevel.Button,
+            liveBlur: true,
+            blurSigma: 14);
+        circle.Width = 38;
+        circle.Height = 38;
+        circle.HorizontalAlignment = HorizontalAlignment.Center;
+        circle.VerticalAlignment = VerticalAlignment.Center;
+        var button = MobileMotion.CapsuleButton(MobileVisuals.Button(name, circle));
+        button.Width = button.Height = button.MinHeight = 44;
+        button.Padding = new(0);
+        button.ClipToBounds = false;
+        return button;
     }
-    private static Border HeaderSurface(Button button) => new() { Child = button, Width = 48, Height = 48, VerticalAlignment = VerticalAlignment.Center, CornerRadius = new(14), BoxShadow = new(new BoxShadow { Blur = 24, OffsetY = 8, Color = Color.Parse("#12172033") }) };
+    private static Border HeaderSurface(Button button) => new() { Child = button, Width = 44, Height = 44, VerticalAlignment = VerticalAlignment.Center, Background = Brushes.Transparent, ClipToBounds = false };
     public void ApplySafeArea(Thickness padding) { safe = padding; Resize(); }
     private void Resize()
     {

@@ -41,8 +41,9 @@ public static class MobileMotion
     {
         if (!ShouldAnimatePages || TopLevel.GetTopLevel(host) is not { } topLevel)
         {
-            if (ElementComposition.GetElementVisual(sheet) is { } sv) sv.AnchorPoint = default;
-            if (ElementComposition.GetElementVisual(scrim) is { } ov) ov.Opacity = entering ? 1f : 0f;
+            if (ElementComposition.GetElementVisual(sheet) is { } sv) ForceAnchor(sv, default);
+            if (ElementComposition.GetElementVisual(scrim) is { } ov) ForceOpacity(ov, entering ? 1f : 0f);
+            sheet.Opacity = 1;
             scrim.Opacity = entering ? 1 : 0;
             onFinished?.Invoke();
             return null;
@@ -75,6 +76,31 @@ public static class MobileMotion
             var compositor = sheetVisual.Compositor;
             var ease = entering ? (Easing)new CubicEaseOut() : new CubicEaseIn();
 
+            sheet.Opacity = 1;
+            scrim.Opacity = 1;
+            if (entering)
+            {
+                sheetVisual.AnchorPoint = offscreenAnchor;
+                scrimVisual.Opacity = 0f;
+            }
+
+            _ = RunSheetAnimationAsync(compositor, sheetVisual, scrimVisual, scrim, offscreenAnchor, entering, duration, ease, token, onFinished);
+        });
+
+        return cts;
+    }
+
+    private static async Task RunSheetAnimationAsync(Compositor compositor, CompositionVisual sheetVisual,
+        CompositionVisual scrimVisual, Control scrim, Vector offscreenAnchor, bool entering, TimeSpan duration,
+        Easing ease, CancellationToken token, Action? onFinished)
+    {
+        try
+        {
+            // Commit the sheet's initial layout off-screen (or reset state) before starting the
+            // compositor slide so heavy first-frame layout/paint never stalls the 120Hz motion.
+            await compositor.RequestCommitAsync().WaitAsync(token);
+            if (token.IsCancellationRequested) return;
+
             var slideAnim = compositor.CreateVectorKeyFrameAnimation();
             slideAnim.Duration = duration;
             slideAnim.InsertKeyFrame(0f, entering ? offscreenAnchor : default);
@@ -85,23 +111,19 @@ public static class MobileMotion
             fadeAnim.InsertKeyFrame(0f, entering ? 0f : 1f);
             fadeAnim.InsertKeyFrame(1f, entering ? 1f : 0f, ease);
 
-            sheet.Opacity = 1;
-            scrim.Opacity = 1;
-            sheetVisual.AnchorPoint = entering ? offscreenAnchor : default;
-            scrimVisual.Opacity = entering ? 0f : 1f;
             sheetVisual.StartAnimation(nameof(CompositionVisual.AnchorPoint), slideAnim);
             scrimVisual.StartAnimation(nameof(CompositionVisual.Opacity), fadeAnim);
 
-            _ = CompleteAfterCommitAsync(compositor, duration, token, () =>
-            {
-                sheetVisual.AnchorPoint = default;
-                scrimVisual.Opacity = entering ? 1f : 0f;
-                scrim.Opacity = entering ? 1 : 0;
-                onFinished?.Invoke();
-            });
-        });
+            await compositor.RequestCommitAsync().WaitAsync(token);
+            await Task.Delay(duration, token);
+            if (token.IsCancellationRequested) return;
 
-        return cts;
+            ForceAnchor(sheetVisual, default);
+            ForceOpacity(scrimVisual, entering ? 1f : 0f);
+            scrim.Opacity = entering ? 1 : 0;
+            onFinished?.Invoke();
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
     }
 
     /// <summary>Animates a centered dialog (fade + crisp scale) purely on Avalonia's Compositor thread.</summary>
@@ -110,8 +132,12 @@ public static class MobileMotion
     {
         if (!ShouldAnimatePages || TopLevel.GetTopLevel(host) is not { } topLevel)
         {
-            if (ElementComposition.GetElementVisual(frame) is { } fv) { fv.Opacity = entering ? 1f : 0f; fv.Scale = new Vector3D(1, 1, 1); }
-            if (ElementComposition.GetElementVisual(scrim) is { } ov) ov.Opacity = entering ? 1f : 0f;
+            if (ElementComposition.GetElementVisual(frame) is { } fv)
+            {
+                ForceScale(fv, new Vector3D(1, 1, 1));
+                ForceOpacity(fv, entering ? 1f : 0f);
+            }
+            if (ElementComposition.GetElementVisual(scrim) is { } ov) ForceOpacity(ov, entering ? 1f : 0f);
             frame.Opacity = entering ? 1 : 0;
             scrim.Opacity = entering ? 1 : 0;
             onFinished?.Invoke();
@@ -146,6 +172,31 @@ public static class MobileMotion
             var small = new Vector3D(0.94, 0.94, 1);
             var normal = new Vector3D(1, 1, 1);
 
+            frame.Opacity = 1;
+            scrim.Opacity = 1;
+            frameVisual.CenterPoint = new Vector3D(frameVisual.Size.X / 2, frameVisual.Size.Y / 2, 0);
+            if (entering)
+            {
+                frameVisual.Scale = small;
+                frameVisual.Opacity = 0f;
+                scrimVisual.Opacity = 0f;
+            }
+
+            _ = RunDialogAnimationAsync(compositor, frameVisual, scrimVisual, scrim, small, normal, entering, duration, ease, token, onFinished);
+        });
+
+        return cts;
+    }
+
+    private static async Task RunDialogAnimationAsync(Compositor compositor, CompositionVisual frameVisual,
+        CompositionVisual scrimVisual, Control scrim, Vector3D small, Vector3D normal, bool entering, TimeSpan duration,
+        Easing ease, CancellationToken token, Action? onFinished)
+    {
+        try
+        {
+            await compositor.RequestCommitAsync().WaitAsync(token);
+            if (token.IsCancellationRequested) return;
+
             var scaleAnim = compositor.CreateVector3DKeyFrameAnimation();
             scaleAnim.Duration = duration;
             scaleAnim.InsertKeyFrame(0f, entering ? small : normal);
@@ -161,38 +212,45 @@ public static class MobileMotion
             scrimFade.InsertKeyFrame(0f, entering ? 0f : 1f);
             scrimFade.InsertKeyFrame(1f, entering ? 1f : 0f, ease);
 
-            frame.Opacity = 1;
-            scrim.Opacity = 1;
-            frameVisual.CenterPoint = new Vector3D(frameVisual.Size.X / 2, frameVisual.Size.Y / 2, 0);
-            frameVisual.Scale = entering ? small : normal;
-            frameVisual.Opacity = entering ? 0f : 1f;
-            scrimVisual.Opacity = entering ? 0f : 1f;
             frameVisual.StartAnimation(nameof(CompositionVisual.Scale), scaleAnim);
             frameVisual.StartAnimation(nameof(CompositionVisual.Opacity), fadeAnim);
             scrimVisual.StartAnimation(nameof(CompositionVisual.Opacity), scrimFade);
 
-            _ = CompleteAfterCommitAsync(compositor, duration, token, () =>
-            {
-                frameVisual.Scale = normal;
-                frameVisual.Opacity = entering ? 1f : 0f;
-                scrimVisual.Opacity = entering ? 1f : 0f;
-                scrim.Opacity = entering ? 1 : 0;
-                onFinished?.Invoke();
-            });
-        });
-
-        return cts;
-    }
-
-    private static async Task CompleteAfterCommitAsync(Compositor compositor, TimeSpan duration, CancellationToken token, Action finish)
-    {
-        try
-        {
             await compositor.RequestCommitAsync().WaitAsync(token);
             await Task.Delay(duration, token);
-            if (!token.IsCancellationRequested) finish();
+            if (token.IsCancellationRequested) return;
+
+            ForceScale(frameVisual, normal);
+            ForceOpacity(frameVisual, entering ? 1f : 0f);
+            ForceOpacity(scrimVisual, entering ? 1f : 0f);
+            scrim.Opacity = entering ? 1 : 0;
+            onFinished?.Invoke();
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+    }
+
+    private static void ForceAnchor(CompositionVisual visual, Vector value)
+    {
+        visual.StopAnimation(nameof(CompositionVisual.AnchorPoint));
+        if (visual.AnchorPoint == value)
+            visual.AnchorPoint = new Vector(value.X + 0.0001, value.Y);
+        visual.AnchorPoint = value;
+    }
+
+    private static void ForceOpacity(CompositionVisual visual, float value)
+    {
+        visual.StopAnimation(nameof(CompositionVisual.Opacity));
+        if (Math.Abs(visual.Opacity - value) < 1e-5f)
+            visual.Opacity = value > 0.5f ? 0.999f : 0.001f;
+        visual.Opacity = value;
+    }
+
+    private static void ForceScale(CompositionVisual visual, Vector3D value)
+    {
+        visual.StopAnimation(nameof(CompositionVisual.Scale));
+        if (visual.Scale == value)
+            visual.Scale = new Vector3D(value.X + 0.0001, value.Y, value.Z);
+        visual.Scale = value;
     }
 
     private static T SetButtonClass<T>(T control, string styleClass) where T : Control

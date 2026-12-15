@@ -37,17 +37,80 @@ internal static class MobileGalleryUi
     public static readonly IBrush PhotoGlass = StudioTheme.Brush("#CC1C1C1E");
     public static readonly IBrush PhotoGlassRim = StudioTheme.Brush("#2BFFFFFF");
     public static readonly IBrush DrawerScrim = StudioTheme.Brush("#5C000000");
-    public static readonly IBrush SelectionOverlay = StudioTheme.Brush("#24F5B324");
+    public static readonly IBrush SelectionOverlay = StudioTheme.Brush("#242563EB");
 
-    // Soft Diffused Floating Elevation Shadows (tuned to stay cleanly inside container padding)
-    public static readonly BoxShadows FloatingCircleShadow = BoxShadows.Parse("0 3 10 -1 #16000000, 0 1 3 0 #0A000000");
-    public static readonly BoxShadows FloatingDockShadow = BoxShadows.Parse("0 4 16 -2 #1C000000, 0 1 4 0 #0D000000");
-    public static readonly BoxShadows ActiveTabPillShadow = BoxShadows.Parse("0 2 8 -1 #14000000");
-    public static readonly BoxShadows AppleCardShadow = BoxShadows.Parse("0 2 10 -2 #10000000");
-    public static readonly BoxShadows AppleSegmentShadow = BoxShadows.Parse("0 1 4 0 #14000000");
-    public static readonly BoxShadows AppleSheetShadow = BoxShadows.Parse("0 -4 14 -2 #1C000000");
-    public static readonly BoxShadows AppleDialogShadow = BoxShadows.Parse("0 8 20 -4 #24000000");
-    public static readonly BoxShadows ApplePrimaryShadow = BoxShadows.Parse("0 3 12 -2 #261A1A1A");
+    // Uniform, restrained, convergent shadows replacing hairline borders across all surfaces
+    public static readonly BoxShadows FloatingCircleShadow = BoxShadows.Parse("0 1 5 0 #18000000");
+    public static readonly BoxShadows LiquidGlassShadow = BoxShadows.Parse("0 1 5 0 #16000000");
+    public static readonly BoxShadows FloatingDockShadow = BoxShadows.Parse("0 2 9 0 #1C000000");
+    public static readonly BoxShadows ActiveTabPillShadow = BoxShadows.Parse("0 1 4 0 #16000000");
+    public static readonly BoxShadows SelectedCardGlow = BoxShadows.Parse("0 2 8 0 #302563EB");
+    public static readonly BoxShadows AppleCardShadow = BoxShadows.Parse("0 1 6 0 #14000000");
+    public static readonly BoxShadows AppleSegmentShadow = BoxShadows.Parse("0 1 4 0 #16000000");
+    public static readonly BoxShadows AppleSheetShadow = BoxShadows.Parse("0 -2 10 0 #14000000");
+    public static readonly BoxShadows AppleDialogShadow = BoxShadows.Parse("0 4 14 0 #20000000");
+    public static readonly BoxShadows ApplePrimaryShadow = BoxShadows.Parse("0 2 7 0 #2614161A");
+
+    /// <summary>Creates a borderless frosted glass container with Skia backdrop blur/grain and convergent shadow.</summary>
+    public static Border FrostedSurface(
+        Control content,
+        CornerRadius cornerRadius,
+        FrostedGlassTone tone = FrostedGlassTone.Button,
+        FrostedShadowLevel shadow = FrostedShadowLevel.Button,
+        bool liveBlur = false,
+        double blurSigma = 16,
+        Thickness? padding = null,
+        bool active = true)
+    {
+        var glass = new FrostedGlassBackdrop
+        {
+            CornerRadius = cornerRadius,
+            Tone = tone,
+            Shadow = shadow,
+            LiveBlur = liveBlur,
+            BlurSigma = blurSigma,
+            Active = active
+        };
+        var contentHost = new Border
+        {
+            Padding = padding ?? default,
+            Background = Brushes.Transparent,
+            BorderThickness = new(0),
+            Child = content
+        };
+        var layers = new Grid { ClipToBounds = false };
+        layers.Children.Add(glass);
+        layers.Children.Add(contentHost);
+        return new Border
+        {
+            CornerRadius = cornerRadius,
+            Background = Brushes.Transparent,
+            BorderThickness = new(0),
+            Padding = new(0),
+            ClipToBounds = false,
+            Child = layers
+        };
+    }
+
+    public static FrostedGlassBackdrop? GetFrostedBackdrop(Border surface) =>
+        surface.Child is Grid g && g.Children.Count > 0 ? g.Children[0] as FrostedGlassBackdrop : null;
+
+    public static Border? GetFrostedContentHost(Border surface) =>
+        surface.Child is Grid g && g.Children.Count > 1 ? g.Children[1] as Border : null;
+
+    public static void SetFloatingCircleActive(Button button, bool active)
+    {
+        if (button.Content is not Border circle) return;
+        if (GetFrostedBackdrop(circle) is { } glass)
+        {
+            glass.Tone = active ? FrostedGlassTone.PrimaryCta : FrostedGlassTone.Button;
+            glass.Shadow = active ? FrostedShadowLevel.Primary : FrostedShadowLevel.Floating;
+            glass.LiveBlur = !active;
+        }
+        var content = GetFrostedContentHost(circle)?.Child ?? circle.Child;
+        if (content is Control icon)
+            Token(icon, TextElement.ForegroundProperty, active ? "MobilePrimaryCtaFgBrush" : "TextPrimaryBrush");
+    }
 
     public static void Surface(Border border, string key = "SurfaceBrush") => Token(border, Border.BackgroundProperty, key);
     public static void BorderLine(Border border, string key = "WorkspaceDividerBrush") => Token(border, Border.BorderBrushProperty, key);
@@ -127,33 +190,39 @@ internal static class MobileGalleryUi
         Child = Icon(icon, iconSize, foreground)
     };
 
-    /// <summary>Floating circular frosted-white toolbar button (40px circle inside 44px touch target).</summary>
-    public static Button FloatingCircleButton(string automationName, string icon, Action click, double circleSize = 40, double iconSize = 19, bool active = false)
+    /// <summary>Floating circular frosted glass toolbar button (borderless + live blur + convergent shadow).</summary>
+    public static Button FloatingCircleButton(string automationName, string icon, Action click, double circleSize = 34, double iconSize = 17, bool active = false)
     {
-        var glyph = Icon(icon, iconSize, active ? AmberText : null);
-        var circle = new Border
-        {
-            Width = circleSize,
-            Height = circleSize,
-            CornerRadius = new(circleSize / 2),
-            BorderThickness = new(active ? 1.8 : 0.75),
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-            BoxShadow = FloatingCircleShadow,
-            Child = glyph
-        };
-        Surface(circle, "MobileFloatingPillBrush");
-        if (active) circle.BorderBrush = Amber;
-        else BorderLine(circle, "MobileFloatingRimBrush");
+        var glyph = Icon(icon, iconSize);
+        if (active) Token(glyph, TextElement.ForegroundProperty, "MobilePrimaryCtaFgBrush");
+        var circle = FrostedSurface(
+            glyph,
+            new CornerRadius(circleSize / 2),
+            tone: active ? FrostedGlassTone.PrimaryCta : FrostedGlassTone.Button,
+            shadow: active ? FrostedShadowLevel.Primary : FrostedShadowLevel.Floating,
+            liveBlur: !active,
+            blurSigma: 14);
+        circle.Width = circleSize;
+        circle.Height = circleSize;
+        circle.HorizontalAlignment = HorizontalAlignment.Center;
+        circle.VerticalAlignment = VerticalAlignment.Center;
         var button = MobileMotion.CapsuleButton(Button(automationName, click));
-        button.Width = button.Height = button.MinWidth = button.MinHeight = Math.Max(44, circleSize + 4);
+        button.Width = button.Height = button.MinWidth = button.MinHeight = circleSize;
         button.Padding = new(0);
         button.ClipToBounds = false;
         button.Content = circle;
         return button;
     }
 
-    /// <summary>Floating frosted-white capsule pill button (like editor "保存" / "导出").</summary>
+    /// <summary>Applies borderless scroll-reactive titlebar styling.</summary>
+    public static void ApplyScrollGlassBar(Border bar, bool scrolled, string idleSurfaceKey = "MobileTitlebarBrush")
+    {
+        bar.BorderBrush = Brushes.Transparent;
+        bar.BorderThickness = new(0);
+        Surface(bar, scrolled ? "MobileTitlebarScrolledBrush" : idleSurfaceKey);
+    }
+
+    /// <summary>Floating frosted capsule pill button (borderless + live blur + convergent shadow).</summary>
     public static Button FloatingPillButton(string automationName, string label, Action click, string? icon = null, double height = 40, bool highlight = false)
     {
         var text = Text(label, 14, bold: true);
@@ -171,23 +240,17 @@ internal static class MobileGalleryUi
             text.HorizontalAlignment = HorizontalAlignment.Center;
             inner = text;
         }
-        var capsule = new Border
-        {
-            Height = height,
-            MinWidth = 68,
-            CornerRadius = new(height / 2),
-            Padding = new Thickness(18, 0),
-            BorderThickness = new(highlight ? 0 : 0.75),
-            BoxShadow = FloatingCircleShadow,
-            VerticalAlignment = VerticalAlignment.Center,
-            Child = inner
-        };
-        if (highlight) Surface(capsule, "MobilePrimaryCtaBgBrush");
-        else
-        {
-            Surface(capsule, "MobileFloatingPillBrush");
-            BorderLine(capsule, "MobileFloatingRimBrush");
-        }
+        var capsule = FrostedSurface(
+            inner,
+            new CornerRadius(height / 2),
+            tone: highlight ? FrostedGlassTone.PrimaryCta : FrostedGlassTone.Floating,
+            shadow: highlight ? FrostedShadowLevel.Primary : FrostedShadowLevel.Floating,
+            liveBlur: !highlight,
+            blurSigma: 16,
+            padding: new Thickness(18, 0));
+        capsule.Height = height;
+        capsule.MinWidth = 68;
+        capsule.VerticalAlignment = VerticalAlignment.Center;
         var button = MobileMotion.CapsuleButton(Button(automationName, click));
         button.MinHeight = Math.Max(44, height);
         button.Padding = new(0);
@@ -196,29 +259,28 @@ internal static class MobileGalleryUi
         return button;
     }
 
-    /// <summary>Floating frosted-white bottom navigation / action pill dock.</summary>
+    /// <summary>Floating frosted bottom navigation / action pill dock (borderless + GPU backdrop blur + convergent shadow).</summary>
     public static Border FloatingDock(Control child, double radius = 30, Thickness? margin = null, double maxWidth = 440)
     {
-        var dock = new Border
-        {
-            Child = child,
-            CornerRadius = new(radius),
-            BorderThickness = new(0.8),
-            BoxShadow = FloatingDockShadow,
-            ClipToBounds = false,
-            Margin = margin ?? new Thickness(16, 16, 16, 12),
-            MaxWidth = maxWidth,
-            HorizontalAlignment = HorizontalAlignment.Stretch
-        };
-        Surface(dock, "MobileFloatingPillBrush");
-        BorderLine(dock, "MobileFloatingRimBrush");
+        var dock = FrostedSurface(
+            child,
+            new CornerRadius(radius),
+            tone: FrostedGlassTone.Floating,
+            shadow: FrostedShadowLevel.Floating,
+            liveBlur: true,
+            blurSigma: 18);
+        dock.Margin = margin ?? new Thickness(16, 16, 16, 12);
+        dock.MaxWidth = maxWidth;
+        dock.HorizontalAlignment = HorizontalAlignment.Stretch;
         return dock;
     }
 
-    /// <summary>Rounded square studio tool card (#EAEAEA tile, 2.2px warm amber border when selected).</summary>
-    public static Button StudioToolCard(string automationName, string label, Control visual, bool selected, Action click, double width = 72, double height = 72)
+    /// <summary>Borderless frosted studio tool card: milky satin when idle, frosted accent halo + top-right dot when selected.</summary>
+    public static Button StudioToolCard(string automationName, string label, Control visual, bool selected, Action click, double width = 76, double height = 74)
     {
-        var caption = Text(label, 11.5, bold: selected);
+        var caption = Text(label, 12, bold: selected);
+        if (selected) Token(caption, TextBlock.ForegroundProperty, "AccentTextBrush");
+        else Token(caption, TextBlock.ForegroundProperty, "TextSecondaryBrush");
         caption.HorizontalAlignment = HorizontalAlignment.Center;
         caption.TextAlignment = TextAlignment.Center;
         caption.MaxWidth = width - 10;
@@ -226,22 +288,36 @@ internal static class MobileGalleryUi
         body.HorizontalAlignment = HorizontalAlignment.Center;
         body.VerticalAlignment = VerticalAlignment.Center;
 
-        var card = new Border
+        var layers = new Grid { Children = { body } };
+        if (selected)
         {
-            Width = width,
-            Height = height,
-            CornerRadius = new(15),
-            Padding = new Thickness(5, 8, 5, 6),
-            BorderThickness = new(selected ? 2.2 : 0),
-            BorderBrush = selected ? Amber : Brushes.Transparent,
-            Child = body
-        };
-        Surface(card, selected ? "MobileToolTileSelectedBrush" : "MobileToolTileBrush");
+            var dot = new Border
+            {
+                Width = 6, Height = 6, CornerRadius = new(3),
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(0, 1, 1, 0),
+                IsHitTestVisible = false
+            };
+            Token(dot, Border.BackgroundProperty, "AccentBrush");
+            layers.Children.Add(dot);
+        }
+
+        var card = FrostedSurface(
+            layers,
+            new CornerRadius(14),
+            tone: selected ? FrostedGlassTone.Selected : FrostedGlassTone.Button,
+            shadow: selected ? FrostedShadowLevel.Selected : FrostedShadowLevel.Button,
+            liveBlur: false,
+            padding: new Thickness(6, 7, 6, 6));
+        card.Width = width;
+        card.Height = height;
 
         var button = MobileMotion.CapsuleButton(Button(automationName, click));
         button.MinWidth = width;
         button.MinHeight = height;
         button.Padding = new(0);
+        button.ClipToBounds = false;
         button.Content = card;
         return button;
     }
@@ -305,14 +381,15 @@ internal static class MobileGalleryUi
             Child = child,
             CornerRadius = new(radius),
             Padding = padding ?? new Thickness(16, 12),
-            BorderThickness = new(hairline ? 0.8 : 0)
+            BorderThickness = new(0),
+            BoxShadow = AppleCardShadow,
+            ClipToBounds = false
         };
         Surface(border, surfaceKey);
-        if (hairline) BorderLine(border);
         return border;
     }
 
-    /// <summary>Grouped container (rounded white card with subtle inset hairlines between rows).</summary>
+    /// <summary>Borderless grouped container with uniform restrained convergent shadow.</summary>
     public static Border InsetGroup(double dividerInset = 56, string surfaceKey = "SurfaceBrush", params Control[] rows)
     {
         var stack = new StackPanel();
@@ -327,55 +404,73 @@ internal static class MobileGalleryUi
         {
             Child = stack,
             CornerRadius = new(16),
-            ClipToBounds = true
+            BorderThickness = new(0),
+            BoxShadow = AppleCardShadow,
+            ClipToBounds = false
         };
         Surface(card, surfaceKey);
         return card;
     }
 
-    /// <summary>Circular muted-fill sheet close button (32px circle inside 44px touch target).</summary>
+    /// <summary>Circular frosted sheet close button (borderless + live blur + convergent shadow).</summary>
     public static Button CloseCircleButton(string automationName, Action click)
     {
-        var glyph = Icon("x", 15, weight: "regular");
+        var glyph = Icon("x", 16, weight: "regular");
         Token(glyph, TextElement.ForegroundProperty, "TextSecondaryBrush");
-        var circle = new Border
-        {
-            Width = 32,
-            Height = 32,
-            CornerRadius = new(16),
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-            Child = glyph
-        };
-        Surface(circle, "SurfaceMutedBrush");
+        var circle = FrostedSurface(
+            glyph,
+            new CornerRadius(18),
+            tone: FrostedGlassTone.Button,
+            shadow: FrostedShadowLevel.Button,
+            liveBlur: true,
+            blurSigma: 12);
+        circle.Width = 36;
+        circle.Height = 36;
+        circle.HorizontalAlignment = HorizontalAlignment.Center;
+        circle.VerticalAlignment = VerticalAlignment.Center;
         var button = MobileMotion.CapsuleButton(Button(automationName, click));
         button.Width = button.Height = button.MinWidth = button.MinHeight = 44;
         button.Padding = new(0);
+        button.ClipToBounds = false;
         button.Content = circle;
         return button;
     }
 
-    /// <summary>Minimal toolbar icon button (clean unboxed glyph, soft warm pill when active).</summary>
-    public static Button ChromeCircleButton(string automationName, string icon, Action click, bool active = false)
+    /// <summary>Circular frosted titlebar icon button (36px, borderless + frosted blur + convergent shadow).</summary>
+    public static Button ChromeCircleButton(string automationName, string icon, Action click, bool active = false, bool scrolled = true)
     {
-        var circle = new Border
-        {
-            Width = 36,
-            Height = 36,
-            CornerRadius = new(18),
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-            BorderThickness = new(active ? 1.5 : 0),
-            BorderBrush = active ? Amber : Brushes.Transparent,
-            Child = Icon(icon, 20, active ? AmberText : null)
-        };
-        if (active) circle.Background = AmberSoft;
-        else circle.Background = Brushes.Transparent;
+        var circle = FrostedSurface(
+            Icon(icon, 18, active ? AmberText : null),
+            new CornerRadius(18),
+            tone: active ? FrostedGlassTone.Selected : FrostedGlassTone.Floating,
+            shadow: active ? FrostedShadowLevel.Selected : (scrolled ? FrostedShadowLevel.Floating : FrostedShadowLevel.Button),
+            liveBlur: scrolled,
+            blurSigma: 14);
+        circle.Width = 36;
+        circle.Height = 36;
+        circle.HorizontalAlignment = HorizontalAlignment.Center;
+        circle.VerticalAlignment = VerticalAlignment.Center;
+        StyleTitlebarIconCircle(circle, scrolled, active);
         var button = MobileMotion.CapsuleButton(Button(automationName, click));
-        button.Width = button.Height = button.MinWidth = button.MinHeight = 44;
+        button.Width = button.Height = button.MinWidth = button.MinHeight = 36;
         button.Padding = new(0);
+        button.ClipToBounds = false;
         button.Content = circle;
         return button;
+    }
+
+    public static void StyleTitlebarIconCircle(Border circle, bool scrolled, bool active = false)
+    {
+        if (GetFrostedBackdrop(circle) is { } glass)
+        {
+            glass.Tone = active ? FrostedGlassTone.Selected : (scrolled ? FrostedGlassTone.Floating : FrostedGlassTone.Button);
+            glass.Shadow = active ? FrostedShadowLevel.Selected : (scrolled ? FrostedShadowLevel.Floating : FrostedShadowLevel.Button);
+            glass.LiveBlur = scrolled;
+            return;
+        }
+        circle.BorderThickness = new(0);
+        Surface(circle, active ? "MobileGlassSelectedBrush" : "MobileGlassButtonBrush");
+        circle.BoxShadow = active ? SelectedCardGlow : (scrolled ? FloatingCircleShadow : LiquidGlassShadow);
     }
 
     public static Button Button(string name, Action click, string? icon = null, string? text = null, bool primary = false, IBrush? ink = null, bool tactile = true)
@@ -459,20 +554,21 @@ internal static class MobileGalleryUi
             }
             inner = Row(5, ic, tb);
         }
-        var capsule = new Border
-        {
-            Height = capsuleHeight,
-            CornerRadius = new(capsuleHeight / 2),
-            Padding = new Thickness(text is null ? 10 : 14, 0),
-            Child = inner,
-            VerticalAlignment = VerticalAlignment.Center
-        };
-        if (primary) Surface(capsule, "MobilePrimaryCtaBgBrush");
-        else if (surfaceKey is not null) Surface(capsule, surfaceKey);
+        var capsule = FrostedSurface(
+            inner,
+            new CornerRadius(capsuleHeight / 2),
+            tone: primary ? FrostedGlassTone.PrimaryCta : FrostedGlassTone.Button,
+            shadow: primary ? FrostedShadowLevel.Primary : FrostedShadowLevel.Button,
+            liveBlur: surfaceKey == "MobileTitlebarPillBrush",
+            blurSigma: 14,
+            padding: new Thickness(text is null ? 10 : 14, 0));
+        capsule.Height = capsuleHeight;
+        capsule.VerticalAlignment = VerticalAlignment.Center;
         var button = Button(name, click);
         MobileMotion.CapsuleButton(button);
         button.MinHeight = Math.Max(40, capsuleHeight);
         button.Padding = new(0);
+        button.ClipToBounds = false;
         button.Background = Brushes.Transparent;
         button.Content = capsule;
         return button;
@@ -541,9 +637,11 @@ internal static class MobileGalleryUi
             CornerRadius = new(20),
             Padding = new(14, 1),
             MinHeight = 42,
-            BorderThickness = new(0)
+            BorderThickness = new(0),
+            BoxShadow = AppleCardShadow,
+            ClipToBounds = false
         };
-        Surface(frame, "SurfaceMutedBrush");
+        Surface(frame, "SurfaceBrush");
         return frame;
     }
 
@@ -612,10 +710,9 @@ internal static class MobileGalleryUi
             Width = selected ? 23 : 21,
             Height = selected ? 23 : 21,
             CornerRadius = new(12),
-            BorderThickness = new(selected ? 1.75 : lightSurface ? 1.6 : 1.4),
-            BorderBrush = selected ? Brushes.White : lightSurface ? StudioTheme.Brush("#9E9EA6") : StudioTheme.Brush(selecting ? "#D9FFFFFF" : "#80FFFFFF"),
-            Background = selected ? Amber : lightSurface ? Brushes.Transparent : StudioTheme.Brush(selecting ? "#58000000" : "#26000000"),
-            BoxShadow = selected ? BoxShadows.Parse("0 2 6 0 #3D000000") : default
+            BorderThickness = new(0),
+            Background = selected ? Amber : lightSurface ? StudioTheme.Brush("#1F14161A") : StudioTheme.Brush(selecting ? "#6B000000" : "#38000000"),
+            BoxShadow = selected ? BoxShadows.Parse("0 1 5 0 #3D000000") : BoxShadows.Parse("0 1 3 0 #24000000")
         };
         if (selected)
         {

@@ -46,8 +46,7 @@ public sealed class MobileComparePage : UserControl, IMobileSafeAreaAware, IMobi
         slider.Width = slider.Height = 46;
         slider.CornerRadius = new(23);
         slider.Background = PhotoGlass;
-        slider.BorderBrush = Brushes.White;
-        slider.BorderThickness = new(2);
+        slider.BorderThickness = new(0);
         slider.AddHandler(PointerPressedEvent, StartDrag, global::Avalonia.Interactivity.RoutingStrategies.Tunnel);
         slider.PointerMoved += (_, e) => { if (dragging == e.Pointer) DragTo(e.GetPosition(canvas)); };
         slider.PointerReleased += (_, e) =>
@@ -70,7 +69,21 @@ public sealed class MobileComparePage : UserControl, IMobileSafeAreaAware, IMobi
         var names = Column(3, Text($"A  {LeftEntry.DisplayName}", 12, true, Brushes.White),
             Text($"B  {RightEntry.DisplayName}", 12, true, Brushes.White));
         names.VerticalAlignment = VerticalAlignment.Center;
-        var back = MobileMotion.CapsuleButton(Button("返回", () => _ = shell.RunAsync(async () => await shell.PopPageAsync()), "caret-left", ink: Brushes.White));
+        var backCircle = FrostedSurface(
+            Icon("caret-left", 19, Brushes.White),
+            new CornerRadius(19),
+            tone: FrostedGlassTone.DarkGlass,
+            shadow: FrostedShadowLevel.Floating,
+            liveBlur: true,
+            blurSigma: 12);
+        backCircle.Width = 38;
+        backCircle.Height = 38;
+        backCircle.HorizontalAlignment = HorizontalAlignment.Center;
+        backCircle.VerticalAlignment = VerticalAlignment.Center;
+        var back = MobileMotion.CapsuleButton(Button("返回", () => _ = shell.RunAsync(async () => await shell.PopPageAsync())));
+        back.Width = back.Height = back.MinWidth = back.MinHeight = 44;
+        back.Padding = new(0);
+        back.Content = backCircle;
         header = new Border { Child = Bar(back, names, mode, 52), Background = PhotoScrim };
         var actions = new Grid { ColumnDefinitions = new("*,*,*,*"), Height = 54, Margin = new(8, 2) };
         var commands = new[]
@@ -85,12 +98,16 @@ public sealed class MobileComparePage : UserControl, IMobileSafeAreaAware, IMobi
             commands[i].HorizontalAlignment = HorizontalAlignment.Stretch;
             Grid.SetColumn(commands[i], i); actions.Children.Add(commands[i]);
         }
-        var footerDock = new Border
-        {
-            Child = actions, Background = PhotoGlass, BorderBrush = PhotoGlassRim, BorderThickness = new(0.75),
-            CornerRadius = new(27), Margin = new(14, 6, 14, 10), MaxWidth = 420,
-            HorizontalAlignment = HorizontalAlignment.Stretch
-        };
+        var footerDock = FrostedSurface(
+            actions,
+            new CornerRadius(27),
+            tone: FrostedGlassTone.DarkGlass,
+            shadow: FrostedShadowLevel.Floating,
+            liveBlur: true,
+            blurSigma: 16);
+        footerDock.Margin = new(14, 6, 14, 10);
+        footerDock.MaxWidth = 420;
+        footerDock.HorizontalAlignment = HorizontalAlignment.Stretch;
         footer = new Border { Child = footerDock, Background = Brushes.Transparent };
         var root = new Grid { RowDefinitions = new("Auto,*,Auto"), Children = { header } };
         Grid.SetRow(stage, 1); root.Children.Add(stage);

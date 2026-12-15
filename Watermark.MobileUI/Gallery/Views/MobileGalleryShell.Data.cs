@@ -308,7 +308,7 @@ public sealed partial class MobileGalleryShell
         state = state with { GridColumns = clamped };
         var scale = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
         var edgePx = photos.MobileCellEdge * scale;
-        photos.SetThumbnailPixels(edgePx <= 170 ? 160 : edgePx <= 340 ? 320 : 480);
+        photos.SetThumbnailPixels(edgePx <= 170 ? 160 : edgePx <= 420 ? 320 : 480);
         state = await preferences.SetViewOptionsAsync(clamped, ordering, lifetime.Token);
     }
 

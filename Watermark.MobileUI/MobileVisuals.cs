@@ -11,29 +11,30 @@ namespace Watermark.MobileUI;
 
 internal static class MobileVisuals
 {
-    // Warm Neutral Studio + Amber Gold semantic palette (static fallbacks + dynamic theme tokens via MobileMotion.axaml)
-    public static readonly IBrush Page = Brush("#F5F5F5"),
+    // Minimalist Flat Frosted Glass semantic palette (static fallbacks + dynamic theme tokens via MobileMotion.axaml)
+    public static readonly IBrush Page = Brush("#F5F6F8"),
+        EditorPage = Brush("#F2F3F6"),
         Surface = Brush("#FFFFFF"),
-        ToolTile = Brush("#EAEAEA"),
-        Ink = Brush("#1A1A1A"),
-        Muted = Brush("#8E8E93"),
-        Secondary = Brush("#666666"),
-        Primary = Brush("#F5B324"),
-        PrimaryText = Brush("#B87A00"),
-        PrimarySoft = Brush("#2BF5B324"),
-        PrimaryInk = Brush("#1A1A1A"),
-        CtaDark = Brush("#1A1A1A"),
-        Green = Brush("#2EB85C"),
-        GreenSoft = Brush("#1E2EB85C"),
+        ToolTile = Brush("#0A000000"),
+        Ink = Brush("#14161A"),
+        Muted = Brush("#9AA1AE"),
+        Secondary = Brush("#6E7582"),
+        Primary = Brush("#2563EB"),
+        PrimaryText = Brush("#2563EB"),
+        PrimarySoft = Brush("#142563EB"),
+        PrimaryInk = Brush("#FFFFFF"),
+        CtaDark = Brush("#14161A"),
+        Green = Brush("#22C55E"),
+        GreenSoft = Brush("#1E22C55E"),
         Orange = Brush("#F59E0B"),
         OrangeSoft = Brush("#24F59E0B"),
-        Red = Brush("#E5484D"),
-        RedSoft = Brush("#1EE5484D"),
-        Indigo = Brush("#5E6AD2"),
-        IndigoSoft = Brush("#1E5E6AD2"),
-        Purple = Brush("#9B6BDF"),
-        PurpleSoft = Brush("#1E9B6BDF"),
-        Divider = Brush("#14000000");
+        Red = Brush("#EF4444"),
+        RedSoft = Brush("#1EEF4444"),
+        Indigo = Brush("#3B82F6"),
+        IndigoSoft = Brush("#1E3B82F6"),
+        Purple = Brush("#8B5CF6"),
+        PurpleSoft = Brush("#1E8B5CF6"),
+        Divider = Brush("#0F000000");
 
     public static IBrush Brush(string color) => new SolidColorBrush(Color.Parse(color));
 

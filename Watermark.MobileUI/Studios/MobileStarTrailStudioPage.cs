@@ -124,9 +124,9 @@ public sealed class MobileStarTrailStudioPage : MobileMediaStudioPage
             preview.Width = 76;
             preview.Padding = new(2);
             preview.CornerRadius = new(10);
-            preview.BorderThickness = new(2);
-            preview.BorderBrush = frameShown && State.CurrentMediaId == media.Id ? MobileGalleryUi.Amber : Brushes.Transparent;
+            preview.BorderThickness = new(0);
             preview.Background = Brushes.Transparent;
+            picture.BoxShadow = frameShown && State.CurrentMediaId == media.Id ? MobileGalleryUi.SelectedCardGlow : MobileGalleryUi.LiquidGlassShadow;
             preview.Click += async (_, _) => await SelectFrameAsync(media.Id);
             var roleButton = ActionButton(roleName, () => SetFrameRoleAsync(media.Id, role switch
             {

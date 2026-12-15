@@ -18,6 +18,8 @@ internal sealed partial class FastFileList
 
     private readonly Dictionary<string, MobileSlot> mobileSlots = new(StringComparer.Ordinal);
     private readonly Dictionary<IPointer, Point> mobilePointers = [];
+    private TopLevel? mobileTopLevel;
+    private ScrollViewer? mobileScrollHost;
     private readonly ScaleTransform pinchScaleTransform = new(1, 1);
     private readonly DispatcherTimer mobileHoldTimer = new() { Interval = TimeSpan.FromMilliseconds(300) };
     private IPointer? mobilePrimaryPointer;
@@ -31,6 +33,7 @@ internal sealed partial class FastFileList
 
     private bool pinchActive;
     private bool pinchUsed;
+    private bool transferringPinchCapture;
     private double pinchStartDistance;
     private Point pinchFocal;
     private double pinchScale = 1.0;
@@ -68,6 +71,114 @@ internal sealed partial class FastFileList
         AddHandler(PointerReleasedEvent, OnMobilePointerReleased, RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(PointerCaptureLostEvent, OnMobilePointerCaptureLost, RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(PointerWheelChangedEvent, OnMobilePointerWheelChanged, RoutingStrategies.Tunnel);
+    }
+
+    private void AttachMobileInputLifecycle()
+    {
+        DetachMobileInputLifecycle();
+        mobileTopLevel = TopLevel.GetTopLevel(this);
+        mobileTopLevel?.AddHandler(PointerReleasedEvent, OnMobileTopLevelPointerReleased, RoutingStrategies.Bubble, handledEventsToo: true);
+        mobileScrollHost = this.FindAncestorOfType<ScrollViewer>();
+        mobileScrollHost?.AddHandler(PointerCaptureLostEvent, OnMobileScrollHostCaptureLost, RoutingStrategies.Direct, handledEventsToo: true);
+    }
+
+    private void DetachMobileInputLifecycle()
+    {
+        if (mobileTopLevel is not null)
+        {
+            mobileTopLevel.RemoveHandler(PointerReleasedEvent, OnMobileTopLevelPointerReleased);
+            mobileTopLevel = null;
+        }
+        if (mobileScrollHost is not null)
+        {
+            mobileScrollHost.RemoveHandler(PointerCaptureLostEvent, OnMobileScrollHostCaptureLost);
+            mobileScrollHost = null;
+        }
+    }
+
+    private void OnMobileTopLevelPointerReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        if (!mobileMode || mobilePointers.Count == 0) return;
+        RemoveMobilePointer(e.Pointer);
+    }
+
+    private void OnMobileScrollHostCaptureLost(object? sender, PointerCaptureLostEventArgs e)
+    {
+        if (!mobileMode || transferringPinchCapture || mobilePointers.Count == 0) return;
+        // If ScrollViewer lost capture (e.g., OS ACTION_CANCEL or scroll end) without transferring capture to us,
+        // prune the pointer so it can never linger and trigger a false single-finger pinch.
+        if (e.Pointer.Captured != this)
+            RemoveMobilePointer(e.Pointer);
+    }
+
+    private void RemoveMobilePointer(IPointer pointer)
+    {
+        var removed = mobilePointers.Remove(pointer);
+        if (!removed && mobilePointers.Count > 0)
+        {
+            foreach (var key in mobilePointers.Keys.ToArray())
+            {
+                if (key.Id == pointer.Id)
+                {
+                    mobilePointers.Remove(key);
+                    removed = true;
+                }
+            }
+        }
+        if (!removed) return;
+        if (pointer.Captured == this) pointer.Capture(null);
+        if (pinchActive && mobilePointers.Count < 2)
+            EndMobilePinch();
+        if (mobilePrimaryPointer == pointer || (mobilePrimaryPointer is not null && mobilePrimaryPointer.Id == pointer.Id))
+            CancelMobilePrimaryGesture();
+        if (mobilePointers.Count == 0)
+            pinchUsed = false;
+    }
+
+    private void PruneStaleMobilePointers(IPointer incoming)
+    {
+        if (mobilePointers.Count == 0) return;
+        List<IPointer>? stale = null;
+        foreach (var existing in mobilePointers.Keys)
+        {
+            if (ReferenceEquals(existing, incoming)) continue;
+            var sameId = existing.Id == incoming.Id;
+            var duplicatePrimary = incoming.IsPrimary && existing.IsPrimary;
+            var differentType = existing.Type != incoming.Type;
+            var capturedElsewhere = existing.Captured is not null
+                && !ReferenceEquals(existing.Captured, this)
+                && !ReferenceEquals(existing.Captured, mobileScrollHost);
+            if (sameId || duplicatePrimary || differentType || capturedElsewhere)
+            {
+                stale ??= [];
+                stale.Add(existing);
+            }
+        }
+        if (stale is null) return;
+        foreach (var dead in stale)
+        {
+            mobilePointers.Remove(dead);
+            if (dead.Captured == this) dead.Capture(null);
+            if (mobilePrimaryPointer == dead) CancelMobilePrimaryGesture();
+        }
+        if (pinchActive && mobilePointers.Count < 2)
+            EndMobilePinch();
+        if (mobilePointers.Count == 0)
+            pinchUsed = false;
+    }
+
+    private void EndMobilePinch()
+    {
+        if (!pinchActive) return;
+        pinchActive = false;
+        foreach (var p in mobilePointers.Keys.ToArray())
+        {
+            if (p.Captured == this) p.Capture(null);
+        }
+        SetSizing(false);
+        SnapPinchBack();
+        refreshThumbnails = true;
+        SyncMobileSlots(refresh: true);
     }
 
     private (int Min, int Max) MobileColumnBounds()
@@ -140,21 +251,31 @@ internal sealed partial class FastFileList
     {
         if (!mobileMode || items.Count == 0) return;
         if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+        PruneStaleMobilePointers(e.Pointer);
         var point = e.GetPosition(this);
         mobilePointers[e.Pointer] = point;
 
         if (mobilePointers.Count >= 2 && !isListView)
         {
-            CancelMobilePrimaryGesture();
+            CancelMobilePrimaryGesture(releaseCapture: false);
             StopPinchSnap();
             var pts = mobilePointers.Values.Take(2).ToArray();
+            if (pts.Length < 2) return;
             pinchStartDistance = Math.Max(20, ((Vector)(pts[0] - pts[1])).Length);
             pinchFocal = new Point((pts[0].X + pts[1].X) / 2, (pts[0].Y + pts[1].Y) / 2);
             pinchScale = 1.0;
             pinchActive = true;
             pinchUsed = true;
             SetSizing(true);
-            foreach (var p in mobilePointers.Keys) p.Capture(this);
+            transferringPinchCapture = true;
+            try
+            {
+                foreach (var p in mobilePointers.Keys.ToArray()) p.Capture(this);
+            }
+            finally
+            {
+                transferringPinchCapture = false;
+            }
             e.PreventGestureRecognition();
             e.Handled = true;
             return;
@@ -181,12 +302,22 @@ internal sealed partial class FastFileList
     {
         if (!mobileMode) return;
         if (!mobilePointers.ContainsKey(e.Pointer)) return;
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+        {
+            RemoveMobilePointer(e.Pointer);
+            return;
+        }
         var current = e.GetPosition(this);
         mobilePointers[e.Pointer] = current;
 
         if (pinchActive && mobilePointers.Count >= 2 && !isListView)
         {
             var pts = mobilePointers.Values.Take(2).ToArray();
+            if (pts.Length < 2)
+            {
+                EndMobilePinch();
+                return;
+            }
             var distance = Math.Max(10, ((Vector)(pts[0] - pts[1])).Length);
             pinchFocal = new Point((pts[0].X + pts[1].X) / 2, (pts[0].Y + pts[1].Y) / 2);
             var ratio = distance / Math.Max(20, pinchStartDistance);
@@ -251,19 +382,19 @@ internal sealed partial class FastFileList
         if (pinchActive)
         {
             if (mobilePointers.Count < 2)
-            {
-                pinchActive = false;
-                SetSizing(false);
-                SnapPinchBack();
-                refreshThumbnails = true;
-                SyncMobileSlots(refresh: true);
-            }
+                EndMobilePinch();
+            if (mobilePointers.Count == 0)
+                pinchUsed = false;
             e.PreventGestureRecognition();
             e.Handled = true;
             return;
         }
 
-        if (mobilePrimaryPointer != e.Pointer) return;
+        if (mobilePrimaryPointer != e.Pointer)
+        {
+            if (mobilePointers.Count == 0) pinchUsed = false;
+            return;
+        }
 
         var wasHold = mobileHoldTriggered;
         var wasMoved = mobileMoved;
@@ -273,7 +404,9 @@ internal sealed partial class FastFileList
         var releasePoint = e.GetPosition(this);
         CancelMobilePrimaryGesture();
 
-        if (pinchUsed) return;
+        var wasPinch = pinchUsed;
+        if (mobilePointers.Count == 0) pinchUsed = false;
+        if (wasPinch) return;
 
         if (wasHold)
         {
@@ -296,18 +429,8 @@ internal sealed partial class FastFileList
 
     private void OnMobilePointerCaptureLost(object? sender, PointerCaptureLostEventArgs e)
     {
-        if (!mobileMode) return;
-        mobilePointers.Remove(e.Pointer);
-        if (pinchActive && mobilePointers.Count < 2)
-        {
-            pinchActive = false;
-            SetSizing(false);
-            SnapPinchBack();
-            refreshThumbnails = true;
-            SyncMobileSlots(refresh: true);
-        }
-        if (mobilePrimaryPointer == e.Pointer)
-            CancelMobilePrimaryGesture();
+        if (!mobileMode || transferringPinchCapture) return;
+        RemoveMobilePointer(e.Pointer);
     }
 
     private void OnMobilePointerWheelChanged(object? sender, PointerWheelEventArgs e)
@@ -329,7 +452,7 @@ internal sealed partial class FastFileList
         SetSweepPreview(mobileSweptIds);
     }
 
-    private void CancelMobilePrimaryGesture()
+    private void CancelMobilePrimaryGesture(bool releaseCapture = true)
     {
         mobileHoldTimer.Stop();
         var pointer = mobilePrimaryPointer;
@@ -338,7 +461,7 @@ internal sealed partial class FastFileList
         mobileHoldTriggered = false;
         mobileMoved = false;
         mobileSweepActive = false;
-        if (pointer?.Captured == this) pointer.Capture(null);
+        if (releaseCapture && pointer?.Captured == this) pointer.Capture(null);
         if (mobileSweptIds is not null)
         {
             mobileSweptIds = null;

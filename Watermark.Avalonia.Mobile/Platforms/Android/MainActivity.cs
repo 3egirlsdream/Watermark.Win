@@ -27,6 +27,9 @@ public sealed class MainActivity : AvaloniaMainActivity
     private readonly MobileActivityRequests<bool> permissions = new();
     private readonly MobileNativeOperationScope pickerRequests = new();
     private readonly MediaReceiver mediaReceiver = new();
+    private HighRefreshSurfaceCallback? surfaceRefreshCallback;
+    private global::Android.Views.ISurfaceHolder? boundSurfaceHolder;
+    private float targetRefreshRate;
     public static MainActivity? Instance { get; private set; }
     public static MainActivity Require() => Instance is { IsDestroyed: false } activity ? activity : throw new InvalidOperationException("Android 主界面尚未就绪。");
 
@@ -251,6 +254,12 @@ public sealed class MainActivity : AvaloniaMainActivity
         MobileApp.SetForegroundWindow(this, true);
     }
 
+    public override void OnWindowFocusChanged(bool hasFocus)
+    {
+        base.OnWindowFocusChanged(hasFocus);
+        if (hasFocus) EnableHighRefreshRate();
+    }
+
     private void EnableHighRefreshRate()
     {
         try
@@ -282,8 +291,74 @@ public sealed class MainActivity : AvaloniaMainActivity
                 attrs.PreferredRefreshRate = best.RefreshRate;
                 window.Attributes = attrs;
             }
+            targetRefreshRate = best.RefreshRate;
+            if (best.RefreshRate > 60.5f)
+            {
+                window.DecorView?.Post(() =>
+                {
+                    if (OperatingSystem.IsAndroidVersionAtLeast(30))
+                        BindHighRefreshRateSurface(window.DecorView, best.RefreshRate);
+                });
+            }
         }
         catch { }
+    }
+
+    [System.Runtime.Versioning.SupportedOSPlatform("android30.0")]
+    private void BindHighRefreshRateSurface(global::Android.Views.View root, float refreshRate)
+    {
+        if (IsDestroyed || IsFinishing) return;
+        var surfaceView = FindSurfaceView(root);
+        var holder = surfaceView?.Holder;
+        if (holder is null) return;
+        if (!ReferenceEquals(boundSurfaceHolder, holder))
+        {
+            if (boundSurfaceHolder is not null && surfaceRefreshCallback is not null)
+                boundSurfaceHolder.RemoveCallback(surfaceRefreshCallback);
+            surfaceRefreshCallback ??= new HighRefreshSurfaceCallback(this);
+            boundSurfaceHolder = holder;
+            holder.AddCallback(surfaceRefreshCallback);
+        }
+        ApplySurfaceFrameRate(holder.Surface, refreshRate);
+    }
+
+    private static global::Android.Views.SurfaceView? FindSurfaceView(global::Android.Views.View view)
+    {
+        if (view is global::Android.Views.SurfaceView sv) return sv;
+        if (view is not global::Android.Views.ViewGroup group) return null;
+        for (var i = 0; i < group.ChildCount; i++)
+        {
+            if (group.GetChildAt(i) is { } child && FindSurfaceView(child) is { } found)
+                return found;
+        }
+        return null;
+    }
+
+    [System.Runtime.Versioning.SupportedOSPlatform("android30.0")]
+    private static void ApplySurfaceFrameRate(global::Android.Views.Surface? surface, float refreshRate)
+    {
+        if (surface is null || !surface.IsValid || refreshRate <= 60.5f) return;
+        try
+        {
+            if (OperatingSystem.IsAndroidVersionAtLeast(31))
+                surface.SetFrameRate(refreshRate,
+                    (int)global::Android.Views.SurfaceFrameRateCompatibility.Default,
+                    (int)global::Android.Views.SurfaceChangeFrameRate.Always);
+            else
+                surface.SetFrameRate(refreshRate,
+                    (int)global::Android.Views.SurfaceFrameRateCompatibility.Default);
+        }
+        catch { }
+    }
+
+    [System.Runtime.Versioning.SupportedOSPlatform("android30.0")]
+    private sealed class HighRefreshSurfaceCallback(MainActivity owner) : Java.Lang.Object, global::Android.Views.ISurfaceHolderCallback
+    {
+        public void SurfaceCreated(global::Android.Views.ISurfaceHolder holder) =>
+            ApplySurfaceFrameRate(holder.Surface, owner.targetRefreshRate);
+        public void SurfaceChanged(global::Android.Views.ISurfaceHolder holder, global::Android.Graphics.Format format, int width, int height) =>
+            ApplySurfaceFrameRate(holder.Surface, owner.targetRefreshRate);
+        public void SurfaceDestroyed(global::Android.Views.ISurfaceHolder holder) { }
     }
 
     protected override void OnPause()
@@ -299,6 +374,13 @@ public sealed class MainActivity : AvaloniaMainActivity
     protected override void OnDestroy()
     {
         MobileApp.SetForegroundWindow(this, false);
+        if (boundSurfaceHolder is not null && surfaceRefreshCallback is not null)
+        {
+            boundSurfaceHolder.RemoveCallback(surfaceRefreshCallback);
+            boundSurfaceHolder = null;
+        }
+        surfaceRefreshCallback?.Dispose();
+        surfaceRefreshCallback = null;
         UnregisterReceiver(mediaReceiver);
         mediaReceiver.Dispose();
         var pending = pickerRequests.DisposeAsync().AsTask();

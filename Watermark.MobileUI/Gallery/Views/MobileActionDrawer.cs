@@ -56,10 +56,10 @@ public sealed class MobileActionDrawer : UserControl, IDisposable
             var tile = tiles[i] = new Border
             {
                 Width = 40, Height = 40, CornerRadius = new(9), ClipToBounds = true,
-                BorderBrush = Brushes.White, BorderThickness = new(1.5), Child = image,
+                BorderThickness = new(0), Child = image,
                 HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
                 Margin = new(i * 11, 2 + i * 3, 0, 0),
-                BoxShadow = StudioTheme.ThumbnailShadow
+                BoxShadow = AppleCardShadow
             };
             Surface(tile, "SurfaceMutedBrush");
             previews.Children.Add(tile);
@@ -166,16 +166,23 @@ public sealed class MobileActionDrawer : UserControl, IDisposable
         badge.HorizontalAlignment = HorizontalAlignment.Left;
         var title = Text(name, 15, true);
         var subtitle = MutedText(detail, 11.5);
-        var button = MobileMotion.SurfaceButton(Button(name, () => Launch(context => router.LaunchFeatureAsync(feature, context, actionToken))));
-        button.Content = Column(10, badge, Column(2, title, subtitle));
+        var card = FrostedSurface(
+            Column(10, badge, Column(2, title, subtitle)),
+            new CornerRadius(16),
+            tone: FrostedGlassTone.Button,
+            shadow: FrostedShadowLevel.Card,
+            liveBlur: false,
+            padding: new Thickness(14, 13));
+        card.MinHeight = 98;
+        card.HorizontalAlignment = HorizontalAlignment.Stretch;
+        var button = MobileMotion.CapsuleButton(Button(name, () => Launch(context => router.LaunchFeatureAsync(feature, context, actionToken))));
+        button.Content = card;
         button.HorizontalAlignment = HorizontalAlignment.Stretch;
         button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-        button.VerticalContentAlignment = VerticalAlignment.Top;
-        button.Padding = new Thickness(14, 13);
+        button.VerticalContentAlignment = VerticalAlignment.Stretch;
+        button.Padding = new(0);
         button.MinHeight = 98;
-        button.CornerRadius = new(16);
-        button.BorderThickness = new(0);
-        Token(button, TemplatedControl.BackgroundProperty, "SurfaceBrush");
+        button.ClipToBounds = false;
         studioCards.Add(new(feature, button, subtitle, detail));
         target.Children.Add(button);
     }

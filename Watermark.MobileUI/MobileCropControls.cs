@@ -142,8 +142,10 @@ public sealed class MobileCropControls : UserControl, IDisposable
         else
         {
             button.CornerRadius = new CornerRadius(15);
-            button.BorderThickness = new Thickness(active ? 2.2 : 0);
-            button.BorderBrush = active ? Active : Brushes.Transparent;
+            button.BorderThickness = new Thickness(0);
+            button.BorderBrush = Brushes.Transparent;
+            button.Classes.Set("mobile-shadow", !active);
+            button.Classes.Set("mobile-shadow-selected", active);
             MobileVisuals.BindToken(button, global::Avalonia.Controls.Primitives.TemplatedControl.BackgroundProperty, active ? "MobileToolTileSelectedBrush" : "MobileToolTileBrush");
         }
         var color = active ? Ink : MobileVisuals.Muted;

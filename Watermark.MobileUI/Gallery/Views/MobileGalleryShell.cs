@@ -40,8 +40,17 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
     private readonly List<Task> outgoingPages = [];
     private readonly List<MobilePhotoEntry> selection = [];
     private readonly Dictionary<string, double> offsets = new(StringComparer.Ordinal);
-    private readonly Grid home = new() { RowDefinitions = new("Auto,Auto,Auto,*") };
+    private readonly Grid home = new();
+    private readonly Grid topChrome = new() { VerticalAlignment = VerticalAlignment.Top, ZIndex = 2 };
+    private readonly Border titlebarBackdrop = new() { IsHitTestVisible = false };
+    private readonly StackPanel scrollHeaderStack = new() { VerticalAlignment = VerticalAlignment.Top, ZIndex = 1 };
+    private readonly TranslateTransform scrollHeaderTranslate = new();
     private readonly MobilePageStage pageHost = new();
+    private bool topChromeScrolled;
+    private Border? activeTitlePill;
+    private TextBlock? activeTitleText;
+    private TextBlock? activeTitleCount;
+    private readonly List<(Border Circle, bool Active)> activeTitleIcons = [];
     private readonly Border toolbar = new() { BorderThickness = new(0) };
     private readonly Border tabHost = new() { BorderThickness = new(0) };
     private readonly Border bannerHost = new() { IsVisible = false };
@@ -52,14 +61,15 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
         BorderThickness = new(0),
         ClipToBounds = false,
         VerticalAlignment = VerticalAlignment.Bottom,
-        HorizontalAlignment = HorizontalAlignment.Stretch
+        HorizontalAlignment = HorizontalAlignment.Stretch,
+        ZIndex = 3
     };
     private readonly Border empty = new() { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
     private readonly TextBlock status = MutedText("", 13);
-    private readonly StackPanel tabs = Row(7);
+    private readonly StackPanel tabs = Row(8);
     private readonly ScrollViewer tabScroll;
     private readonly ScrollViewer photoScroll;
-    private readonly FastFileList photos = new() { MobileMode = true, BottomPadding = 104 };
+    private readonly FastFileList photos = new() { MobileMode = true, BottomPadding = 110 };
     private readonly NativeToast toast = new();
     private readonly MobileGallerySwitcherDrawer leftDrawer;
     private readonly Border rightScrim = new() { Background = DrawerScrim, Opacity = 0 };
@@ -139,18 +149,18 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
         albumHost.VerticalContentAlignment = VerticalAlignment.Stretch;
         TopLevel.SetAutoSafeAreaPadding(this, false);
         Token(this, BackgroundProperty, "WindowBackgroundBrush");
-        Surface(toolbar, "WindowBackgroundBrush");
-        Surface(tabHost, "WindowBackgroundBrush");
+        toolbar.Background = Brushes.Transparent;
+        tabHost.Background = Brushes.Transparent;
 
         tabScroll = new()
         {
             Content = tabs, HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled
         };
-        tabs.Margin = new Thickness(14, 4, 14, 6);
+        tabs.Margin = new Thickness(14, 2, 14, 12);
         tabHost.Height = 46;
         tabHost.Child = tabScroll;
-        bannerHost.Padding = new Thickness(14, 6, 14, 2);
+        bannerHost.Padding = new Thickness(14, 4, 14, 8);
         bannerHost.Child = banner;
 
         photos.SetAppearance(new PhotoGridAppearance(Size: 120, Compact: false, NameOutside: false,
@@ -171,18 +181,30 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
         photoScroll = Scroll(photos);
         photoScroll.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         photoScroll.SizeChanged += (_, _) => RefreshLayout();
-        var galleryBody = new Grid { Children = { photoScroll, albumHost, empty, status, bottomBar } };
+        photos.ScrollOffsetChanged += _ => RefreshTopChromeGlass();
+        toolbar.Background = Brushes.Transparent;
+        tabHost.Background = Brushes.Transparent;
+        bannerHost.Background = Brushes.Transparent;
+        scrollHeaderStack.RenderTransform = scrollHeaderTranslate;
+        scrollHeaderStack.Children.Add(tabHost);
+        scrollHeaderStack.Children.Add(bannerHost);
+        scrollHeaderStack.SizeChanged += (_, _) => UpdateHomeTopPadding();
+        var galleryBody = new Grid { Children = { photoScroll, albumHost, scrollHeaderStack, empty, status, bottomBar } };
         status.HorizontalAlignment = HorizontalAlignment.Center;
         status.VerticalAlignment = VerticalAlignment.Center;
         status.IsVisible = false;
-        home.Children.Add(toolbar);
-        At(home, tabHost, 1); At(home, bannerHost, 2); At(home, galleryBody, 3);
+        topChrome.Children.Add(titlebarBackdrop);
+        topChrome.Children.Add(toolbar);
+        ApplyScrollGlassBar(titlebarBackdrop, scrolled: false);
+        topChrome.SizeChanged += (_, _) => UpdateHomeTopPadding();
+        home.Children.Add(galleryBody);
+        home.Children.Add(topChrome);
 
         leftDrawer = new(this);
         rightScrim.PointerPressed += (_, _) => CloseRightDrawer();
         rightDrawer.Background = StudioTheme.CardSurface;
         Surface(rightDrawer, "WindowBackgroundBrush");
-        BorderLine(rightDrawer);
+        rightDrawer.BorderThickness = new(0);
         rightDrawer.RenderTransform = drawerTranslation;
         actionDrawer = new(imaging, this.router, CloseRightDrawer, action => _ = RunAsync(action), lifetime.Token);
         RightDrawerHost.Content = actionDrawer;
@@ -215,40 +237,131 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
     private static void At(Grid grid, Control child, int row)
     { Grid.SetRow(child, row); grid.Children.Add(child); }
 
+    private void RefreshTopChromeGlass()
+    {
+        var scrollY = albumMode && albumView is not null ? albumView.CurrentScrollOffset : photos.Offset.Y;
+        if (!albumMode)
+        {
+            var headerH = scrollHeaderStack.Bounds.Height > 1 ? scrollHeaderStack.Bounds.Height : 46;
+            var shouldShow = scrollY < headerH + 24;
+            if (shouldShow)
+            {
+                if (!scrollHeaderStack.IsVisible) scrollHeaderStack.IsVisible = true;
+                scrollHeaderStack.IsHitTestVisible = scrollY < headerH;
+                scrollHeaderTranslate.Y = -scrollY;
+            }
+            else if (scrollHeaderStack.IsVisible)
+            {
+                scrollHeaderStack.IsVisible = false;
+                scrollHeaderStack.IsHitTestVisible = false;
+            }
+        }
+        else if (scrollHeaderStack.IsVisible)
+        {
+            scrollHeaderStack.IsVisible = false;
+            scrollHeaderTranslate.Y = 0;
+        }
+
+        var scrolled = scrollY > 12;
+        if (topChromeScrolled == scrolled) return;
+        topChromeScrolled = scrolled;
+        ApplyTitlebarScrollVisuals();
+    }
+
+    private void ApplyTitlebarScrollVisuals()
+    {
+        ApplyScrollGlassBar(titlebarBackdrop, topChromeScrolled);
+        if (activeTitlePill is not null)
+        {
+            if (GetFrostedBackdrop(activeTitlePill) is { } pillGlass)
+            {
+                pillGlass.Active = topChromeScrolled;
+                pillGlass.LiveBlur = topChromeScrolled;
+            }
+            if (GetFrostedContentHost(activeTitlePill) is { } pillHost)
+                pillHost.Padding = topChromeScrolled ? new Thickness(14, 0) : new Thickness(2, 0);
+        }
+        if (activeTitleText is not null) activeTitleText.FontSize = topChromeScrolled ? 15 : 20;
+        if (activeTitleCount is not null) activeTitleCount.FontSize = topChromeScrolled ? 11.5 : 12.5;
+        foreach (var (circle, isActive) in activeTitleIcons)
+            StyleTitlebarIconCircle(circle, topChromeScrolled, isActive);
+    }
+
+    private void UpdateHomeTopPadding()
+    {
+        var titleHeight = topChrome.Bounds.Height > 1 ? topChrome.Bounds.Height : safe.Top + 54;
+        var scrollHeaderTop = titleHeight + 8;
+        scrollHeaderStack.Margin = new Thickness(0, scrollHeaderTop, 0, 0);
+        var extraHeader = !albumMode
+            ? (scrollHeaderStack.Bounds.Height > 1
+                ? scrollHeaderStack.Bounds.Height
+                : (tabHost.IsVisible ? 46 : 0) + (bannerHost.IsVisible ? 52 : 0))
+            : 0;
+        photos.TopPadding = scrollHeaderTop + extraHeader;
+        if (albumView is not null) albumView.TopPadding = scrollHeaderTop;
+    }
+
     private void RenderSelectionToolbar()
     {
-        var cancel = MobileMotion.ChromeButton(Button("取消多选", () => _ = RunAsync(ClearSelectionAsync), text: "取消"));
-        cancel.Padding = new Thickness(12, 0);
-        cancel.CornerRadius = new(14);
-        var count = Text(SelectedCount > 0 ? $"已选 {SelectedCount} 张" : "选择照片", 17.5, true);
+        activeTitlePill = null;
+        activeTitleText = null;
+        activeTitleCount = null;
+        activeTitleIcons.Clear();
+        var cancel = PillButton("取消多选", () => _ = RunAsync(ClearSelectionAsync), text: "取消", surfaceKey: "MobileTitlebarPillBrush", capsuleHeight: 34);
+        var count = Text(SelectedCount > 0 ? $"已选 {SelectedCount} 张" : "选择照片", 16.5, true);
         count.HorizontalAlignment = HorizontalAlignment.Center;
         var all = visibleEntries.Length > 0 && visibleEntries.All(entry => SelectionIndex(entry) > 0);
-        var select = MobileMotion.ChromeButton(Button(all ? "取消全选" : "全选", () => _ = RunAsync(ToggleAllAsync),
-            text: all ? "取消全选" : "全选", ink: AmberText));
-        select.Padding = new Thickness(12, 0);
-        select.CornerRadius = new(14);
+        var select = PillButton(all ? "取消全选" : "全选", () => _ = RunAsync(ToggleAllAsync),
+            text: all ? "取消全选" : "全选", surfaceKey: "MobileTitlebarPillBrush", ink: AmberText, capsuleHeight: 34);
         // Match the normal toolbar height so entering selection never shifts the grid.
-        var bar = Bar(cancel, count, select, 56);
-        bar.Margin = new Thickness(8, 0, 8, 0);
+        var bar = Bar(cancel, count, select, 54);
+        bar.Margin = new Thickness(14, 0, 14, 0);
         toolbar.Child = bar;
     }
 
     private void RenderAlbumToolbar()
     {
-        var title = Text("系统相册", 21, true);
+        activeTitleIcons.Clear();
+        var title = Text("系统相册", topChromeScrolled ? 15 : 20, true);
         title.FontWeight = FontWeight.Bold;
-        var count = albumView is null ? "读取中…" :
+        var countLabel = albumView is null ? "读取中…" :
             albumView.AlbumCount == 0 && albumView.IsLoading ? "读取中…" :
-            albumView.HiddenCount > 0 ? $"{albumView.VisibleCount} 个相册 · 已隐藏 {albumView.HiddenCount} 个" :
+            albumView.HiddenCount > 0 ? $"{albumView.VisibleCount} 个相册 · 隐藏 {albumView.HiddenCount}" :
             $"{albumView.VisibleCount} 个相册";
-        var titleStack = Column(1, title, MutedText(count, 12));
-        titleStack.VerticalAlignment = VerticalAlignment.Center;
+        var count = Text(countLabel, topChromeScrolled ? 11.5 : 12.5, false);
+        Token(count, TextBlock.ForegroundProperty, "TextSecondaryBrush");
+        count.FontWeight = FontWeight.Medium;
+
+        var titleRow = Row(6, title, count);
+        titleRow.VerticalAlignment = VerticalAlignment.Center;
+        var titlePill = FrostedSurface(
+            titleRow,
+            new CornerRadius(18),
+            tone: FrostedGlassTone.Floating,
+            shadow: FrostedShadowLevel.Floating,
+            liveBlur: topChromeScrolled,
+            blurSigma: 16,
+            padding: topChromeScrolled ? new Thickness(14, 0) : new Thickness(2, 0),
+            active: topChromeScrolled);
+        titlePill.Height = 36;
+        titlePill.VerticalAlignment = VerticalAlignment.Center;
+        titlePill.HorizontalAlignment = HorizontalAlignment.Left;
+
         var refresh = ChromeCircleButton("刷新系统相册", "arrow-clockwise",
-            () => _ = RunAsync(() => EnsureAlbumView().RefreshAsync(force: true)));
+            () => _ = RunAsync(() => EnsureAlbumView().RefreshAsync(force: true)), scrolled: topChromeScrolled);
         var settings = ChromeCircleButton("相册显示设置", "eye-slash",
-            () => _ = RunAsync(() => EnsureAlbumView().ShowSettingsAsync()));
-        var tools = Row(2, refresh, settings);
-        var normal = new Grid { Height = 56, ColumnDefinitions = new("*,Auto"), Margin = new(14, 0, 10, 0), Children = { titleStack } };
+            () => _ = RunAsync(() => EnsureAlbumView().ShowSettingsAsync()), scrolled: topChromeScrolled);
+        if (refresh.Content is Border refreshCircle) activeTitleIcons.Add((refreshCircle, false));
+        if (settings.Content is Border settingsCircle) activeTitleIcons.Add((settingsCircle, false));
+
+        activeTitlePill = titlePill;
+        activeTitleText = title;
+        activeTitleCount = count;
+        ApplyTitlebarScrollVisuals();
+
+        var tools = Row(6, refresh, settings);
+        tools.VerticalAlignment = VerticalAlignment.Center;
+        var normal = new Grid { Height = 54, ColumnDefinitions = new("*,Auto"), ColumnSpacing = 10, Margin = new(14, 0, 14, 0), Children = { titlePill } };
         Grid.SetColumn(tools, 1);
         normal.Children.Add(tools);
         toolbar.Child = normal;
@@ -266,46 +379,73 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
         }
         else
         {
+            activeTitleIcons.Clear();
             var label = CurrentGallery?.Name ?? (active == Favorites ? "我的收藏" :
                 active.StartsWith(TagPrefix, StringComparison.Ordinal) ? active[TagPrefix.Length..] : "我的图库");
-            var switcher = MobileMotion.ChromeButton(Button("切换图库", OpenSwitcher));
-            switcher.HorizontalAlignment = HorizontalAlignment.Left;
-            switcher.HorizontalContentAlignment = HorizontalAlignment.Left;
-            switcher.CornerRadius = new(12);
-            switcher.Padding = new Thickness(6, 4, 8, 4);
             var titleRow = Row(6);
-            var nameText = Text(label, 21, true);
+            titleRow.VerticalAlignment = VerticalAlignment.Center;
+            var nameText = Text(label, topChromeScrolled ? 15 : 20, true);
             nameText.FontWeight = FontWeight.Bold;
-            nameText.MaxWidth = 185;
+            nameText.MaxWidth = 156;
             titleRow.Children.Add(nameText);
             if (CurrentGallery?.ExternalVolume is not null)
                 titleRow.Children.Add(Dot(online));
-            var caret = Icon("caret-down", 13);
-            Token(caret, TextElement.ForegroundProperty, "TextMutedBrush");
+            var caret = Icon("caret-down", 14);
+            Token(caret, TextElement.ForegroundProperty, "TextSecondaryBrush");
             titleRow.Children.Add(caret);
-            var countText = visibleEntries.Length > 0
-                ? (filter != new MobileGalleryFilter() ? $"{visibleEntries.Length} / {inventory.Length} 张 · 已筛选" : $"{visibleEntries.Length} 张")
-                : (isLoading ? "读取中…" : "空图库");
-            var subtitle = MutedText(countText, 12);
-            var titleStack = Column(1, titleRow, subtitle);
-            titleStack.VerticalAlignment = VerticalAlignment.Center;
-            switcher.Content = titleStack;
+            var countStr = visibleEntries.Length > 0
+                ? (filter != new MobileGalleryFilter() ? $"{visibleEntries.Length}/{inventory.Length} 张" : $"{visibleEntries.Length} 张")
+                : (isLoading ? "读取中…" : "0 张");
+            var countText = Text(countStr, topChromeScrolled ? 11.5 : 12.5, false);
+            Token(countText, TextBlock.ForegroundProperty, "TextSecondaryBrush");
+            countText.FontWeight = FontWeight.Medium;
+            titleRow.Children.Add(countText);
+
+            var titlePill = FrostedSurface(
+                titleRow,
+                new CornerRadius(18),
+                tone: FrostedGlassTone.Floating,
+                shadow: FrostedShadowLevel.Floating,
+                liveBlur: topChromeScrolled,
+                blurSigma: 16,
+                padding: topChromeScrolled ? new Thickness(14, 0) : new Thickness(2, 0),
+                active: topChromeScrolled);
+            titlePill.Height = 36;
+            titlePill.VerticalAlignment = VerticalAlignment.Center;
+            var switcher = MobileMotion.CapsuleButton(Button("切换图库", OpenSwitcher));
+            switcher.HorizontalAlignment = HorizontalAlignment.Left;
+            switcher.HorizontalContentAlignment = HorizontalAlignment.Left;
+            switcher.VerticalAlignment = VerticalAlignment.Center;
+            switcher.MinHeight = 36;
+            switcher.Height = 36;
+            switcher.Padding = new(0);
+            switcher.ClipToBounds = false;
+            switcher.Content = titlePill;
 
             var filterActive = filter != new MobileGalleryFilter();
-            var filters = ChromeCircleButton("筛选与排序", "sliders-horizontal", () => _ = RunAsync(OpenFiltersAsync), active: filterActive);
-            var filterSlot = new Grid { Children = { filters } };
+            var filters = ChromeCircleButton("筛选与排序", "sliders-horizontal", () => _ = RunAsync(OpenFiltersAsync), active: filterActive, scrolled: topChromeScrolled);
+            if (filters.Content is Border filterCircle) activeTitleIcons.Add((filterCircle, filterActive));
+            var filterSlot = new Grid { Children = { filters }, VerticalAlignment = VerticalAlignment.Center };
             if (filterActive)
                 filterSlot.Children.Add(new Border
                 {
-                    Width = 7, Height = 7, CornerRadius = new(4), Background = Amber,
+                    Width = 6, Height = 6, CornerRadius = new(3), Background = Amber,
                     HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
-                    Margin = new(0, 7, 7, 0), IsHitTestVisible = false
+                    Margin = new(0, 5, 5, 0), IsHitTestVisible = false
                 });
             var grid = ChromeCircleButton("视图切换",
                 state.GridColumns == 0 ? "squares-four" : "rows",
-                () => _ = RunAsync(CycleLayoutAsync));
-            var tools = Row(2, filterSlot, grid);
-            var normal = new Grid { Height = 56, ColumnDefinitions = new("*,Auto"), Margin = new(10, 0, 10, 0), Children = { switcher } };
+                () => _ = RunAsync(CycleLayoutAsync), scrolled: topChromeScrolled);
+            if (grid.Content is Border gridCircle) activeTitleIcons.Add((gridCircle, false));
+
+            activeTitlePill = titlePill;
+            activeTitleText = nameText;
+            activeTitleCount = countText;
+            ApplyTitlebarScrollVisuals();
+
+            var tools = Row(6, filterSlot, grid);
+            tools.VerticalAlignment = VerticalAlignment.Center;
+            var normal = new Grid { Height = 54, ColumnDefinitions = new("*,Auto"), ColumnSpacing = 10, Margin = new(14, 0, 14, 0), Children = { switcher } };
             Grid.SetColumn(tools, 1); normal.Children.Add(tools);
             toolbar.Child = normal;
         }
@@ -318,21 +458,21 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
     {
         if (normalBottomBar is not null && selectionBottomBar is not null) return;
 
-        // Persistent selection dock (exact 60px inner height + (16,12,16,10) margin = 82px total, matching normal bar).
-        var dock = new Grid { ColumnDefinitions = new("*,*,*,*,Auto"), ColumnSpacing = 2, Height = 58, Margin = new(8, 0, 8, 0) };
+        // Persistent selection dock (exact 56px height matching normal dock).
+        var dock = new Grid { ColumnDefinitions = new("*,*,*,*,Auto"), ColumnSpacing = 2, Height = 56, Margin = new(6, 0, 6, 0) };
         selWatermarkBtn = DockAction("加水印", "水印", "frame-corners", () => _ = RunAsync(() => router.LaunchFeatureAsync(MobileStudioFeature.Watermark, LaunchContext(selection.ToArray()), lifetime.Token)), true);
         selCollageBtn = DockAction("拼图", "拼图", "squares-four", () => _ = RunAsync(() => router.LaunchFeatureAsync(MobileStudioFeature.Collage, LaunchContext(selection.ToArray()), lifetime.Token)), true);
         selColorBtn = DockAction("调色", "调色", "sliders-horizontal", () => _ = RunAsync(() => router.LaunchFeatureAsync(MobileStudioFeature.ColorGrade, LaunchContext(selection.ToArray()), lifetime.Token)), true);
         selExportBtn = DockAction("直接导出", "导出", "export", () => _ = RunAsync(() => router.LaunchDirectExportAsync(LaunchContext(selection.ToArray()), lifetime.Token)), true, accent: true);
-        selMoreLabel = Text("更多", 12.5, true);
+        selMoreLabel = Text("更多", 12, true);
         Token(selMoreLabel, TextBlock.ForegroundProperty, "MobilePrimaryCtaFgBrush");
-        var moreIcon = Icon("dots-three", 16);
+        var moreIcon = Icon("dots-three", 15);
         Token(moreIcon, TextElement.ForegroundProperty, "MobilePrimaryCtaFgBrush");
         var moreContent = Row(4, moreIcon, selMoreLabel);
         moreContent.HorizontalAlignment = HorizontalAlignment.Center;
         selMorePill = new Border
         {
-            Height = 40, MinWidth = 78, CornerRadius = new(20),
+            Height = 38, MinWidth = 74, CornerRadius = new(19),
             Padding = new(12, 0),
             Child = moreContent
         };
@@ -348,9 +488,9 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
             Grid.SetColumn(items[i], i);
             dock.Children.Add(items[i]);
         }
-        selectionBottomBar = FloatingDock(dock, radius: 30, margin: new Thickness(16, 12, 16, 10), maxWidth: 480);
+        selectionBottomBar = FloatingDock(dock, radius: 28, margin: new Thickness(16, 0, 16, 0), maxWidth: 460);
 
-        // Persistent floating navigation pill + adjacent circular import button (exact 60px inner height + (16,12,16,10) margin = 82px total).
+        // Floating bottom frosted dock: 56px height, radius 28, 3 equal tabs + 10px gap + 56x56 circular FAB.
         var albumAvailable = systemPhotos is not null && albumStore is not null;
         (navPhotosBtn, navPhotosPill, navPhotosIcon, navPhotosLabel) = CreateNavItem("当前图库", "照片", "images-square", () =>
         {
@@ -366,45 +506,55 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
         });
         navSettingsBtn.IsEnabled = management is not null;
 
-        var pillTabs = Row(2, navPhotosBtn, navAlbumsBtn, navSettingsBtn);
-        var mainPill = new Border
-        {
-            Height = 60,
-            CornerRadius = new(30),
-            Padding = new Thickness(5),
-            BorderThickness = new(0.8),
-            BoxShadow = FloatingDockShadow,
-            Child = pillTabs
-        };
-        Surface(mainPill, "MobileFloatingPillBrush");
-        BorderLine(mainPill, "MobileFloatingRimBrush");
+        var pillTabs = new Grid { ColumnDefinitions = new("*,*,*") };
+        Grid.SetColumn(navPhotosBtn, 0);
+        Grid.SetColumn(navAlbumsBtn, 1);
+        Grid.SetColumn(navSettingsBtn, 2);
+        pillTabs.Children.AddRange([navPhotosBtn, navAlbumsBtn, navSettingsBtn]);
 
-        var importCircle = new Border
-        {
-            Width = 60,
-            Height = 60,
-            CornerRadius = new(30),
-            BorderThickness = new(0.8),
-            BoxShadow = FloatingDockShadow,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-            Child = Icon("plus", 23)
-        };
-        Surface(importCircle, "MobileFloatingPillBrush");
-        BorderLine(importCircle, "MobileFloatingRimBrush");
+        var mainPill = FrostedSurface(
+            pillTabs,
+            new CornerRadius(28),
+            tone: FrostedGlassTone.Floating,
+            shadow: FrostedShadowLevel.Floating,
+            liveBlur: true,
+            blurSigma: 18,
+            padding: new Thickness(4));
+        mainPill.Height = 56;
+        mainPill.HorizontalAlignment = HorizontalAlignment.Stretch;
+
+        var importCircle = FrostedSurface(
+            Icon("plus", 22),
+            new CornerRadius(28),
+            tone: FrostedGlassTone.Floating,
+            shadow: FrostedShadowLevel.Floating,
+            liveBlur: true,
+            blurSigma: 18);
+        importCircle.Width = 56;
+        importCircle.Height = 56;
+        importCircle.HorizontalAlignment = HorizontalAlignment.Center;
+        importCircle.VerticalAlignment = VerticalAlignment.Center;
         var importBtn = MobileMotion.CapsuleButton(Button("导入照片与文件夹", ShowImport));
-        importBtn.Width = importBtn.Height = importBtn.MinWidth = importBtn.MinHeight = 60;
+        importBtn.Width = importBtn.Height = importBtn.MinWidth = importBtn.MinHeight = 56;
         importBtn.Padding = new(0);
         importBtn.ClipToBounds = false;
         importBtn.Content = importCircle;
 
-        var floatingRow = Row(12, mainPill, importBtn);
-        floatingRow.HorizontalAlignment = HorizontalAlignment.Center;
-        floatingRow.ClipToBounds = false;
-        floatingRow.Margin = new Thickness(16, 12, 16, 10);
+        var floatingRow = new Grid
+        {
+            ColumnDefinitions = new("*,Auto"),
+            ColumnSpacing = 10,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            MaxWidth = 460,
+            ClipToBounds = false,
+            Margin = new Thickness(16, 0, 16, 0)
+        };
+        floatingRow.Children.Add(mainPill);
+        Grid.SetColumn(importBtn, 1);
+        floatingRow.Children.Add(importBtn);
         normalBottomBar = floatingRow;
 
-        var host = new Grid { Height = 82, ClipToBounds = false };
+        var host = new Grid { Height = 56, ClipToBounds = false };
         host.Children.Add(normalBottomBar);
         host.Children.Add(selectionBottomBar);
         bottomBar.Child = host;
@@ -437,24 +587,28 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
     private static (Button Button, Border Pill, PhosphorIcon Icon, TextBlock Label) CreateNavItem(
         string automationName, string label, string icon, Action click)
     {
-        var glyph = Icon(icon, 20);
-        var caption = Text(label, 10.5, false);
+        var glyph = Icon(icon, 19);
+        Token(glyph, TextElement.ForegroundProperty, "TextSecondaryBrush");
+        var caption = Text(label, 10.5, true);
+        Token(caption, TextBlock.ForegroundProperty, "TextSecondaryBrush");
         caption.HorizontalAlignment = HorizontalAlignment.Center;
-        var stack = Column(2.5, glyph, caption);
+        var stack = Column(2, glyph, caption);
         stack.HorizontalAlignment = HorizontalAlignment.Center;
         stack.VerticalAlignment = VerticalAlignment.Center;
         var inner = new Border
         {
-            Height = 50,
-            MinWidth = 74,
-            CornerRadius = new(25),
-            Padding = new Thickness(14, 0),
+            Height = 48,
+            CornerRadius = new(24),
             Background = Brushes.Transparent,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
             Child = stack
         };
         var button = MobileMotion.CapsuleButton(Button(automationName, click));
-        button.MinHeight = 50;
-        button.MinWidth = 74;
+        button.MinHeight = 48;
+        button.Height = 48;
+        button.MinWidth = 44;
+        button.HorizontalAlignment = HorizontalAlignment.Stretch;
+        button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         button.Padding = new(0);
         button.Content = inner;
         return (button, inner, glyph, caption);
@@ -464,7 +618,7 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
     {
         if (activeTab)
         {
-            Surface(pill, "MobileToolTileBrush");
+            Surface(pill, "MobileDockActiveTabBrush");
             Token(glyph, TextElement.ForegroundProperty, "TextPrimaryBrush");
             Token(caption, TextBlock.ForegroundProperty, "TextPrimaryBrush");
             caption.FontWeight = FontWeight.SemiBold;
@@ -474,7 +628,7 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
             pill.Background = Brushes.Transparent;
             Token(glyph, TextElement.ForegroundProperty, "TextSecondaryBrush");
             Token(caption, TextBlock.ForegroundProperty, "TextSecondaryBrush");
-            caption.FontWeight = FontWeight.Normal;
+            caption.FontWeight = FontWeight.SemiBold;
         }
     }
 
@@ -484,8 +638,10 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
         {
             albumView = new(this, systemPhotos!, albumStore!, albumCache!, imaging);
             albumView.Changed += () => { if (!disposed) RenderToolbar(); };
+            albumView.ScrollOffsetChanged += _ => RefreshTopChromeGlass();
             albumView.ApplySafeArea(safe);
             albumHost.Content = albumView;
+            UpdateHomeTopPadding();
         }
         return albumView;
     }
@@ -499,6 +655,8 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
         ApplyHomeMode();
         RenderToolbar();
         RenderBottomBar();
+        UpdateHomeTopPadding();
+        RefreshTopChromeGlass();
         await EnsureAlbumView().RefreshAsync();
     }
 
@@ -510,6 +668,8 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
         RenderToolbar();
         RenderBanner();
         RenderEmpty();
+        UpdateHomeTopPadding();
+        RefreshTopChromeGlass();
     }
 
     private void ApplyHomeMode()
@@ -520,9 +680,14 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
         toolbar.IsVisible = true;
         if (albumMode)
         {
+            scrollHeaderStack.IsVisible = false;
             bannerHost.IsVisible = false;
             empty.IsVisible = false;
             status.IsVisible = false;
+        }
+        else
+        {
+            scrollHeaderStack.IsVisible = true;
         }
     }
 
@@ -584,24 +749,29 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
         void Add(string id, string label, string? icon, bool? connected)
         {
             var body = Row(5);
+            body.VerticalAlignment = VerticalAlignment.Center;
             PhosphorIcon? glyph = null;
             if (icon is not null)
             {
-                glyph = Icon(icon, 13.5);
+                glyph = Icon(icon, 13);
                 body.Children.Add(glyph);
             }
-            var text = Text(label, 13, false);
+            var text = Text(label, 13, true);
             body.Children.Add(text);
             if (connected.HasValue) body.Children.Add(Dot(connected.Value));
             var button = MobileMotion.CapsuleButton(Button(label, () => _ = RunAsync(() => SwitchGalleryAsync(id))));
-            button.MinHeight = 36;
-            button.Height = 36;
+            button.MinHeight = 32;
+            button.Height = 32;
             button.Padding = new(0);
-            var capsule = new Border
-            {
-                Height = 31, CornerRadius = new(15.5), Child = body, Padding = new(13, 0),
-                BorderThickness = new(0)
-            };
+            button.ClipToBounds = false;
+            var capsule = FrostedSurface(
+                body,
+                new CornerRadius(16),
+                tone: FrostedGlassTone.Button,
+                shadow: FrostedShadowLevel.Button,
+                liveBlur: false,
+                padding: new Thickness(14, 0));
+            capsule.Height = 32;
             button.Content = capsule;
             tabs.Children.Add(button);
             tabEntries.Add((id, button, capsule, text, glyph));
@@ -611,14 +781,17 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
     private void UpdateTabSelectionVisuals()
     {
         var dark = ActualThemeVariant == global::Avalonia.Styling.ThemeVariant.Dark;
-        var activeBg = ResolveResource(this, "MobilePillActiveBgBrush", MobileVisuals.Ink);
         foreach (var (id, button, capsule, text, glyph) in tabEntries)
         {
             var chosen = active == id;
             AutomationProperties.SetHelpText(button, chosen ? "当前图库" : "");
+            if (GetFrostedBackdrop(capsule) is { } glass)
+            {
+                glass.Tone = chosen ? FrostedGlassTone.PrimaryCta : FrostedGlassTone.Button;
+                glass.Shadow = chosen ? FrostedShadowLevel.Primary : FrostedShadowLevel.Button;
+            }
             if (chosen)
             {
-                capsule.Background = activeBg;
                 var fg = dark ? MobileVisuals.Ink : Brushes.White;
                 text.Foreground = fg;
                 text.FontWeight = FontWeight.SemiBold;
@@ -626,9 +799,8 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
             }
             else
             {
-                Surface(capsule, "SurfaceMutedBrush");
                 Token(text, TextBlock.ForegroundProperty, "TextSecondaryBrush");
-                text.FontWeight = FontWeight.Normal;
+                text.FontWeight = FontWeight.SemiBold;
                 if (glyph is not null) Token(glyph, TextElement.ForegroundProperty, "TextSecondaryBrush");
             }
         }
@@ -650,6 +822,7 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
                 () => _ = RunAsync(() => ConnectExternalAsync(detected)), StudioTheme.WarningSoft, StudioTheme.Warning, true);
         }
         else bannerHost.IsVisible = false;
+        UpdateHomeTopPadding();
 
         void Banner(string icon, string message, string command, Action action, IBrush brush, IBrush accent, bool enabled)
         {
@@ -711,16 +884,32 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
 
     private static Button EmptyButton(string title, string icon, Action run, bool primary = false)
     {
-        var button = MobileMotion.SurfaceButton(Button(title, run, icon, title, primary));
-        button.Height = 48;
-        button.Padding = new(16, 0);
-        button.CornerRadius = new(13);
-        button.HorizontalAlignment = HorizontalAlignment.Stretch;
-        if (!primary)
+        var ic = Icon(icon, 18);
+        var tb = Text(title, 15, primary);
+        if (primary)
         {
-            Token(button, TemplatedControl.BackgroundProperty, "SurfaceMutedBrush");
-            button.BorderThickness = new(0);
+            Token(ic, TextElement.ForegroundProperty, "MobilePrimaryCtaFgBrush");
+            Token(tb, TextBlock.ForegroundProperty, "MobilePrimaryCtaFgBrush");
         }
+        var inner = Row(6, ic, tb);
+        inner.HorizontalAlignment = HorizontalAlignment.Center;
+        var pill = FrostedSurface(
+            inner,
+            new CornerRadius(14),
+            tone: primary ? FrostedGlassTone.PrimaryCta : FrostedGlassTone.Button,
+            shadow: primary ? FrostedShadowLevel.Primary : FrostedShadowLevel.Button,
+            liveBlur: false,
+            padding: new Thickness(16, 0));
+        pill.Height = 48;
+        pill.HorizontalAlignment = HorizontalAlignment.Stretch;
+        var button = MobileMotion.CapsuleButton(Button(title, run));
+        button.Height = 48;
+        button.MinHeight = 48;
+        button.Padding = new(0);
+        button.HorizontalAlignment = HorizontalAlignment.Stretch;
+        button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        button.ClipToBounds = false;
+        button.Content = pill;
         return button;
     }
 
@@ -735,7 +924,7 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
         if (!isList) photos.MobileColumns = columns;
         var scale = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
         var edgePx = photos.MobileCellEdge * scale;
-        photos.SetThumbnailPixels(isList || edgePx <= 170 ? 160 : edgePx <= 340 ? 320 : 480);
+        photos.SetThumbnailPixels(isList || edgePx <= 170 ? 160 : edgePx <= 420 ? 320 : 480);
     }
 
     public void PushPage(Control page)
@@ -820,8 +1009,10 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
         {
             toolbar.Padding = new Thickness(safe.Left, safe.Top, safe.Right, 0);
             tabHost.Padding = new Thickness(safe.Left, 0, safe.Right, 0);
-            bannerHost.Padding = new Thickness(12 + safe.Left, 8, 12 + safe.Right, 2);
-            bottomBar.Padding = new Thickness(safe.Left, 0, safe.Right, Math.Max(safe.Bottom, 10));
+            bannerHost.Padding = new Thickness(14 + safe.Left, 4, 14 + safe.Right, 8);
+            bottomBar.Padding = new Thickness(safe.Left, 0, safe.Right, Math.Max(safe.Bottom, 18));
+            photos.BottomPadding = 110 + Math.Max(0, safe.Bottom - 18);
+            UpdateHomeTopPadding();
             return default;
         }
         if (page is IMobileSafeAreaAware aware)
@@ -858,7 +1049,7 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
             rightDrawer.MaxWidth = 600;
             rightDrawer.MaxHeight = Bounds.Height > 0 ? Math.Max(320, Bounds.Height * 0.82) : 640;
             rightDrawer.CornerRadius = new(26, 26, 0, 0);
-            rightDrawer.BorderThickness = new(0, 0.8, 0, 0);
+            rightDrawer.BorderThickness = new(0);
             rightDrawer.Margin = new(safe.Left, safe.Top + 24, safe.Right, 0);
             rightDrawer.Padding = new(0, 0, 0, bottom);
             rightDrawer.BoxShadow = AppleSheetShadow;
@@ -871,10 +1062,10 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
             rightDrawer.MaxWidth = 360;
             rightDrawer.MaxHeight = double.PositiveInfinity;
             rightDrawer.CornerRadius = new(20, 0, 0, 20);
-            rightDrawer.BorderThickness = new(1, 0, 0, 0);
+            rightDrawer.BorderThickness = new(0);
             rightDrawer.Margin = new(0, safe.Top + 12, safe.Right, bottom);
             rightDrawer.Padding = new(0);
-            rightDrawer.BoxShadow = BoxShadows.Parse("-6 0 22 -6 #36000000");
+            rightDrawer.BoxShadow = BoxShadows.Parse("-2 0 12 0 #1C000000");
         }
     }
 

@@ -53,6 +53,24 @@ public sealed class MobilePageStage : Grid
 
     private TranslateTransform TransformFor(Border slot) => ReferenceEquals(slot, slotA) ? translateA : translateB;
 
+    private static void ResetVisualAnchor(Control slot)
+    {
+        if (ElementComposition.GetElementVisual(slot) is not { } visual) return;
+        ResetVisualAnchor(visual);
+    }
+
+    private static void ResetVisualAnchor(CompositionVisual visual)
+    {
+        visual.StopAnimation(nameof(CompositionVisual.AnchorPoint));
+        // Avalonia's managed CompositionVisual property setter short-circuits when the new value
+        // equals the cached managed value. After a Pop animation finishes at (-1,0) on the
+        // compositor server while the managed property remained default (0,0), toggling through
+        // a distinct value guarantees the dirty bit is set so (0,0) is serialized to the server.
+        if (visual.AnchorPoint == default)
+            visual.AnchorPoint = new Vector(-1, 0);
+        visual.AnchorPoint = default;
+    }
+
     public void SetActivePadding(Thickness padding) => activeSlot.Padding = padding;
 
     public void Show(Control target, int direction, Thickness targetPadding, Action<Control>? onOutgoingFinished = null,
@@ -62,6 +80,7 @@ public sealed class MobilePageStage : Grid
 
         if (ReferenceEquals(activeSlot.Child, target))
         {
+            ResetVisualAnchor(activeSlot);
             activeSlot.Padding = targetPadding;
             activeSlot.IsVisible = true;
             activeSlot.IsHitTestVisible = true;
@@ -90,6 +109,8 @@ public sealed class MobilePageStage : Grid
                 // Park the current page in the inactive slot so it stays attached while the next page shows.
                 var underSlot = activeSlot;
                 var incomingSlot = inactiveSlot;
+                ResetVisualAnchor(incomingSlot);
+                ResetVisualAnchor(underSlot);
                 incomingSlot.Child = target;
                 incomingSlot.Padding = targetPadding;
                 incomingSlot.IsVisible = true;
@@ -105,6 +126,8 @@ public sealed class MobilePageStage : Grid
                 (target as IMobileTransitionAware)?.OnPageTransitionSettled();
                 return;
             }
+            ResetVisualAnchor(activeSlot);
+            ResetVisualAnchor(inactiveSlot);
             activeSlot.Child = target;
             activeSlot.Padding = targetPadding;
             activeSlot.IsVisible = true;
@@ -127,6 +150,8 @@ public sealed class MobilePageStage : Grid
             // Push: keep underlying page stationary; slide incoming page in on Compositor without relayouting BorderThickness.
             var underSlot = activeSlot;
             var incomingSlot = inactiveSlot;
+            ResetVisualAnchor(underSlot);
+            ResetVisualAnchor(incomingSlot);
             underSlot.ZIndex = 0;
             underSlot.IsHitTestVisible = false;
             TransformFor(underSlot).X = 0;
@@ -144,6 +169,8 @@ public sealed class MobilePageStage : Grid
 
             void Complete()
             {
+                ResetVisualAnchor(incomingSlot);
+                ResetVisualAnchor(underSlot);
                 incomingTransform.X = 0;
                 incomingSlot.ZIndex = 0;
                 if (retainUnderlay)
@@ -174,6 +201,8 @@ public sealed class MobilePageStage : Grid
             // Pop: show underlying page stationary underneath; slide outgoing page out to right.
             var outgoingSlot = activeSlot;
             var underSlot = inactiveSlot;
+            ResetVisualAnchor(underSlot);
+            ResetVisualAnchor(outgoingSlot);
 
             if (!ReferenceEquals(underSlot.Child, target)) underSlot.Child = target;
             underSlot.Padding = targetPadding;
@@ -192,6 +221,8 @@ public sealed class MobilePageStage : Grid
 
             void Complete()
             {
+                ResetVisualAnchor(outgoingSlot);
+                ResetVisualAnchor(underSlot);
                 var detached = outgoingSlot.Child;
                 outgoingSlot.Child = null;
                 outgoingSlot.IsVisible = false;
@@ -209,6 +240,8 @@ public sealed class MobilePageStage : Grid
 
     private void Reveal(Border underSlot, Thickness targetPadding, Border outgoingSlot, Action<Control>? onOutgoingFinished)
     {
+        ResetVisualAnchor(underSlot);
+        ResetVisualAnchor(outgoingSlot);
         underSlot.Padding = targetPadding;
         underSlot.IsVisible = true;
         underSlot.IsHitTestVisible = true;
@@ -232,6 +265,8 @@ public sealed class MobilePageStage : Grid
     public void Clear()
     {
         FinishPendingTransition();
+        ResetVisualAnchor(slotA);
+        ResetVisualAnchor(slotB);
         slotA.Child = null;
         slotB.Child = null;
         slotA.IsVisible = false;
@@ -248,8 +283,7 @@ public sealed class MobilePageStage : Grid
         slideLifetime = null;
         if (slidingVisual is { } visual)
         {
-            // A direct value replaces the animation in the next compositor batch.
-            visual.AnchorPoint = default;
+            ResetVisualAnchor(visual);
             slidingVisual = null;
         }
         if (pendingCleanup is not { } cleanup) return;
@@ -274,19 +308,15 @@ public sealed class MobilePageStage : Grid
             if (ElementComposition.GetElementVisual(slot) is { } visual)
             {
                 // A normalized anchor offsets the slot by its current width. Layout owns Offset.
+                // Any previous animation was already stopped & reset in Show() before this frame;
+                // never call StopAnimation in the same commit batch as StartAnimation.
                 var offscreen = new Vector(-1, 0);
-                var animation = visual.Compositor.CreateVectorKeyFrameAnimation();
-                animation.Duration = duration;
-                animation.InsertKeyFrame(0f, entering ? offscreen : default);
-                animation.InsertKeyFrame(1f, entering ? default : offscreen, entering ? new CubicEaseOut() : new CubicEaseInOut());
-
-                // Swap the initial layout-independent transform and animation in the same commit.
                 transform.X = 0;
                 slidingVisual = visual;
-                visual.AnchorPoint = entering ? offscreen : default;
-                visual.StartAnimation(nameof(CompositionVisual.AnchorPoint), animation);
+                if (entering)
+                    visual.AnchorPoint = offscreen;
                 slideLifetime = new CancellationTokenSource();
-                _ = FinishComposedSlideAsync(visual.Compositor, duration, version, slideLifetime.Token);
+                _ = RunComposedSlideAsync(visual, offscreen, entering, duration, version, slideLifetime.Token);
                 return;
             }
 
@@ -306,10 +336,23 @@ public sealed class MobilePageStage : Grid
         }
     }
 
-    private async Task FinishComposedSlideAsync(Compositor compositor, TimeSpan duration, int version, CancellationToken token)
+    private async Task RunComposedSlideAsync(CompositionVisual visual, Vector offscreen, bool entering, TimeSpan duration, int version, CancellationToken token)
     {
         try
         {
+            var compositor = visual.Compositor;
+            // Commit initial layout/visibility (incoming page off-screen for Push, or revealed underlay
+            // and anchor reset for Pop) BEFORE starting the compositor animation so neither first-frame
+            // layout nor a prior StopAnimation in Show() can stall or cancel the 120Hz slide.
+            await compositor.RequestCommitAsync().WaitAsync(token);
+            if (version != transitionVersion || token.IsCancellationRequested) return;
+
+            var animation = compositor.CreateVectorKeyFrameAnimation();
+            animation.Duration = duration;
+            animation.InsertKeyFrame(0f, entering ? offscreen : default);
+            animation.InsertKeyFrame(1f, entering ? default : offscreen, entering ? new CubicEaseOut() : new CubicEaseInOut());
+            visual.StartAnimation(nameof(CompositionVisual.AnchorPoint), animation);
+
             await compositor.RequestCommitAsync().WaitAsync(token);
             await Task.Delay(duration, token);
             if (version == transitionVersion) FinishPendingTransition();
