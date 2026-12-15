@@ -196,12 +196,27 @@ public static class AdminAuthEndpoints
     public static bool IsAllowedOrigin(HttpContext context, AdminOptions options, IWebHostEnvironment env)
     {
         var origin = context.Request.Headers.Origin.ToString();
-        if (string.IsNullOrWhiteSpace(origin))
+        if (string.IsNullOrWhiteSpace(origin) || string.Equals(origin, "null", StringComparison.OrdinalIgnoreCase))
         {
-            // Regular HTML form POST from same origin in some browsers may send Referer instead of Origin.
             var referer = context.Request.Headers.Referer.ToString();
-            if (!Uri.TryCreate(referer, UriKind.Absolute, out var refUri)) return false;
-            origin = $"{refUri.Scheme}://{refUri.Authority}";
+            if (Uri.TryCreate(referer, UriKind.Absolute, out var refUri))
+            {
+                origin = $"{refUri.Scheme}://{refUri.Authority}";
+            }
+            else
+            {
+                // When Referrer-Policy strips Origin/Referer on a same-origin form POST,
+                // modern browsers still send the forbidden header Sec-Fetch-Site: same-origin.
+                var fetchSite = context.Request.Headers["Sec-Fetch-Site"].ToString();
+                if (string.Equals(fetchSite, "same-origin", StringComparison.OrdinalIgnoreCase))
+                {
+                    var host = context.Request.Host.Host;
+                    return (env.IsDevelopment() && host is "localhost" or "127.0.0.1") ||
+                        string.Equals(host, options.Host, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(host, "thankful.top", StringComparison.OrdinalIgnoreCase);
+                }
+                return false;
+            }
         }
 
         if (!Uri.TryCreate(origin, UriKind.Absolute, out var originUri)) return false;

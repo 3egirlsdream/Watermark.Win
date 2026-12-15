@@ -123,7 +123,7 @@ public class Program
             if (isAdminHost || isAdminPath)
             {
                 context.Response.Headers.CacheControl = "no-store";
-                context.Response.Headers["Referrer-Policy"] = "no-referrer";
+                context.Response.Headers["Referrer-Policy"] = "same-origin";
                 context.Response.Headers["X-Frame-Options"] = "DENY";
                 context.Response.Headers["X-Robots-Tag"] = "noindex, nofollow";
             }
