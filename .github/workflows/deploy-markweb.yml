@@ -207,9 +207,17 @@ jobs:
               --name markweb \
               --detach \
               --restart unless-stopped \
+              --memory 256m \
+              --memory-swap 512m \
+              --log-driver json-file \
+              --log-opt max-size=10m \
+              --log-opt max-file=3 \
               --network "$NETWORK" \
               --add-host host.docker.internal:host-gateway \
-              --env ADMIN_BACKEND_URL=http://host.docker.internal:4396 \
+              --env ADMIN_BACKEND_URL=http://netcore:4396 \
+              --env API_BACKEND_URL=http://netcore:4396 \
+              --env DOTNET_gcServer=0 \
+              --env DOTNET_GCConserveMemory=7 \
               --publish "$publish_port" \
               --volume "$KEYS_PATH:/home/app/.aspnet/DataProtection-Keys" \
               "$image"
@@ -217,17 +225,28 @@ jobs:
 
           start_proxy() {
             docker rm -f markweb-proxy >/dev/null 2>&1 || true
+            local apps_portal_args=()
+            if [[ -d /data/apps-portal/dist ]]; then
+              apps_portal_args=(--volume /data/apps-portal/dist:/srv/apps-portal:ro)
+            fi
             docker run \
               --name markweb-proxy \
               --detach \
               --restart unless-stopped \
+              --memory 96m \
+              --memory-swap 192m \
+              --log-driver json-file \
+              --log-opt max-size=10m \
+              --log-opt max-file=3 \
               --network "$NETWORK" \
               --add-host host.docker.internal:host-gateway \
               --publish 80:80 \
-              --publish 443:443 \
+              --publish 443:443/tcp \
+              --publish 443:443/udp \
               --volume "$DEPLOY_PATH/Caddyfile:/etc/caddy/Caddyfile:ro" \
               --volume "$CADDY_DATA_PATH:/data" \
               --volume "$CADDY_CONFIG_PATH:/config" \
+              "${apps_portal_args[@]}" \
               caddy:2.8-alpine
           }
 

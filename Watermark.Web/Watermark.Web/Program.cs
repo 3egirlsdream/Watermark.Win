@@ -17,14 +17,17 @@ public class Program
     {
         var builder = WebApplication.CreateBuilder(args);
 
-        // Kestrel 只监听明文 4396，对外统一走 Caddy 终结 TLS 的公共入口。
-        APIHelper.HOST = "https://thankful.top";
+        // 容器内网部署优先通过 API_BACKEND_URL / ADMIN_BACKEND_URL 直连后端（如 http://netcore:4396），
+        // 避免绕行公网 TLS；本地开发默认回退到公共入口 https://thankful.top。
+        var backendBaseUrl = Environment.GetEnvironmentVariable("ADMIN_BACKEND_URL")
+            ?? builder.Configuration["Admin:BackendBaseUrl"]
+            ?? "https://thankful.top";
+        APIHelper.HOST = Environment.GetEnvironmentVariable("API_BACKEND_URL")
+            ?? backendBaseUrl;
 
         var adminOptions = new AdminOptions
         {
-            BackendBaseUrl = Environment.GetEnvironmentVariable("ADMIN_BACKEND_URL")
-                ?? builder.Configuration["Admin:BackendBaseUrl"]
-                ?? "https://thankful.top",
+            BackendBaseUrl = backendBaseUrl,
             Host = Environment.GetEnvironmentVariable("ADMIN_HOST")
                 ?? builder.Configuration["Admin:Host"]
                 ?? "m.thankful.top",
@@ -32,8 +35,16 @@ public class Program
         builder.Services.AddSingleton(adminOptions);
 
         builder.Services.AddRazorComponents()
-            .AddInteractiveServerComponents();
-        builder.Services.AddMemoryCache();
+            .AddInteractiveServerComponents(options =>
+            {
+                options.DisconnectedCircuitMaxRetained = 30;
+                options.DisconnectedCircuitRetentionPeriod = TimeSpan.FromMinutes(1);
+            });
+        builder.Services.AddMemoryCache(options =>
+        {
+            options.CompactionPercentage = 0.25;
+            options.ExpirationScanFrequency = TimeSpan.FromMinutes(1);
+        });
         builder.Services.AddHttpClient<WMAndroidDownload>(client => client.Timeout = TimeSpan.FromSeconds(3))
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
         builder.Services.AddHttpClient(AdminAuthConstants.HttpClientName, client => client.Timeout = TimeSpan.FromSeconds(30))
