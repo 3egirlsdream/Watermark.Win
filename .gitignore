@@ -79,6 +79,7 @@ Watermark.Razor.Tests/obj
 /Litograph-*.dmg
 /tmp/
 artifacts
+!/native/artifacts/
 design
 Watermark.Web/Watermark.Web/design-qa.md
 design-qa.md
