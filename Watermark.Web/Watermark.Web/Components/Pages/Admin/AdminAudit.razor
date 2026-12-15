@@ -1,6 +1,6 @@
 @page "/admin/audit"
 @layout AdminLayout
-@rendermode InteractiveServer
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
 @inject AdminApiClient Api
 @inject NavigationManager Nav
 
@@ -9,16 +9,12 @@
 <div class="wm-admin-page-head">
     <div>
         <h1>管理员操作审计日志</h1>
-        <p>完整追溯 xlz / cxk 的全部登录与写操作记录，敏感凭证字段已自动脱敏</p>
+        <p>完整追溯后台全部登录与写操作记录，敏感凭证字段已自动脱敏</p>
     </div>
 </div>
 
 <div class="wm-admin-filters">
-    <select class="wm-admin-select" @bind="adminFilter">
-        <option value="">全部管理员</option>
-        <option value="xlz">xlz</option>
-        <option value="cxk">cxk</option>
-    </select>
+    <input class="wm-admin-input" style="min-width:170px;" placeholder="按管理员账号筛选" @bind="adminFilter" />
     <select class="wm-admin-select" @bind="moduleFilter">
         <option value="">全部模块</option>
         <option value="auth">认证 (auth)</option>
@@ -52,7 +48,11 @@
                 </tr>
             </thead>
             <tbody>
-                @if (list == null || list.Items.Count == 0)
+                @if (loading && list == null)
+                {
+                    <AdminSkeletonRows Columns="6" Rows="6" />
+                }
+                else if (list == null || list.Items.Count == 0)
                 {
                     <tr><td colspan="6" class="wm-admin-empty">暂无审计日志</td></tr>
                 }

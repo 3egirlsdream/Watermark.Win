@@ -1,6 +1,6 @@
 @page "/admin/telemetry"
 @layout AdminLayout
-@rendermode InteractiveServer
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
 @inject AdminApiClient Api
 @inject NavigationManager Nav
 
@@ -25,8 +25,8 @@
 @if (activeTab == "visits")
 {
     <div class="wm-admin-filters">
-        <input class="wm-admin-input" placeholder="平台（如 Windows/macOS/iOS）" @bind="visitPlatform" />
-        <input class="wm-admin-input" placeholder="页面名称" @bind="visitPageName" />
+        <input class="wm-admin-input" style="min-width:230px;" placeholder="平台（Windows / macOS / Android）" @bind="visitPlatform" />
+        <input class="wm-admin-input" style="min-width:190px;" placeholder="页面名称" @bind="visitPageName" />
         <input type="date" class="wm-admin-input" @bind="visitStart" />
         <span>至</span>
         <input type="date" class="wm-admin-input" @bind="visitEnd" />
@@ -45,7 +45,11 @@
                     </tr>
                 </thead>
                 <tbody>
-                    @if (visits == null || visits.Items.Count == 0)
+                    @if (loading && visits == null)
+                    {
+                        <AdminSkeletonRows Columns="4" Rows="6" />
+                    }
+                    else if (visits == null || visits.Items.Count == 0)
                     {
                         <tr><td colspan="4" class="wm-admin-empty">暂无访问记录</td></tr>
                     }
@@ -93,7 +97,11 @@ else
                     </tr>
                 </thead>
                 <tbody>
-                    @if (logs == null || logs.Items.Count == 0)
+                    @if (loading && logs == null)
+                    {
+                        <AdminSkeletonRows Columns="3" Rows="6" />
+                    }
+                    else if (logs == null || logs.Items.Count == 0)
                     {
                         <tr><td colspan="3" class="wm-admin-empty">暂无日志记录</td></tr>
                     }

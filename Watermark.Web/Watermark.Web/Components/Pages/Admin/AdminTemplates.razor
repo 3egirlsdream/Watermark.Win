@@ -1,6 +1,6 @@
 @page "/admin/templates"
 @layout AdminLayout
-@rendermode InteractiveServer
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
 @inject AdminApiClient Api
 @inject NavigationManager Nav
 
@@ -63,7 +63,7 @@
             <tbody>
                 @if (loading && list == null)
                 {
-                    <tr><td colspan="9" class="wm-admin-empty">正在加载模板列表…</td></tr>
+                    <AdminSkeletonRows Columns="9" Rows="8" />
                 }
                 else if (list == null || list.Items.Count == 0)
                 {
@@ -75,7 +75,7 @@
                     {
                         <tr>
                             <td>
-                                <img class="wm-admin-thumb" src="@t.PreviewUrl" alt="" loading="lazy" />
+                                <img class="wm-admin-thumb" src="@t.PreviewUrl" alt="@t.Name" loading="lazy" onerror="this.style.visibility='hidden'" />
                             </td>
                             <td>
                                 <strong>@t.Name</strong>

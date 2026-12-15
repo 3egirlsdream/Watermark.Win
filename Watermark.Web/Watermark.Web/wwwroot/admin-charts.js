@@ -1,4 +1,4 @@
-// Self-hosted ECharts bridge for Blazor InteractiveServer admin views.
+// Self-hosted ECharts bridge (Canvas high-DPI renderer for fast interactive charts).
 const instances = new Map();
 let echartsLoadPromise = null;
 
@@ -22,7 +22,10 @@ export async function renderChart(element, optionJson) {
     const echarts = await ensureEcharts();
     let entry = instances.get(element);
     if (!entry) {
-        const chart = echarts.init(element, null, { renderer: 'svg' });
+        const chart = echarts.init(element, null, {
+            renderer: 'canvas',
+            devicePixelRatio: Math.min(window.devicePixelRatio || 2, 2)
+        });
         const observer = new ResizeObserver(() => {
             if (!chart.isDisposed()) {
                 chart.resize();

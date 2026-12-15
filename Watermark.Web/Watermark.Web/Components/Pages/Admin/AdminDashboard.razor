@@ -1,6 +1,6 @@
 @page "/admin"
 @layout AdminLayout
-@rendermode InteractiveServer
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
 @using System.Text.Json
 @inject AdminApiClient Api
 @inject NavigationManager Nav
@@ -32,7 +32,20 @@
 
 @if (loading && data == null)
 {
-    <div class="wm-admin-card wm-admin-empty">正在加载跨产品数据概览…</div>
+    <section class="wm-admin-kpi-grid">
+        @for (var k = 0; k < 6; k++)
+        {
+            <div class="wm-admin-kpi">
+                <div class="wm-admin-skeleton" style="width:45%;"></div>
+                <div class="wm-admin-skeleton" style="width:62%; height:28px; margin:4px 0;"></div>
+                <div class="wm-admin-skeleton" style="width:85%;"></div>
+            </div>
+        }
+    </section>
+    <div class="wm-admin-grid-2">
+        <div class="wm-admin-card"><div class="wm-admin-skeleton" style="height:280px;"></div></div>
+        <div class="wm-admin-card"><div class="wm-admin-skeleton" style="height:280px;"></div></div>
+    </div>
 }
 else if (data != null)
 {
@@ -261,57 +274,61 @@ else if (data != null)
 
         revenueTrendOption = JsonSerializer.Serialize(new
         {
-            tooltip = new { trigger = "axis" },
-            legend = new { bottom = 0 },
-            grid = new { left = 46, right = 46, top = 20, bottom = 42 },
-            xAxis = new { type = "category", data = dates },
+            color = new[] { "#2563eb", "#7c3aed", "#10b981" },
+            tooltip = new { trigger = "axis", backgroundColor = "rgba(15,23,42,0.92)", borderWidth = 0, textStyle = new { color = "#f8fafc", fontSize = 12 } },
+            legend = new { bottom = 0, icon = "roundRect", itemWidth = 10, itemHeight = 10 },
+            grid = new { left = 48, right = 46, top = 42, bottom = 44 },
+            xAxis = new { type = "category", data = dates, axisLine = new { lineStyle = new { color = "#e2e8f0" } }, axisLabel = new { color = "#64748b" } },
             yAxis = new object[]
             {
-                new { type = "value", name = "营收(¥)" },
-                new { type = "value", name = "订单数" }
+                new { type = "value", name = "营收(¥)", nameGap = 14, nameTextStyle = new { color = "#64748b", padding = new[] { 0, 0, 0, 12 } }, splitLine = new { lineStyle = new { color = "#f1f5f9" } }, axisLabel = new { color = "#64748b" } },
+                new { type = "value", name = "订单数", nameGap = 14, nameTextStyle = new { color = "#64748b" }, splitLine = new { show = false }, axisLabel = new { color = "#64748b" } }
             },
             series = new object[]
             {
-                new { name = "轻影营收", type = "bar", stack = "rev", itemStyle = new { color = "#2463d4", borderRadius = new[] { 3, 3, 0, 0 } }, data = dto.DailySeries.Select(x => x.WatermarkPaidRevenue).ToArray() },
-                new { name = "RVC营收", type = "bar", stack = "rev", itemStyle = new { color = "#7c3aed", borderRadius = new[] { 3, 3, 0, 0 } }, data = dto.DailySeries.Select(x => x.RvcPaidRevenue).ToArray() },
-                new { name = "总付费单", type = "line", yAxisIndex = 1, smooth = true, itemStyle = new { color = "#16a34a" }, data = dto.DailySeries.Select(x => x.WatermarkPaidOrders + x.RvcPaidOrders).ToArray() }
+                new { name = "轻影营收", type = "bar", stack = "rev", barMaxWidth = 18, itemStyle = new { color = "#2563eb", borderRadius = new[] { 3, 3, 0, 0 } }, data = dto.DailySeries.Select(x => x.WatermarkPaidRevenue).ToArray() },
+                new { name = "RVC营收", type = "bar", stack = "rev", barMaxWidth = 18, itemStyle = new { color = "#7c3aed", borderRadius = new[] { 3, 3, 0, 0 } }, data = dto.DailySeries.Select(x => x.RvcPaidRevenue).ToArray() },
+                new { name = "总付费单", type = "line", yAxisIndex = 1, smooth = true, symbolSize = 6, lineStyle = new { width = 2.5 }, itemStyle = new { color = "#10b981" }, data = dto.DailySeries.Select(x => x.WatermarkPaidOrders + x.RvcPaidOrders).ToArray() }
             }
         });
 
         growthTrendOption = JsonSerializer.Serialize(new
         {
-            tooltip = new { trigger = "axis" },
-            legend = new { bottom = 0 },
-            grid = new { left = 46, right = 48, top = 20, bottom = 42 },
-            xAxis = new { type = "category", data = dates },
+            color = new[] { "#2563eb", "#7c3aed", "#38bdf8" },
+            tooltip = new { trigger = "axis", backgroundColor = "rgba(15,23,42,0.92)", borderWidth = 0, textStyle = new { color = "#f8fafc", fontSize = 12 } },
+            legend = new { bottom = 0, icon = "roundRect", itemWidth = 10, itemHeight = 10 },
+            grid = new { left = 46, right = 48, top = 42, bottom = 44 },
+            xAxis = new { type = "category", data = dates, axisLine = new { lineStyle = new { color = "#e2e8f0" } }, axisLabel = new { color = "#64748b" } },
             yAxis = new object[]
             {
-                new { type = "value", name = "注册数" },
-                new { type = "value", name = "访问量" }
+                new { type = "value", name = "注册数", nameGap = 14, nameTextStyle = new { color = "#64748b", padding = new[] { 0, 0, 0, 12 } }, splitLine = new { lineStyle = new { color = "#f1f5f9" } }, axisLabel = new { color = "#64748b" } },
+                new { type = "value", name = "访问量", nameGap = 14, nameTextStyle = new { color = "#64748b" }, splitLine = new { show = false }, axisLabel = new { color = "#64748b" } }
             },
             series = new object[]
             {
-                new { name = "轻影新增用户", type = "line", smooth = true, areaStyle = new { opacity = 0.12 }, itemStyle = new { color = "#2463d4" }, data = dto.DailySeries.Select(x => x.WatermarkSignUps).ToArray() },
-                new { name = "RVC新增用户", type = "line", smooth = true, itemStyle = new { color = "#7c3aed" }, data = dto.DailySeries.Select(x => x.RvcSignUps).ToArray() },
-                new { name = "页面访问", type = "bar", yAxisIndex = 1, itemStyle = new { color = "rgba(14,165,233,0.28)" }, data = dto.DailySeries.Select(x => x.Visits).ToArray() }
+                new { name = "轻影新增用户", type = "line", smooth = true, symbolSize = 5, lineStyle = new { width = 2.2 }, areaStyle = new { opacity = 0.14 }, itemStyle = new { color = "#2563eb" }, data = dto.DailySeries.Select(x => x.WatermarkSignUps).ToArray() },
+                new { name = "RVC新增用户", type = "line", smooth = true, symbolSize = 5, lineStyle = new { width = 2.2 }, itemStyle = new { color = "#7c3aed" }, data = dto.DailySeries.Select(x => x.RvcSignUps).ToArray() },
+                new { name = "页面访问", type = "bar", yAxisIndex = 1, barMaxWidth = 14, itemStyle = new { color = "rgba(56,189,248,0.3)", borderRadius = new[] { 3, 3, 0, 0 } }, data = dto.DailySeries.Select(x => x.Visits).ToArray() }
             }
         });
 
         var combinedPlans = dto.OrderPlans.Concat(dto.RvcOrderPlans)
             .OrderByDescending(x => x.Revenue)
-            .Take(8)
+            .Take(6)
             .ToList();
         planBreakdownOption = JsonSerializer.Serialize(new
         {
-            tooltip = new { trigger = "item", formatter = "{b}: ¥{c} ({d}%)" },
-            legend = new { bottom = 0, type = "scroll" },
+            color = new[] { "#2563eb", "#7c3aed", "#10b981", "#f59e0b", "#06b6d4", "#ec4899" },
+            tooltip = new { trigger = "item", backgroundColor = "rgba(15,23,42,0.92)", borderWidth = 0, textStyle = new { color = "#f8fafc", fontSize = 12 }, formatter = "{b}<br/>¥{c} ({d}%)" },
+            legend = new { orient = "vertical", right = 4, top = "middle", icon = "circle", itemWidth = 9, itemHeight = 9, textStyle = new { color = "#475569", fontSize = 12 } },
             series = new object[]
             {
                 new
                 {
                     type = "pie",
-                    radius = new[] { "42%", "70%" },
-                    center = new[] { "50%", "44%" },
+                    radius = new[] { "46%", "74%" },
+                    center = new[] { "32%", "50%" },
+                    itemStyle = new { borderRadius = 4, borderColor = "#fff", borderWidth = 2 },
                     label = new { show = false },
                     data = combinedPlans.Select(x => new { name = x.Name, value = x.Revenue }).ToArray()
                 }
@@ -321,16 +338,17 @@ else if (data != null)
         var platforms = dto.VisitPlatforms.Take(8).ToList();
         platformBreakdownOption = JsonSerializer.Serialize(new
         {
-            tooltip = new { trigger = "axis" },
-            grid = new { left = 80, right = 20, top = 12, bottom = 24 },
-            xAxis = new { type = "value" },
-            yAxis = new { type = "category", inverse = true, data = platforms.Select(x => x.Name).ToArray() },
+            tooltip = new { trigger = "axis", backgroundColor = "rgba(15,23,42,0.92)", borderWidth = 0, textStyle = new { color = "#f8fafc", fontSize = 12 } },
+            grid = new { left = 72, right = 24, top = 16, bottom = 28 },
+            xAxis = new { type = "value", splitLine = new { lineStyle = new { color = "#f1f5f9" } }, axisLabel = new { color = "#64748b" } },
+            yAxis = new { type = "category", inverse = true, data = platforms.Select(x => x.Name).ToArray(), axisLine = new { lineStyle = new { color = "#e2e8f0" } }, axisLabel = new { color = "#334155", fontWeight = 500 } },
             series = new object[]
             {
                 new
                 {
                     type = "bar",
-                    itemStyle = new { color = "#2463d4", borderRadius = new[] { 0, 4, 4, 0 } },
+                    barMaxWidth = 22,
+                    itemStyle = new { color = "#2563eb", borderRadius = new[] { 0, 6, 6, 0 } },
                     data = platforms.Select(x => x.Count).ToArray()
                 }
             }

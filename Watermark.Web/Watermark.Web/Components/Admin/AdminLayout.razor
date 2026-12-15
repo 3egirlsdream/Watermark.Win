@@ -3,22 +3,22 @@
 @inject AuthenticationStateProvider AuthStateProvider
 @inject NavigationManager Nav
 
-<HeadContent>
-    <meta name="robots" content="noindex, nofollow" />
-    <link rel="stylesheet" href="admin.css?v=20261215" />
-</HeadContent>
-
 @if (!authChecked)
 {
     <div class="wm-admin-login-page">
-        <div class="wm-admin-card">正在校验管理员会话…</div>
+        <div class="wm-admin-login-bg" aria-hidden="true"></div>
+        <div class="wm-admin-login-card" style="text-align:center; padding:36px 28px;">
+            <div class="wm-admin-spinner" style="margin:0 auto 14px;"></div>
+            <div style="color:#cbd5e1; font-size:13.5px;">正在校验管理员会话…</div>
+        </div>
     </div>
 }
 else if (!isAuthenticated)
 {
     <div class="wm-admin-login-page">
-        <div class="wm-admin-card" style="text-align:center; padding: 32px;">
-            <p style="margin:0 0 14px;">请先使用管理员账号登录后台。</p>
+        <div class="wm-admin-login-bg" aria-hidden="true"></div>
+        <div class="wm-admin-login-card" style="text-align:center; padding:36px 28px;">
+            <p style="margin:0 0 16px; color:#e2e8f0;">请先登录管理台。</p>
             <a class="wm-admin-btn wm-admin-btn-primary" href="/admin/login" data-enhance-nav="false">前往登录</a>
         </div>
     </div>
@@ -26,6 +26,10 @@ else if (!isAuthenticated)
 else
 {
     <div class="wm-admin-shell">
+        @if (mobileMenuOpen)
+        {
+            <div class="wm-admin-mobile-mask" @onclick="CloseMobile"></div>
+        }
         <aside class="wm-admin-sidebar @(mobileMenuOpen ? "is-open" : "")">
             <a class="wm-admin-brand" href="/admin" @onclick="CloseMobile">
                 <img src="images/home/app-icon.svg" alt="" />
@@ -40,11 +44,11 @@ else
                     <div class="wm-admin-nav-group-title">数据总览</div>
                     <div class="wm-admin-nav-list">
                         <NavLink class="wm-admin-nav-link" href="/admin" Match="NavLinkMatch.All" @onclick="CloseMobile">
-                            <span class="wm-admin-nav-icon">◈</span>
+                            <svg class="wm-admin-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
                             <span>经营驾驶舱</span>
                         </NavLink>
                         <NavLink class="wm-admin-nav-link" href="/admin/analytics" @onclick="CloseMobile">
-                            <span class="wm-admin-nav-icon">◔</span>
+                            <svg class="wm-admin-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
                             <span>深度数据分析</span>
                         </NavLink>
                     </div>
@@ -54,23 +58,23 @@ else
                     <div class="wm-admin-nav-group-title">轻影主业务</div>
                     <div class="wm-admin-nav-list">
                         <NavLink class="wm-admin-nav-link" href="/admin/users" @onclick="CloseMobile">
-                            <span class="wm-admin-nav-icon">◎</span>
+                            <svg class="wm-admin-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
                             <span>用户与会员</span>
                         </NavLink>
                         <NavLink class="wm-admin-nav-link" href="/admin/orders" @onclick="CloseMobile">
-                            <span class="wm-admin-nav-icon">¥</span>
+                            <svg class="wm-admin-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
                             <span>订单与 Apple 订阅</span>
                         </NavLink>
                         <NavLink class="wm-admin-nav-link" href="/admin/templates" @onclick="CloseMobile">
-                            <span class="wm-admin-nav-icon">⊞</span>
+                            <svg class="wm-admin-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>
                             <span>模板市场</span>
                         </NavLink>
                         <NavLink class="wm-admin-nav-link" href="/admin/telemetry" @onclick="CloseMobile">
-                            <span class="wm-admin-nav-icon">∿</span>
+                            <svg class="wm-admin-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
                             <span>流量与日志</span>
                         </NavLink>
                         <NavLink class="wm-admin-nav-link" href="/admin/operations" @onclick="CloseMobile">
-                            <span class="wm-admin-nav-icon">⚙</span>
+                            <svg class="wm-admin-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
                             <span>版本 · 文章 · 字体</span>
                         </NavLink>
                     </div>
@@ -80,11 +84,11 @@ else
                     <div class="wm-admin-nav-group-title">扩展产品线</div>
                     <div class="wm-admin-nav-list">
                         <NavLink class="wm-admin-nav-link" href="/admin/plugins" @onclick="CloseMobile">
-                            <span class="wm-admin-nav-icon">❖</span>
+                            <svg class="wm-admin-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 2 7l10 5 10-5-10-5Z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg>
                             <span>插件市场</span>
                         </NavLink>
                         <NavLink class="wm-admin-nav-link" href="/admin/rvc" @onclick="CloseMobile">
-                            <span class="wm-admin-nav-icon">♪</span>
+                            <svg class="wm-admin-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
                             <span>RVC Studio &amp; Store</span>
                         </NavLink>
                     </div>
@@ -94,7 +98,7 @@ else
                     <div class="wm-admin-nav-group-title">安全合规</div>
                     <div class="wm-admin-nav-list">
                         <NavLink class="wm-admin-nav-link" href="/admin/audit" @onclick="CloseMobile">
-                            <span class="wm-admin-nav-icon">✓</span>
+                            <svg class="wm-admin-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/><path d="m9 12 2 2 4-4"/></svg>
                             <span>操作审计日志</span>
                         </NavLink>
                     </div>
@@ -119,9 +123,14 @@ else
             <header class="wm-admin-topbar">
                 <div class="wm-admin-topbar-left">
                     <button type="button" class="wm-admin-btn wm-admin-btn-sm wm-admin-mobile-toggle" @onclick="ToggleMobile">菜单</button>
-                    <h2 class="wm-admin-topbar-title">@CurrentSectionTitle</h2>
+                    <div class="wm-admin-breadcrumb">
+                        <span>管理台</span>
+                        <span class="wm-admin-breadcrumb-sep">/</span>
+                        <h2 class="wm-admin-topbar-title">@CurrentSectionTitle</h2>
+                    </div>
                 </div>
                 <div class="wm-admin-topbar-right">
+                    <span class="wm-admin-live-pill"><i class="wm-admin-dot"></i>在线</span>
                     <span class="wm-admin-badge is-info">@username</span>
                     <a class="wm-admin-btn wm-admin-btn-sm" href="https://thankful.top" target="_blank" rel="noopener noreferrer">官网 ↗</a>
                 </div>

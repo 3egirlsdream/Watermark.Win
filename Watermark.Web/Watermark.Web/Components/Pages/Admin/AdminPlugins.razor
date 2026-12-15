@@ -1,6 +1,6 @@
 @page "/admin/plugins"
 @layout AdminLayout
-@rendermode InteractiveServer
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
 @inject AdminApiClient Api
 @inject NavigationManager Nav
 
@@ -36,7 +36,7 @@
             <option value="false">正常</option>
             <option value="true">已封禁</option>
         </select>
-        <button type="button" class="wm-admin-btn wm-admin-btn-primary" @onclick="SearchPluginsAsync">查询</button>
+        <button type="button" class="wm-admin-btn wm-admin-btn-primary" disabled="@loading" @onclick="SearchPluginsAsync">查询</button>
     </div>
 
     <section class="wm-admin-card">
@@ -53,7 +53,11 @@
                     </tr>
                 </thead>
                 <tbody>
-                    @if (plugins == null || plugins.Items.Count == 0)
+                    @if (loading && plugins == null)
+                    {
+                        <AdminSkeletonRows Columns="6" Rows="5" />
+                    }
+                    else if (plugins == null || plugins.Items.Count == 0)
                     {
                         <tr><td colspan="6" class="wm-admin-empty">暂无插件记录</td></tr>
                     }
@@ -124,7 +128,7 @@ else
             <option value="false">正常</option>
             <option value="true">已封禁</option>
         </select>
-        <button type="button" class="wm-admin-btn wm-admin-btn-primary" @onclick="SearchPublishersAsync">查询</button>
+        <button type="button" class="wm-admin-btn wm-admin-btn-primary" disabled="@loading" @onclick="SearchPublishersAsync">查询</button>
     </div>
 
     <section class="wm-admin-card">
@@ -141,7 +145,11 @@ else
                     </tr>
                 </thead>
                 <tbody>
-                    @if (publishers == null || publishers.Items.Count == 0)
+                    @if (loading && publishers == null)
+                    {
+                        <AdminSkeletonRows Columns="6" Rows="5" />
+                    }
+                    else if (publishers == null || publishers.Items.Count == 0)
                     {
                         <tr><td colspan="6" class="wm-admin-empty">暂无发布者记录</td></tr>
                     }

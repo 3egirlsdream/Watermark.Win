@@ -208,6 +208,8 @@ jobs:
               --detach \
               --restart unless-stopped \
               --network "$NETWORK" \
+              --add-host host.docker.internal:host-gateway \
+              --env ADMIN_BACKEND_URL=http://host.docker.internal:4396 \
               --publish "$publish_port" \
               --volume "$KEYS_PATH:/home/app/.aspnet/DataProtection-Keys" \
               "$image"

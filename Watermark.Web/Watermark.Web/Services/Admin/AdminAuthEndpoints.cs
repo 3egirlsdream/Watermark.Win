@@ -245,7 +245,7 @@ public static class AdminAuthEndpoints
         return response.StatusCode switch
         {
             HttpStatusCode.Unauthorized => "账号或密码不正确",
-            HttpStatusCode.Forbidden => "该账号无后台管理权限（仅允许 xlz / cxk）",
+            HttpStatusCode.Forbidden => "该账号无后台管理权限",
             HttpStatusCode.TooManyRequests => "登录尝试过于频繁，请稍后再试",
             _ => "后台登录失败，请稍后重试"
         };

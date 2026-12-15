@@ -1,6 +1,6 @@
 @page "/admin/orders"
 @layout AdminLayout
-@rendermode InteractiveServer
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
 @inject AdminApiClient Api
 @inject NavigationManager Nav
 
@@ -25,7 +25,7 @@
 @if (activeTab == "bills")
 {
     <div class="wm-admin-filters">
-        <input class="wm-admin-input" style="min-width:220px;" placeholder="单号 / 支付宝交易号 / 用户" @bind="billKeyword" />
+        <input class="wm-admin-input" style="min-width:250px;" placeholder="单号 / 支付宝交易号 / 用户" @bind="billKeyword" />
         <select class="wm-admin-select" @bind="billStatus">
             <option value="">全部状态</option>
             <option value="PAID">已支付 (PAID/10000)</option>
@@ -41,7 +41,11 @@
         <a class="wm-admin-btn" href="@($"/admin/export/bills?startDate={billStart:yyyy-MM-dd}&endDate={billEnd:yyyy-MM-dd}")" target="_blank">导出 CSV</a>
     </div>
 
-    @if (bills != null)
+    @if (loading && bills == null)
+    {
+        <section class="wm-admin-card"><div class="wm-admin-table-wrap"><table class="wm-admin-table"><tbody><AdminSkeletonRows Columns="7" Rows="6" /></tbody></table></div></section>
+    }
+    else if (bills != null)
     {
         <div class="wm-admin-kpi-grid" style="grid-template-columns: repeat(auto-fit, minmax(220px, 320px));">
             <div class="wm-admin-kpi wm-admin-kpi-success">
@@ -110,7 +114,7 @@
 else
 {
     <div class="wm-admin-filters">
-        <input class="wm-admin-input" style="min-width:220px;" placeholder="OriginalId / TransactionId / 用户" @bind="appleKeyword" />
+        <input class="wm-admin-input" style="min-width:280px;" placeholder="OriginalId / TransactionId / 用户" @bind="appleKeyword" />
         <select class="wm-admin-select" @bind="appleEnv">
             <option value="">全部环境</option>
             <option value="Production">Production</option>
@@ -138,7 +142,11 @@ else
                     </tr>
                 </thead>
                 <tbody>
-                    @if (apple == null || apple.Items.Count == 0)
+                    @if (loading && apple == null)
+                    {
+                        <AdminSkeletonRows Columns="6" Rows="5" />
+                    }
+                    else if (apple == null || apple.Items.Count == 0)
                     {
                         <tr><td colspan="6" class="wm-admin-empty">暂无 Apple 订阅记录</td></tr>
                     }

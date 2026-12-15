@@ -1,6 +1,6 @@
 @page "/admin/analytics"
 @layout AdminLayout
-@rendermode InteractiveServer
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
 @using System.Text.Json
 @inject AdminApiClient Api
 @inject NavigationManager Nav
@@ -27,7 +27,16 @@
 
 @if (loading && revenue == null)
 {
-    <div class="wm-admin-card wm-admin-empty">正在计算分析指标…</div>
+    <section class="wm-admin-kpi-grid">
+        @for (var k = 0; k < 6; k++)
+        {
+            <div class="wm-admin-kpi">
+                <div class="wm-admin-skeleton" style="width:45%;"></div>
+                <div class="wm-admin-skeleton" style="width:60%; height:28px; margin:4px 0;"></div>
+                <div class="wm-admin-skeleton" style="width:82%;"></div>
+            </div>
+        }
+    </section>
 }
 else if (revenue != null && users != null)
 {
@@ -183,20 +192,21 @@ else if (revenue != null && users != null)
         {
             revenueCompareOption = JsonSerializer.Serialize(new
             {
-                tooltip = new { trigger = "axis" },
-                legend = new { bottom = 0 },
-                grid = new { left = 46, right = 42, top = 20, bottom = 42 },
-                xAxis = new { type = "category", data = revenue.DailySeries.Select(x => x.Date.ToString("MM-dd")).ToArray() },
+                color = new[] { "#2563eb", "#7c3aed", "#10b981" },
+                tooltip = new { trigger = "axis", backgroundColor = "rgba(15,23,42,0.92)", borderWidth = 0, textStyle = new { color = "#f8fafc", fontSize = 12 } },
+                legend = new { bottom = 0, icon = "roundRect", itemWidth = 10, itemHeight = 10 },
+                grid = new { left = 48, right = 48, top = 42, bottom = 44 },
+                xAxis = new { type = "category", data = revenue.DailySeries.Select(x => x.Date.ToString("MM-dd")).ToArray(), axisLine = new { lineStyle = new { color = "#e2e8f0" } }, axisLabel = new { color = "#64748b" } },
                 yAxis = new object[]
                 {
-                    new { type = "value", name = "营收(¥)" },
-                    new { type = "value", name = "Apple订阅" }
+                    new { type = "value", name = "营收(¥)", nameGap = 14, nameTextStyle = new { color = "#64748b", padding = new[] { 0, 0, 0, 12 } }, splitLine = new { lineStyle = new { color = "#f1f5f9" } }, axisLabel = new { color = "#64748b" } },
+                    new { type = "value", name = "Apple订阅", nameGap = 14, nameTextStyle = new { color = "#64748b" }, splitLine = new { show = false }, axisLabel = new { color = "#64748b" } }
                 },
                 series = new object[]
                 {
-                    new { name = "轻影支付宝", type = "line", smooth = true, areaStyle = new { opacity = 0.14 }, itemStyle = new { color = "#2463d4" }, data = revenue.DailySeries.Select(x => x.WatermarkRevenue).ToArray() },
-                    new { name = "RVC支付宝", type = "line", smooth = true, itemStyle = new { color = "#7c3aed" }, data = revenue.DailySeries.Select(x => x.RvcRevenue).ToArray() },
-                    new { name = "Apple新订阅", type = "bar", yAxisIndex = 1, itemStyle = new { color = "rgba(22,163,74,0.35)" }, data = revenue.DailySeries.Select(x => x.AppleSubscriptions).ToArray() }
+                    new { name = "轻影支付宝", type = "line", smooth = true, lineStyle = new { width = 2.2 }, areaStyle = new { opacity = 0.14 }, itemStyle = new { color = "#2563eb" }, data = revenue.DailySeries.Select(x => x.WatermarkRevenue).ToArray() },
+                    new { name = "RVC支付宝", type = "line", smooth = true, lineStyle = new { width = 2.2 }, itemStyle = new { color = "#7c3aed" }, data = revenue.DailySeries.Select(x => x.RvcRevenue).ToArray() },
+                    new { name = "Apple新订阅", type = "bar", yAxisIndex = 1, barMaxWidth = 14, itemStyle = new { color = "rgba(16,185,129,0.35)", borderRadius = new[] { 3, 3, 0, 0 } }, data = revenue.DailySeries.Select(x => x.AppleSubscriptions).ToArray() }
                 }
             });
         }
@@ -205,27 +215,30 @@ else if (revenue != null && users != null)
         {
             loginBucketOption = JsonSerializer.Serialize(new
             {
-                tooltip = new { trigger = "axis" },
-                grid = new { left = 48, right = 18, top = 20, bottom = 32 },
-                xAxis = new { type = "category", data = users.LoginFrequencyBuckets.Select(x => x.Name).ToArray() },
-                yAxis = new { type = "value" },
+                tooltip = new { trigger = "axis", backgroundColor = "rgba(15,23,42,0.92)", borderWidth = 0, textStyle = new { color = "#f8fafc", fontSize = 12 } },
+                grid = new { left = 52, right = 18, top = 26, bottom = 32 },
+                xAxis = new { type = "category", data = users.LoginFrequencyBuckets.Select(x => x.Name).ToArray(), axisLine = new { lineStyle = new { color = "#e2e8f0" } }, axisLabel = new { color = "#475569" } },
+                yAxis = new { type = "value", splitLine = new { lineStyle = new { color = "#f1f5f9" } }, axisLabel = new { color = "#64748b" } },
                 series = new object[]
                 {
-                    new { type = "bar", itemStyle = new { color = "#2463d4", borderRadius = new[] { 4, 4, 0, 0 } }, data = users.LoginFrequencyBuckets.Select(x => x.Count).ToArray() }
+                    new { type = "bar", barMaxWidth = 38, itemStyle = new { color = "#2563eb", borderRadius = new[] { 6, 6, 0, 0 } }, data = users.LoginFrequencyBuckets.Select(x => x.Count).ToArray() }
                 }
             });
 
             coinBucketOption = JsonSerializer.Serialize(new
             {
-                tooltip = new { trigger = "item", formatter = "{b}: {c} 人 ({d}%)" },
-                legend = new { bottom = 0 },
+                color = new[] { "#2563eb", "#7c3aed", "#10b981", "#f59e0b", "#06b6d4" },
+                tooltip = new { trigger = "item", backgroundColor = "rgba(15,23,42,0.92)", borderWidth = 0, textStyle = new { color = "#f8fafc", fontSize = 12 }, formatter = "{b}<br/>{c} 人 ({d}%)" },
+                legend = new { orient = "vertical", right = 8, top = "middle", icon = "circle", itemWidth = 9, itemHeight = 9, textStyle = new { color = "#475569", fontSize = 12 } },
                 series = new object[]
                 {
                     new
                     {
                         type = "pie",
-                        radius = new[] { "40%", "68%" },
-                        center = new[] { "50%", "44%" },
+                        radius = new[] { "46%", "74%" },
+                        center = new[] { "34%", "50%" },
+                        itemStyle = new { borderRadius = 4, borderColor = "#fff", borderWidth = 2 },
+                        label = new { show = false },
                         data = users.CoinBuckets.Select(x => new { name = x.Name, value = x.Count }).ToArray()
                     }
                 }

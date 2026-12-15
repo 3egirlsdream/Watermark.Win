@@ -1,6 +1,6 @@
 @page "/admin/operations"
 @layout AdminLayout
-@rendermode InteractiveServer
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
 @inject AdminApiClient Api
 @inject NavigationManager Nav
 
@@ -27,7 +27,7 @@
 @if (activeTab == "versions")
 {
     <div class="wm-admin-filters">
-        <input class="wm-admin-input" placeholder="客户端标识（如 Watermark/OSX/Android）" @bind="verClientFilter" />
+        <input class="wm-admin-input" style="min-width:260px;" placeholder="客户端标识（Watermark / OSX / Android）" @bind="verClientFilter" />
         <button type="button" class="wm-admin-btn wm-admin-btn-primary" @onclick="SearchVersionsAsync">查询</button>
         <button type="button" class="wm-admin-btn" @onclick="OpenNewVersion">＋ 新增/更新版本</button>
     </div>
@@ -38,7 +38,11 @@
                     <tr><th>客户端</th><th>版本号</th><th>下载地址</th><th>更新日志</th><th>发布时间</th><th>操作</th></tr>
                 </thead>
                 <tbody>
-                    @if (versions == null || versions.Items.Count == 0)
+                    @if (loading && versions == null)
+                    {
+                        <AdminSkeletonRows Columns="6" Rows="6" />
+                    }
+                    else if (versions == null || versions.Items.Count == 0)
                     {
                         <tr><td colspan="6" class="wm-admin-empty">暂无版本记录</td></tr>
                     }
@@ -90,7 +94,11 @@ else if (activeTab == "articles")
                     <tr><th>标题</th><th>分类</th><th>作者</th><th>状态</th><th>创建时间</th><th>操作</th></tr>
                 </thead>
                 <tbody>
-                    @if (articles == null || articles.Items.Count == 0)
+                    @if (loading && articles == null)
+                    {
+                        <AdminSkeletonRows Columns="6" Rows="6" />
+                    }
+                    else if (articles == null || articles.Items.Count == 0)
                     {
                         <tr><td colspan="6" class="wm-admin-empty">暂无文章</td></tr>
                     }
@@ -142,7 +150,11 @@ else if (activeTab == "fonts")
                     <tr><th>字体名称</th><th>主链接 (URL)</th><th>备用链接 (URL_B)</th><th>操作</th></tr>
                 </thead>
                 <tbody>
-                    @if (fonts == null || fonts.Count == 0)
+                    @if (loading && fonts == null)
+                    {
+                        <AdminSkeletonRows Columns="4" Rows="6" />
+                    }
+                    else if (fonts == null || fonts.Count == 0)
                     {
                         <tr><td colspan="4" class="wm-admin-empty">暂无云字体</td></tr>
                     }
@@ -152,8 +164,17 @@ else if (activeTab == "fonts")
                         {
                             <tr>
                                 <td><strong>@f.Name</strong></td>
-                                <td class="wm-admin-mono" style="word-break:break-all;">@f.Url</td>
-                                <td class="wm-admin-mono" style="word-break:break-all;">@f.UrlB</td>
+                                <td><a class="wm-admin-url-link" href="@SafeHref(f.Url)" target="_blank" rel="noopener noreferrer" title="@f.Url">@f.Url</a></td>
+                                <td>
+                                    @if (!string.IsNullOrWhiteSpace(f.UrlB))
+                                    {
+                                        <a class="wm-admin-url-link" href="@SafeHref(f.UrlB)" target="_blank" rel="noopener noreferrer" title="@f.UrlB">@f.UrlB</a>
+                                    }
+                                    else
+                                    {
+                                        <span style="color:var(--adm-ink-muted);">-</span>
+                                    }
+                                </td>
                                 <td>
                                     <div style="display:flex; gap:6px;">
                                         <button type="button" class="wm-admin-btn wm-admin-btn-sm" @onclick="() => OpenEditFont(f)">编辑</button>
@@ -181,7 +202,11 @@ else
                     <tr><th>时间</th><th>用户</th><th class="wm-admin-num">内容长度</th><th>内容预览</th></tr>
                 </thead>
                 <tbody>
-                    @if (cloud == null || cloud.Items.Count == 0)
+                    @if (loading && cloud == null)
+                    {
+                        <AdminSkeletonRows Columns="4" Rows="5" />
+                    }
+                    else if (cloud == null || cloud.Items.Count == 0)
                     {
                         <tr><td colspan="4" class="wm-admin-empty">暂无云同步记录</td></tr>
                     }
@@ -489,5 +514,6 @@ else
         finally { loading = false; }
     }
 
+    private static string SafeHref(string url) => (url ?? string.Empty).Trim().Replace(" ", "%20");
     private void SetFeedback(string msg, bool isErr) { feedback = msg; feedbackIsError = isErr; }
 }

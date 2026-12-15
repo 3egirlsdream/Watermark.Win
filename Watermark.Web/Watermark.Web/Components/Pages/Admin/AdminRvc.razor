@@ -1,6 +1,6 @@
 @page "/admin/rvc"
 @layout AdminLayout
-@rendermode InteractiveServer
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
 @inject AdminApiClient Api
 @inject NavigationManager Nav
 
@@ -44,7 +44,11 @@
                     <tr><th>账号 / 邮箱</th><th>会员权益</th><th>状态</th><th class="wm-admin-num">登录次数</th><th>注册时间</th><th>操作</th></tr>
                 </thead>
                 <tbody>
-                    @if (users == null || users.Items.Count == 0)
+                    @if (loading && users == null)
+                    {
+                        <AdminSkeletonRows Columns="6" Rows="6" />
+                    }
+                    else if (users == null || users.Items.Count == 0)
                     {
                         <tr><td colspan="6" class="wm-admin-empty">暂无 RVC 用户</td></tr>
                     }
@@ -106,7 +110,11 @@ else if (activeTab == "bills")
         <a class="wm-admin-btn" href="@($"/admin/export/rvc-bills?startDate={billStart:yyyy-MM-dd}&endDate={billEnd:yyyy-MM-dd}")" target="_blank">导出 CSV</a>
     </div>
 
-    @if (bills != null)
+    @if (loading && bills == null)
+    {
+        <section class="wm-admin-card"><div class="wm-admin-table-wrap"><table class="wm-admin-table"><tbody><AdminSkeletonRows Columns="6" Rows="6" /></tbody></table></div></section>
+    }
+    else if (bills != null)
     {
         <div class="wm-admin-kpi-grid" style="grid-template-columns: repeat(auto-fit, minmax(220px, 320px));">
             <div class="wm-admin-kpi wm-admin-kpi-purple">
@@ -160,7 +168,11 @@ else if (activeTab == "models")
                     <tr><th>音色模型</th><th>访问权限</th><th>架构/采样率</th><th>状态</th><th>当前修订版</th><th>操作</th></tr>
                 </thead>
                 <tbody>
-                    @if (models == null || models.Count == 0)
+                    @if (loading && models == null)
+                    {
+                        <AdminSkeletonRows Columns="6" Rows="5" />
+                    }
+                    else if (models == null || models.Count == 0)
                     {
                         <tr><td colspan="6" class="wm-admin-empty">暂无音色模型</td></tr>
                     }
@@ -219,7 +231,11 @@ else
                     <tr><th>创建时间</th><th>任务 ID</th><th>模型 / 修订版</th><th>状态</th><th>消息</th><th>操作</th></tr>
                 </thead>
                 <tbody>
-                    @if (jobs == null || jobs.Items.Count == 0)
+                    @if (loading && jobs == null)
+                    {
+                        <AdminSkeletonRows Columns="6" Rows="5" />
+                    }
+                    else if (jobs == null || jobs.Items.Count == 0)
                     {
                         <tr><td colspan="6" class="wm-admin-empty">暂无发布任务</td></tr>
                     }
@@ -237,6 +253,10 @@ else
                                     @if (j.State == "Failed")
                                     {
                                         <button type="button" class="wm-admin-btn wm-admin-btn-sm wm-admin-btn-primary" @onclick="() => RetryJobAsync(j)">重试</button>
+                                    }
+                                    else
+                                    {
+                                        <span style="color:var(--adm-ink-muted); font-size:12px;">无需操作</span>
                                     }
                                 </td>
                             </tr>

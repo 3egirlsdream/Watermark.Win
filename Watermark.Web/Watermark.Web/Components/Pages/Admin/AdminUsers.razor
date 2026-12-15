@@ -1,6 +1,6 @@
 @page "/admin/users"
 @layout AdminLayout
-@rendermode InteractiveServer
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
 @inject AdminApiClient Api
 @inject NavigationManager Nav
 
@@ -62,7 +62,7 @@
             <tbody>
                 @if (loading && list == null)
                 {
-                    <tr><td colspan="8" class="wm-admin-empty">正在加载用户列表…</td></tr>
+                    <AdminSkeletonRows Columns="8" Rows="8" />
                 }
                 else if (list == null || list.Items.Count == 0)
                 {
