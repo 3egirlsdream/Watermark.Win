@@ -4,46 +4,44 @@
 @inject IHttpContextAccessor ContextAccessor
 @inject NavigationManager Nav
 
-<PageTitle>管理员登录｜轻影管理台</PageTitle>
+<PageTitle>登录｜轻影管理台</PageTitle>
 
 <div class="wm-admin-login-page">
-    <div class="wm-admin-login-bg" aria-hidden="true"></div>
-    <section class="wm-admin-login-card" aria-label="管理员登录">
-        <div class="wm-admin-login-head">
-            <div class="wm-admin-login-logo">
-                <img src="images/home/app-icon.svg" alt="" />
-            </div>
-            <div>
-                <h1>轻影全业务管理台</h1>
-                <p>统一数据驾驶舱与运营中心</p>
-            </div>
+    <div class="wm-admin-login-wrap">
+        <div class="wm-admin-login-brand">
+            <img src="images/home/app-icon.svg" alt="" />
+            <h1>轻影管理台</h1>
+            <p>统一数据与运营控制台</p>
         </div>
 
-        <form id="admin-login-form" autocomplete="on">
-            <div class="wm-admin-field">
-                <label for="admin-user">账号</label>
-                <input id="admin-user" class="wm-admin-input wm-admin-input-lg" name="user" autocomplete="username" placeholder="请输入管理员账号" maxlength="254" required />
-            </div>
+        <section class="wm-admin-login-card" aria-label="管理员登录">
+            <form id="admin-login-form" autocomplete="on">
+                <div class="wm-admin-field">
+                    <label for="admin-user">账号</label>
+                    <input id="admin-user" class="wm-admin-input wm-admin-input-lg" name="user" autocomplete="username" placeholder="请输入账号" maxlength="254" required />
+                </div>
 
-            <div class="wm-admin-field">
-                <label for="admin-password">密码</label>
-                <input id="admin-password" class="wm-admin-input wm-admin-input-lg" name="password" type="password" autocomplete="current-password" placeholder="请输入密码" maxlength="128" required />
-            </div>
+                <div class="wm-admin-field">
+                    <label for="admin-password">密码</label>
+                    <input id="admin-password" class="wm-admin-input wm-admin-input-lg" name="password" type="password" autocomplete="current-password" placeholder="请输入密码" maxlength="128" required />
+                </div>
 
-            <button id="admin-submit" type="submit" class="wm-admin-btn wm-admin-btn-primary wm-admin-login-submit">
-                登录控制台
-            </button>
-            <p id="admin-login-status" class="wm-admin-login-status" role="status" aria-live="polite"></p>
-        </form>
+                <button id="admin-submit" type="submit" class="wm-admin-btn wm-admin-btn-primary wm-admin-login-submit">
+                    登录
+                </button>
+                <p id="admin-login-status" class="wm-admin-login-status" role="status" aria-live="polite"></p>
+            </form>
+        </section>
 
         <div class="wm-admin-login-foot">
-            <span>独立加密会话 · 仅限授权访问</span>
-            <a href="https://thankful.top">返回官网 ↗</a>
+            <span>m.thankful.top</span>
+            <span>·</span>
+            <a href="https://thankful.top">返回官网</a>
         </div>
-    </section>
+    </div>
 </div>
 
-<script src="admin-login.js?v=20261215b"></script>
+<script src="admin-login.js?v=20261215d"></script>
 
 @code {
     protected override void OnInitialized()

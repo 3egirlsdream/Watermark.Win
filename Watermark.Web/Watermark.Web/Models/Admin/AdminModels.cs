@@ -342,6 +342,14 @@ public sealed class AdminClientVersionDto
     public DateTime DateTime { get; set; }
 }
 
+public sealed class AdminClientPlatformSummaryDto
+{
+    public string Client { get; set; } = string.Empty;
+    public int Count { get; set; }
+    public string LatestVersion { get; set; } = string.Empty;
+    public DateTime LatestDateTime { get; set; }
+}
+
 public sealed class AdminArticleItemDto
 {
     public string Id { get; set; } = string.Empty;
