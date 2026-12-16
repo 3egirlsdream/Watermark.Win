@@ -78,22 +78,39 @@ internal sealed partial class FastFileList
         }
         if (mobileMode)
         {
+            var scale = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1.0;
+            var drawOffset = scale > 0 && double.IsFinite(scale)
+                ? Math.Round(offset * scale) / scale
+                : offset;
             if (Grouped && realizedRange.HeaderStart >= 0)
             {
                 var lastHeader = Math.Min(groups.Sections.Count - 1, realizedRange.HeaderEnd);
                 for (var i = realizedRange.HeaderStart; i <= lastHeader; i++)
                 {
                     var section = groups.Sections[i];
-                    DrawGroupHeader(context, section.Label, section.Count, section.Top - drawingOffset);
+                    DrawGroupHeader(context, section.Label, section.Count, section.Top - drawOffset);
                 }
             }
 
-            var (mFirst, mEnd) = (realizedRange.First, Math.Min(items.Count, realizedRange.End));
+            var (mFirst, mEnd) = morphStarts is not null
+                ? (realizedRange.First, Math.Min(items.Count, realizedRange.End))
+                : groups.Range(drawOffset, drawOffset + viewport.Height);
+            mEnd = Math.Min(items.Count, mEnd);
+            var dark = ActualThemeVariant == global::Avalonia.Styling.ThemeVariant.Dark;
+            var fallbackMatte = dark ? MobileDarkMatte : MobileLightMatte;
             for (var index = mFirst; index < mEnd; index++)
             {
                 var row = items[index];
-                if (!mobileSlots.TryGetValue(row.Id, out var slot)) continue;
-                var bounds = MovingBounds(row.Id, groups.Bounds(index).Translate(new Vector(0, -drawingOffset)));
+                var bounds = MovingBounds(row.Id, groups.Bounds(index).Translate(new Vector(0, -drawOffset)));
+                if (!mobileSlots.TryGetValue(row.Id, out var slot))
+                {
+                    if (!isListView)
+                    {
+                        var r = bounds.Width < 76 ? 4.0 : bounds.Width >= 90 ? 10.0 : 7.0;
+                        context.DrawRectangle(fallbackMatte, null, new RoundedRect(bounds, r));
+                    }
+                    continue;
+                }
                 if (isListView) DrawMobileListEntry(context, slot, row, bounds);
                 else DrawMobileGridEntry(context, slot, row, bounds);
             }
@@ -633,7 +650,7 @@ internal sealed partial class FastFileList
     {
         // Keep the compositor's drawing commands while the same rows remain visible.
         drawingOffset = offset;
-        drawingTranslation.Y = 0;
+        if (drawingTranslation.Y != 0) drawingTranslation.Y = 0;
         drawing.InvalidateVisual();
         captionBlur.IsVisible = UpdateCaptionBlurClip();
         captions.IsVisible = captionBlur.IsVisible;

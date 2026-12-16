@@ -47,6 +47,7 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
     private readonly TranslateTransform scrollHeaderTranslate = new();
     private readonly MobilePageStage pageHost = new();
     private bool topChromeScrolled;
+    private double measuredScrollHeaderHeight;
     private Border? activeTitlePill;
     private TextBlock? activeTitleText;
     private TextBlock? activeTitleCount;
@@ -101,9 +102,12 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
     private Border? selMorePill;
     private TextBlock? selMoreLabel;
     private Button? navPhotosBtn, navAlbumsBtn, navSettingsBtn;
-    private Border? navPhotosPill, navAlbumsPill;
-    private PhosphorIcon? navPhotosIcon, navAlbumsIcon;
-    private TextBlock? navPhotosLabel, navAlbumsLabel;
+    private Border? navPhotosPill, navAlbumsPill, navSettingsPill;
+    private PhosphorIcon? navPhotosIcon, navAlbumsIcon, navSettingsIcon;
+    private TextBlock? navPhotosLabel, navAlbumsLabel, navSettingsLabel;
+    private IDisposable? navPhotosBgSub, navAlbumsBgSub, navSettingsBgSub;
+    private IDisposable? navPhotosIconSub, navAlbumsIconSub, navSettingsIconSub;
+    private IDisposable? navPhotosLabelSub, navAlbumsLabelSub, navSettingsLabelSub;
     private MobileGalleryFilter filter = new();
     private PhotoListOptions ordering = new();
     private MobilePhotoEntry[] inventory = [];
@@ -242,17 +246,19 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
         var scrollY = albumMode && albumView is not null ? albumView.CurrentScrollOffset : photos.Offset.Y;
         if (!albumMode)
         {
-            var headerH = scrollHeaderStack.Bounds.Height > 1 ? scrollHeaderStack.Bounds.Height : 46;
+            var headerH = scrollHeaderStack.Bounds.Height > 1
+                ? scrollHeaderStack.Bounds.Height
+                : (measuredScrollHeaderHeight > 1 ? measuredScrollHeaderHeight : 46);
             var shouldShow = scrollY < headerH + 24;
             if (shouldShow)
             {
-                if (!scrollHeaderStack.IsVisible) scrollHeaderStack.IsVisible = true;
+                if (scrollHeaderStack.Opacity < 1) scrollHeaderStack.Opacity = 1;
                 scrollHeaderStack.IsHitTestVisible = scrollY < headerH;
                 scrollHeaderTranslate.Y = -scrollY;
             }
-            else if (scrollHeaderStack.IsVisible)
+            else if (scrollHeaderStack.Opacity > 0)
             {
-                scrollHeaderStack.IsVisible = false;
+                scrollHeaderStack.Opacity = 0;
                 scrollHeaderStack.IsHitTestVisible = false;
             }
         }
@@ -292,10 +298,14 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
         var titleHeight = topChrome.Bounds.Height > 1 ? topChrome.Bounds.Height : safe.Top + 54;
         var scrollHeaderTop = titleHeight + 8;
         scrollHeaderStack.Margin = new Thickness(0, scrollHeaderTop, 0, 0);
+        if (scrollHeaderStack.IsVisible && scrollHeaderStack.Bounds.Height > 1)
+            measuredScrollHeaderHeight = scrollHeaderStack.Bounds.Height;
         var extraHeader = !albumMode
             ? (scrollHeaderStack.Bounds.Height > 1
                 ? scrollHeaderStack.Bounds.Height
-                : (tabHost.IsVisible ? 46 : 0) + (bannerHost.IsVisible ? 52 : 0))
+                : (measuredScrollHeaderHeight > 1
+                    ? measuredScrollHeaderHeight
+                    : (tabHost.IsVisible ? 46 : 0) + (bannerHost.IsVisible ? 52 : 0)))
             : 0;
         photos.TopPadding = scrollHeaderTop + extraHeader;
         if (albumView is not null) albumView.TopPadding = scrollHeaderTop;
@@ -500,7 +510,7 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
         (navAlbumsBtn, navAlbumsPill, navAlbumsIcon, navAlbumsLabel) = CreateNavItem(
             albumAvailable ? "系统相册" : "图库列表", "相册", "folders",
             albumAvailable ? () => _ = RunAsync(EnterAlbumModeAsync) : OpenSwitcher);
-        (navSettingsBtn, _, _, _) = CreateNavItem("设置", "设置", "gear-six", () =>
+        (navSettingsBtn, navSettingsPill, navSettingsIcon, navSettingsLabel) = CreateNavItem("设置", "设置", "gear-six", () =>
         {
             if (management is not null) PushPage(management(this));
         });
@@ -580,8 +590,13 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
         }
 
         var albumAvailable = systemPhotos is not null && albumStore is not null;
-        UpdateNavVisual(navPhotosPill!, navPhotosIcon!, navPhotosLabel!, !albumMode);
-        UpdateNavVisual(navAlbumsPill!, navAlbumsIcon!, navAlbumsLabel!, albumAvailable && albumMode);
+        var albumsActive = albumAvailable && albumMode;
+        UpdateNavVisual(navPhotosPill!, navPhotosIcon!, navPhotosLabel!, !albumsActive,
+            ref navPhotosBgSub, ref navPhotosIconSub, ref navPhotosLabelSub);
+        UpdateNavVisual(navAlbumsPill!, navAlbumsIcon!, navAlbumsLabel!, albumsActive,
+            ref navAlbumsBgSub, ref navAlbumsIconSub, ref navAlbumsLabelSub);
+        UpdateNavVisual(navSettingsPill!, navSettingsIcon!, navSettingsLabel!, false,
+            ref navSettingsBgSub, ref navSettingsIconSub, ref navSettingsLabelSub);
     }
 
     private static (Button Button, Border Pill, PhosphorIcon Icon, TextBlock Label) CreateNavItem(
@@ -614,20 +629,29 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
         return (button, inner, glyph, caption);
     }
 
-    private static void UpdateNavVisual(Border pill, PhosphorIcon glyph, TextBlock caption, bool activeTab)
+    private static void UpdateNavVisual(Border pill, PhosphorIcon glyph, TextBlock caption, bool activeTab,
+        ref IDisposable? bgSub, ref IDisposable? iconSub, ref IDisposable? labelSub)
     {
+        bgSub?.Dispose();
+        bgSub = null;
+        iconSub?.Dispose();
+        iconSub = null;
+        labelSub?.Dispose();
+        labelSub = null;
+
         if (activeTab)
         {
-            Surface(pill, "MobileDockActiveTabBrush");
-            Token(glyph, TextElement.ForegroundProperty, "TextPrimaryBrush");
-            Token(caption, TextBlock.ForegroundProperty, "TextPrimaryBrush");
+            bgSub = pill.Bind(Border.BackgroundProperty, new global::Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("MobileDockActiveTabBrush"));
+            iconSub = glyph.Bind(TextElement.ForegroundProperty, new global::Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("TextPrimaryBrush"));
+            labelSub = caption.Bind(TextBlock.ForegroundProperty, new global::Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("TextPrimaryBrush"));
             caption.FontWeight = FontWeight.SemiBold;
         }
         else
         {
+            pill.ClearValue(Border.BackgroundProperty);
             pill.Background = Brushes.Transparent;
-            Token(glyph, TextElement.ForegroundProperty, "TextSecondaryBrush");
-            Token(caption, TextBlock.ForegroundProperty, "TextSecondaryBrush");
+            iconSub = glyph.Bind(TextElement.ForegroundProperty, new global::Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("TextSecondaryBrush"));
+            labelSub = caption.Bind(TextBlock.ForegroundProperty, new global::Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("TextSecondaryBrush"));
             caption.FontWeight = FontWeight.SemiBold;
         }
     }
@@ -666,6 +690,7 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
         albumMode = false;
         ApplyHomeMode();
         RenderToolbar();
+        RenderBottomBar();
         RenderBanner();
         RenderEmpty();
         UpdateHomeTopPadding();
@@ -688,6 +713,8 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
         else
         {
             scrollHeaderStack.IsVisible = true;
+            scrollHeaderStack.Opacity = 1;
+            scrollHeaderStack.IsHitTestVisible = true;
         }
     }
 
@@ -989,7 +1016,8 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
     {
         var immersive = !disposed && CurrentPage is MobileComparePage;
         appearance?.SetGalleryAppearance(immersive, ActualThemeVariant == global::Avalonia.Styling.ThemeVariant.Dark);
-        if (tabEntries.Count > 0) UpdateTabSelectionVisuals();
+        if (!disposed && tabEntries.Count > 0) UpdateTabSelectionVisuals();
+        if (!disposed && normalBottomBar is not null) RenderBottomBar();
     }
 
     internal void UpdateAppearance() => ApplyAppearance();
@@ -1144,6 +1172,9 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
         if (disposed) return;
         disposed = true;
         DetachInsets(); systemBack?.Dispose(); storage.VolumesChanged -= OnVolumesChanged;
+        navPhotosBgSub?.Dispose(); navAlbumsBgSub?.Dispose(); navSettingsBgSub?.Dispose();
+        navPhotosIconSub?.Dispose(); navAlbumsIconSub?.Dispose(); navSettingsIconSub?.Dispose();
+        navPhotosLabelSub?.Dispose(); navAlbumsLabelSub?.Dispose(); navSettingsLabelSub?.Dispose();
         lifetime.Cancel(); loading?.Cancel(); indexing?.Cancel();
         photos.ClearThumbnails();
         photos.Present([], null, _ => null, null);

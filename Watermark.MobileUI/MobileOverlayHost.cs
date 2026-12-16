@@ -48,7 +48,9 @@ public sealed class MobileOverlayHost : Grid, IDisposable
         frameBody.Children.Add(contentHost);
         var frame = new Border { Child = frameBody, ClipToBounds = true };
         StyleFrame(frame, grabber, bottomSheet, appearance);
-        var scrim = new Border { Background = MobileVisuals.Brush("#66000000"), Opacity = 1 };
+        var willAnimateEnter = appearance?.Fullscreen != true && MobileMotion.ShouldAnimatePages;
+        var scrim = new Border { Background = MobileVisuals.Brush("#66000000"), Opacity = willAnimateEnter ? 0 : 1 };
+        if (willAnimateEnter) frame.Opacity = 0;
         var layer = new Grid { Focusable = true };
         layer.Children.Add(scrim);
         layer.Children.Add(frame);
@@ -238,8 +240,8 @@ public sealed class MobileOverlayHost : Grid, IDisposable
         frame.MaxWidth = bottomSheet ? double.PositiveInfinity : appearance?.MaximumWidth ?? 320;
         frame.Margin = bottomSheet ? new Thickness(0) : new Thickness(28, 24, 28, 64);
         frame.BoxShadow = bottomSheet
-            ? BoxShadows.Parse("0 -2 10 0 #16000000")
-            : BoxShadows.Parse("0 4 14 0 #20000000");
+            ? BoxShadows.Parse("0 -1 6 0 #12000000")
+            : BoxShadows.Parse("0 3 9 0 #1A000000");
     }
 
     private static void FocusContent(Control content, Control fallback) =>

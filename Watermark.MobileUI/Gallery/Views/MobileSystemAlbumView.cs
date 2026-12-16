@@ -37,11 +37,12 @@ public sealed class MobileSystemAlbumView : UserControl
         VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(12, 2, 12, 0), ZIndex = 10
     };
     private readonly TextBlock loadingDetail = MutedText("正在扫描本机照片…", 12);
+    private readonly DispatcherTimer loadingRevealTimer = new(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(160) };
     private readonly Progress<MobilePhotoLibraryProgress> progress;
     private IReadOnlyList<MobileSystemAlbum> albums = [];
     private string[] hidden = [];
     private long cachedScannedAtUnixMs;
-    private bool loading, disposed, hydrated;
+    private bool loading, loadingPendingShow, disposed, hydrated;
 
     private const long FreshWindowMs = 60_000;
     private const long DeltaWindowMs = 12 * 60 * 60 * 1000L;
@@ -84,6 +85,11 @@ public sealed class MobileSystemAlbumView : UserControl
         loadingHost.Child = Card(loadingBody, radius: 20, padding: new Thickness(22, 24), hairline: false);
         loadingHost.Margin = new(24);
         loadingHost.IsVisible = false;
+        loadingRevealTimer.Tick += (_, _) =>
+        {
+            loadingRevealTimer.Stop();
+            if (!disposed && loading && loadingPendingShow) RevealLoadingVisuals();
+        };
         Content = new Grid { Children = { scroll, stateHost, refreshBar, loadingHost } };
     }
 
@@ -111,12 +117,20 @@ public sealed class MobileSystemAlbumView : UserControl
 
     private void BeginLoading()
     {
-        var hasContent = albums.Count > 0;
         loadingBar.IsIndeterminate = true;
         loadingBar.Value = 0;
         refreshBar.IsIndeterminate = true;
         refreshBar.Value = 0;
         loadingDetail.Text = "正在扫描本机照片…";
+        loadingPendingShow = true;
+        loadingRevealTimer.Stop();
+        loadingRevealTimer.Start();
+    }
+
+    private void RevealLoadingVisuals()
+    {
+        loadingPendingShow = false;
+        var hasContent = albums.Count > 0 || cachedScannedAtUnixMs > 0;
         loadingHost.IsVisible = !hasContent;
         refreshBar.IsVisible = hasContent;
         if (hasContent) return;
@@ -127,6 +141,8 @@ public sealed class MobileSystemAlbumView : UserControl
 
     private void EndLoading()
     {
+        loadingPendingShow = false;
+        loadingRevealTimer.Stop();
         loadingHost.IsVisible = false;
         refreshBar.IsVisible = false;
     }
@@ -162,9 +178,9 @@ public sealed class MobileSystemAlbumView : UserControl
 
             await FullScanAsync(ct).ConfigureAwait(true);
             if (disposed) return;
-            await SaveAsync(nowMs, ct).ConfigureAwait(true);
-            if (disposed) return;
             RenderAlbums();
+            EndLoading();
+            await SaveAsync(nowMs, ct).ConfigureAwait(true);
         }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
         catch (UnauthorizedAccessException) { if (!disposed) ShowPermission(); }
@@ -181,17 +197,23 @@ public sealed class MobileSystemAlbumView : UserControl
     /// <summary>Shows the persisted snapshot immediately so entering the tab never waits on MediaStore.</summary>
     private async Task HydrateAsync(CancellationToken ct)
     {
-        MobileSystemAlbumCacheRecord record;
-        try { record = await cache.ReadAsync(ct).ConfigureAwait(true); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
-        { record = new(0, []); }
+        var cacheTask = ReadCacheSafeAsync(ct);
+        var hiddenTask = store.ReadHiddenAsync(ct);
+        await Task.WhenAll(cacheTask, hiddenTask).ConfigureAwait(true);
         if (disposed) return;
-        hidden = await store.ReadHiddenAsync(ct).ConfigureAwait(true);
-        if (disposed) return;
+        var record = cacheTask.Result;
+        hidden = hiddenTask.Result;
         cachedScannedAtUnixMs = record.ScannedAtUnixMs;
         if (record.ScannedAtUnixMs <= 0) return;
         albums = MobileSystemAlbumCache.ToAlbums(record);
         RenderAlbums();
+
+        async Task<MobileSystemAlbumCacheRecord> ReadCacheSafeAsync(CancellationToken token)
+        {
+            try { return await cache.ReadAsync(token).ConfigureAwait(false); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+            { return new(0, []); }
+        }
     }
 
     private async Task<bool> TryApplyDeltaAsync(long sinceUnixMs, CancellationToken ct)
@@ -210,7 +232,7 @@ public sealed class MobileSystemAlbumView : UserControl
 
     private async Task FullScanAsync(CancellationToken ct)
     {
-        hidden = await store.ReadHiddenAsync(ct).ConfigureAwait(true);
+        if (!hydrated) hidden = await store.ReadHiddenAsync(ct).ConfigureAwait(true);
         albums = await library.GetAlbumsAsync(progress, ct).ConfigureAwait(true);
     }
 
@@ -371,6 +393,7 @@ public sealed class MobileSystemAlbumView : UserControl
     {
         if (disposed) return;
         disposed = true;
+        loadingRevealTimer.Stop();
         lifetime.Cancel();
         canvas.Dispose();
         _ = work.DrainAsync().ContinueWith(task => lifetime.Dispose(), TaskScheduler.Default);
@@ -397,7 +420,6 @@ public sealed class MobileSystemAlbumView : UserControl
         private readonly MobileTaskGroup work;
         private readonly CancellationToken lifetime;
         private readonly AlbumDrawingLayer drawing;
-        private readonly TranslateTransform drawingTranslation = new();
         private readonly DispatcherTimer idleTimer = new(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(90) };
         private readonly Dictionary<string, NativePreviewBitmapCache.Lease> loaded = new(StringComparer.Ordinal);
         private readonly HashSet<string> inFlight = new(StringComparer.Ordinal);
@@ -406,7 +428,7 @@ public sealed class MobileSystemAlbumView : UserControl
         private MobileSystemAlbum[] items = [];
         private int hiddenCount;
         private Size viewport;
-        private double offset, drawingOffset, bottomPadding = 110, topPadding;
+        private double offset, bottomPadding = 110, topPadding;
         private (int First, int End) renderedRange;
         private int columns = 2;
         private double cardWidth = 160, cardHeight = 196;
@@ -460,21 +482,15 @@ public sealed class MobileSystemAlbumView : UserControl
             {
                 var max = Math.Max(0, TotalContentHeight() - viewport.Height);
                 var next = double.IsFinite(value.Y) ? Math.Clamp(value.Y, 0, max) : 0;
-                if (Math.Abs(offset - next) < 0.01) return;
+                if (Math.Abs(offset - next) < 0.0001) return;
                 offset = next;
-                drawingTranslation.Y = drawingOffset - offset;
                 idleTimer.Stop();
                 idleTimer.Start();
                 var visible = VisibleCardRange(overscanRows: 0);
                 if (visible.First < renderedRange.First || visible.End > renderedRange.End)
-                {
-                    InvalidateCanvas();
-                    QueueVisibleCollages(warmOnly: true);
-                }
-                else
-                {
-                    QueueVisibleCollages(warmOnly: true);
-                }
+                    renderedRange = VisibleCardRange(BufferOverscanRows);
+                drawing.InvalidateVisual();
+                QueueVisibleCollages(warmOnly: true);
                 RaiseScrollInvalidated(EventArgs.Empty);
                 ScrollOffsetChanged?.Invoke(offset);
             }
@@ -489,9 +505,7 @@ public sealed class MobileSystemAlbumView : UserControl
             ClipToBounds = true;
             drawing = new AlbumDrawingLayer(this)
             {
-                IsHitTestVisible = false,
-                RenderTransform = drawingTranslation,
-                RenderTransformOrigin = RelativePoint.TopLeft
+                IsHitTestVisible = false
             };
             Children.Add(drawing);
             idleTimer.Tick += (_, _) =>
@@ -504,8 +518,6 @@ public sealed class MobileSystemAlbumView : UserControl
 
         private void InvalidateCanvas()
         {
-            drawingOffset = offset;
-            drawingTranslation.Y = 0;
             renderedRange = VisibleCardRange(BufferOverscanRows);
             drawing.InvalidateVisual();
         }
@@ -694,19 +706,23 @@ public sealed class MobileSystemAlbumView : UserControl
             if (items.Length == 0 || viewport.Width <= 0 || viewport.Height <= 0) return;
             var dark = ActualThemeVariant == global::Avalonia.Styling.ThemeVariant.Dark;
             var ink = dark ? DarkInk : LightInk;
+            var scale = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1.0;
+            var drawOffset = scale > 0 && double.IsFinite(scale)
+                ? Math.Round(offset * scale) / scale
+                : offset;
 
-            if (topPadding + HeaderHeight - drawingOffset > -viewport.Height)
+            if (topPadding + HeaderHeight - drawOffset > -viewport.Height)
             {
                 var header = FormatText($"共 {items.Length} 个相册", viewport.Width - 32, 12.5, bold: false, dark: dark, muted: true);
-                header.Draw(context, new Point(16, topPadding - drawingOffset));
+                header.Draw(context, new Point(16, topPadding - drawOffset));
             }
 
-            var (first, end) = renderedRange.End > renderedRange.First ? renderedRange : VisibleCardRange(BufferOverscanRows);
+            var (first, end) = VisibleCardRange(overscanRows: 0);
             end = Math.Min(items.Length, end);
             for (var i = first; i < end; i++)
             {
                 var album = items[i];
-                var rect = CardRectAt(i, drawingOffset);
+                var rect = CardRectAt(i, drawOffset);
                 var stageHeight = Math.Max(64, rect.Height - LabelAreaHeight);
                 var stageRect = new Rect(rect.X, rect.Y, rect.Width, stageHeight);
 
@@ -738,7 +754,7 @@ public sealed class MobileSystemAlbumView : UserControl
 
             if (hiddenCount > 0)
             {
-                var pill = HiddenPillRectAt(drawingOffset);
+                var pill = HiddenPillRectAt(drawOffset);
                 FrostedGlassBackdrop.Draw(context, pill, new CornerRadius(14), FrostedGlassTone.Button, FrostedShadowLevel.Button,
                     liveBlur: false, blurSigma: 0, dark: dark);
                 var label = FormatText($"已隐藏 {hiddenCount} 个相册", pill.Width - 48, 13.5, bold: true, dark: dark, muted: false);

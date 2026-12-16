@@ -359,7 +359,7 @@ public sealed class MobileColorStudioPage : MobileMediaStudioPage
     {
         var anyChanged = options.Any(spec => Math.Abs(spec.Read(Draft.Grade)) > 0.001);
 
-        var header = new Grid { ColumnDefinitions = new("*,Auto"), Margin = new(0, 0, 0, 8) };
+        var header = new Grid { ColumnDefinitions = new("*,Auto"), Margin = new(0, 0, 0, 8), ClipToBounds = false };
         var title = MobileVisuals.Text(headingLabel, 12.5, CurrentSecondaryInk, FontWeight.SemiBold);
         title.VerticalAlignment = VerticalAlignment.Center;
         header.Children.Add(title);
@@ -370,7 +370,7 @@ public sealed class MobileColorStudioPage : MobileMediaStudioPage
         Grid.SetColumn(resetBtn, 1);
         header.Children.Add(resetBtn);
 
-        var stack = new StackPanel { Spacing = 8 };
+        var stack = new StackPanel { Spacing = 8, ClipToBounds = false };
         foreach (var spec in options)
         {
             var currentSpec = spec;
@@ -381,7 +381,7 @@ public sealed class MobileColorStudioPage : MobileMediaStudioPage
             stack.Children.Add(slider);
         }
 
-        return Vertical(new StackPanel { Spacing = 0, Children = { header, stack } });
+        return Vertical(new StackPanel { Spacing = 0, Margin = new Thickness(6, 4, 6, 8), ClipToBounds = false, Children = { header, stack } });
     }
 
     private Task ResetLightAsync() => CommitChangeAsync(r =>
@@ -488,10 +488,11 @@ public sealed class MobileColorStudioPage : MobileMediaStudioPage
         resetBand.IsEnabled = bandModified;
         resetBand.Opacity = bandModified ? 1 : 0.45;
 
-        var topRow = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 8, Margin = new(0, 0, 0, 12) };
+        var topRow = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 8, Margin = new(0, 0, 0, 8), ClipToBounds = false };
+        dotsRow.Margin = new Thickness(6, 6, 6, 6);
+        dotsRow.ClipToBounds = false;
         var dotsScroll = Horizontal(dotsRow);
         dotsScroll.Margin = new(0);
-        dotsRow.Margin = new(0);
         topRow.Children.Add(dotsScroll);
         Grid.SetColumn(resetBand, 1);
         topRow.Children.Add(resetBand);
@@ -511,6 +512,8 @@ public sealed class MobileColorStudioPage : MobileMediaStudioPage
         var hslBody = new StackPanel
         {
             Spacing = 0,
+            Margin = new Thickness(6, 4, 6, 8),
+            ClipToBounds = false,
             Children = { topRow, sliderStack }
         };
         return Vertical(hslBody);
@@ -604,7 +607,7 @@ public sealed class MobileColorStudioPage : MobileMediaStudioPage
         var actions = Row(6, sCurve, reset);
         actions.VerticalAlignment = VerticalAlignment.Center;
 
-        var header = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 8 };
+        var header = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 8, ClipToBounds = false };
         header.Children.Add(segHost);
         Grid.SetColumn(actions, 1);
         header.Children.Add(actions);
@@ -630,7 +633,7 @@ public sealed class MobileColorStudioPage : MobileMediaStudioPage
             else _ = CommitChangeAsync(r => SetCurve(r.Grade, points), refresh: false);
         };
 
-        var layout = new Grid { RowDefinitions = new("Auto,*"), RowSpacing = 10 };
+        var layout = new Grid { RowDefinitions = new("Auto,*"), RowSpacing = 10, Margin = new Thickness(6, 4, 6, 4), ClipToBounds = false };
         layout.Children.Add(header);
         Grid.SetRow(curve, 1);
         layout.Children.Add(curve);

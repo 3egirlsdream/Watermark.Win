@@ -73,7 +73,6 @@ public sealed class MobileTemplateFastList : Panel, ILogicalScrollable
     private readonly DrawingLayer drawing;
     private readonly Canvas interactionLayer = new();
     private readonly TranslateTransform scrollTranslation = new();
-    private readonly TranslateTransform drawingTranslation = new();
     private readonly Dictionary<string, CardHitTarget> realized = new(StringComparer.Ordinal);
     private readonly Stack<CardHitTarget> spareTargets = new();
     private readonly Dictionary<TextKey, TextLayout> textLayouts = [];
@@ -87,7 +86,7 @@ public sealed class MobileTemplateFastList : Panel, ILogicalScrollable
     private IReadOnlyList<MobileTemplateCardModel> items = [];
     private Control? footerControl;
     private Size viewport;
-    private double offset, drawingOffset;
+    private double offset;
     private double contentHeight, cardWidth, cardHeight, previewHeight, gap;
     private double featuredHeight, featuredPreviewHeight, sectionTop, gridTop, footerTop;
     private int columns = 2;
@@ -111,9 +110,7 @@ public sealed class MobileTemplateFastList : Panel, ILogicalScrollable
         ClipToBounds = true;
         drawing = new DrawingLayer(this)
         {
-            IsHitTestVisible = false,
-            RenderTransform = drawingTranslation,
-            RenderTransformOrigin = RelativePoint.TopLeft
+            IsHitTestVisible = false
         };
         interactionLayer.RenderTransform = scrollTranslation;
         interactionLayer.RenderTransformOrigin = RelativePoint.TopLeft;
@@ -149,7 +146,6 @@ public sealed class MobileTemplateFastList : Panel, ILogicalScrollable
         ComputeLayout(force: true);
         offset = Math.Clamp(offset, 0, Math.Max(0, Extent.Height - viewport.Height));
         scrollTranslation.Y = -offset;
-        drawingTranslation.Y = drawingOffset - offset;
         imagesDirty = true;
         RealizeTargets(force: true);
         InvalidateMeasure();
@@ -298,18 +294,16 @@ public sealed class MobileTemplateFastList : Panel, ILogicalScrollable
         set
         {
             var next = double.IsFinite(value.Y) ? Math.Clamp(value.Y, 0, Math.Max(0, Extent.Height - viewport.Height)) : 0;
-            if (Math.Abs(offset - next) < 0.001) return;
-            var prevVisible = VisibleRange();
+            if (Math.Abs(offset - next) < 0.0001) return;
             offset = next;
             scrollTranslation.Y = -offset;
-            drawingTranslation.Y = drawingOffset - offset;
             var range = ComputeRealizationRange();
             if (range != realizedRange)
             {
                 RealizeTargets();
                 InvalidateMeasure();
             }
-            if (prevVisible != VisibleRange()) InvalidateCanvas();
+            drawing.InvalidateVisual();
             RefreshVisibleImages();
             RaiseScrollInvalidated(EventArgs.Empty);
         }
@@ -329,7 +323,6 @@ public sealed class MobileTemplateFastList : Panel, ILogicalScrollable
             ComputeLayout(force: true);
             offset = Math.Clamp(offset, 0, Math.Max(0, Extent.Height - viewport.Height));
             scrollTranslation.Y = -offset;
-            drawingTranslation.Y = drawingOffset - offset;
             imagesDirty = true;
             RaiseScrollInvalidated(EventArgs.Empty);
         }
@@ -348,7 +341,6 @@ public sealed class MobileTemplateFastList : Panel, ILogicalScrollable
             ComputeLayout(force: true);
             offset = Math.Clamp(offset, 0, Math.Max(0, Extent.Height - viewport.Height));
             scrollTranslation.Y = -offset;
-            drawingTranslation.Y = drawingOffset - offset;
             RealizeTargets(force: true);
             RefreshVisibleImages();
             RaiseScrollInvalidated(EventArgs.Empty);
@@ -504,30 +496,32 @@ public sealed class MobileTemplateFastList : Panel, ILogicalScrollable
 
     private void InvalidateCanvas()
     {
-        drawingOffset = offset;
-        drawingTranslation.Y = 0;
         drawing.InvalidateVisual();
     }
 
     private void DrawAll(DrawingContext context)
     {
         var dark = ActualThemeVariant == ThemeVariant.Dark;
-        var viewTop = drawingOffset;
-        var viewBottom = drawingOffset + viewport.Height;
+        var scale = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1.0;
+        var drawOffset = scale > 0 && double.IsFinite(scale)
+            ? Math.Round(offset * scale) / scale
+            : offset;
+        var viewTop = drawOffset;
+        var viewBottom = drawOffset + viewport.Height;
 
         if (featured is not null && featuredHeight > 0 && featuredHeight >= viewTop && 0 <= viewBottom)
-            DrawFeaturedCard(context, featured, FeaturedBounds().Translate(new Vector(0, -drawingOffset)), dark);
+            DrawFeaturedCard(context, featured, FeaturedBounds().Translate(new Vector(0, -drawOffset)), dark);
 
         if (!string.IsNullOrEmpty(sectionTitle) && sectionTop + SectionHeaderHeight >= viewTop && sectionTop <= viewBottom)
         {
             var ink = dark ? DarkInk : LightInk;
             var heading = Format(sectionTitle, Math.Max(40, viewport.Width), 15, ink, FontWeight.SemiBold);
-            heading.Draw(context, new Point(2, sectionTop - drawingOffset + 4));
+            heading.Draw(context, new Point(2, sectionTop - drawOffset + 4));
         }
 
         var (first, end) = GridRange(viewTop, viewBottom);
         for (var i = first; i < end; i++)
-            DrawCard(context, items[i], CardBounds(i).Translate(new Vector(0, -drawingOffset)), dark);
+            DrawCard(context, items[i], CardBounds(i).Translate(new Vector(0, -drawOffset)), dark);
     }
 
     private void DrawFeaturedCard(DrawingContext context, MobileTemplateCardModel model, Rect bounds, bool dark)

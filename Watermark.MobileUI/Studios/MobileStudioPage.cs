@@ -211,22 +211,25 @@ public abstract class MobileStudioPage : UserControl, IMobileSafeAreaAware, IMob
         collapse.Width = 30;
         collapse.Height = collapse.MinWidth = collapse.MinHeight = 30;
         collapse.CornerRadius = new(15);
-        collapse.Margin = new(4, 0, 0, 0);
+        collapse.Margin = new(6, 6, 6, 8);
         collapse.VerticalAlignment = VerticalAlignment.Center;
+        collapse.ClipToBounds = false;
+        tabs.Spacing = 2;
+        tabs.Margin = new Thickness(6, 6, 6, 8);
+        tabs.ClipToBounds = false;
         var tabScroll = Horizontal(tabs);
         tabScroll.Padding = new(0);
-        tabs.Spacing = 2;
-        tabs.Margin = new Thickness(0);
-        tabs.ClipToBounds = false;
-        var rail = new Grid { ColumnDefinitions = new("*,Auto"), Height = 42, ClipToBounds = false };
+        var rail = new Grid { ColumnDefinitions = new("*,Auto"), ClipToBounds = false };
         rail.Children.Add(tabScroll);
         Grid.SetColumn(collapse, 1);
         rail.Children.Add(collapse);
         tools.Child = rail;
         tools.BorderThickness = new(0);
-        tools.Padding = new(0, 8, 0, 0);
-        tools.Margin = new(0, 8, 0, 8);
+        tools.Padding = new(0, 2, 0, 0);
+        tools.Margin = new(0, 2, 0, 2);
         tools.ClipToBounds = false;
+        panel.ClipToBounds = false;
+        panelBody.ClipToBounds = false;
         inspectorPanel.ClipToBounds = false;
         inspectorPanel.BorderThickness = new(0);
         inspectorPanel.ZIndex = 1;
@@ -443,12 +446,14 @@ public abstract class MobileStudioPage : UserControl, IMobileSafeAreaAware, IMob
                 MinWidth = minTabWidth,
                 CornerRadius = new(12),
                 Padding = new Thickness(8, 0),
+                ClipToBounds = false,
                 Child = content
             };
             var button = MobileMotion.CapsuleButton(MobileVisuals.Button(label, pill));
             button.MinWidth = minTabWidth;
             button.Height = button.MinHeight = 42;
             button.Padding = new(0);
+            button.ClipToBounds = false;
             button.Click += (_, _) => SelectTab(index);
             tabs.Children.Add(button);
             tabButtons.Add(button);
@@ -512,7 +517,7 @@ public abstract class MobileStudioPage : UserControl, IMobileSafeAreaAware, IMob
         inspectorPanel.BorderThickness = new(0);
         inspectorPanel.CornerRadius = wide ? new(0) : new(22, 22, 0, 0);
         inspectorPanel.Padding = new(0);
-        panel.Margin = wide ? new(14, 12, 14, 0) : new(16, 14, 16, 0);
+        panel.Margin = wide ? new(8, 8, 8, 0) : new(10, 10, 10, 0);
         inspectorPanel.BoxShadow = default;
         if (MobileGalleryUi.GetFrostedBackdrop(inspectorPanel) is { } sheetGlass)
         {
@@ -537,8 +542,8 @@ public abstract class MobileStudioPage : UserControl, IMobileSafeAreaAware, IMob
         tools.IsVisible = DesignMode || mediaStudio;
         collapse.IsVisible = !wide;
         var isCollapsed = !wide && collapsed && (DesignMode || mediaStudio);
-        tools.Margin = isCollapsed ? new(0, 0, 0, 8) : new(0, 8, 0, 8);
-        tools.Padding = isCollapsed ? new(0) : new(0, 8, 0, 0);
+        tools.Margin = isCollapsed ? new(0, 0, 0, 2) : new(0, 2, 0, 2);
+        tools.Padding = isCollapsed ? new(0) : new(0, 2, 0, 0);
         tools.BorderThickness = new(0);
         if (wide)
         {
@@ -1297,7 +1302,7 @@ public abstract class MobileStudioPage : UserControl, IMobileSafeAreaAware, IMob
     }
     protected static ScrollViewer Horizontal(Control content)
     {
-        if (content.Margin == default) content.Margin = new Thickness(2, 2, 2, 4);
+        if (content.Margin == default) content.Margin = new Thickness(6, 6, 6, 8);
         return new()
         {
             Content = content,
@@ -1310,7 +1315,8 @@ public abstract class MobileStudioPage : UserControl, IMobileSafeAreaAware, IMob
     protected static ScrollViewer PanelContent(params Control[] children)
     {
         var body = Column(children);
-        body.Margin = new(0);
+        body.Margin = new Thickness(6, 4, 6, 8);
+        body.ClipToBounds = false;
         return Vertical(body);
     }
 

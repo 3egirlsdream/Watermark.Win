@@ -386,7 +386,15 @@ public sealed class WMAppSettingsService(
     IWMAccountService accounts,
     IWMWorkspaceTraceStore? traces = null) : IWMAppSettingsService
 {
-    public async Task<WMAppSettingsState> LoadAsync(CancellationToken token = default)
+    public Task<WMAppSettingsState> LoadAsync(CancellationToken token = default)
+    {
+        token.ThrowIfCancellationRequested();
+        if (GlobalConfig.IsLoadedForCurrentDatabase)
+            return Task.FromResult(Current());
+        return LoadFromDatabaseAsync(token);
+    }
+
+    private static async Task<WMAppSettingsState> LoadFromDatabaseAsync(CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         await GlobalConfig.InitConfig().ConfigureAwait(false);

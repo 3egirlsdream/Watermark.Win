@@ -25,7 +25,8 @@ public sealed class MobileSystemAlbumPhotosPage : UserControl, IMobileSafeAreaAw
     private readonly Border? backCircle;
     private readonly TextBlock status = MutedText("正在读取相册照片…", 13);
     private readonly ProgressBar progressBar = new() { Height = 4, Minimum = 0, Maximum = 1, IsIndeterminate = true, Width = 198 };
-    private readonly StackPanel loading = new() { Spacing = 10, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+    private readonly StackPanel loading = new() { Spacing = 10, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsVisible = false };
+    private readonly DispatcherTimer loadingRevealTimer = new(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(160) };
     private readonly Progress<MobilePhotoLibraryProgress> progress;
     private readonly TextBlock count = MutedText("", 12);
     private readonly MobileTaskGroup work = new();
@@ -35,6 +36,7 @@ public sealed class MobileSystemAlbumPhotosPage : UserControl, IMobileSafeAreaAw
     private string? loadError;
     private Thickness safe;
     private bool loadStarted;
+    private bool loadCompleted;
     private bool headerScrolled;
     private bool disposed;
 
@@ -96,7 +98,12 @@ public sealed class MobileSystemAlbumPhotosPage : UserControl, IMobileSafeAreaAw
 
         var layout = new Grid { Children = { scroll, loading, top } };
         Content = layout;
-        if (!MobileMotion.ShouldAnimatePages) OnPageTransitionSettled();
+        loadingRevealTimer.Tick += (_, _) =>
+        {
+            loadingRevealTimer.Stop();
+            if (!disposed && !loadCompleted) loading.IsVisible = true;
+        };
+        OnPageTransitionSettled();
     }
 
     private void UpdateHeaderGlass(double offsetY)
@@ -127,6 +134,7 @@ public sealed class MobileSystemAlbumPhotosPage : UserControl, IMobileSafeAreaAw
     {
         if (disposed || loadStarted) return;
         loadStarted = true;
+        loadingRevealTimer.Start();
         PendingLoad = work.Run(LoadAsync);
     }
 
@@ -170,6 +178,8 @@ public sealed class MobileSystemAlbumPhotosPage : UserControl, IMobileSafeAreaAw
                     ? imaging.GetDiskCachedThumbnailAsync(entry, pixels, ct) : Task.FromResult<NativePreviewBitmapCache.Lease?>(null),
                 snapshot);
             count.Text = $"{entries.Length} 张照片";
+            loadCompleted = true;
+            loadingRevealTimer.Stop();
             loading.IsVisible = false;
         }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
@@ -177,9 +187,12 @@ public sealed class MobileSystemAlbumPhotosPage : UserControl, IMobileSafeAreaAw
         {
             if (disposed) return;
             Console.Error.WriteLine("读取系统相册照片失败 " + ex.GetType().Name);
+            loadCompleted = true;
+            loadingRevealTimer.Stop();
             loadError = "无法读取相册照片。请检查相册访问权限。";
             progressBar.IsVisible = false;
             status.Text = loadError;
+            loading.IsVisible = true;
             count.Text = "读取失败";
         }
     }
@@ -210,6 +223,7 @@ public sealed class MobileSystemAlbumPhotosPage : UserControl, IMobileSafeAreaAw
     {
         if (disposed) return;
         disposed = true;
+        loadingRevealTimer.Stop();
         lifetime.Cancel();
         photos.ClearThumbnails();
         photos.Present([], null, _ => null, null);

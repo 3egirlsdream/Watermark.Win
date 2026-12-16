@@ -355,7 +355,7 @@
     <Setter Property="BorderBrush" Value="Transparent" />
     <Setter Property="BorderThickness" Value="0" />
     <Setter Property="Background" Value="{DynamicResource SurfaceBrush}" />
-    <Setter Property="BoxShadow" Value="0 1 6 0 #282563EB" />
+    <Setter Property="BoxShadow" Value="0 1 3 0 #222563EB" />
   </Style>
 
   <!-- Filled mobile cards, primary CTAs, chips, option tiles (instant crisp feedback, zero scale/transition jitter) -->
@@ -364,10 +364,10 @@
     <Setter Property="Transitions" Value="{x:Null}" />
   </Style>
   <Style Selector="Button.mobile-surface.mobile-shadow /template/ Border#PART_ButtonSurface">
-    <Setter Property="BoxShadow" Value="0 1 5 0 #16000000" />
+    <Setter Property="BoxShadow" Value="0 1 3 0 #12000000" />
   </Style>
   <Style Selector="Button.mobile-surface.mobile-shadow-selected /template/ Border#PART_ButtonSurface">
-    <Setter Property="BoxShadow" Value="0 2 8 0 #302563EB" />
+    <Setter Property="BoxShadow" Value="0 1 4 0 #262563EB" />
   </Style>
   <Style Selector="Button.mobile-surface:pointerover">
     <Setter Property="Opacity" Value="0.95" />

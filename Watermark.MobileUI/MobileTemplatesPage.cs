@@ -176,13 +176,13 @@ public sealed partial class MobileTemplatesPage : UserControl, IMobileNavigation
         list.CardActivated += OnCardActivated;
         list.SetFooter(more);
 
-        scroll = new ScrollViewer
+        scroll = MobileScrollPhysics.Attach(new ScrollViewer
         {
             Content = list,
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Hidden
-        };
+        });
         MobileVisuals.BindToken(stateText, TextBlock.ForegroundProperty, "TextMutedBrush");
         statePanel.Children.Add(stateText);
         var bodyHost = new Grid { Margin = new(0, 12, 0, 0), Children = { scroll, statePanel } };

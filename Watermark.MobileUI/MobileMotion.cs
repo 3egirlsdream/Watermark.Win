@@ -75,52 +75,54 @@ public static class MobileMotion
 
             var compositor = sheetVisual.Compositor;
             var ease = entering ? (Easing)new CubicEaseOut() : new CubicEaseIn();
+            var startScrimOpacity = entering ? 0.0 : Math.Clamp(scrim.Opacity, 0.0, 1.0);
+            var targetScrimOpacity = entering ? 1.0 : 0.0;
 
-            sheet.Opacity = 1;
-            scrim.Opacity = 1;
             if (entering)
             {
+                sheet.Opacity = 0;
+                scrim.Opacity = 0;
                 sheetVisual.AnchorPoint = offscreenAnchor;
-                scrimVisual.Opacity = 0f;
             }
 
-            _ = RunSheetAnimationAsync(compositor, sheetVisual, scrimVisual, scrim, offscreenAnchor, entering, duration, ease, token, onFinished);
+            _ = RunSheetAnimationAsync(topLevel, compositor, sheet, sheetVisual, scrim, offscreenAnchor,
+                startScrimOpacity, targetScrimOpacity, entering, duration, ease, token, onFinished);
         });
 
         return cts;
     }
 
-    private static async Task RunSheetAnimationAsync(Compositor compositor, CompositionVisual sheetVisual,
-        CompositionVisual scrimVisual, Control scrim, Vector offscreenAnchor, bool entering, TimeSpan duration,
-        Easing ease, CancellationToken token, Action? onFinished)
+    private static async Task RunSheetAnimationAsync(TopLevel topLevel, Compositor compositor, Control sheet,
+        CompositionVisual sheetVisual, Control scrim, Vector offscreenAnchor, double startScrimOpacity,
+        double targetScrimOpacity, bool entering, TimeSpan duration, Easing ease, CancellationToken token, Action? onFinished)
     {
         try
         {
-            // Commit the sheet's initial layout off-screen (or reset state) before starting the
-            // compositor slide so heavy first-frame layout/paint never stalls the 120Hz motion.
-            await compositor.RequestCommitAsync().WaitAsync(token);
-            if (token.IsCancellationRequested) return;
+            if (entering)
+            {
+                // Commit the sheet's initial layout while hidden so heavy first-frame layout/paint
+                // completes before starting the slide+fade.
+                await compositor.RequestCommitAsync().WaitAsync(token);
+                if (token.IsCancellationRequested) return;
+            }
 
             var slideAnim = compositor.CreateVectorKeyFrameAnimation();
             slideAnim.Duration = duration;
             slideAnim.InsertKeyFrame(0f, entering ? offscreenAnchor : default);
             slideAnim.InsertKeyFrame(1f, entering ? default : offscreenAnchor, ease);
 
-            var fadeAnim = compositor.CreateScalarKeyFrameAnimation();
-            fadeAnim.Duration = duration;
-            fadeAnim.InsertKeyFrame(0f, entering ? 0f : 1f);
-            fadeAnim.InsertKeyFrame(1f, entering ? 1f : 0f, ease);
-
+            sheet.Opacity = 1;
             sheetVisual.StartAnimation(nameof(CompositionVisual.AnchorPoint), slideAnim);
-            scrimVisual.StartAnimation(nameof(CompositionVisual.Opacity), fadeAnim);
+
+            // Drive scrim.Opacity directly on vsync so Visual.Opacity and CompositionVisual.Opacity never fight or flash.
+            StartOpacityFade(topLevel, scrim, startScrimOpacity, targetScrimOpacity, duration, ease, token);
 
             await compositor.RequestCommitAsync().WaitAsync(token);
             await Task.Delay(duration, token);
             if (token.IsCancellationRequested) return;
 
             ForceAnchor(sheetVisual, default);
-            ForceOpacity(scrimVisual, entering ? 1f : 0f);
-            scrim.Opacity = entering ? 1 : 0;
+            scrim.Opacity = targetScrimOpacity;
             onFinished?.Invoke();
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
@@ -171,62 +173,71 @@ public static class MobileMotion
             var ease = entering ? (Easing)new CubicEaseOut() : new CubicEaseIn();
             var small = new Vector3D(0.94, 0.94, 1);
             var normal = new Vector3D(1, 1, 1);
+            var startScrimOpacity = entering ? 0.0 : Math.Clamp(scrim.Opacity, 0.0, 1.0);
+            var targetOpacity = entering ? 1.0 : 0.0;
 
-            frame.Opacity = 1;
-            scrim.Opacity = 1;
-            frameVisual.CenterPoint = new Vector3D(frameVisual.Size.X / 2, frameVisual.Size.Y / 2, 0);
             if (entering)
             {
-                frameVisual.Scale = small;
-                frameVisual.Opacity = 0f;
-                scrimVisual.Opacity = 0f;
+                frame.Opacity = 0;
+                scrim.Opacity = 0;
             }
 
-            _ = RunDialogAnimationAsync(compositor, frameVisual, scrimVisual, scrim, small, normal, entering, duration, ease, token, onFinished);
+            _ = RunDialogAnimationAsync(topLevel, compositor, frame, frameVisual, scrim, small, normal,
+                startScrimOpacity, targetOpacity, entering, duration, ease, token, onFinished);
         });
 
         return cts;
     }
 
-    private static async Task RunDialogAnimationAsync(Compositor compositor, CompositionVisual frameVisual,
-        CompositionVisual scrimVisual, Control scrim, Vector3D small, Vector3D normal, bool entering, TimeSpan duration,
-        Easing ease, CancellationToken token, Action? onFinished)
+    private static async Task RunDialogAnimationAsync(TopLevel topLevel, Compositor compositor, Control frame,
+        CompositionVisual frameVisual, Control scrim, Vector3D small, Vector3D normal, double startScrimOpacity,
+        double targetOpacity, bool entering, TimeSpan duration, Easing ease, CancellationToken token, Action? onFinished)
     {
         try
         {
-            await compositor.RequestCommitAsync().WaitAsync(token);
-            if (token.IsCancellationRequested) return;
+            if (entering)
+            {
+                await compositor.RequestCommitAsync().WaitAsync(token);
+                if (token.IsCancellationRequested) return;
+            }
+
+            frameVisual.CenterPoint = new Vector3D(frameVisual.Size.X / 2, frameVisual.Size.Y / 2, 0);
 
             var scaleAnim = compositor.CreateVector3DKeyFrameAnimation();
             scaleAnim.Duration = duration;
             scaleAnim.InsertKeyFrame(0f, entering ? small : normal);
             scaleAnim.InsertKeyFrame(1f, entering ? normal : small, ease);
-
-            var fadeAnim = compositor.CreateScalarKeyFrameAnimation();
-            fadeAnim.Duration = duration;
-            fadeAnim.InsertKeyFrame(0f, entering ? 0f : 1f);
-            fadeAnim.InsertKeyFrame(1f, entering ? 1f : 0f, ease);
-
-            var scrimFade = compositor.CreateScalarKeyFrameAnimation();
-            scrimFade.Duration = duration;
-            scrimFade.InsertKeyFrame(0f, entering ? 0f : 1f);
-            scrimFade.InsertKeyFrame(1f, entering ? 1f : 0f, ease);
-
             frameVisual.StartAnimation(nameof(CompositionVisual.Scale), scaleAnim);
-            frameVisual.StartAnimation(nameof(CompositionVisual.Opacity), fadeAnim);
-            scrimVisual.StartAnimation(nameof(CompositionVisual.Opacity), scrimFade);
+
+            StartOpacityFade(topLevel, frame, entering ? 0.0 : Math.Clamp(frame.Opacity, 0.0, 1.0), targetOpacity, duration, ease, token);
+            StartOpacityFade(topLevel, scrim, startScrimOpacity, targetOpacity, duration, ease, token);
 
             await compositor.RequestCommitAsync().WaitAsync(token);
             await Task.Delay(duration, token);
             if (token.IsCancellationRequested) return;
 
             ForceScale(frameVisual, normal);
-            ForceOpacity(frameVisual, entering ? 1f : 0f);
-            ForceOpacity(scrimVisual, entering ? 1f : 0f);
-            scrim.Opacity = entering ? 1 : 0;
+            frame.Opacity = targetOpacity;
+            scrim.Opacity = targetOpacity;
             onFinished?.Invoke();
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+    }
+
+    private static void StartOpacityFade(TopLevel topLevel, Control target, double from, double to,
+        TimeSpan duration, Easing ease, CancellationToken token)
+    {
+        var durationMs = Math.Max(1.0, duration.TotalMilliseconds);
+        var startTick = System.Diagnostics.Stopwatch.GetTimestamp();
+        target.Opacity = from;
+        void Step(TimeSpan _)
+        {
+            if (token.IsCancellationRequested) return;
+            var t = Math.Clamp(System.Diagnostics.Stopwatch.GetElapsedTime(startTick).TotalMilliseconds / durationMs, 0.0, 1.0);
+            target.Opacity = from + (to - from) * ease.Ease(t);
+            if (t < 1.0) topLevel.RequestAnimationFrame(Step);
+        }
+        topLevel.RequestAnimationFrame(Step);
     }
 
     private static void ForceAnchor(CompositionVisual visual, Vector value)

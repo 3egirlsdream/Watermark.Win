@@ -30,6 +30,17 @@ internal sealed class AndroidSystemPhotoLibrary : IMobileSystemPhotoLibrary
         MediaStore.IMediaColumns.DateAdded
     ];
 
+    private static readonly string[] PhotoColumns =
+    [
+        "_id",
+        MediaStore.Images.IImageColumns.BucketDisplayName,
+        MediaStore.IMediaColumns.DisplayName,
+        MediaStore.IMediaColumns.Size,
+        MediaStore.IMediaColumns.DateModified,
+        MediaStore.Images.IImageColumns.DateTaken,
+        MediaStore.IMediaColumns.MimeType
+    ];
+
     private static Context Context => global::Android.App.Application.Context;
     private static ContentResolver Resolver => Context.ContentResolver!;
 
@@ -66,9 +77,9 @@ internal sealed class AndroidSystemPhotoLibrary : IMobileSystemPhotoLibrary
         if (CurrentAccess() == MobilePhotoLibraryAccess.Denied)
             throw new UnauthorizedAccessException("尚未获得系统相册读取权限。");
         var uri = ExternalUri();
-        var baseUri = uri.ToString();
-        var albums = new Dictionary<string, AlbumBuilder>(StringComparer.Ordinal);
-        var order = new List<string>();
+        var baseUri = uri.ToString() ?? throw new IOException("系统相册地址不可用。");
+        var albums = new Dictionary<long, AlbumBuilder>();
+        var order = new List<long>();
         using var cursor = Resolver.Query(uri, Columns, null, null,
             MediaStore.IMediaColumns.DateModified + " DESC") ?? throw new IOException("无法读取系统相册。");
         var scanned = 0;
@@ -77,14 +88,26 @@ internal sealed class AndroidSystemPhotoLibrary : IMobileSystemPhotoLibrary
             ct.ThrowIfCancellationRequested();
             scanned++;
             if ((scanned & 255) == 0) progress?.Report(new(scanned, 0));
-            if (ReadEntry(cursor, baseUri) is not { } row) continue;
-            if (!albums.TryGetValue(row.AlbumId, out var builder))
+            if (cursor.IsNull(1)) continue;
+            var bucketKey = cursor.GetLong(1);
+            if (albums.TryGetValue(bucketKey, out var existing) && existing.HasFullPreviews)
             {
-                builder = new(row.AlbumId, row.AlbumName);
-                albums.Add(row.AlbumId, builder);
-                order.Add(row.AlbumId);
+                // Bucket already has its 3 cover previews: validate only display name & mime to avoid 10+ JNI calls and entry allocation.
+                var fastName = cursor.GetString(3);
+                if (string.IsNullOrWhiteSpace(fastName) || !MobilePhotoExtensions.IsSupportedPhotoName(fastName)) continue;
+                var fastMime = cursor.GetString(7);
+                if (fastMime is not null && !fastMime.StartsWith("image/", StringComparison.OrdinalIgnoreCase)) continue;
+                existing.IncrementCount();
+                continue;
             }
-            builder.Add(row.Entry);
+            if (ReadEntry(cursor, baseUri, bucketKey) is not { } row) continue;
+            if (existing is null)
+            {
+                existing = new(row.AlbumId, row.AlbumName);
+                albums.Add(bucketKey, existing);
+                order.Add(bucketKey);
+            }
+            existing.Add(row.Entry);
         }
         progress?.Report(new(scanned, scanned));
         return order.Select(id => albums[id].Build()).ToArray();
@@ -97,17 +120,39 @@ internal sealed class AndroidSystemPhotoLibrary : IMobileSystemPhotoLibrary
             throw new UnauthorizedAccessException("尚未获得系统相册读取权限。");
         if (string.IsNullOrWhiteSpace(albumId)) return [];
         var uri = ExternalUri();
-        var baseUri = uri.ToString();
-        var result = new List<MobilePhotoEntry>();
-        using var cursor = Resolver.Query(uri, Columns, MediaStore.Images.IImageColumns.BucketId + "=?",
+        var baseUri = uri.ToString() ?? throw new IOException("系统相册地址不可用。");
+        using var cursor = Resolver.Query(uri, PhotoColumns, MediaStore.Images.IImageColumns.BucketId + "=?",
             [albumId], MediaStore.IMediaColumns.DateModified + " DESC") ?? throw new IOException("无法读取相册照片。");
+        var result = new List<MobilePhotoEntry>(Math.Max(16, cursor.Count));
         var scanned = 0;
+        string? cachedAlbum = null;
         while (cursor.MoveToNext())
         {
             ct.ThrowIfCancellationRequested();
             scanned++;
-            if ((scanned & 255) == 0) progress?.Report(new(scanned, 0));
-            if (ReadEntry(cursor, baseUri) is { } row) result.Add(row.Entry);
+            if ((scanned & 255) == 0) progress?.Report(new(scanned, cursor.Count));
+            var name = cursor.GetString(2);
+            if (string.IsNullOrWhiteSpace(name) || !MobilePhotoExtensions.IsSupportedPhotoName(name)) continue;
+            var mime = cursor.GetString(6);
+            if (mime is not null && !mime.StartsWith("image/", StringComparison.OrdinalIgnoreCase)) continue;
+            var id = cursor.GetLong(0);
+            var idStr = id.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            cachedAlbum ??= NormalizeAlbumName(cursor.GetString(1));
+            var size = cursor.IsNull(3) ? 0 : cursor.GetLong(3);
+            var modified = cursor.IsNull(4) ? 0 : cursor.GetLong(4);
+            var taken = cursor.IsNull(5) ? 0 : cursor.GetLong(5);
+            var displayName = Path.GetFileName(name)!;
+            result.Add(new MobilePhotoEntry(
+                EntryId: "mediastore:" + idStr,
+                DisplayName: displayName,
+                RelativePath: cachedAlbum + "/" + displayName,
+                SourceUriOrPath: baseUri + "/" + idStr,
+                FileSize: size,
+                ModifiedUnixMs: ValidUnixMs(modified > 0 ? modified * 1000 : 0),
+                CreatedUnixMs: ValidUnixMs(taken),
+                Extension: MobilePhotoExtensions.NormalizeExtension(displayName),
+                IsExternal: false,
+                VolumeId: null));
         }
         progress?.Report(new(scanned, scanned));
         return result;
@@ -120,7 +165,7 @@ internal sealed class AndroidSystemPhotoLibrary : IMobileSystemPhotoLibrary
         if (CurrentAccess() == MobilePhotoLibraryAccess.Denied)
             throw new UnauthorizedAccessException("尚未获得系统相册读取权限。");
         var uri = ExternalUri();
-        var baseUri = uri.ToString();
+        var baseUri = uri.ToString() ?? throw new IOException("系统相册地址不可用。");
         var sinceSeconds = sinceUnixMs / 1000;
         // A small overlap covers rows written while the previous scan was already running.
         var floor = Math.Max(0, sinceSeconds - 5).ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -141,29 +186,30 @@ internal sealed class AndroidSystemPhotoLibrary : IMobileSystemPhotoLibrary
         MediaStore.Images.Media.ExternalContentUri ?? throw new IOException("系统相册不可用。");
 
     private static (string AlbumId, string AlbumName, MobilePhotoEntry Entry, long AddedSeconds)? ReadEntry(
-        ICursor cursor, string baseUri)
+        ICursor cursor, string baseUri, long? knownBucketId = null)
     {
-        if (cursor.IsNull(1)) return null;
-        var bucketId = cursor.GetLong(1).ToString(System.Globalization.CultureInfo.InvariantCulture);
-        var bucketName = cursor.GetString(2);
+        if (knownBucketId is null && cursor.IsNull(1)) return null;
+        var bucketId = (knownBucketId ?? cursor.GetLong(1)).ToString(System.Globalization.CultureInfo.InvariantCulture);
         var name = cursor.GetString(3);
         if (string.IsNullOrWhiteSpace(name) || !MobilePhotoExtensions.IsSupportedPhotoName(name)) return null;
+        var mime = cursor.GetString(7);
+        if (mime is not null && !mime.StartsWith("image/", StringComparison.OrdinalIgnoreCase)) return null;
+        var bucketName = cursor.GetString(2);
         var id = cursor.GetLong(0);
+        var idStr = id.ToString(System.Globalization.CultureInfo.InvariantCulture);
         var size = cursor.IsNull(4) ? 0 : cursor.GetLong(4);
         var modified = cursor.IsNull(5) ? 0 : cursor.GetLong(5);
         // DATE_TAKEN is already milliseconds since the epoch; DATE_MODIFIED and DATE_ADDED are seconds.
         var taken = cursor.IsNull(6) ? 0 : cursor.GetLong(6);
-        var mime = cursor.GetString(7);
-        if (mime is not null && !mime.StartsWith("image/", StringComparison.OrdinalIgnoreCase)) return null;
         var added = cursor.IsNull(8) ? 0 : cursor.GetLong(8);
         // Building the content URI as text avoids one Java object per scanned row.
         var displayName = Path.GetFileName(name)!;
-        var album = string.IsNullOrWhiteSpace(bucketName) ? "未命名相册" : bucketName.Trim();
+        var album = NormalizeAlbumName(bucketName);
         var entry = new MobilePhotoEntry(
-            EntryId: "mediastore:" + id.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            EntryId: "mediastore:" + idStr,
             DisplayName: displayName,
             RelativePath: album + "/" + displayName,
-            SourceUriOrPath: baseUri + "/" + id.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            SourceUriOrPath: baseUri + "/" + idStr,
             FileSize: size,
             ModifiedUnixMs: ValidUnixMs(modified > 0 ? modified * 1000 : 0),
             CreatedUnixMs: ValidUnixMs(taken),
@@ -172,6 +218,9 @@ internal sealed class AndroidSystemPhotoLibrary : IMobileSystemPhotoLibrary
             VolumeId: null);
         return (bucketId, album, entry, added);
     }
+
+    private static string NormalizeAlbumName(string? bucketName) =>
+        string.IsNullOrWhiteSpace(bucketName) ? "未命名相册" : bucketName.Trim();
 
     /// <summary>Keeps malformed provider timestamps from overflowing DateTimeOffset in the viewer.</summary>
     private static long ValidUnixMs(long value) => value is >= MinUnixMs and <= MaxUnixMs ? value : 0;
@@ -195,6 +244,9 @@ internal sealed class AndroidSystemPhotoLibrary : IMobileSystemPhotoLibrary
     {
         private readonly List<MobilePhotoEntry> previews = [];
         private int count;
+
+        public bool HasFullPreviews => previews.Count >= 3;
+        public void IncrementCount() => count++;
 
         public void Add(MobilePhotoEntry entry)
         {

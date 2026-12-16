@@ -13,12 +13,11 @@ public sealed partial class MobileGalleryShell
     {
         var token = lifetime.Token;
         var galleriesTask = catalog.ReadAsync(token);
-        var stateTask = preferences.ReadAsync(token);
-        var thumbColsTask = preferences.ReadThumbnailColumnsAsync(token);
-        await Task.WhenAll(galleriesTask, stateTask, thumbColsTask);
+        var stateTask = preferences.ReadStateAndThumbnailColumnsAsync(token);
+        await Task.WhenAll(galleriesTask, stateTask);
         galleries = galleriesTask.Result;
-        state = stateTask.Result;
-        lastThumbnailColumns = state.GridColumns >= 2 ? Math.Clamp(state.GridColumns, 2, 8) : thumbColsTask.Result;
+        (state, var thumbCols) = stateTask.Result;
+        lastThumbnailColumns = state.GridColumns >= 2 ? Math.Clamp(state.GridColumns, 2, 8) : thumbCols;
         ordering = new(Parse(state.SortField, PhotoSort.Added), state.SortDescending, Parse(state.GroupField, PhotoGroup.None));
         active = state.ActiveGalleryId is { } id && (galleries.Any(item => item.Id == id) ||
             id == Favorites || id.StartsWith(TagPrefix, StringComparison.Ordinal)) ? id : galleries[0].Id;
@@ -76,15 +75,10 @@ public sealed partial class MobileGalleryShell
         inventory = [];
         metadata.Clear();
         metadataRead.Clear();
-        isLoading = true;
         loadError = null;
-        ApplyVisibleEntries();
         try
         {
             if (refreshCatalog) galleries = await catalog.ReadAsync(token);
-            token.ThrowIfCancellationRequested();
-            try { volumes = await storage.GetExternalVolumesAsync(token); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { volumes = []; }
             token.ThrowIfCancellationRequested();
             var gallery = CurrentGallery;
             if (gallery is null && requested != Favorites && !requested.StartsWith(TagPrefix, StringComparison.Ordinal))
@@ -92,12 +86,41 @@ public sealed partial class MobileGalleryShell
                 active = galleries[0].Id;
                 gallery = CurrentGallery;
             }
+            var isEmptyLocal = gallery is { ExternalVolume: null, Folders.Length: 0, ImportedFiles.Length: 0 };
+            if (!isEmptyLocal)
+            {
+                isLoading = true;
+                ApplyVisibleEntries();
+            }
+
+            Task<IReadOnlyList<MobileStorageVolume>>? volumesTask = null;
+            try
+            {
+                volumesTask = storage.GetExternalVolumesAsync(token);
+                if (volumesTask.IsCompleted)
+                {
+                    volumes = await volumesTask;
+                    volumesTask = null;
+                }
+                else if (!isEmptyLocal)
+                {
+                    volumes = await volumesTask;
+                    volumesTask = null;
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                volumes = [];
+                volumesTask = null;
+            }
+            token.ThrowIfCancellationRequested();
             online = gallery is not null && IsOnline(gallery);
             RenderToolbar(); RenderTabs(); RenderBanner();
             var scanned = new Dictionary<string, MobilePhotoEntry>(StringComparer.Ordinal);
             if (gallery is not null)
             {
-                await ScanAsync(gallery, scanned, token, publish: true);
+                if (!isEmptyLocal)
+                    await ScanAsync(gallery, scanned, token, publish: true);
             }
             else
             {
@@ -124,10 +147,13 @@ public sealed partial class MobileGalleryShell
             isLoading = false;
             ApplyVisibleEntries();
             RefreshSelection(); RenderBanner();
+            if (volumesTask is not null)
+                _ = FinishDeferredVolumesAsync(volumesTask, token);
             if (offsets.TryGetValue(active, out var offset))
                 Dispatcher.UIThread.Post(() =>
                 {
-                    if (!disposed && active == requested) photoScroll.Offset = new Vector(0, offset);
+                    if (!disposed && active == requested && photoScroll.Offset.Y < 1)
+                        photoScroll.Offset = new Vector(0, offset);
                 }, DispatcherPriority.Loaded);
             QueueIndexIfNeeded();
         }
@@ -171,7 +197,7 @@ public sealed partial class MobileGalleryShell
                         }
                         if (publish && Environment.TickCount64 >= nextUpdate)
                         {
-                            Publish(live.Values);
+                            if (!photos.IsViewportMoving) Publish(live.Values);
                             nextUpdate = Environment.TickCount64 + 180;
                         }
                     }
@@ -207,7 +233,7 @@ public sealed partial class MobileGalleryShell
                     }
                     if (publish && Environment.TickCount64 >= nextPublish)
                     {
-                        Publish(result.Values);
+                        if (!photos.IsViewportMoving) Publish(result.Values);
                         nextPublish = Environment.TickCount64 + 180;
                     }
                 }
@@ -217,6 +243,7 @@ public sealed partial class MobileGalleryShell
                 if (publish) ShowToast($"无法读取“{folder.DisplayName}”。", true);
             }
         }
+        if (gallery.ImportedFiles.Length == 0) return;
         var imported = await Task.Run(() =>
         {
             var photos = new List<MobilePhotoEntry>(gallery.ImportedFiles.Length);
@@ -229,6 +256,20 @@ public sealed partial class MobileGalleryShell
             return photos;
         }, ct);
         foreach (var entry in imported) result.TryAdd(entry.EntryId, entry);
+    }
+
+    private async Task FinishDeferredVolumesAsync(Task<IReadOnlyList<MobileStorageVolume>> volumesTask, CancellationToken ct)
+    {
+        try
+        {
+            var detected = await volumesTask;
+            if (disposed || ct.IsCancellationRequested) return;
+            volumes = detected;
+            RenderTabs();
+            RenderBanner();
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 
     private void Publish(IEnumerable<MobilePhotoEntry> entries)

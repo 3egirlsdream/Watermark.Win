@@ -78,6 +78,19 @@ public sealed class MobilePhotoBrowserStateStore
         return await database.ReadAsync((conn, _) => Task.FromResult(ReadSnapshot(conn, null)), ct).ConfigureAwait(false);
     }
 
+    internal async Task<(MobilePhotoBrowserStateRecord State, int ThumbnailColumns)> ReadStateAndThumbnailColumnsAsync(CancellationToken ct = default)
+    {
+        await EnsureMigratedAsync(ct).ConfigureAwait(false);
+        return await database.ReadAsync((conn, _) =>
+        {
+            var prefs = WMSettingsStore.GetNamespace(conn, null, SettingsNs);
+            var snapshot = ReadSnapshotFromPrefs(conn, null, prefs);
+            var raw = prefs.GetValueOrDefault("thumbnail_columns");
+            var cols = int.TryParse(raw, CultureInfo.InvariantCulture, out var parsed) ? parsed : 3;
+            return Task.FromResult((snapshot, Math.Clamp(cols, 2, 8)));
+        }, ct).ConfigureAwait(false);
+    }
+
     public static string GetNoteKey(MobilePhotoEntry entry) =>
         entry.IsExternal && entry.VolumeId is { } volume ? MobileGalleryCatalog.ExternalEntryId(volume, entry.RelativePath) : entry.EntryId;
 
@@ -212,9 +225,12 @@ public sealed class MobilePhotoBrowserStateStore
         }, ct).ConfigureAwait(false);
     }
 
-    private static MobilePhotoBrowserStateRecord ReadSnapshot(SqliteConnection conn, SqliteTransaction? tx)
+    private static MobilePhotoBrowserStateRecord ReadSnapshot(SqliteConnection conn, SqliteTransaction? tx) =>
+        ReadSnapshotFromPrefs(conn, tx, WMSettingsStore.GetNamespace(conn, tx, SettingsNs));
+
+    private static MobilePhotoBrowserStateRecord ReadSnapshotFromPrefs(SqliteConnection conn, SqliteTransaction? tx,
+        Dictionary<string, string> prefs)
     {
-        var prefs = WMSettingsStore.GetNamespace(conn, tx, SettingsNs);
         var activeGalleryId = prefs.GetValueOrDefault("active_gallery_id");
         if (string.IsNullOrEmpty(activeGalleryId)) activeGalleryId = null;
         var gridColumns = int.TryParse(prefs.GetValueOrDefault("grid_columns"), CultureInfo.InvariantCulture, out var cols) ? cols : 3;

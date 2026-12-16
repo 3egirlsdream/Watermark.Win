@@ -44,7 +44,7 @@ public sealed class MobileSettingsPage:UserControl,IMobileNavigationGuard,IMobil
     private WMAppSettingsState? draft;
     private MobileConfirmation? confirmation;
     private Thickness safe;
-    private bool disposed,busy,started,saving;
+    private bool disposed,busy,started,saving,measured;
     private long loadVersion;
     private Border? menuTopBar;
     private Control? menuRoot;
@@ -70,19 +70,26 @@ public sealed class MobileSettingsPage:UserControl,IMobileNavigationGuard,IMobil
         maintenance.Changed+=MaintenanceChanged;
         maintenance.CacheCleared+=OnCacheCleared;
         navigation.Changed+=UpdateChrome;
-        AttachedToVisualTree+=(_,_)=>{if(!MobileMotion.ShouldAnimatePages)OnPageTransitionSettled();};
+        AttachedToVisualTree+=(_,_)=>{EnsureLoadStarted();if(!MobileMotion.ShouldAnimatePages)OnPageTransitionSettled();};
         SizeChanged+=(_,_)=>Resize();
         Content=navigation;
         resourcesBody.Children.Add(HubRow("模板库","管理本地模板、模板市场与收藏","squares-four",AmberSoft,AmberText,OpenTemplates));
         resourcesBody.Children.Add(HubRow("个人图标与字体","自定义相机 Logo 图标与字体库","text-aa",AppleGreenSoft,AppleGreen,OpenResources));
-        RenderAccount();RenderMaintenance();cards.IsVisible=false;
+        RenderAccount();RenderMaintenance();loading.IsVisible=false;cards.IsVisible=false;
     }
 
-    public void OnPageTransitionSettled()
+    private void EnsureLoadStarted()
     {
         if(disposed||started)return;
         started=true;
         PendingLoad=LoadAsync();
+    }
+
+    public void OnPageTransitionSettled()
+    {
+        if(disposed)return;
+        EnsureLoadStarted();
+        if(!measured&&draft is not null){measured=true;_=maintenance.MeasureAsync();}
     }
 
     private Control CreateContent()
@@ -138,9 +145,20 @@ public sealed class MobileSettingsPage:UserControl,IMobileNavigationGuard,IMobil
 
     public Task LoadAsync()=>Run(async()=>
     {
-        if(disposed||busy)return;var version=++loadVersion;loading.Text="正在加载设置…";loading.IsVisible=true;retry.IsVisible=false;cards.IsVisible=false;var failed=false;
-        try{var loaded=await services.Settings.LoadAsync(lifetime.Token);if(disposed||version!=loadVersion)return;draft=loaded;enhanced.IsChecked=loaded.EnhancedExif;threads.Maximum=Math.Max(1,loaded.MaximumAllowedThreads);threads.Value=loaded.MaximumThreads;limit.Text=$"1–{loaded.MaximumAllowedThreads}，受设备预算限制";cards.IsVisible=true;_=maintenance.MeasureAsync();}
-        catch(OperationCanceledException){}catch(Exception ex){if(!disposed&&version==loadVersion){failed=true;loading.Text="设置加载失败，请重试。";retry.IsVisible=true;Report(ex.Message,true);}}finally{if(!disposed&&version==loadVersion)loading.IsVisible=failed;}
+        if(disposed||busy)return;var version=++loadVersion;retry.IsVisible=false;var failed=false;
+        try
+        {
+            var loadTask=services.Settings.LoadAsync(lifetime.Token);
+            if(!loadTask.IsCompleted)
+            {
+                loading.Text="正在加载设置…";loading.IsVisible=true;cards.IsVisible=false;
+            }
+            var loaded=await loadTask;
+            if(disposed||version!=loadVersion)return;
+            draft=loaded;enhanced.IsChecked=loaded.EnhancedExif;threads.Maximum=Math.Max(1,loaded.MaximumAllowedThreads);threads.Value=loaded.MaximumThreads;limit.Text=$"1–{loaded.MaximumAllowedThreads}，受设备预算限制";cards.IsVisible=true;loading.IsVisible=false;
+            if(!MobileMotion.ShouldAnimatePages&&!measured){measured=true;_=maintenance.MeasureAsync();}
+        }
+        catch(OperationCanceledException){}catch(Exception ex){if(!disposed&&version==loadVersion){failed=true;loading.Text="设置加载失败，请重试。";retry.IsVisible=true;cards.IsVisible=false;Report(ex.Message,true);}}finally{if(!disposed&&version==loadVersion)loading.IsVisible=failed;}
     });
 
     public Task SaveAsync()=>Run(async()=>

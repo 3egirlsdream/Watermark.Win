@@ -39,17 +39,17 @@ internal static class MobileGalleryUi
     public static readonly IBrush DrawerScrim = StudioTheme.Brush("#5C000000");
     public static readonly IBrush SelectionOverlay = StudioTheme.Brush("#242563EB");
 
-    // Uniform, restrained, convergent shadows replacing hairline borders across all surfaces
-    public static readonly BoxShadows FloatingCircleShadow = BoxShadows.Parse("0 1 5 0 #18000000");
-    public static readonly BoxShadows LiquidGlassShadow = BoxShadows.Parse("0 1 5 0 #16000000");
-    public static readonly BoxShadows FloatingDockShadow = BoxShadows.Parse("0 2 9 0 #1C000000");
-    public static readonly BoxShadows ActiveTabPillShadow = BoxShadows.Parse("0 1 4 0 #16000000");
-    public static readonly BoxShadows SelectedCardGlow = BoxShadows.Parse("0 2 8 0 #302563EB");
-    public static readonly BoxShadows AppleCardShadow = BoxShadows.Parse("0 1 6 0 #14000000");
-    public static readonly BoxShadows AppleSegmentShadow = BoxShadows.Parse("0 1 4 0 #16000000");
-    public static readonly BoxShadows AppleSheetShadow = BoxShadows.Parse("0 -2 10 0 #14000000");
-    public static readonly BoxShadows AppleDialogShadow = BoxShadows.Parse("0 4 14 0 #20000000");
-    public static readonly BoxShadows ApplePrimaryShadow = BoxShadows.Parse("0 2 7 0 #2614161A");
+    // Tight, contact-hugging restrained shadows replacing hairline borders across all surfaces
+    public static readonly BoxShadows FloatingCircleShadow = BoxShadows.Parse("0 1 3 0 #14000000");
+    public static readonly BoxShadows LiquidGlassShadow = BoxShadows.Parse("0 1 3 0 #12000000");
+    public static readonly BoxShadows FloatingDockShadow = BoxShadows.Parse("0 2 5 0 #16000000");
+    public static readonly BoxShadows ActiveTabPillShadow = BoxShadows.Parse("0 1 2.5 0 #14000000");
+    public static readonly BoxShadows SelectedCardGlow = BoxShadows.Parse("0 1 4 0 #262563EB");
+    public static readonly BoxShadows AppleCardShadow = BoxShadows.Parse("0 1 3 0 #11000000");
+    public static readonly BoxShadows AppleSegmentShadow = BoxShadows.Parse("0 1 2.5 0 #13000000");
+    public static readonly BoxShadows AppleSheetShadow = BoxShadows.Parse("0 -1 6 0 #11000000");
+    public static readonly BoxShadows AppleDialogShadow = BoxShadows.Parse("0 3 9 0 #1A000000");
+    public static readonly BoxShadows ApplePrimaryShadow = BoxShadows.Parse("0 1 4 0 #2014161A");
 
     /// <summary>Creates a borderless frosted glass container with Skia backdrop blur/grain and convergent shadow.</summary>
     public static Border FrostedSurface(
@@ -659,12 +659,12 @@ internal static class MobileGalleryUi
         return column;
     }
 
-    public static ScrollViewer Scroll(Control content) => new()
+    public static ScrollViewer Scroll(Control content) => MobileScrollPhysics.Attach(new ScrollViewer
     {
         Content = content,
         VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
         HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
-    };
+    });
 
     public static Grid Bar(Control left, Control middle, Control right, double height)
     {

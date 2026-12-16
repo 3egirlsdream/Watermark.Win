@@ -69,6 +69,7 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
     private Size viewport;
     private double drawingOffset;
     private double mobileRealizationOffset;
+    private bool mobileSlotSyncQueued;
     private bool mobileThumbnailRefreshQueued;
     private readonly Dictionary<string, double> thumbnailRatios = new(StringComparer.Ordinal);
     private readonly DispatcherTimer ratioRefresh = new() { Interval = TimeSpan.FromMilliseconds(75) };
@@ -491,7 +492,7 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
             StopMorph();
             if (RealizationRange() != realizedRange)
             {
-                if (mobileMode) SyncMobileSlots();
+                if (mobileMode) QueueMobileSlotSync();
                 else InvalidateMeasure();
             }
             else if (ScrollingThumbnailViewportChanged())
@@ -500,17 +501,32 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
                 else InvalidateMeasure();
             }
             if (wasMorphing || !mobileMode && (captionBlur.IsVisible || previousVisible != VisibleRange())) InvalidateRows();
-            RaiseScrollInvalidated(EventArgs.Empty);
+            // Avoid re-entering ScrollContentPresenter.UpdateFromScrollable -> ScrollViewer.CalculatedPropertiesChanged
+            // on every 120Hz touch move when the incoming offset was accepted without clamping.
+            if (!mobileMode || Math.Abs(offset - value.Y) > 0.001)
+                RaiseScrollInvalidated(EventArgs.Empty);
         }
     }
 
     private bool SetOffset(double value, bool trackInput = true)
     {
         var next = double.IsFinite(value) ? Math.Clamp(value, 0, Math.Max(0, Extent.Height - viewport.Height)) : 0;
-        if (Math.Abs(offset - next) < 0.001) return false;
+        if (Math.Abs(offset - next) < 0.0001) return false;
         offset = next;
-        if (!mobileMode) scrollTranslation.Y = -offset;
-        drawingTranslation.Y = drawingOffset - offset;
+        if (mobileMode)
+        {
+            // RenderTransform mutations still invoke Visual.InvalidateVisual() in Avalonia 12.
+            // Keep drawingTranslation at 0 and draw directly at the device-pixel-snapped offset
+            // so mid-scroll and post-stop coordinate rebases never produce ±1px jitter.
+            drawingOffset = offset;
+            if (drawingTranslation.Y != 0) drawingTranslation.Y = 0;
+            drawing.InvalidateVisual();
+        }
+        else
+        {
+            scrollTranslation.Y = -offset;
+            drawingTranslation.Y = drawingOffset - offset;
+        }
         if (trackInput) lastViewportInput = Stopwatch.GetTimestamp();
         if (trackInput && AcquireMovingThumbnail is not null && !viewportIdle.IsEnabled)
             viewportIdle.Start();
@@ -523,11 +539,17 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
     {
         if (IsViewportMoving) return;
         viewportIdle.Stop();
-        InvalidateRows();
         // Resolve cold misses after layout has selected the final visible and overscan rows.
         refreshThumbnails = true;
-        if (mobileMode) SyncMobileSlots(refresh: true);
-        else InvalidateMeasure();
+        if (mobileMode)
+        {
+            SyncMobileSlots(refresh: true);
+        }
+        else
+        {
+            InvalidateRows();
+            InvalidateMeasure();
+        }
     }
 
     public bool BringIntoView(Control target, Rect targetRect)
@@ -997,6 +1019,23 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
             focusTile.Focus();
         }
         InvalidateRows();
+    }
+
+    private void QueueMobileSlotSync()
+    {
+        if (mobileSlotSyncQueued) return;
+        if (TopLevel.GetTopLevel(this) is not { } topLevel)
+        {
+            SyncMobileSlots();
+            return;
+        }
+        mobileSlotSyncQueued = true;
+        topLevel.RequestAnimationFrame(_ =>
+        {
+            mobileSlotSyncQueued = false;
+            if (this.IsAttachedToVisualTree() && mobileMode)
+                SyncMobileSlots();
+        });
     }
 
     private void QueueMobileThumbnailRefresh()

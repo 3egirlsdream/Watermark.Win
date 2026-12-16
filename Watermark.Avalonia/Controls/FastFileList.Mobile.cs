@@ -80,6 +80,7 @@ internal sealed partial class FastFileList
         mobileTopLevel?.AddHandler(PointerReleasedEvent, OnMobileTopLevelPointerReleased, RoutingStrategies.Bubble, handledEventsToo: true);
         mobileScrollHost = this.FindAncestorOfType<ScrollViewer>();
         mobileScrollHost?.AddHandler(PointerCaptureLostEvent, OnMobileScrollHostCaptureLost, RoutingStrategies.Direct, handledEventsToo: true);
+        mobileScrollHost?.AddHandler(ScrollGestureEndedEvent, OnMobileScrollGestureEnded, RoutingStrategies.Bubble, handledEventsToo: true);
     }
 
     private void DetachMobileInputLifecycle()
@@ -92,8 +93,19 @@ internal sealed partial class FastFileList
         if (mobileScrollHost is not null)
         {
             mobileScrollHost.RemoveHandler(PointerCaptureLostEvent, OnMobileScrollHostCaptureLost);
+            mobileScrollHost.RemoveHandler(ScrollGestureEndedEvent, OnMobileScrollGestureEnded);
             mobileScrollHost = null;
         }
+    }
+
+    private void OnMobileScrollGestureEnded(object? sender, ScrollGestureEndedEventArgs e)
+    {
+        if (!mobileMode || pinchActive || mobilePointers.Count == 0) return;
+        // TouchDevice delivers TouchEnd directly to ScrollGestureRecognizer without bubbling PointerReleased,
+        // so clear lingering single-finger entries here to prevent false two-finger pinch capture on the next drag.
+        mobilePointers.Clear();
+        CancelMobilePrimaryGesture(releaseCapture: false);
+        pinchUsed = false;
     }
 
     private void OnMobileTopLevelPointerReleased(object? sender, PointerReleasedEventArgs e)
@@ -605,10 +617,14 @@ internal sealed partial class FastFileList
         visibleFirst = Math.Clamp(visibleFirst, first, end);
         visibleEnd = Math.Clamp(visibleEnd, visibleFirst, end);
 
-        // Prioritize strictly visible tiles first, then prefetch surrounding overscan rows smoothly.
+        // Prioritize strictly visible tiles first; only prefetch overscan rows when the viewport is settled
+        // so active dragging never floods the disk cache and UI thread with 40+ off-screen reads.
         LoadRange(visibleFirst, visibleEnd, visible: true);
-        LoadRange(visibleEnd, end, visible: false);
-        LoadRange(first, visibleFirst, visible: false);
+        if (!viewportIdle.IsEnabled)
+        {
+            LoadRange(visibleEnd, end, visible: false);
+            LoadRange(first, visibleFirst, visible: false);
+        }
 
         void LoadRange(int from, int to, bool visible)
         {
@@ -741,11 +757,11 @@ internal sealed partial class FastFileList
                 return;
             }
 
-            // During active scroll fling, read fast disk cache for visible + immediate overscan without blocking on cold RAW/JPEG decodes.
+            // During active scroll/drag, only read fast disk cache for strictly visible tiles without blocking on cold decodes.
             if (owner.viewportIdle.IsEnabled && owner.AcquireMovingThumbnail is not null)
             {
                 requestedKey = key;
-                if (cachedRequestPixels != pixels && owner.loadCachedThumbnail is { } loadCached)
+                if (visible && cachedRequestPixels != pixels && owner.loadCachedThumbnail is { } loadCached)
                 {
                     CancelCachedRead();
                     cachedRequestPixels = pixels;

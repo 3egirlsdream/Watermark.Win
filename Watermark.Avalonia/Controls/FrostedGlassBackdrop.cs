@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
@@ -54,6 +55,17 @@ internal sealed class FrostedGlassBackdrop : Control
     private static readonly Lazy<SKShader?> CachedGrainShader = new(() =>
         CachedGrainImage.Value?.ToShader(SKShaderTileMode.Repeat, SKShaderTileMode.Repeat));
     private static readonly SKColorFilter Saturation122Filter = SKColorFilter.CreateColorMatrix(CreateSaturationMatrix(1.22f));
+    private static int activeScrollCount;
+    private static long lastScrollBlurCaptureTick;
+    private readonly LiveBlurCache blurCache = new();
+
+    internal static void BeginScrollActivity() => Interlocked.Increment(ref activeScrollCount);
+    internal static void EndScrollActivity()
+    {
+        if (Interlocked.Decrement(ref activeScrollCount) < 0)
+            Interlocked.Exchange(ref activeScrollCount, 0);
+    }
+    internal static bool IsScrolling => Volatile.Read(ref activeScrollCount) > 0;
 
     public static readonly StyledProperty<CornerRadius> CornerRadiusProperty =
         AvaloniaProperty.Register<FrostedGlassBackdrop, CornerRadius>(nameof(CornerRadius), new CornerRadius(16));
@@ -135,7 +147,7 @@ internal sealed class FrostedGlassBackdrop : Control
         var size = Bounds.Size;
         if (size.Width <= 0 || size.Height <= 0) return;
         var dark = ActualThemeVariant == ThemeVariant.Dark;
-        Draw(context, new Rect(size), CornerRadius, Tone, Shadow, LiveBlur, BlurSigma, dark);
+        Draw(context, new Rect(size), CornerRadius, Tone, Shadow, LiveBlur, BlurSigma, dark, blurCache);
     }
 
     internal static void Draw(
@@ -146,10 +158,22 @@ internal sealed class FrostedGlassBackdrop : Control
         FrostedShadowLevel shadow,
         bool liveBlur,
         double blurSigma,
-        bool dark)
+        bool dark) =>
+        Draw(context, rect, cornerRadius, tone, shadow, liveBlur, blurSigma, dark, cache: null);
+
+    private static void Draw(
+        DrawingContext context,
+        Rect rect,
+        CornerRadius cornerRadius,
+        FrostedGlassTone tone,
+        FrostedShadowLevel shadow,
+        bool liveBlur,
+        double blurSigma,
+        bool dark,
+        LiveBlurCache? cache)
     {
         if (rect.Width <= 0 || rect.Height <= 0) return;
-        context.Custom(new FrostedOperation(rect, cornerRadius, tone, shadow, liveBlur, blurSigma, dark));
+        context.Custom(new FrostedOperation(rect, cornerRadius, tone, shadow, liveBlur, blurSigma, dark, cache));
     }
 
     internal static void DrawConvergentShadow(
@@ -171,23 +195,23 @@ internal sealed class FrostedGlassBackdrop : Control
     private static ShadowSpec ResolveShadow(FrostedShadowLevel level, bool dark) => level switch
     {
         FrostedShadowLevel.Button => dark
-            ? new(1.0f, 3.2f, new SKColor(0, 0, 0, 82), 11f)
-            : new(1.0f, 2.8f, new SKColor(15, 20, 30, 26), 10f),
+            ? new(0.75f, 1.7f, new SKColor(0, 0, 0, 66), 7f)
+            : new(0.75f, 1.45f, new SKColor(15, 20, 30, 22), 6f),
         FrostedShadowLevel.Card => dark
-            ? new(1.5f, 4.5f, new SKColor(0, 0, 0, 92), 15f)
-            : new(1.5f, 4.2f, new SKColor(15, 20, 30, 24), 14f),
+            ? new(1.0f, 2.2f, new SKColor(0, 0, 0, 74), 9f)
+            : new(1.0f, 2.0f, new SKColor(15, 20, 30, 20), 8f),
         FrostedShadowLevel.Floating => dark
-            ? new(2.0f, 6.2f, new SKColor(0, 0, 0, 118), 20f)
-            : new(2.0f, 5.8f, new SKColor(15, 20, 30, 34), 18f),
+            ? new(1.5f, 3.2f, new SKColor(0, 0, 0, 92), 12f)
+            : new(1.5f, 2.8f, new SKColor(15, 20, 30, 26), 11f),
         FrostedShadowLevel.Selected => dark
-            ? new(1.5f, 5.2f, new SKColor(59, 130, 246, 86), 16f)
-            : new(1.5f, 5.0f, new SKColor(37, 99, 235, 58), 16f),
+            ? new(0.75f, 2.2f, new SKColor(59, 130, 246, 62), 9f)
+            : new(0.75f, 2.0f, new SKColor(37, 99, 235, 42), 8f),
         FrostedShadowLevel.Sheet => dark
-            ? new(-2.0f, 6.5f, new SKColor(0, 0, 0, 110), 20f)
-            : new(-2.0f, 6.0f, new SKColor(15, 20, 30, 26), 18f),
+            ? new(-1.25f, 3.6f, new SKColor(0, 0, 0, 86), 13f)
+            : new(-1.25f, 3.2f, new SKColor(15, 20, 30, 20), 12f),
         FrostedShadowLevel.Primary => dark
-            ? new(1.5f, 4.8f, new SKColor(0, 0, 0, 96), 15f)
-            : new(1.5f, 4.5f, new SKColor(20, 22, 26, 44), 14f),
+            ? new(1.0f, 2.4f, new SKColor(0, 0, 0, 76), 9f)
+            : new(1.0f, 2.2f, new SKColor(20, 22, 26, 34), 8f),
         _ => ShadowSpec.None
     };
 
@@ -267,6 +291,35 @@ internal sealed class FrostedGlassBackdrop : Control
         }
     }
 
+    private sealed class LiveBlurCache
+    {
+        private SKImage? image;
+        private SKRectI area;
+        private long capturedTick;
+        private bool dark;
+
+        public bool TryReuse(SKRectI requestedArea, bool isDark, double maxAgeMs, out SKImage? cached, bool allowStale = false)
+        {
+            if (image is not null && dark == isDark && area == requestedArea
+                && (allowStale || Stopwatch.GetElapsedTime(capturedTick).TotalMilliseconds < maxAgeMs))
+            {
+                cached = image;
+                return true;
+            }
+            cached = null;
+            return false;
+        }
+
+        public void Store(SKImage next, SKRectI nextArea, bool isDark)
+        {
+            image?.Dispose();
+            image = next;
+            area = nextArea;
+            dark = isDark;
+            capturedTick = Stopwatch.GetTimestamp();
+        }
+    }
+
     private sealed class FrostedOperation(
         Rect rect,
         CornerRadius cornerRadius,
@@ -274,7 +327,8 @@ internal sealed class FrostedGlassBackdrop : Control
         FrostedShadowLevel shadow,
         bool liveBlur,
         double blurSigma,
-        bool dark) : ICustomDrawOperation
+        bool dark,
+        LiveBlurCache? cache = null) : ICustomDrawOperation
     {
         private readonly ShadowSpec spec = ResolveShadow(shadow, dark);
         public Rect Bounds => spec.Outset > 0 ? rect.Inflate(spec.Outset) : rect;
@@ -297,6 +351,7 @@ internal sealed class FrostedGlassBackdrop : Control
 
             // 1. Capture clean backdrop BEFORE drawing outer shadow so the shadow never contaminates the blur.
             SKImage? blurredBackdrop = null;
+            var ownsBlurredBackdrop = false;
             var sampleArea = SKRectI.Empty;
             var hasBlur = liveBlur && tone != FrostedGlassTone.PrimaryCta && blurSigma > 0.5 && surface is not null;
             if (hasBlur)
@@ -318,34 +373,59 @@ internal sealed class FrostedGlassBackdrop : Control
                         Math.Min(available.Bottom, (int)Math.Ceiling(mapped.Bottom)));
                     if (sampleArea.Width > 2 && sampleArea.Height > 2)
                     {
-                        using var snap = surface!.Snapshot(sampleArea);
-                        if (snap is not null)
+                        // During active high-refresh scrolling, throttle and stagger GPU surface.Snapshot readbacks
+                        // (~15Hz per backdrop, at most 1 snapshot per 16ms globally) so multiple chrome pills never stall a frame together.
+                        var scrolling = IsScrolling;
+                        var globalBudgetBusy = scrolling && Stopwatch.GetElapsedTime(Volatile.Read(ref lastScrollBlurCaptureTick)).TotalMilliseconds < 16.0;
+                        if (cache is not null && scrolling && cache.TryReuse(sampleArea, dark, 64.0, out var reused, allowStale: globalBudgetBusy))
                         {
-                            // Downsample to ~0.42x logical resolution for 16-40x lower GPU Gaussian cost at 120Hz.
-                            var dpiScale = Math.Max(scaleX, scaleY);
-                            var downScale = Math.Clamp(0.42f / dpiScale, 0.22f, 0.50f);
-                            var smallW = Math.Max(4, (int)Math.Ceiling(sampleArea.Width * downScale));
-                            var smallH = Math.Max(4, (int)Math.Ceiling(sampleArea.Height * downScale));
-                            var actualScaleX = (float)smallW / sampleArea.Width;
-                            var actualScaleY = (float)smallH / sampleArea.Height;
-                            var downSigmaX = Math.Max(1.0f, (float)blurSigma * scaleX * actualScaleX);
-                            var downSigmaY = Math.Max(1.0f, (float)blurSigma * scaleY * actualScaleY);
-
-                            using var scratch = CreateScratchSurface(lease.GrContext, smallW, smallH);
-                            if (scratch is not null)
+                            blurredBackdrop = reused;
+                        }
+                        else
+                        {
+                            if (scrolling) Volatile.Write(ref lastScrollBlurCaptureTick, Stopwatch.GetTimestamp());
+                            using var snap = surface!.Snapshot(sampleArea);
+                            if (snap is not null)
                             {
-                                var sc = scratch.Canvas;
-                                sc.Clear(SKColors.Transparent);
-                                using var blurFilter = SKImageFilter.CreateBlur(downSigmaX, downSigmaY, SKShaderTileMode.Clamp);
-                                using var combinedFilter = SKImageFilter.CreateColorFilter(Saturation122Filter, blurFilter);
-                                using var downPaint = new SKPaint { IsAntialias = true, ImageFilter = combinedFilter };
-                                sc.DrawImage(
-                                    snap,
-                                    new SKRect(0, 0, sampleArea.Width, sampleArea.Height),
-                                    new SKRect(0, 0, smallW, smallH),
-                                    new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.None),
-                                    downPaint);
-                                blurredBackdrop = scratch.Snapshot();
+                                // Downsample to ~0.28x logical resolution for low GPU Gaussian cost at 120Hz.
+                                var dpiScale = Math.Max(scaleX, scaleY);
+                                var downScale = Math.Clamp(0.28f / dpiScale, 0.16f, 0.36f);
+                                var smallW = Math.Max(4, (int)Math.Ceiling(sampleArea.Width * downScale));
+                                var smallH = Math.Max(4, (int)Math.Ceiling(sampleArea.Height * downScale));
+                                var actualScaleX = (float)smallW / sampleArea.Width;
+                                var actualScaleY = (float)smallH / sampleArea.Height;
+                                var downSigmaX = Math.Max(1.0f, (float)blurSigma * scaleX * actualScaleX);
+                                var downSigmaY = Math.Max(1.0f, (float)blurSigma * scaleY * actualScaleY);
+
+                                using var scratch = CreateScratchSurface(lease.GrContext, smallW, smallH);
+                                if (scratch is not null)
+                                {
+                                    var sc = scratch.Canvas;
+                                    sc.Clear(SKColors.Transparent);
+                                    using var blurFilter = SKImageFilter.CreateBlur(downSigmaX, downSigmaY, SKShaderTileMode.Clamp);
+                                    using var combinedFilter = SKImageFilter.CreateColorFilter(Saturation122Filter, blurFilter);
+                                    using var downPaint = new SKPaint { IsAntialias = true, ImageFilter = combinedFilter };
+                                    sc.DrawImage(
+                                        snap,
+                                        new SKRect(0, 0, sampleArea.Width, sampleArea.Height),
+                                        new SKRect(0, 0, smallW, smallH),
+                                        new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.None),
+                                        downPaint);
+                                    var fresh = scratch.Snapshot();
+                                    if (fresh is not null)
+                                    {
+                                        if (cache is not null)
+                                        {
+                                            cache.Store(fresh, sampleArea, dark);
+                                            blurredBackdrop = fresh;
+                                        }
+                                        else
+                                        {
+                                            blurredBackdrop = fresh;
+                                            ownsBlurredBackdrop = true;
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -444,7 +524,7 @@ internal sealed class FrostedGlassBackdrop : Control
             }
             finally
             {
-                blurredBackdrop?.Dispose();
+                if (ownsBlurredBackdrop) blurredBackdrop?.Dispose();
             }
         }
     }

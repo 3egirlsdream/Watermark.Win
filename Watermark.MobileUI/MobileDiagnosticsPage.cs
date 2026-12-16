@@ -97,7 +97,7 @@ public sealed class MobileDiagnosticsPage : UserControl, IMobileSafeAreaAware, I
             var error = new Grid { ColumnDefinitions = new("24,*"), ColumnSpacing = 8 }; error.Children.Add(MobileVisuals.Icon("warning-circle", 24, MobileVisuals.Brush("#8D2D2D"))); var text = Copy(snapshot.ErrorMessage, 12.48, MobileVisuals.Brush("#8D2D2D")); Grid.SetColumn(text, 1); error.Children.Add(text);
             body.Children.Add(new Border { Child = error, Padding = new(12, 10), CornerRadius = new(12), Background = MobileVisuals.Brush("#FFF7F7"), BorderBrush = MobileVisuals.Brush("#2EBE3E3E"), BorderThickness = new(1), Margin = new(0, 14, 0, 0) });
         }
-        var card = Card(body, 18); card.BoxShadow = new(new BoxShadow { Blur = 38, OffsetY = 14, Color = Color.Parse("#0F172033") }); return card;
+        var card = Card(body, 18); return card;
     }
     private static Border Features(WMImagingDiagnosticSnapshot snapshot)
     {
