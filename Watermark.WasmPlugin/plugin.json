@@ -1,0 +1,76 @@
+{
+  "id": "com.thankful.litograph",
+  "name": "轻影水印",
+  "version": "2.0.1",
+  "apiVersion": 3,
+  "runtime": "wasm-wasip1",
+  "entry": "watermark_plugin.wasm",
+  "architecture": "wasm32",
+  "icon": "image",
+  "iconFile": "icon.png",
+  "category": "media",
+  "description": "使用轻影（Watermark）模板为选中的照片批量生成带相机边框与 EXIF 参数的水印新图。",
+  "developer": "轻影",
+  "paid": true,
+  "trialDays": 7,
+  "hasUserInterface": true,
+  "permissions": [
+    "files:read",
+    "files:write-output",
+    "tools:image",
+    "tools:canvas",
+    "tools:zip",
+    "tools:hash",
+    "network",
+    "storage",
+    "secrets"
+  ],
+  "limits": {
+    "maxMemoryMb": 256,
+    "maxDataMb": 500
+  },
+  "settingsSchema": {
+    "title": "轻影水印设置",
+    "fields": [
+      {
+        "id": "exportQuality",
+        "type": "number",
+        "label": "导出 JPEG 质量",
+        "default": 95,
+        "min": 60,
+        "max": 100,
+        "suffix": "%"
+      },
+      {
+        "id": "defaultTemplateId",
+        "type": "text",
+        "label": "默认模板 ID（留空时弹窗选择）",
+        "placeholder": "留空每次打开模板面板"
+      }
+    ]
+  },
+  "commands": [
+    {
+      "id": "market",
+      "title": "下载水印模板…",
+      "icon": "apps",
+      "match": {
+        "target": "files",
+        "extensions": [".jpg", ".jpeg", ".png", ".webp"],
+        "minSelection": 1,
+        "maxSelection": 100
+      }
+    },
+    {
+      "id": "generate",
+      "title": "生成水印照片…",
+      "icon": "image",
+      "match": {
+        "target": "files",
+        "extensions": [".jpg", ".jpeg", ".png", ".webp"],
+        "minSelection": 1,
+        "maxSelection": 100
+      }
+    }
+  ]
+}

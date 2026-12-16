@@ -1,0 +1,7 @@
+# Rust 构建缓存
+target/
+
+# 本地打包产物
+dist/
+artifacts/
+*.mexplug

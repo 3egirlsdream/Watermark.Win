@@ -1,0 +1,20 @@
+[package]
+name = "watermark_plugin"
+version = "2.0.1"
+edition = "2021"
+license = "MIT"
+description = "轻影水印（Litograph Watermark）API v3 Wasm (WASI Preview 1) 插件"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+macexplorer_plugin_sdk = { path = "../../../FKFinder/Plugins/SdkRust" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true
