@@ -19,7 +19,7 @@
         <meta name="robots" content="noindex, nofollow" />
         <base href="/" />
         <link rel="icon" type="image/png" sizes="48x48" href="favicon.png?v=20261208" />
-        <link rel="stylesheet" href="admin.css?v=20261215d" />
+        <link rel="stylesheet" href="admin.css?v=20261217" />
         <link rel="preload" as="script" href="lib/echarts.min.js" />
     }
     else
@@ -37,7 +37,11 @@
 <body>
     <Routes />
     <script src="_framework/blazor.web.js"></script>
-    @if (!isAdminRoute)
+    @if (isAdminRoute)
+    {
+        <script src="admin-rvc-upload.js?v=20261217"></script>
+    }
+    else
     {
         <script src="homepage.js?v=20261208"></script>
     }

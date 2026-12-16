@@ -499,8 +499,19 @@ public sealed class AdminRvcModelItemDto
     public string Version { get; set; } = string.Empty;
     public int SampleRate { get; set; }
     public bool SupportsPitch { get; set; }
+    public string Recommended { get; set; } = "{}";
+    public string Tags { get; set; } = string.Empty;
+    public int SortOrder { get; set; }
+    public string CoverUrl { get; set; } = string.Empty;
+    public string PreviewUrl { get; set; } = string.Empty;
+    public string PackageUrl { get; set; } = string.Empty;
+    public long DownloadCount { get; set; }
+    public long LikeCount { get; set; }
+    public string StorageProvider { get; set; } = string.Empty;
     public long RevisionSize { get; set; }
     public int RevisionCount { get; set; }
+    public DateTime? CreatedAt { get; set; }
+    public DateTime? UpdatedAt { get; set; }
 }
 
 public sealed class AdminRvcRevisionItemDto
@@ -511,6 +522,12 @@ public sealed class AdminRvcRevisionItemDto
     public string Sha256 { get; set; } = string.Empty;
     public string CoverName { get; set; } = string.Empty;
     public string PreviewName { get; set; } = string.Empty;
+    public string StorageProvider { get; set; } = string.Empty;
+    public string PackageUrl { get; set; } = string.Empty;
+    public string CoverUrl { get; set; } = string.Empty;
+    public string PreviewUrl { get; set; } = string.Empty;
+    public long ModelSize { get; set; }
+    public long IndexSize { get; set; }
     public string State { get; set; } = string.Empty;
     public DateTime CreatedAt { get; set; }
 }
@@ -524,4 +541,62 @@ public sealed class AdminRvcJobItemDto
     public string State { get; set; } = string.Empty;
     public string Message { get; set; } = string.Empty;
     public DateTime CreatedAt { get; set; }
+}
+
+public sealed class AdminRvcUploadTicketDto
+{
+    public string Key { get; set; } = string.Empty;
+    public string Token { get; set; } = string.Empty;
+    public string UploadUrl { get; set; } = string.Empty;
+    public string DownloadUrl { get; set; } = string.Empty;
+    public string FileName { get; set; } = string.Empty;
+}
+
+public sealed class AdminRvcUploadTokensResponse
+{
+    public string ModelId { get; set; } = string.Empty;
+    public string Revision { get; set; } = string.Empty;
+    public string UploadUrl { get; set; } = string.Empty;
+    public string CdnBaseUrl { get; set; } = string.Empty;
+    public AdminRvcUploadTicketDto? Package { get; set; }
+    public AdminRvcUploadTicketDto? Cover { get; set; }
+    public AdminRvcUploadTicketDto? Preview { get; set; }
+}
+
+public sealed class AdminRvcSelectedFilesDto
+{
+    public bool HasModel { get; set; }
+    public string ModelName { get; set; } = string.Empty;
+    public long ModelSize { get; set; }
+    public string ModelExt { get; set; } = string.Empty;
+    public bool HasIndex { get; set; }
+    public string IndexName { get; set; } = string.Empty;
+    public long IndexSize { get; set; }
+    public string IndexExt { get; set; } = string.Empty;
+    public string DetectedVersion { get; set; } = string.Empty;
+    public long EstimatedPackageSize { get; set; }
+    public bool HasCover { get; set; }
+    public string CoverName { get; set; } = string.Empty;
+    public long CoverSize { get; set; }
+    public string CoverExt { get; set; } = string.Empty;
+    public string CoverPreviewUrl { get; set; } = string.Empty;
+    public bool HasPreview { get; set; }
+    public string PreviewName { get; set; } = string.Empty;
+    public long PreviewSize { get; set; }
+    public string PreviewExt { get; set; } = string.Empty;
+    public string AudioPreviewUrl { get; set; } = string.Empty;
+}
+
+public sealed class AdminRvcUploadResultDto
+{
+    public string PackageUrl { get; set; } = string.Empty;
+    public long PackageSize { get; set; }
+    public string PackageSha256 { get; set; } = string.Empty;
+    public long ModelSize { get; set; }
+    public long IndexSize { get; set; }
+    public string ContentKeyBase64 { get; set; } = string.Empty;
+    public string CoverUrl { get; set; } = string.Empty;
+    public string CoverName { get; set; } = string.Empty;
+    public string PreviewUrl { get; set; } = string.Empty;
+    public string PreviewName { get; set; } = string.Empty;
 }

@@ -1,15 +1,19 @@
 @page "/admin/rvc"
 @layout AdminLayout
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
+@implements IDisposable
+@using System.Globalization
+@using System.Text.Json
 @inject AdminApiClient Api
 @inject NavigationManager Nav
+@inject IJSRuntime JS
 
 <PageTitle>RVC Studio &amp; Store｜轻影管理台</PageTitle>
 
 <div class="wm-admin-page-head">
     <div>
         <h1>RVC Studio &amp; Store 管理</h1>
-        <p>管理 RVC 账号与会员权益、RVC 订单营收、加密音色商城模型发布与异步任务监控</p>
+        <p>管理 RVC 账号与会员权益、RVC 订单营收、七牛云直传音色商城维护与历史发布任务监控</p>
     </div>
     <div class="wm-admin-tabs">
         <button type="button" class="wm-admin-tab @(activeTab == "users" ? "is-active" : "")" @onclick='() => SwitchTabAsync("users")'>RVC 用户</button>
@@ -161,20 +165,46 @@ else if (activeTab == "bills")
 }
 else if (activeTab == "models")
 {
+    <div class="wm-admin-filters">
+        <input class="wm-admin-input" style="min-width:220px;" placeholder="搜索名称 / 标签 / 简介 / ID" @bind="modelKeyword" />
+        <select class="wm-admin-select" @bind="modelAccessFilter">
+            <option value="">全部下载权限</option>
+            <option value="Member">会员 (Member)</option>
+            <option value="Free">免费 (Free)</option>
+        </select>
+        <select class="wm-admin-select" @bind="modelStateFilter">
+            <option value="">全部状态</option>
+            <option value="Published">已上架 (Published)</option>
+            <option value="Draft">草稿 (Draft)</option>
+            <option value="Unpublished">已下架 (Unpublished)</option>
+        </select>
+        <button type="button" class="wm-admin-btn" disabled="@loading" @onclick="LoadModelsAsync">查询</button>
+        <button type="button" class="wm-admin-btn wm-admin-btn-primary" style="margin-left:auto;" @onclick="OpenCreateModelDrawerAsync">+ 新增音色</button>
+    </div>
+
     <section class="wm-admin-card">
         <div class="wm-admin-table-wrap">
             <table class="wm-admin-table">
                 <thead>
-                    <tr><th>音色模型</th><th>访问权限</th><th>架构/采样率</th><th>状态</th><th>当前修订版</th><th>操作</th></tr>
+                    <tr>
+                        <th>封面</th>
+                        <th>音色信息</th>
+                        <th>下载权限</th>
+                        <th>规格 / 大小</th>
+                        <th>试听音频</th>
+                        <th class="wm-admin-num">下载 / 点赞</th>
+                        <th>状态</th>
+                        <th>操作</th>
+                    </tr>
                 </thead>
                 <tbody>
                     @if (loading && models == null)
                     {
-                        <AdminSkeletonRows Columns="6" Rows="5" />
+                        <AdminSkeletonRows Columns="8" Rows="5" />
                     }
                     else if (models == null || models.Count == 0)
                     {
-                        <tr><td colspan="6" class="wm-admin-empty">暂无音色模型</td></tr>
+                        <tr><td colspan="8" class="wm-admin-empty">暂无音色模型，点击右上角「+ 新增音色」直传七牛云发布</td></tr>
                     }
                     else
                     {
@@ -182,17 +212,80 @@ else if (activeTab == "models")
                         {
                             <tr>
                                 <td>
-                                    <strong>@m.Name</strong>
-                                    <div style="font-size:12px; color:var(--adm-ink-muted);">@m.Description</div>
-                                    <div class="wm-admin-mono" style="color:var(--adm-ink-muted);">@m.Id</div>
+                                    @if (!string.IsNullOrWhiteSpace(m.CoverUrl))
+                                    {
+                                        <img class="wm-rvc-cover-thumb" src="@m.CoverUrl" alt="@m.Name" loading="lazy" />
+                                    }
+                                    else
+                                    {
+                                        <div class="wm-rvc-cover-placeholder">@(string.IsNullOrEmpty(m.BuiltinFile) ? "无封面" : "内置")</div>
+                                    }
                                 </td>
-                                <td><span class="wm-admin-badge @(m.Access == "Member" ? "is-warn" : "is-info")">@m.Access</span></td>
-                                <td class="wm-admin-mono">@m.Version · @(m.SampleRate)Hz · @(m.SupportsPitch ? "支持变调" : "固定音高")</td>
-                                <td><span class="wm-admin-badge @(m.State == "Published" ? "is-success" : "is-muted")">@m.State</span></td>
-                                <td class="wm-admin-mono">@(string.IsNullOrEmpty(m.CurrentRevision) ? (string.IsNullOrEmpty(m.BuiltinFile) ? "无" : $"内置:{m.BuiltinFile}") : $"{m.CurrentRevision[..Math.Min(12, m.CurrentRevision.Length)]}… ({m.RevisionCount})")</td>
                                 <td>
-                                    <div style="display:flex; gap:6px;">
-                                        <button type="button" class="wm-admin-btn wm-admin-btn-sm" @onclick="() => OpenRevisionsAsync(m)">修订版</button>
+                                    <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                                        <strong>@m.Name</strong>
+                                        @if (m.StorageProvider == "qiniu")
+                                        {
+                                            <span class="wm-admin-badge is-info">七牛云</span>
+                                        }
+                                        else if (m.StorageProvider == "builtin")
+                                        {
+                                            <span class="wm-admin-badge is-muted">内置</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="wm-admin-badge is-warn">HF</span>
+                                        }
+                                        @if (m.SortOrder > 0)
+                                        {
+                                            <span class="wm-admin-badge is-muted">权重 @m.SortOrder</span>
+                                        }
+                                    </div>
+                                    @if (!string.IsNullOrWhiteSpace(m.Description))
+                                    {
+                                        <div style="font-size:12px; color:var(--adm-ink-2); max-width:260px;">@m.Description</div>
+                                    }
+                                    @if (!string.IsNullOrWhiteSpace(m.Tags))
+                                    {
+                                        <div style="font-size:11.5px; color:var(--adm-accent);">@m.Tags</div>
+                                    }
+                                    <div class="wm-admin-mono" style="font-size:11px; color:var(--adm-ink-muted);">@m.Id</div>
+                                </td>
+                                <td>
+                                    <span class="wm-admin-badge @(m.Access == "Member" ? "is-warn" : "is-success")">
+                                        @(m.Access == "Member" ? "会员" : "免费")
+                                    </span>
+                                </td>
+                                <td class="wm-admin-mono" style="font-size:12px;">
+                                    <div>@m.Version · @(m.SampleRate)Hz</div>
+                                    <div style="color:var(--adm-ink-muted);">
+                                        @(m.SupportsPitch ? "支持变调" : "固定音高")
+                                        @if (m.RevisionSize > 0)
+                                        {
+                                            <span> · @FormatBytes(m.RevisionSize)</span>
+                                        }
+                                    </div>
+                                </td>
+                                <td>
+                                    @if (!string.IsNullOrWhiteSpace(m.PreviewUrl))
+                                    {
+                                        <audio class="wm-rvc-audio-mini" controls preload="none" src="@m.PreviewUrl" onplay="window.wmRvcUpload && window.wmRvcUpload.playExclusiveAudio(this)"></audio>
+                                    }
+                                    else
+                                    {
+                                        <span style="font-size:12px; color:var(--adm-ink-muted);">@(string.IsNullOrEmpty(m.BuiltinFile) ? "未上传" : "客户端内置")</span>
+                                    }
+                                </td>
+                                <td class="wm-admin-num wm-admin-mono">
+                                    <strong>@m.DownloadCount</strong> / @m.LikeCount
+                                </td>
+                                <td>
+                                    <span class="wm-admin-badge @(m.State == "Published" ? "is-success" : (m.State == "Draft" ? "is-warn" : "is-muted"))">@m.State</span>
+                                </td>
+                                <td>
+                                    <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                                        <button type="button" class="wm-admin-btn wm-admin-btn-sm" @onclick="() => OpenEditModelDrawerAsync(m)">编辑</button>
+                                        <button type="button" class="wm-admin-btn wm-admin-btn-sm" @onclick="() => OpenRevisionsAsync(m)">修订版(@m.RevisionCount)</button>
                                         @if (m.State == "Published")
                                         {
                                             <button type="button" class="wm-admin-btn wm-admin-btn-sm wm-admin-btn-danger" @onclick="() => UnpublishModelAsync(m)">下架</button>
@@ -200,6 +293,10 @@ else if (activeTab == "models")
                                         else
                                         {
                                             <button type="button" class="wm-admin-btn wm-admin-btn-sm wm-admin-btn-primary" @onclick="() => PublishModelAsync(m, null)">发布</button>
+                                        }
+                                        @if (string.IsNullOrEmpty(m.BuiltinFile))
+                                        {
+                                            <button type="button" class="wm-admin-btn wm-admin-btn-sm wm-admin-btn-danger" @onclick="() => deleteTarget = m">删除</button>
                                         }
                                     </div>
                                 </td>
@@ -298,6 +395,253 @@ else
     </FooterContent>
 </AdminModal>
 
+<AdminModal Open="@(deleteTarget != null)" Title="@($"确认删除音色 · {deleteTarget?.Name}")" OnClose="() => deleteTarget = null">
+    <ChildContent>
+        <p style="margin:0 0 8px;">确定要删除音色 <strong>@deleteTarget?.Name</strong>（ID: <code class="wm-admin-mono">@deleteTarget?.Id</code>）吗？</p>
+        <p style="margin:0; font-size:12.5px; color:var(--adm-ink-muted);">此操作将删除数据库中的音色记录、修订版、点赞与下载统计（已下载用户的本地缓存不受影响），且不可撤销。</p>
+    </ChildContent>
+    <FooterContent>
+        <button type="button" class="wm-admin-btn" @onclick="() => deleteTarget = null">取消</button>
+        <button type="button" class="wm-admin-btn wm-admin-btn-danger" disabled="@submitting" @onclick="ConfirmDeleteModelAsync">确认删除</button>
+    </FooterContent>
+</AdminModal>
+
+<AdminDrawer Open="@modelDrawerOpen" Title="@(editingModel == null ? "新增音色（浏览器直传七牛云）" : $"编辑音色 · {editingModel.Name}")" OnClose="CloseModelDrawerAsync">
+    <ChildContent>
+        @if (!string.IsNullOrEmpty(drawerError))
+        {
+            <div class="wm-admin-alert is-error" style="margin-bottom:12px;"><span>@drawerError</span></div>
+        }
+
+        <div class="wm-admin-grid-2">
+            <div class="wm-admin-field">
+                <label>音色名称 *</label>
+                <input class="wm-admin-input" maxlength="80" placeholder="例如：星澜" disabled="@uploading" @bind="formName" />
+            </div>
+            <div class="wm-admin-field">
+                <label>下载权限 *</label>
+                <select class="wm-admin-select" disabled="@(uploading || IsEditingBuiltin)" @bind="formAccess">
+                    <option value="Member">会员专享 (Member)</option>
+                    <option value="Free">免费下载 (Free)</option>
+                </select>
+            </div>
+        </div>
+
+        <div class="wm-admin-field">
+            <label>音色简介</label>
+            <textarea class="wm-admin-textarea" rows="3" maxlength="2000" placeholder="介绍音色风格、适用场景或说话建议" disabled="@uploading" @bind="formDescription"></textarea>
+        </div>
+
+        <div class="wm-admin-grid-2">
+            <div class="wm-admin-field">
+                <label>标签（逗号分隔）</label>
+                <input class="wm-admin-input" maxlength="255" placeholder="甜美,御姐,直播" disabled="@uploading" @bind="formTags" />
+            </div>
+            <div class="wm-admin-field">
+                <label>排序权重（越大越靠前）</label>
+                <input type="number" class="wm-admin-input" disabled="@uploading" @bind="formSortOrder" />
+            </div>
+        </div>
+
+        <div class="wm-rvc-section-title">
+            <span>模型规格</span>
+            @if (!string.IsNullOrEmpty(selectedFiles?.DetectedVersion))
+            {
+                <span class="wm-admin-badge is-info">已由 .index 自动识别为 @selectedFiles.DetectedVersion</span>
+            }
+        </div>
+        <div class="wm-admin-grid-3">
+            <div class="wm-admin-field">
+                <label>RVC 架构版本 *</label>
+                <select class="wm-admin-select" disabled="@uploading" @bind="formVersion">
+                    <option value="v2">v2 (768维)</option>
+                    <option value="v1">v1 (256维)</option>
+                </select>
+            </div>
+            <div class="wm-admin-field">
+                <label>采样率 *</label>
+                <select class="wm-admin-select" disabled="@uploading" @bind="formSampleRate">
+                    <option value="40000">40000 Hz</option>
+                    <option value="48000">48000 Hz</option>
+                    <option value="32000">32000 Hz</option>
+                </select>
+            </div>
+            <div class="wm-admin-field" style="display:flex; flex-direction:column; justify-content:flex-end;">
+                <label style="display:flex; align-items:center; gap:8px; cursor:pointer; padding-bottom:8px;">
+                    <input type="checkbox" disabled="@uploading" @bind="formSupportsPitch" />
+                    <span>支持变调 (F0)</span>
+                </label>
+            </div>
+        </div>
+
+        <div class="wm-rvc-section-title">
+            <span>资源文件（浏览器直传七牛云，不经后台服务器）</span>
+        </div>
+
+        <div class="wm-rvc-upload-box" style="margin-bottom:10px;">
+            <div class="wm-rvc-upload-row">
+                <strong>封面图片 (PNG / JPG) @(editingModel == null ? "*" : "（可选替换）")</strong>
+                <input id="@CoverInputId" type="file" accept=".png,.jpg,.jpeg,image/png,image/jpeg" disabled="@uploading" @onchange="InspectFilesAsync" />
+            </div>
+            @if (!string.IsNullOrWhiteSpace(EffectiveCoverPreviewUrl))
+            {
+                <div style="display:flex; align-items:center; gap:12px;">
+                    <img class="wm-rvc-cover-preview" src="@EffectiveCoverPreviewUrl" alt="封面预览" />
+                    <div class="wm-rvc-file-meta">
+                        @if (selectedFiles?.HasCover == true)
+                        {
+                            <div>新选择：<strong>@selectedFiles.CoverName</strong> (@FormatBytes(selectedFiles.CoverSize))</div>
+                        }
+                        else
+                        {
+                            <div>当前已上传封面（不选新文件则保持不变）</div>
+                        }
+                    </div>
+                </div>
+            }
+        </div>
+
+        <div class="wm-rvc-upload-box" style="margin-bottom:10px;">
+            <div class="wm-rvc-upload-row">
+                <strong>试听音频 (WAV / MP3 / M4A) @(editingModel == null ? "*" : "（可选替换）")</strong>
+                <input id="@PreviewInputId" type="file" accept=".wav,.mp3,.m4a,audio/wav,audio/mpeg,audio/mp4" disabled="@uploading" @onchange="InspectFilesAsync" />
+            </div>
+            @if (!string.IsNullOrWhiteSpace(EffectiveAudioPreviewUrl))
+            {
+                <audio controls preload="metadata" src="@EffectiveAudioPreviewUrl" style="width:100%; height:36px;"></audio>
+                <div class="wm-rvc-file-meta">
+                    @if (selectedFiles?.HasPreview == true)
+                    {
+                        <span>新选择：<strong>@selectedFiles.PreviewName</strong> (@FormatBytes(selectedFiles.PreviewSize))</span>
+                    }
+                    else
+                    {
+                        <span>当前七牛试听音频（不选新文件则保持不变）</span>
+                    }
+                </div>
+            }
+        </div>
+
+        @if (!IsEditingBuiltin)
+        {
+            <div class="wm-rvc-upload-box" style="margin-bottom:10px;">
+                <div class="wm-rvc-upload-row">
+                    <strong>模型权重 (.pth) @(editingModel == null ? "*" : "（上传新版本时必填）")</strong>
+                    <input id="@ModelInputId" type="file" accept=".pth" disabled="@uploading" @onchange="InspectFilesAsync" />
+                </div>
+                <div class="wm-rvc-upload-row">
+                    <strong>特征索引 (.index) @(editingModel == null ? "*" : "（上传新版本时必填）")</strong>
+                    <input id="@IndexInputId" type="file" accept=".index" disabled="@uploading" @onchange="InspectFilesAsync" />
+                </div>
+                <div class="wm-rvc-file-meta">
+                    @if (selectedFiles?.HasModel == true || selectedFiles?.HasIndex == true)
+                    {
+                        <div>
+                            .pth：@(selectedFiles.HasModel ? $"{selectedFiles.ModelName} ({FormatBytes(selectedFiles.ModelSize)})" : "未选择") ·
+                            .index：@(selectedFiles.HasIndex ? $"{selectedFiles.IndexName} ({FormatBytes(selectedFiles.IndexSize)})" : "未选择")
+                        </div>
+                        @if (selectedFiles.HasModel && selectedFiles.HasIndex)
+                        {
+                            <div style="color:var(--adm-success);">将在浏览器本地自动打包并 AES-256-GCM 加密为 .rvcm 后直传七牛云。</div>
+                        }
+                    }
+                    else if (editingModel != null)
+                    {
+                        <span>留空则保留现有模型包，仅更新上方基础信息/权限/封面/试听（权限与推荐参数变更会自动重新签名）。</span>
+                    }
+                    else
+                    {
+                        <span>请选择配套的 .pth 与 .index 文件；加密与上传均在浏览器本地执行。</span>
+                    }
+                </div>
+            </div>
+        }
+
+        <div class="wm-rvc-section-title">
+            <span>推荐调优参数（下发给客户端作为默认参数）</span>
+            <label class="wm-admin-btn wm-admin-btn-sm" style="cursor:pointer; margin:0;">
+                导入 .rvcstudio.json
+                <input id="@JsonInputId" type="file" accept=".json" style="display:none;" disabled="@uploading" @onchange="ImportTuningJsonAsync" />
+            </label>
+        </div>
+        <div class="wm-rvc-tuning-grid">
+            <div class="wm-admin-field">
+                <label>音高算法</label>
+                <select class="wm-admin-select" disabled="@uploading" @bind="tunePitchMethod">
+                    <option value="fcpe">fcpe</option>
+                    <option value="rmvpe">rmvpe</option>
+                    <option value="pm">pm</option>
+                </select>
+            </div>
+            <div class="wm-admin-field">
+                <label>Pitch (-16~16)</label>
+                <input type="number" step="1" class="wm-admin-input" disabled="@uploading" @bind="tunePitch" />
+            </div>
+            <div class="wm-admin-field">
+                <label>Formant (-2~2)</label>
+                <input type="number" step="0.05" class="wm-admin-input" disabled="@uploading" @bind="tuneFormant" />
+            </div>
+            <div class="wm-admin-field">
+                <label>Index (0~1)</label>
+                <input type="number" step="0.05" class="wm-admin-input" disabled="@uploading" @bind="tuneIndexRate" />
+            </div>
+            <div class="wm-admin-field">
+                <label>RMS (0~1)</label>
+                <input type="number" step="0.05" class="wm-admin-input" disabled="@uploading" @bind="tuneRmsMixRate" />
+            </div>
+            <div class="wm-admin-field">
+                <label>门限 (-80~-20)</label>
+                <input type="number" step="1" class="wm-admin-input" disabled="@uploading" @bind="tuneThreshold" />
+            </div>
+            <div class="wm-admin-field">
+                <label>分块 (0.02~1.5s)</label>
+                <input type="number" step="0.01" class="wm-admin-input" disabled="@uploading" @bind="tuneBlockTime" />
+            </div>
+            <div class="wm-admin-field">
+                <label>淡化 (0.01~0.15s)</label>
+                <input type="number" step="0.01" class="wm-admin-input" disabled="@uploading" @bind="tuneCrossfadeLength" />
+            </div>
+            <div class="wm-admin-field">
+                <label>额外 (0.05~5s)</label>
+                <input type="number" step="0.05" class="wm-admin-input" disabled="@uploading" @bind="tuneExtraTime" />
+            </div>
+        </div>
+
+        <div class="wm-admin-field" style="margin-top:12px;">
+            <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
+                <input type="checkbox" disabled="@uploading" @bind="formPublishImmediately" />
+                <span>保存后立即发布上架（不勾选则保存为草稿/就绪修订版）</span>
+            </label>
+        </div>
+
+        @if (uploading)
+        {
+            <div class="wm-rvc-progress-box">
+                <div style="display:flex; justify-content:space-between; font-size:12.5px;">
+                    <strong>@uploadStatusText</strong>
+                    <span class="wm-admin-mono">@uploadProgress%</span>
+                </div>
+                <div class="wm-rvc-progress-track">
+                    <div class="wm-rvc-progress-fill" style="width:@($"{uploadProgress}%")"></div>
+                </div>
+            </div>
+        }
+    </ChildContent>
+    <FooterContent>
+        @if (uploading)
+        {
+            <button type="button" class="wm-admin-btn wm-admin-btn-danger" @onclick="CancelUploadAsync">取消上传</button>
+        }
+        else
+        {
+            <button type="button" class="wm-admin-btn" @onclick="CloseModelDrawerAsync">取消</button>
+            <button type="button" class="wm-admin-btn wm-admin-btn-primary" disabled="@submitting" @onclick="SaveModelAsync">
+                @(HasAnySelectedFile ? "加密直传七牛并保存" : "保存基础信息")
+            </button>
+        }
+    </FooterContent>
+</AdminDrawer>
+
 <AdminDrawer Open="@(revisionModel != null)" Title="@($"模型修订版 · {revisionModel?.Name}")" OnClose="() => revisionModel = null">
     @if (revisions == null || revisions.Count == 0)
     {
@@ -307,14 +651,15 @@ else
     {
         <div class="wm-admin-table-wrap">
             <table class="wm-admin-table">
-                <thead><tr><th>修订版 ID</th><th>状态</th><th class="wm-admin-num">大小</th><th>时间</th><th>操作</th></tr></thead>
+                <thead><tr><th>修订版 ID</th><th>存储</th><th>状态</th><th class="wm-admin-num">大小</th><th>时间</th><th>操作</th></tr></thead>
                 <tbody>
                     @foreach (var r in revisions)
                     {
                         <tr>
                             <td class="wm-admin-mono">@r.Id</td>
+                            <td><span class="wm-admin-badge @(r.StorageProvider == "qiniu" ? "is-info" : "is-warn")">@(r.StorageProvider == "qiniu" ? "七牛云" : "HF")</span></td>
                             <td><span class="wm-admin-badge @(r.State is "Ready" or "Published" ? "is-success" : "is-muted")">@r.State</span></td>
-                            <td class="wm-admin-num wm-admin-mono">@($"{r.Size / 1024.0 / 1024.0:0.00} MB")</td>
+                            <td class="wm-admin-num wm-admin-mono">@FormatBytes(r.Size)</td>
                             <td class="wm-admin-mono">@r.CreatedAt.ToString("yyyy-MM-dd HH:mm")</td>
                             <td>
                                 @if (r.State is "Ready" or "Published" && revisionModel != null)
@@ -331,9 +676,20 @@ else
 </AdminDrawer>
 
 @code {
+    private const string ModelInputId = "rvc-file-model";
+    private const string IndexInputId = "rvc-file-index";
+    private const string CoverInputId = "rvc-file-cover";
+    private const string PreviewInputId = "rvc-file-preview";
+    private const string JsonInputId = "rvc-file-tuning-json";
+
+    private DotNetObjectReference<AdminRvc>? dotNetRef;
+
     private string activeTab = "users";
     private bool loading;
     private bool submitting;
+    private bool uploading;
+    private int uploadProgress;
+    private string uploadStatusText = "";
     private string? feedback;
     private bool feedbackIsError;
 
@@ -356,14 +712,58 @@ else
     private int billPage = 1;
 
     private List<AdminRvcModelItemDto>? models;
+    private string modelKeyword = "";
+    private string modelAccessFilter = "";
+    private string modelStateFilter = "";
     private AdminRvcModelItemDto? revisionModel;
     private List<AdminRvcRevisionItemDto>? revisions;
+    private AdminRvcModelItemDto? deleteTarget;
+
+    // Create / Edit voice drawer state
+    private bool modelDrawerOpen;
+    private AdminRvcModelItemDto? editingModel;
+    private string? drawerError;
+    private AdminRvcSelectedFilesDto? selectedFiles;
+
+    private string formName = "";
+    private string formDescription = "";
+    private string formAccess = "Member";
+    private string formVersion = "v2";
+    private int formSampleRate = 40000;
+    private bool formSupportsPitch = true;
+    private string formTags = "";
+    private int formSortOrder;
+    private bool formPublishImmediately = true;
+
+    private string tunePitchMethod = "fcpe";
+    private double tunePitch = 12;
+    private double tuneFormant = 0;
+    private double tuneIndexRate = 0;
+    private double tuneRmsMixRate = 0.5;
+    private double tuneThreshold = -60;
+    private double tuneBlockTime = 0.13;
+    private double tuneCrossfadeLength = 0.08;
+    private double tuneExtraTime = 2.01;
 
     private PagedResult<AdminRvcJobItemDto>? jobs;
     private string jobState = "";
     private int jobPage = 1;
 
+    private bool IsEditingBuiltin => editingModel != null && !string.IsNullOrEmpty(editingModel.BuiltinFile);
+    private bool HasAnySelectedFile => selectedFiles != null && (selectedFiles.HasModel || selectedFiles.HasIndex || selectedFiles.HasCover || selectedFiles.HasPreview);
+    private string EffectiveCoverPreviewUrl => !string.IsNullOrWhiteSpace(selectedFiles?.CoverPreviewUrl)
+        ? selectedFiles!.CoverPreviewUrl
+        : editingModel?.CoverUrl ?? "";
+    private string EffectiveAudioPreviewUrl => !string.IsNullOrWhiteSpace(selectedFiles?.AudioPreviewUrl)
+        ? selectedFiles!.AudioPreviewUrl
+        : editingModel?.PreviewUrl ?? "";
+
     protected override Task OnInitializedAsync() => LoadUsersAsync();
+
+    public void Dispose()
+    {
+        dotNetRef?.Dispose();
+    }
 
     private Task SwitchTabAsync(string tab)
     {
@@ -454,10 +854,283 @@ else
     private async Task LoadModelsAsync()
     {
         loading = true;
-        try { models = await Api.GetAsync<List<AdminRvcModelItemDto>>("/api/admin/rvc/models"); }
+        try
+        {
+            var url = AdminApiClient.BuildQuery("/api/admin/rvc/models",
+                ("keyword", modelKeyword),
+                ("access", modelAccessFilter),
+                ("state", modelStateFilter));
+            models = await Api.GetAsync<List<AdminRvcModelItemDto>>(url);
+        }
         catch (AdminSessionExpiredException) { Nav.NavigateTo("/admin/login", forceLoad: true); }
         catch (Exception ex) { SetFeedback(ex.Message, true); }
         finally { loading = false; }
+    }
+
+    private async Task OpenCreateModelDrawerAsync()
+    {
+        editingModel = null;
+        drawerError = null;
+        selectedFiles = null;
+        formName = "";
+        formDescription = "";
+        formAccess = "Member";
+        formVersion = "v2";
+        formSampleRate = 40000;
+        formSupportsPitch = true;
+        formTags = "";
+        formSortOrder = 0;
+        formPublishImmediately = true;
+        ResetTuningDefaults();
+        modelDrawerOpen = true;
+        await ClearBrowserInputsAsync();
+    }
+
+    private async Task OpenEditModelDrawerAsync(AdminRvcModelItemDto m)
+    {
+        editingModel = m;
+        drawerError = null;
+        selectedFiles = null;
+        formName = m.Name;
+        formDescription = m.Description;
+        formAccess = string.IsNullOrEmpty(m.BuiltinFile) ? (string.IsNullOrWhiteSpace(m.Access) ? "Member" : m.Access) : "Free";
+        formVersion = string.IsNullOrWhiteSpace(m.Version) ? "v2" : m.Version;
+        formSampleRate = m.SampleRate is 32000 or 40000 or 48000 ? m.SampleRate : 40000;
+        formSupportsPitch = m.SupportsPitch;
+        formTags = m.Tags;
+        formSortOrder = m.SortOrder;
+        formPublishImmediately = m.State == "Published";
+        LoadTuningFromJson(m.Recommended);
+        modelDrawerOpen = true;
+        await ClearBrowserInputsAsync();
+    }
+
+    private async Task CloseModelDrawerAsync()
+    {
+        if (uploading) return;
+        modelDrawerOpen = false;
+        editingModel = null;
+        selectedFiles = null;
+        drawerError = null;
+        await ClearBrowserInputsAsync();
+    }
+
+    private async Task ClearBrowserInputsAsync()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("wmRvcUpload.clearFiles", (object)new[] { ModelInputId, IndexInputId, CoverInputId, PreviewInputId, JsonInputId });
+        }
+        catch { }
+    }
+
+    private async Task InspectFilesAsync()
+    {
+        drawerError = null;
+        try
+        {
+            selectedFiles = await JS.InvokeAsync<AdminRvcSelectedFilesDto>("wmRvcUpload.inspectSelectedFiles", new
+            {
+                model = ModelInputId,
+                index = IndexInputId,
+                cover = CoverInputId,
+                preview = PreviewInputId
+            });
+            if (!string.IsNullOrEmpty(selectedFiles?.DetectedVersion))
+            {
+                formVersion = selectedFiles.DetectedVersion;
+            }
+        }
+        catch (Exception ex)
+        {
+            drawerError = ex.Message;
+        }
+    }
+
+    private async Task ImportTuningJsonAsync()
+    {
+        drawerError = null;
+        try
+        {
+            var text = await JS.InvokeAsync<string?>("wmRvcUpload.readTextFile", JsonInputId);
+            if (!string.IsNullOrWhiteSpace(text))
+            {
+                if (!LoadTuningFromJson(text))
+                {
+                    drawerError = "所选 JSON 不是有效的模型调优参数格式。";
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            drawerError = ex.Message;
+        }
+    }
+
+    [JSInvokable]
+    public async Task OnUploadProgress(string stage, int percent, string detail)
+    {
+        uploadProgress = Math.Clamp(percent, 0, 100);
+        uploadStatusText = string.IsNullOrWhiteSpace(detail) ? stage : detail;
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task CancelUploadAsync()
+    {
+        try { await JS.InvokeVoidAsync("wmRvcUpload.cancelUpload"); } catch { }
+    }
+
+    private async Task SaveModelAsync()
+    {
+        drawerError = null;
+        if (string.IsNullOrWhiteSpace(formName))
+        {
+            drawerError = "请输入音色名称。";
+            return;
+        }
+        if (!ValidateTuning(out var tuningError))
+        {
+            drawerError = tuningError;
+            return;
+        }
+
+        // Re-inspect selected browser files right before uploading
+        await InspectFilesAsync();
+        var hasModel = selectedFiles?.HasModel == true;
+        var hasIndex = selectedFiles?.HasIndex == true;
+        var hasCover = selectedFiles?.HasCover == true;
+        var hasPreview = selectedFiles?.HasPreview == true;
+
+        if (hasModel != hasIndex)
+        {
+            drawerError = "上传新音色模型包时，必须同时选择 .pth 与 .index 文件。";
+            return;
+        }
+        if (editingModel == null)
+        {
+            if (!hasModel || !hasIndex || !hasCover || !hasPreview)
+            {
+                drawerError = "新建音色必须提供完整文件：模型 .pth、索引 .index、封面图片和试听音频。";
+                return;
+            }
+        }
+        if (hasModel && !string.Equals(selectedFiles!.ModelExt, ".pth", StringComparison.OrdinalIgnoreCase))
+        {
+            drawerError = "模型文件必须为 .pth 格式。";
+            return;
+        }
+        if (hasIndex && !string.Equals(selectedFiles!.IndexExt, ".index", StringComparison.OrdinalIgnoreCase))
+        {
+            drawerError = "索引文件必须为 .index 格式。";
+            return;
+        }
+        if (hasIndex && !string.IsNullOrEmpty(selectedFiles!.DetectedVersion) && selectedFiles.DetectedVersion != formVersion)
+        {
+            drawerError = $"所选 .index 文件维度对应 {selectedFiles.DetectedVersion}，但当前架构版本选择了 {formVersion}，请核对后再上传。";
+            return;
+        }
+
+        submitting = true;
+        uploading = hasModel || hasCover || hasPreview;
+        uploadProgress = 2;
+        uploadStatusText = uploading ? "正在向后端申请七牛云直传凭证…" : "正在保存音色信息…";
+        StateHasChanged();
+
+        try
+        {
+            string? targetModelId = editingModel?.Id;
+            string? targetRevision = null;
+            AdminRvcUploadResultDto? uploadResult = null;
+
+            if (uploading)
+            {
+                var tokenReq = new
+                {
+                    modelId = targetModelId,
+                    packageSize = hasModel ? (long?)selectedFiles!.EstimatedPackageSize : null,
+                    coverExt = hasCover ? selectedFiles!.CoverExt : null,
+                    coverSize = hasCover ? (long?)selectedFiles!.CoverSize : null,
+                    previewExt = hasPreview ? selectedFiles!.PreviewExt : null,
+                    previewSize = hasPreview ? (long?)selectedFiles!.PreviewSize : null,
+                };
+                var tokens = await Api.PostAsync<AdminRvcUploadTokensResponse>("/api/admin/rvc/models/upload-tokens", tokenReq);
+                targetModelId = tokens.ModelId;
+                targetRevision = tokens.Revision;
+
+                dotNetRef ??= DotNetObjectReference.Create(this);
+                uploadResult = await JS.InvokeAsync<AdminRvcUploadResultDto>("wmRvcUpload.encryptAndUpload", new
+                {
+                    modelId = tokens.ModelId,
+                    revision = tokens.Revision,
+                    ids = new { model = ModelInputId, index = IndexInputId, cover = CoverInputId, preview = PreviewInputId },
+                    packageTicket = tokens.Package,
+                    coverTicket = tokens.Cover,
+                    previewTicket = tokens.Preview,
+                }, dotNetRef);
+            }
+
+            var recommendedJson = BuildRecommendedJson();
+            var savePayload = new
+            {
+                id = targetModelId,
+                name = formName.Trim(),
+                description = formDescription?.Trim() ?? "",
+                access = IsEditingBuiltin ? "Free" : formAccess,
+                version = formVersion,
+                sampleRate = formSampleRate,
+                supportsPitch = formSupportsPitch,
+                recommended = recommendedJson,
+                tags = formTags?.Trim() ?? "",
+                sortOrder = formSortOrder,
+                publishImmediately = formPublishImmediately,
+                revision = targetRevision,
+                coverUrl = uploadResult?.CoverUrl,
+                coverName = uploadResult?.CoverName,
+                previewUrl = uploadResult?.PreviewUrl,
+                previewName = uploadResult?.PreviewName,
+                packageUrl = uploadResult?.PackageUrl,
+                packageSize = uploadResult?.PackageSize ?? 0,
+                packageSha256 = uploadResult?.PackageSha256,
+                modelSize = uploadResult?.ModelSize ?? 0,
+                indexSize = uploadResult?.IndexSize ?? 0,
+                contentKeyBase64 = uploadResult?.ContentKeyBase64,
+            };
+
+            var saved = await Api.PostAsync<AdminRvcModelItemDto>("/api/admin/rvc/models/save", savePayload);
+            SetFeedback(editingModel == null
+                ? $"音色「{saved.Name}」已通过七牛云直传并{(saved.State == "Published" ? "发布上架" : "保存为草稿")}。"
+                : $"音色「{saved.Name}」已更新。", false);
+            uploading = false;
+            modelDrawerOpen = false;
+            editingModel = null;
+            selectedFiles = null;
+            await ClearBrowserInputsAsync();
+            await LoadModelsAsync();
+        }
+        catch (AdminSessionExpiredException) { Nav.NavigateTo("/admin/login", forceLoad: true); }
+        catch (Exception ex) { drawerError = ex.Message; }
+        finally
+        {
+            uploading = false;
+            submitting = false;
+        }
+    }
+
+    private async Task ConfirmDeleteModelAsync()
+    {
+        if (deleteTarget == null) return;
+        submitting = true;
+        try
+        {
+            var name = deleteTarget.Name;
+            await Api.DeleteAsync($"/api/admin/rvc/models/{Uri.EscapeDataString(deleteTarget.Id)}");
+            deleteTarget = null;
+            SetFeedback($"音色「{name}」已删除。", false);
+            await LoadModelsAsync();
+        }
+        catch (AdminSessionExpiredException) { Nav.NavigateTo("/admin/login", forceLoad: true); }
+        catch (Exception ex) { SetFeedback(ex.Message, true); }
+        finally { submitting = false; }
     }
 
     private async Task OpenRevisionsAsync(AdminRvcModelItemDto m)
@@ -517,6 +1190,106 @@ else
         catch (AdminSessionExpiredException) { Nav.NavigateTo("/admin/login", forceLoad: true); }
         catch (Exception ex) { SetFeedback(ex.Message, true); }
     }
+
+    private void ResetTuningDefaults()
+    {
+        tunePitchMethod = "fcpe";
+        tunePitch = 12;
+        tuneFormant = 0;
+        tuneIndexRate = 0;
+        tuneRmsMixRate = 0.5;
+        tuneThreshold = -60;
+        tuneBlockTime = 0.13;
+        tuneCrossfadeLength = 0.08;
+        tuneExtraTime = 2.01;
+    }
+
+    private bool LoadTuningFromJson(string? json)
+    {
+        ResetTuningDefaults();
+        if (string.IsNullOrWhiteSpace(json)) return true;
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object) return false;
+            var root = doc.RootElement;
+            var cfg = TryObj(root, "recommended", "recommendation") ?? TryObj(root, "settings", "defaults") ?? root;
+            if (TryStr(cfg, out var method, "f0method", "pitchMethod", "baseAlgorithm", "algorithm") &&
+                method.ToLowerInvariant() is "fcpe" or "rmvpe" or "pm")
+                tunePitchMethod = method.ToLowerInvariant();
+            if (TryNum(cfg, out var pitch, "pitch")) tunePitch = pitch;
+            if (TryNum(cfg, out var formant, "formant")) tuneFormant = formant;
+            if (TryNum(cfg, out var indexRate, "indexRate", "index_rate")) tuneIndexRate = indexRate;
+            if (TryNum(cfg, out var rms, "rmsMixRate", "rms_mix_rate", "volumeFactor", "loudnessFactor")) tuneRmsMixRate = rms;
+            if (TryNum(cfg, out var threshold, "threshold", "threhold")) tuneThreshold = threshold;
+            if (TryNum(cfg, out var blockTime, "blockTime", "block_time", "sampleLength")) tuneBlockTime = blockTime;
+            if (TryNum(cfg, out var crossfade, "crossfadeLength", "crossfade_length", "crossfadeTime", "crossfade_time", "fadeLength")) tuneCrossfadeLength = crossfade;
+            if (TryNum(cfg, out var extra, "extraTime", "extra_time", "extraInferenceTime")) tuneExtraTime = extra;
+            return true;
+        }
+        catch { return false; }
+    }
+
+    private bool ValidateTuning(out string error)
+    {
+        if (tunePitchMethod is not ("fcpe" or "rmvpe" or "pm")) { error = "音高算法必须为 fcpe、rmvpe 或 pm。"; return false; }
+        if (tunePitch is < -16 or > 16) { error = "Pitch 必须在 -16 到 16 之间。"; return false; }
+        if (tuneFormant is < -2 or > 2) { error = "Formant 必须在 -2 到 2 之间。"; return false; }
+        if (tuneIndexRate is < 0 or > 1) { error = "Index 必须在 0 到 1 之间。"; return false; }
+        if (tuneRmsMixRate is < 0 or > 1) { error = "RMS 必须在 0 到 1 之间。"; return false; }
+        if (tuneThreshold is < -80 or > -20) { error = "门限必须在 -80 到 -20 之间。"; return false; }
+        if (tuneBlockTime is < 0.02 or > 1.5) { error = "分块时长必须在 0.02 到 1.5 秒之间。"; return false; }
+        if (tuneCrossfadeLength is < 0.01 or > 0.15) { error = "交叉淡化必须在 0.01 到 0.15 秒之间。"; return false; }
+        if (tuneExtraTime is < 0.05 or > 5) { error = "额外推理时长必须在 0.05 到 5 秒之间。"; return false; }
+        error = "";
+        return true;
+    }
+
+    private string BuildRecommendedJson() => JsonSerializer.Serialize(new
+    {
+        f0method = tunePitchMethod,
+        pitch = tunePitch,
+        formant = tuneFormant,
+        indexRate = tuneIndexRate,
+        rmsMixRate = tuneRmsMixRate,
+        threshold = tuneThreshold,
+        blockTime = tuneBlockTime,
+        crossfadeLength = tuneCrossfadeLength,
+        extraTime = tuneExtraTime
+    });
+
+    private static JsonElement? TryObj(JsonElement root, params string[] names)
+    {
+        foreach (var p in root.EnumerateObject())
+            if (names.Any(n => string.Equals(p.Name, n, StringComparison.OrdinalIgnoreCase)) && p.Value.ValueKind == JsonValueKind.Object)
+                return p.Value;
+        return null;
+    }
+
+    private static bool TryStr(JsonElement root, out string val, params string[] names)
+    {
+        foreach (var p in root.EnumerateObject())
+            if (names.Any(n => string.Equals(p.Name, n, StringComparison.OrdinalIgnoreCase)) && p.Value.ValueKind == JsonValueKind.String)
+            { val = p.Value.GetString() ?? ""; return true; }
+        val = "";
+        return false;
+    }
+
+    private static bool TryNum(JsonElement root, out double val, params string[] names)
+    {
+        foreach (var p in root.EnumerateObject())
+        {
+            if (!names.Any(n => string.Equals(p.Name, n, StringComparison.OrdinalIgnoreCase))) continue;
+            if (p.Value.ValueKind == JsonValueKind.Number && p.Value.TryGetDouble(out val) && double.IsFinite(val)) return true;
+            if (p.Value.ValueKind == JsonValueKind.String && double.TryParse(p.Value.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out val) && double.IsFinite(val)) return true;
+        }
+        val = 0;
+        return false;
+    }
+
+    private static string FormatBytes(long bytes) =>
+        bytes >= 1024 * 1024 ? $"{bytes / 1024.0 / 1024.0:0.00} MB" :
+        bytes >= 1024 ? $"{bytes / 1024.0:0.0} KB" : $"{bytes} B";
 
     private void SetFeedback(string msg, bool isErr) { feedback = msg; feedbackIsError = isErr; }
 }
