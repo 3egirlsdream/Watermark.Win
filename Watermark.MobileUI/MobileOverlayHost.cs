@@ -139,34 +139,43 @@ public sealed class MobileOverlayHost : Grid, IDisposable
     {
         IPointer? pointer = null;
         Point start = default;
+        double dragOriginY = 0;
         var dragging = false;
+        var scrollScopeActive = false;
+        var snapGeneration = 0;
 
         frame.AddHandler(PointerPressedEvent, (_, e) =>
         {
-            if (pointer is null && canDrag() && e.GetCurrentPoint(layer).Properties.IsLeftButtonPressed)
-            {
-                pointer = e.Pointer;
-                start = e.GetPosition(layer);
-            }
+            if (pointer is not null || !canDrag() || !e.GetCurrentPoint(layer).Properties.IsLeftButtonPressed) return;
+            // Never hijack touches that start inside text inputs/sliders or while any sheet ScrollViewer is scrolled.
+            if (IsInteractiveDragExcluded(e.Source as Visual, frame)) return;
+            if (HasScrolledDescendant(frame)) return;
+            snapGeneration++;
+            pointer = e.Pointer;
+            start = e.GetPosition(layer);
         }, global::Avalonia.Interactivity.RoutingStrategies.Tunnel);
 
         frame.AddHandler(PointerMovedEvent, (_, e) =>
         {
             if (pointer != e.Pointer) return;
             if (!canDrag()) { End(); return; }
-            var delta = e.GetPosition(layer) - start;
+            var current = e.GetPosition(layer);
+            var delta = current - start;
             if (!dragging)
             {
-                if (Math.Abs(delta.X) > 10 && Math.Abs(delta.X) > Math.Abs(delta.Y)) { pointer = null; return; }
-                if (delta.Y < 12 || delta.Y < Math.Abs(delta.X)) return;
-                if (frame.GetVisualDescendants().OfType<ScrollViewer>().Any(sv => sv.Offset.Y > 1)) { pointer = null; return; }
+                // Abandon sheet drag immediately if the user began scrolling upward/horizontally or if a child ScrollViewer moved.
+                if (delta.Y < -6 || (Math.Abs(delta.X) > 10 && Math.Abs(delta.X) > Math.Abs(delta.Y))) { pointer = null; return; }
+                if (HasScrolledDescendant(frame)) { pointer = null; return; }
+                if (delta.Y < 16 || delta.Y < Math.Abs(delta.X) * 1.35) return;
                 e.Pointer.Capture(frame);
                 dragging = true;
+                dragOriginY = current.Y;
+                SetScrollScope(true);
             }
             e.PreventGestureRecognition();
             e.Handled = true;
             var travel = Math.Max(260, frame.Bounds.Height);
-            var offset = Math.Clamp(delta.Y, 0, travel);
+            var offset = Math.Clamp(current.Y - dragOriginY, 0, travel);
             var translate = frame.RenderTransform as TranslateTransform ?? new TranslateTransform();
             translate.Transitions = null;
             translate.Y = offset;
@@ -179,7 +188,7 @@ public sealed class MobileOverlayHost : Grid, IDisposable
         {
             if (pointer != e.Pointer) return;
             var wasDragging = dragging;
-            var distance = e.GetPosition(layer).Y - start.Y;
+            var distance = e.GetPosition(layer).Y - dragOriginY;
             End();
             if (!wasDragging) return;
             e.PreventGestureRecognition();
@@ -200,18 +209,64 @@ public sealed class MobileOverlayHost : Grid, IDisposable
             var p = pointer;
             pointer = null;
             dragging = false;
+            SetScrollScope(false);
             if (p?.Captured == frame) p.Capture(null);
+        }
+
+        void SetScrollScope(bool active)
+        {
+            if (scrollScopeActive == active) return;
+            scrollScopeActive = active;
+            if (active) FrostedGlassBackdrop.BeginScrollActivity();
+            else FrostedGlassBackdrop.EndScrollActivity();
         }
 
         void SnapBack()
         {
-            if (frame.RenderTransform is TranslateTransform translate)
+            if (frame.RenderTransform is not TranslateTransform translate)
+            {
+                scrim.Transitions = null;
+                scrim.Opacity = 1;
+                return;
+            }
+            var startY = translate.Y;
+            var startOpacity = scrim.Opacity;
+            if (Math.Abs(startY) < 0.5 || TopLevel.GetTopLevel(frame) is not { } top || !MobileMotion.ShouldAnimatePages)
             {
                 translate.Transitions = null;
                 translate.Y = 0;
+                scrim.Transitions = null;
+                scrim.Opacity = 1;
+                return;
             }
-            scrim.Transitions = null;
-            scrim.Opacity = 1;
+            var gen = ++snapGeneration;
+            var started = System.Diagnostics.Stopwatch.GetTimestamp();
+            const double durationMs = 150.0;
+            void Step(TimeSpan _)
+            {
+                if (gen != snapGeneration || !frame.IsAttachedToVisualTree()) return;
+                var t = Math.Clamp(System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds / durationMs, 0.0, 1.0);
+                var ease = 1.0 - Math.Pow(1.0 - t, 3);
+                translate.Y = startY * (1.0 - ease);
+                scrim.Opacity = startOpacity + (1.0 - startOpacity) * ease;
+                if (t < 1.0) top.RequestAnimationFrame(Step);
+                else { translate.Y = 0; scrim.Opacity = 1; }
+            }
+            top.RequestAnimationFrame(Step);
+        }
+
+        static bool HasScrolledDescendant(Border root) =>
+            root.GetVisualDescendants().OfType<ScrollViewer>().Any(sv => sv.Offset.Y > 0.5);
+
+        static bool IsInteractiveDragExcluded(Visual? source, Visual stop)
+        {
+            var current = source;
+            while (current is not null && !ReferenceEquals(current, stop))
+            {
+                if (current is TextBox or Slider or Thumb) return true;
+                current = current.GetVisualParent();
+            }
+            return false;
         }
     }
 
@@ -239,14 +294,17 @@ public sealed class MobileOverlayHost : Grid, IDisposable
         frame.VerticalAlignment = bottomSheet ? VerticalAlignment.Bottom : VerticalAlignment.Center;
         frame.MaxWidth = bottomSheet ? double.PositiveInfinity : appearance?.MaximumWidth ?? 320;
         frame.Margin = bottomSheet ? new Thickness(0) : new Thickness(28, 24, 28, 64);
+        // Bottom sheets already sit above a dimmed scrim; omitting full-width Border BoxShadow avoids
+        // per-frame Gaussian shadow rasterization whenever sheet content scrolls at 120Hz.
         frame.BoxShadow = bottomSheet
-            ? BoxShadows.Parse("0 -1 6 0 #12000000")
+            ? default
             : BoxShadows.Parse("0 3 9 0 #1A000000");
     }
 
     private static void FocusContent(Control content, Control fallback) =>
         (content.Focusable && content.IsEffectivelyEnabled ? content
-            : content.GetVisualDescendants().OfType<Control>().FirstOrDefault(control => control.Focusable && control.IsEffectivelyEnabled) ?? fallback).Focus();
+            : content.GetVisualDescendants().OfType<Control>()
+                .FirstOrDefault(control => control.Focusable && control.IsEffectivelyEnabled && control is not TextBox) ?? fallback).Focus();
 
     public bool TryHandleBack()
     {

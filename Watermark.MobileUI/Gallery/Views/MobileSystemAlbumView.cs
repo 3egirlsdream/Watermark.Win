@@ -43,11 +43,12 @@ public sealed class MobileSystemAlbumView : UserControl
     };
     private readonly TextBlock loadingDetail = MutedText("正在扫描本机照片…", 12);
     private readonly DispatcherTimer loadingRevealTimer = new(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(160) };
+    private readonly DispatcherTimer prewarmTimer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(350) };
     private readonly Progress<MobilePhotoLibraryProgress> progress;
     private IReadOnlyList<MobileSystemAlbum> albums = [];
     private string[] hidden = [];
     private long cachedScannedAtUnixMs;
-    private bool loading, loadingPendingShow, disposed, hydrated;
+    private bool loading, loadingPendingShow, prewarming, disposed, hydrated;
 
     private const long FreshWindowMs = 60_000;
     private const long DeltaWindowMs = 12 * 60 * 60 * 1000L;
@@ -70,7 +71,8 @@ public sealed class MobileSystemAlbumView : UserControl
     {
         this.shell = shell; this.library = library; this.store = store; this.cache = cache; this.imaging = imaging;
         canvas = new AlbumGridCanvas(imaging, work, lifetime.Token);
-        canvas.AlbumOpened += album => shell.PushPage(new MobileSystemAlbumPhotosPage(shell, imaging, library, album.Id, album.Name));
+        canvas.AlbumOpened += album => shell.PushPage(new MobileSystemAlbumPhotosPage(
+            shell, imaging, library, album.Id, album.Name, AlbumFingerprint(album)));
         canvas.AlbumActionsRequested += album => _ = shell.RunAsync(() => ShowAlbumActionsAsync(album));
         canvas.HiddenSettingsRequested += () => _ = shell.RunAsync(ShowSettingsAsync);
         canvas.ScrollOffsetChanged += y => ScrollOffsetChanged?.Invoke(y);
@@ -94,6 +96,11 @@ public sealed class MobileSystemAlbumView : UserControl
         {
             loadingRevealTimer.Stop();
             if (!disposed && loading && loadingPendingShow) RevealLoadingVisuals();
+        };
+        prewarmTimer.Tick += (_, _) =>
+        {
+            prewarmTimer.Stop();
+            if (!disposed && !loading && !prewarming) _ = work.Run(PrewarmTopAlbumsAsync);
         };
         Content = new Grid { Children = { scroll, stateHost, refreshBar, loadingHost } };
     }
@@ -230,6 +237,8 @@ public sealed class MobileSystemAlbumView : UserControl
         if (changes.Count > 0)
         {
             albums = merged;
+            foreach (var albumId in changes.Select(change => change.AlbumId).Distinct(StringComparer.Ordinal))
+                shell.InvalidateSystemAlbumPhotosCache(albumId);
             RenderAlbums();
         }
         return true;
@@ -239,6 +248,15 @@ public sealed class MobileSystemAlbumView : UserControl
     {
         if (!hydrated) hidden = await store.ReadHiddenAsync(ct).ConfigureAwait(true);
         albums = await library.GetAlbumsAsync(progress, ct).ConfigureAwait(true);
+        shell.InvalidateSystemAlbumPhotosCache();
+    }
+
+    private static string AlbumFingerprint(MobileSystemAlbum album)
+    {
+        var cover = album.PreviewEntries.Count > 0 ? album.PreviewEntries[0] : null;
+        return cover is null
+            ? FormattableString.Invariant($"{album.PhotoCount}|")
+            : FormattableString.Invariant($"{album.PhotoCount}|{cover.EntryId}|{cover.ModifiedUnixMs}|{cover.FileSize}");
     }
 
     private async Task SaveAsync(long scannedAtUnixMs, CancellationToken ct)
@@ -280,6 +298,50 @@ public sealed class MobileSystemAlbumView : UserControl
         scroll.IsVisible = true;
         canvas.Present(visible, hidden.Length);
         Changed?.Invoke();
+        prewarmTimer.Stop();
+        prewarmTimer.Start();
+    }
+
+    private async Task PrewarmTopAlbumsAsync()
+    {
+        if (disposed || prewarming || loading || albums.Count == 0) return;
+        prewarming = true;
+        try
+        {
+            var ct = lifetime.Token;
+            var candidates = albums
+                .Where(album => !hidden.Contains(album.Id, StringComparer.Ordinal) && album.PhotoCount > 0)
+                .Take(2)
+                .ToArray();
+            foreach (var album in candidates)
+            {
+                if (disposed || ct.IsCancellationRequested) return;
+                var fp = AlbumFingerprint(album);
+                var stateSnapshot = shell.CurrentState;
+                var orderingSnapshot = shell.CurrentAlbumOrdering;
+                if (shell.TryGetCachedSystemAlbumPhotos(album.Id, fp, orderingSnapshot, stateSnapshot, out _, out var existingBuilt) &&
+                    existingBuilt is not null)
+                    continue;
+                try
+                {
+                    var (loaded, built) = await Task.Run(async () =>
+                    {
+                        var list = (await library.GetPhotosAsync(album.Id, null, ct).ConfigureAwait(false)).ToArray();
+                        ct.ThrowIfCancellationRequested();
+                        var snapshot = MobileGalleryOrdering.BuildAlbumSnapshot(list, album.Name, stateSnapshot, null, orderingSnapshot);
+                        return (list, snapshot);
+                    }, ct).ConfigureAwait(false);
+                    if (disposed || ct.IsCancellationRequested) return;
+                    await Dispatcher.UIThread.InvokeAsync(() =>
+                    {
+                        if (!disposed) shell.CacheSystemAlbumPhotos(album.Id, fp, loaded, orderingSnapshot, stateSnapshot, built);
+                    });
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            }
+        }
+        finally { prewarming = false; }
     }
 
     private async Task ShowAlbumActionsAsync(MobileSystemAlbum album)
@@ -399,6 +461,7 @@ public sealed class MobileSystemAlbumView : UserControl
         if (disposed) return;
         disposed = true;
         loadingRevealTimer.Stop();
+        prewarmTimer.Stop();
         lifetime.Cancel();
         canvas.Dispose();
         _ = work.DrainAsync().ContinueWith(task => lifetime.Dispose(), TaskScheduler.Default);
@@ -788,6 +851,7 @@ public sealed class MobileSystemAlbumView : UserControl
 
             if (cardCount > 0 || visibleHiddenPill.HasValue)
             {
+                var scrolling = idleTimer.IsEnabled;
                 var specs = cardCount > 0 ? new BakedCardSpec[cardCount] : Array.Empty<BakedCardSpec>();
                 for (var idx = 0; idx < cardCount; idx++)
                 {
@@ -805,7 +869,7 @@ public sealed class MobileSystemAlbumView : UserControl
                 }
 
                 // Single Skia lease blits all visible pre-composited album card stacks, '...' buttons, and footer pill.
-                context.Custom(new BakedAlbumCardsOperation(this, new Rect(viewport), specs, visibleHiddenPill, dark));
+                context.Custom(new BakedAlbumCardsOperation(this, new Rect(viewport), specs, visibleHiddenPill, dark, scrolling));
 
                 for (var idx = 0; idx < cardCount; idx++)
                 {
@@ -880,13 +944,16 @@ public sealed class MobileSystemAlbumView : UserControl
             }
         }
 
-        private void RenderBakedCards(SKCanvas canvas, GRContext? gr, BakedCardSpec[] specs, Rect? hiddenPillRect, bool dark)
+        private void RenderBakedCards(SKCanvas canvas, GRContext? gr, BakedCardSpec[] specs, Rect? hiddenPillRect, bool dark, bool scrolling)
         {
             var matrix = canvas.TotalMatrix;
             var scaleX = (float)Math.Sqrt(matrix.ScaleX * matrix.ScaleX + matrix.SkewY * matrix.SkewY);
             var scaleY = (float)Math.Sqrt(matrix.ScaleY * matrix.ScaleY + matrix.SkewX * matrix.SkewX);
             var scale = scaleX > 0.05f && scaleY > 0.05f && float.IsFinite(scaleX + scaleY) ? Math.Max(scaleX, scaleY) : 1f;
             var scaleMilli = (int)Math.Round(scale * 1000f);
+            var bakedThisFrame = 0;
+            var deferredBake = false;
+            var maxBakes = scrolling ? 1 : int.MaxValue;
 
             lock (bakedLock)
             {
@@ -916,6 +983,7 @@ public sealed class MobileSystemAlbumView : UserControl
                     var key = new BakedCardKey(widthPx, heightPx, scaleMilli, dark, spec.PreviewCount, spec.B0, spec.B1, spec.B2);
 
                     SKImage? image = null;
+                    SKImage? staleFallback = null;
                     if (bakedCards.TryGetValue(spec.AlbumId, out var existing))
                     {
                         if (existing.Key == key)
@@ -923,6 +991,11 @@ public sealed class MobileSystemAlbumView : UserControl
                             bakedLru.Remove(existing.Node);
                             bakedLru.AddLast(existing.Node);
                             image = existing.Image;
+                        }
+                        else if (bakedThisFrame >= maxBakes)
+                        {
+                            staleFallback = existing.Image;
+                            deferredBake = true;
                         }
                         else
                         {
@@ -932,34 +1005,54 @@ public sealed class MobileSystemAlbumView : UserControl
                         }
                     }
 
-                    if (image is null)
+                    if (image is null && staleFallback is null)
                     {
-                        image = BakeAlbumCard(gr, widthPx, heightPx, scale, stage.Width, stage.Height, spec, dark);
-                        if (image is not null)
+                        if (bakedThisFrame < maxBakes)
                         {
-                            var node = bakedLru.AddLast(spec.AlbumId);
-                            bakedCards[spec.AlbumId] = new BakedCardEntry(key, image, node);
-                            while (bakedCards.Count > MaxBakedCards && bakedLru.First is { } oldest)
+                            bakedThisFrame++;
+                            image = BakeAlbumCard(gr, widthPx, heightPx, scale, stage.Width, stage.Height, spec, dark);
+                            if (image is not null)
                             {
-                                var evictId = oldest.Value;
-                                bakedLru.RemoveFirst();
-                                if (bakedCards.Remove(evictId, out var evicted))
-                                    evicted.Dispose();
+                                var node = bakedLru.AddLast(spec.AlbumId);
+                                bakedCards[spec.AlbumId] = new BakedCardEntry(key, image, node);
+                                while (bakedCards.Count > MaxBakedCards && bakedLru.First is { } oldest)
+                                {
+                                    var evictId = oldest.Value;
+                                    bakedLru.RemoveFirst();
+                                    if (bakedCards.Remove(evictId, out var evicted))
+                                        evicted.Dispose();
+                                }
                             }
+                        }
+                        else
+                        {
+                            deferredBake = true;
                         }
                     }
 
-                    if (image is not null)
+                    var drawImage = image ?? staleFallback;
+                    if (drawImage is not null)
                     {
                         var destLeft = (float)stage.X - CardBleedDp;
                         var destTop = (float)stage.Y - CardBleedDp;
-                        var dest = new SKRect(destLeft, destTop, destLeft + image.Width / scale, destTop + image.Height / scale);
-                        canvas.DrawImage(image, new SKRect(0, 0, image.Width, image.Height), dest, new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.None));
+                        var dest = new SKRect(destLeft, destTop, destLeft + drawImage.Width / scale, destTop + drawImage.Height / scale);
+                        canvas.DrawImage(drawImage, new SKRect(0, 0, drawImage.Width, drawImage.Height), dest, new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.None));
                     }
                     else
                     {
-                        // Fallback direct draw if offscreen allocation failed.
-                        DrawAlbumCardDirect(canvas, stage, spec, dark);
+                        // Fast zero-blur matte placeholder while deferred bake completes on the very next 8ms frame.
+                        var side = Math.Min((float)stage.Width, (float)stage.Height) * 0.86f;
+                        var cardRect = new SKRect(
+                            (float)stage.Center.X - side * 0.5f,
+                            (float)stage.Center.Y - side * 0.5f,
+                            (float)stage.Center.X + side * 0.5f,
+                            (float)stage.Center.Y + side * 0.5f);
+                        using var placeholderPaint = new SKPaint
+                        {
+                            Color = dark ? SKColor.Parse("#252932") : SKColor.Parse("#E6E8ED"),
+                            IsAntialias = true
+                        };
+                        canvas.DrawRoundRect(cardRect, 14f, 14f, placeholderPaint);
                     }
                 }
 
@@ -1003,6 +1096,9 @@ public sealed class MobileSystemAlbumView : UserControl
                             FrostedGlassTone.Button, FrostedShadowLevel.Button, dark, opacity: 1f);
                     }
                 }
+
+                if (deferredBake && !disposed)
+                    Dispatcher.UIThread.Post(RequestRepaint, DispatcherPriority.Render);
             }
         }
 
@@ -1070,7 +1166,8 @@ public sealed class MobileSystemAlbumView : UserControl
             Rect bounds,
             BakedCardSpec[] specs,
             Rect? hiddenPillRect,
-            bool dark) : ICustomDrawOperation
+            bool dark,
+            bool scrolling) : ICustomDrawOperation
         {
             public Rect Bounds => bounds;
             public bool HitTest(Point p) => false;
@@ -1083,7 +1180,7 @@ public sealed class MobileSystemAlbumView : UserControl
                 if (feature is null) return;
                 using var lease = feature.Lease();
                 if (lease.CurrentOpacity <= 0) return;
-                owner.RenderBakedCards(lease.SkCanvas, lease.GrContext, specs, hiddenPillRect, dark);
+                owner.RenderBakedCards(lease.SkCanvas, lease.GrContext, specs, hiddenPillRect, dark, scrolling);
             }
         }
 

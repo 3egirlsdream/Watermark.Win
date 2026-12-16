@@ -14,9 +14,6 @@ namespace Watermark.Avalonia.Mobile;
 /// </summary>
 internal sealed class AndroidSystemPhotoLibrary : IMobileSystemPhotoLibrary
 {
-    private const long MinUnixMs = 946684800000L;      // 2000-01-01, before any phone photo
-    private const long MaxUnixMs = 253402300799999L;   // 9999-12-31, the DateTimeOffset limit
-
     private static readonly string[] Columns =
     [
         "_id",
@@ -122,7 +119,7 @@ internal sealed class AndroidSystemPhotoLibrary : IMobileSystemPhotoLibrary
         var uri = ExternalUri();
         var baseUri = uri.ToString() ?? throw new IOException("系统相册地址不可用。");
         using var cursor = Resolver.Query(uri, PhotoColumns, MediaStore.Images.IImageColumns.BucketId + "=?",
-            [albumId], MediaStore.IMediaColumns.DateModified + " DESC") ?? throw new IOException("无法读取相册照片。");
+            [albumId], MediaStore.IMediaColumns.DateModified + " DESC, _id DESC") ?? throw new IOException("无法读取相册照片。");
         var result = new List<MobilePhotoEntry>(Math.Max(16, cursor.Count));
         var scanned = 0;
         string? cachedAlbum = null;
@@ -148,8 +145,8 @@ internal sealed class AndroidSystemPhotoLibrary : IMobileSystemPhotoLibrary
                 RelativePath: cachedAlbum + "/" + displayName,
                 SourceUriOrPath: baseUri + "/" + idStr,
                 FileSize: size,
-                ModifiedUnixMs: ValidUnixMs(modified > 0 ? modified * 1000 : 0),
-                CreatedUnixMs: ValidUnixMs(taken),
+                ModifiedUnixMs: MobilePhotoExtensions.NormalizePhotoTimestampMs(modified),
+                CreatedUnixMs: MobilePhotoExtensions.NormalizePhotoTimestampMs(taken),
                 Extension: MobilePhotoExtensions.NormalizeExtension(displayName),
                 IsExternal: false,
                 VolumeId: null));
@@ -211,8 +208,8 @@ internal sealed class AndroidSystemPhotoLibrary : IMobileSystemPhotoLibrary
             RelativePath: album + "/" + displayName,
             SourceUriOrPath: baseUri + "/" + idStr,
             FileSize: size,
-            ModifiedUnixMs: ValidUnixMs(modified > 0 ? modified * 1000 : 0),
-            CreatedUnixMs: ValidUnixMs(taken),
+            ModifiedUnixMs: MobilePhotoExtensions.NormalizePhotoTimestampMs(modified),
+            CreatedUnixMs: MobilePhotoExtensions.NormalizePhotoTimestampMs(taken),
             Extension: MobilePhotoExtensions.NormalizeExtension(displayName),
             IsExternal: false,
             VolumeId: null);
@@ -221,9 +218,6 @@ internal sealed class AndroidSystemPhotoLibrary : IMobileSystemPhotoLibrary
 
     private static string NormalizeAlbumName(string? bucketName) =>
         string.IsNullOrWhiteSpace(bucketName) ? "未命名相册" : bucketName.Trim();
-
-    /// <summary>Keeps malformed provider timestamps from overflowing DateTimeOffset in the viewer.</summary>
-    private static long ValidUnixMs(long value) => value is >= MinUnixMs and <= MaxUnixMs ? value : 0;
 
     internal static MobilePhotoLibraryAccess CurrentAccess()
     {

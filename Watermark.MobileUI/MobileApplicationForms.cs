@@ -29,7 +29,7 @@ internal static class MobileApplicationForms
             new CornerRadius(19),
             Watermark.Avalonia.Controls.FrostedGlassTone.Button,
             Watermark.Avalonia.Controls.FrostedShadowLevel.Button,
-            liveBlur: true,
+            liveBlur: false,
             blurSigma: 14);
         backCircle.Width = 38;
         backCircle.Height = 38;

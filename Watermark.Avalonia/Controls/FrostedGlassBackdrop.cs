@@ -59,10 +59,15 @@ internal sealed class FrostedGlassBackdrop : Control
     private static readonly object ActiveInstancesLock = new();
     private static readonly List<WeakReference<FrostedGlassBackdrop>> ActiveInstances = [];
     private static int activeScrollCount;
-    private static int settleRefreshQueued;
+    private static int settleRefreshGeneration;
     private readonly SurfaceRenderCache renderCache = new();
 
-    internal static void BeginScrollActivity() => Interlocked.Increment(ref activeScrollCount);
+    internal static void BeginScrollActivity()
+    {
+        Interlocked.Increment(ref activeScrollCount);
+        Interlocked.Increment(ref settleRefreshGeneration);
+    }
+
     internal static void EndScrollActivity()
     {
         var remaining = Interlocked.Decrement(ref activeScrollCount);
@@ -71,16 +76,26 @@ internal sealed class FrostedGlassBackdrop : Control
             Interlocked.Exchange(ref activeScrollCount, 0);
             remaining = 0;
         }
-        if (remaining == 0 && Interlocked.CompareExchange(ref settleRefreshQueued, 1, 0) == 0)
+        if (remaining == 0)
         {
-            Dispatcher.UIThread.Post(RefreshLiveBackdropsAfterScroll, DispatcherPriority.Render);
+            var gen = Interlocked.Increment(ref settleRefreshGeneration);
+            // Defer live-blur GPU readback until ~65ms after scroll rests so the final deceleration
+            // frame never stalls on surface.Snapshot().
+            _ = Task.Delay(65).ContinueWith(_ =>
+            {
+                if (Volatile.Read(ref settleRefreshGeneration) != gen || IsScrolling) return;
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (Volatile.Read(ref settleRefreshGeneration) == gen && !IsScrolling)
+                        RefreshLiveBackdropsAfterScroll();
+                }, DispatcherPriority.Background);
+            }, TaskScheduler.Default);
         }
     }
     internal static bool IsScrolling => Volatile.Read(ref activeScrollCount) > 0;
 
     private static void RefreshLiveBackdropsAfterScroll()
     {
-        Interlocked.Exchange(ref settleRefreshQueued, 0);
         if (IsScrolling) return;
         List<FrostedGlassBackdrop>? targets = null;
         lock (ActiveInstancesLock)
@@ -92,7 +107,7 @@ internal sealed class FrostedGlassBackdrop : Control
                     ActiveInstances.RemoveAt(i);
                     continue;
                 }
-                if (instance.Active && instance.LiveBlur && instance.renderCache.BlurDirty)
+                if (instance.Active && instance.LiveBlur && instance.renderCache.BlurDirty && instance.IsVisible)
                 {
                     targets ??= [];
                     targets.Add(instance);

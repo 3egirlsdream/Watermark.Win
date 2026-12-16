@@ -40,3 +40,14 @@ feat: 优化文件夹恢复
 
 - 修改预览、应用或导出前，必须先追踪并复用现有渲染入口，禁止在页面组件中新增平行渲染管道。
 - 同一图片、同一操作版本、同一目标尺寸只允许一次解码、一次必要缩放、一次操作重放和一次最终编码；UI 刷新、提交和导出必须通过共享产物、指纹或缓存衔接。
+
+## 移动端 120Hz 流畅度与防抖动规范
+
+排查与新建移动端页面、弹窗（`MobileOverlayHost`）、抽屉及自定义滚动控件时，必须规避以下已验证的掉帧与抖动根因：
+
+- **禁止裸用纵向 `ScrollViewer`**：Avalonia 默认触摸惯性在 Android `Looper.QueueIdle` 下易掉帧粘滞且不会通知磨砂玻璃暂停采样；所有移动端纵向 `ScrollViewer` 必须接入 `MobileScrollPhysics.Attach(...)`（或 `MobileGalleryUi.Scroll(...)` / `MobileStudioPage.Vertical(...)`）。`MobileScrollPhysics` 必须屏蔽来自嵌套子 `ScrollViewer` 的冒泡滚动事件，并在移动端关闭 `BringIntoViewOnFocusChange`，避免焦点切换或弹窗自动聚焦把列表跳回顶部；松手速度方向以最后 45ms 为主，避免折返滑动反向弹跳。
+- **底部弹层 / 抽屉下拉关闭手势与内部滚动仲裁**：`MobileOverlayHost.WireSheetDrag`、`MobileGalleryShell.WireDrawerGesture` 和 `MobileGallerySwitcherDrawer.WireDragGesture` 在 `PointerPressed` 时若子 `ScrollViewer` 已滚动（`Offset.Y > 0.5`）或按在 `TextBox`/`Slider`/`Thumb` 上，不得接管手势；`PointerMoved` 一旦检测到向上滚动（主轴反向超过 6dp）必须立即放弃接管，防止滑到底再回滑时中途抢占导致整个弹层上下来回跳动；触发拖动时扣除触发阈值从 0 平滑偏移，未达关闭阈值回弹必须通过 `RequestAnimationFrame` 缓动复原而非瞬间复位；弹层打开时 `FocusContent` 跳过 `TextBox`。
+- **禁止在 120Hz 滚动路径中每帧重建矢量路径或重算大阴影**：自定义 `Render` 控件（如 `MobileExifDetailsSheet.Histogram`、`MobileRgbHistogramView`、`MobileSystemAlbumView`）禁止在 `Render` 中每帧构造大量 `StreamGeometry`/`CubicBezierTo` 或调用无缓存 `FrostedGlassBackdrop.Draw(..., liveBlur: true)`；应按 `(数据引用, 物理像素尺寸, GRContext)` 离屏烘焙为 `SKImage` 并在滚动帧单次 `DrawImage` 贴图，同时在 `OnDetachedFromVisualTree` 释放。列表虚拟画布（`MobileTemplateFastList`）和带半透明遮罩的底部弹层外框禁止叠加多层大半径 `BoxShadow` 高斯模糊。
+- **限制 `FrostedGlassBackdrop.LiveBlur` 的使用范围并防停滚卡顿**：仅在真正悬浮于滚动照片或图库内容之上的浮层（底栏、滚动后的标题胶囊）启用 `liveBlur: true`；位于纯色背景或弹窗顶栏上的关闭/返回按钮及大面积底部工具面板背景一律使用 `liveBlur: false` 静态磨砂缓存，避免无意义的 `surface.Snapshot()` GPU 同步回读。滚动结束时 `FrostedGlassBackdrop.EndScrollActivity()` 须延迟约 65ms 再以低优先级刷新脏模糊，防止减速最后一帧出现 16–33ms 掉帧。
+- **页面推入与弹层展开动画期间禁止同步重建视觉树**：推入页实现 `IMobileTransitionAware`，异步数据或大图解码可在后台立即启动，但 UI 树重建、显隐切换或高度变化必须延后到 `OnPageTransitionSettled()`（或 `MobileMotion.SheetEnter` 结束后）提交（`MobileSettingsPage`、`MobileTemplatesPage`、`MobileExifDetailsSheet`、`MobilePhotoViewerPage`）；滚动分页加载（如模板市场 `LoadMoreAsync`）在首屏已就绪时不得在触发瞬间调用全量 `RefreshChrome()`/`BuildCards()`。
+- **实机验证基线**：移动端性能与滑动手势改动须在物理 Android 设备上通过 `scripts/qa/android_mobile_qa.py`（包名 `com.top.thankful.watermark.andorid.physicalqa`）采集 SurfaceFlinger 120Hz 帧间隔与真机截图复验。

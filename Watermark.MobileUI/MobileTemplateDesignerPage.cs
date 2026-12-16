@@ -227,7 +227,7 @@ public sealed class MobileTemplateDesignerPage : UserControl, IMobileNavigationG
                         body.Children.Add(canvasName);
                     }
                     body.Children.Add(canvasSettings.Views[key]);
-                    panelContent.Child = new ScrollViewer { Content = body, HorizontalScrollBarVisibility = global::Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled, Margin = new Thickness(12) };
+                    panelContent.Child = MobileScrollPhysics.Attach(new ScrollViewer { Content = body, HorizontalScrollBarVisibility = global::Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled, Margin = new Thickness(12) });
                 }
                 else { inspector.SectionFilter = tool.InspectorSection; panelContent.Child = inspector; }
                 break;
@@ -243,7 +243,7 @@ public sealed class MobileTemplateDesignerPage : UserControl, IMobileNavigationG
             var text = new StackPanel { Spacing = 2 }; text.Children.Add(MobileVisuals.Text(label, 12, weight: FontWeight.Bold)); text.Children.Add(MobileVisuals.Text(detail, 9, MobileVisuals.Muted)); var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 9 }; content.Children.Add(MobileVisuals.Icon(icon)); content.Children.Add(text);
             var button = MobileVisuals.Button("添加" + label, content); button.MinHeight = 58; button.Padding = new Thickness(11, 7); button.Background = MobileVisuals.Brush("#F8F9FB"); button.CornerRadius = new CornerRadius(9); button.BorderThickness = new Thickness(1); button.BorderBrush = MobileVisuals.Divider; button.Click += async (_, _) => await AddAsync(type, null); Grid.SetColumn(button, index % 2); Grid.SetRow(button, index++ / 2); grid.Children.Add(button);
         }
-        body.Children.Add(grid); return new ScrollViewer { Content = body, HorizontalScrollBarVisibility = global::Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
+        body.Children.Add(grid); return MobileScrollPhysics.Attach(new ScrollViewer { Content = body, HorizontalScrollBarVisibility = global::Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled });
     }
     public Task AddAsync(Type type, string? parent) { var task = AddCoreAsync(type, parent); Track(task); return task; }
     private async Task AddCoreAsync(Type type, string? parent)
@@ -392,7 +392,7 @@ public sealed class MobileTemplateDesignerPage : UserControl, IMobileNavigationG
         }
         void RefreshFit() { foreach (var pair in fitButtons) { pair.Value.Background = MobileVisuals.Brush(pair.Key == assetSelection?.Fit ? "#FFF8D9" : "#F2F2F3"); pair.Value.BorderBrush = pair.Key == assetSelection?.Fit ? MobileVisuals.Brush("#E4BE1B") : Brushes.Transparent; } }
         RefreshFit(); body.Children.Add(fitGrid); body.Children.Add(AssetCropTools);
-        var scroll = new ScrollViewer { Content = body, HorizontalScrollBarVisibility = global::Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled }; Grid.SetRow(scroll, 1); cropPanel.Children.Add(scroll);
+        var scroll = MobileScrollPhysics.Attach(new ScrollViewer { Content = body, HorizontalScrollBarVisibility = global::Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled }); Grid.SetRow(scroll, 1); cropPanel.Children.Add(scroll);
         var actions = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), Margin = new Thickness(12, 3), ColumnSpacing = 10 };
         var reset = MobileVisuals.Button("重置素材裁切", MobileVisuals.Text("重置", 12)); reset.HorizontalContentAlignment = HorizontalAlignment.Center;
         reset.Click += (_, _) => { assetSelection?.PreviewFit(WMPosterAssetFit.Cover); PreviewCrop(WMCropSettings.Identity); RefreshFit(); }; actions.Children.Add(reset);

@@ -353,7 +353,9 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
             ClearRealizedTiles();
             pendingScrollPosition = null;
             preferredLayoutAnchor = null;
+            var offsetChanged = Math.Abs(offset) > 0.0001;
             offset = 0;
+            drawingOffset = 0;
             scrollTranslation.Y = 0;
             StopMorph();
             UpdateColumnWidths();
@@ -362,6 +364,7 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
             InvalidateMeasure();
             InvalidateRows();
             RaiseScrollInvalidated(EventArgs.Empty);
+            if (offsetChanged) ScrollOffsetChanged?.Invoke(0);
         }
     }
 
@@ -372,6 +375,12 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
         Func<DesktopAssetRow, int, CancellationToken, Task<NativePreviewBitmapCache.Lease?>>? loadCached = null,
         PhotoListSnapshot? snapshot = null)
     {
+        var optionsChanged = snapshot is not null && Options != snapshot.Options;
+        if (optionsChanged)
+        {
+            Options = snapshot!.Options;
+            CloseMenus();
+        }
         var sameRows = ReferenceEquals(original, media);
         isSelected = selection;
         loadThumbnail = load;
@@ -381,12 +390,12 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
         thumbnail = getThumbnail;
         acquireThumbnail = getThumbnailLease;
         hasWatermark = getHasWatermark;
-        if (sameRows)
+        if (sameRows && !optionsChanged)
         {
             RealizeTiles(refresh: true);
             InvalidateRows();
         }
-        else UpdateItems(snapshot: snapshot);
+        else UpdateItems(keepAnchor: !optionsChanged, snapshot: snapshot);
     }
 
     private void ClearRealizedTiles()
@@ -447,7 +456,7 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
         ArrangeRows();
         var anchored = anchor is not null && indices.TryGetValue(anchor, out var newIndex)
             ? groups.Bounds(newIndex).Y - anchorY : keepAnchor ? offset : 0;
-        SetOffset(anchored);
+        SetOffset(anchored, trackInput: false);
         RealizeTiles(refresh: true);
         InvalidateMeasure();
         InvalidateRows();
@@ -1075,16 +1084,16 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
     }
 
     private double MobileRealizationOrigin =>
-        Math.Abs(offset - mobileRealizationOffset) < Math.Max(1, groups.Stride) * 3 ? mobileRealizationOffset : offset;
+        Math.Abs(offset - mobileRealizationOffset) < Math.Max(260, groups.Stride * 3) ? mobileRealizationOffset : offset;
 
     private (int First, int End, int HeaderStart, int HeaderEnd) RealizationRange()
     {
         if (mobileMode)
         {
             if (viewport.Width <= 0 || viewport.Height <= 0) return (0, 0, -1, -1);
-            // Keep one spare row beyond the three-row hysteresis threshold at either edge to cut mid-fling redraws.
+            // Keep comfortable overscan beyond the hysteresis threshold (including compact 54dp list rows) to avoid frequent mid-fling slot churn.
             var origin = MobileRealizationOrigin;
-            var buffer = Math.Max(1, groups.Stride) * 4;
+            var buffer = Math.Max(360, groups.Stride * 4);
             var top = Math.Max(0, origin - buffer);
             var bottom = origin + viewport.Height + buffer;
             var (first, end) = groups.Range(top, bottom);

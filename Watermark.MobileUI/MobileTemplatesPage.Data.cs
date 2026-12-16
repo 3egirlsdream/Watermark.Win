@@ -29,7 +29,9 @@ public sealed partial class MobileTemplatesPage
 
     private async Task LoadMarketPageAsync(WMTemplateMarketFeedState state,long owner,CancellationToken token,bool refresh)
     {
-        var version=state.BeginLoad();RefreshChrome();BuildCards();
+        var version=state.BeginLoad();
+        if(!state.Initialized){RefreshChrome();BuildCards();}
+        else { headerAction.IsEnabled=false; more.IsEnabled=false; }
         bool Current()=>!disposed&&!token.IsCancellationRequested&&owner==contextVersion&&ReferenceEquals(active,state)&&state.IsCurrentLoad(version)&&Tab==MobileTemplateTab.Market;
         try
         {

@@ -16,9 +16,13 @@ public sealed partial class MobileGalleryShell
         var stateTask = preferences.ReadStateAndThumbnailColumnsAsync(token);
         await Task.WhenAll(galleriesTask, stateTask);
         galleries = galleriesTask.Result;
-        (state, var thumbCols) = stateTask.Result;
+        (state, var thumbCols, var savedAlbumOrdering) = stateTask.Result;
         lastThumbnailColumns = state.GridColumns >= 2 ? Math.Clamp(state.GridColumns, 2, 8) : thumbCols;
-        ordering = new(Parse(state.SortField, PhotoSort.Added), state.SortDescending, Parse(state.GroupField, PhotoGroup.None), IgnoreFileFormat: state.IgnoreFileFormat);
+        ordering = MobileGalleryOrdering.NormalizeMobileOptions(
+            new(Parse(state.SortField, MobileGalleryOrdering.DefaultOptions.Sort), state.SortDescending,
+                Parse(state.GroupField, PhotoGroup.None), IgnoreFileFormat: state.IgnoreFileFormat),
+            allowFolderGroup: true);
+        albumOrdering = savedAlbumOrdering;
         active = state.ActiveGalleryId is { } id && (galleries.Any(item => item.Id == id) ||
             id == Favorites || id.StartsWith(TagPrefix, StringComparison.Ordinal)) ? id : galleries[0].Id;
         RefreshLayout();
@@ -144,8 +148,18 @@ public sealed partial class MobileGalleryShell
                 }
             }
             RebuildSelectionRanks();
+            var stateSnapshot = state;
+            var filterSnapshot = filter;
+            var orderingSnapshot = ordering;
+            var activeSnapshot = active;
+            var metadataSnapshot = metadata.Count > 0 ? new Dictionary<string, Watermark.Shared.Models.WMPhotoMetadata>(metadata, StringComparer.Ordinal) : null;
+            var entriesSnapshot = inventory;
+            var tagSnapshot = activeSnapshot.StartsWith(TagPrefix, StringComparison.Ordinal) ? activeSnapshot[TagPrefix.Length..] : null;
+            var built = await Task.Run(() => MobileGalleryOrdering.BuildSnapshot(
+                entriesSnapshot, stateSnapshot, metadataSnapshot, filterSnapshot, orderingSnapshot, activeSnapshot == Favorites, tagSnapshot), token);
+            token.ThrowIfCancellationRequested();
             isLoading = false;
-            ApplyVisibleEntries();
+            ApplyBuiltResult(built);
             RefreshSelection(); RenderBanner();
             if (volumesTask is not null)
                 _ = FinishDeferredVolumesAsync(volumesTask, token);
@@ -187,7 +201,7 @@ public sealed partial class MobileGalleryShell
                 var live = new Dictionary<string, MobilePhotoEntry>(StringComparer.Ordinal);
                 try
                 {
-                    var nextUpdate = Environment.TickCount64;
+                    var nextUpdate = Environment.TickCount64 + 600;
                     await foreach (var batch in storage.ScanFolderAsync(connected with { IsReadOnly = true }, ct))
                     {
                         foreach (var entry in batch)
@@ -198,7 +212,7 @@ public sealed partial class MobileGalleryShell
                         if (publish && Environment.TickCount64 >= nextUpdate)
                         {
                             if (!photos.IsViewportMoving) Publish(live.Values);
-                            nextUpdate = Environment.TickCount64 + 180;
+                            nextUpdate = Environment.TickCount64 + 450;
                         }
                     }
                     await catalog.UpdateExternalInventoryAsync(gallery.Id, live.Values.ToArray(), ct);
@@ -214,7 +228,7 @@ public sealed partial class MobileGalleryShell
             return;
         }
         var excluded = gallery.ExcludedEntryIds.ToHashSet(StringComparer.Ordinal);
-        var nextPublish = Environment.TickCount64;
+        var nextPublish = Environment.TickCount64 + 600;
         foreach (var folder in gallery.Folders)
         {
             try
@@ -234,7 +248,7 @@ public sealed partial class MobileGalleryShell
                     if (publish && Environment.TickCount64 >= nextPublish)
                     {
                         if (!photos.IsViewportMoving) Publish(result.Values);
-                        nextPublish = Environment.TickCount64 + 180;
+                        nextPublish = Environment.TickCount64 + 450;
                     }
                 }
             }
@@ -294,15 +308,19 @@ public sealed partial class MobileGalleryShell
     private void ApplyVisibleEntries()
     {
         var tag = active.StartsWith(TagPrefix, StringComparison.Ordinal) ? active[TagPrefix.Length..] : null;
-        var (rows, byId) = MobileGalleryOrdering.BuildRows(inventory, state, metadata, filter, active == Favorites, tag);
-        var snapshot = new PhotoListSnapshot(rows, ordering, PhotoFilter.All);
+        var built = MobileGalleryOrdering.BuildSnapshot(inventory, state, metadata, filter, ordering, active == Favorites, tag);
+        ApplyBuiltResult(built);
+    }
+
+    private void ApplyBuiltResult(MobilePhotoListResult built)
+    {
+        var byId = built.ById;
         visibleById = byId;
-        visibleEntries = snapshot.VisibleRows.Select(row => byId[row.Id]).ToArray();
+        visibleEntries = built.VisibleEntries;
         photos.IsMobileSelectionMode = IsSelectionMode;
         photos.MobileSelectedCount = SelectedCount;
-        if (photos.Options != ordering) photos.SetOptions(ordering);
         photos.Present(
-            rows,
+            built.Rows,
             currentMediaId: null,
             getThumbnail: _ => null,
             getHasWatermark: null,
@@ -315,15 +333,16 @@ public sealed partial class MobileGalleryShell
             loadCached: (row, pixels, ct) => byId.TryGetValue(row.Id, out var entry)
                 ? imaging.GetDiskCachedThumbnailAsync(entry, pixels, ct)
                 : Task.FromResult<NativePreviewBitmapCache.Lease?>(null),
-            snapshot: snapshot);
+            snapshot: built.Snapshot);
         RenderEmpty();
     }
 
     public async Task ApplyFilterAsync(MobileGalleryFilter next, PhotoListOptions options)
     {
+        var normalized = MobileGalleryOrdering.NormalizeMobileOptions(options, allowFolderGroup: true);
         filter = next with { Search = next.Search.Trim() };
-        ordering = options;
-        state = await preferences.SetViewOptionsAsync(state.GridColumns, options, lifetime.Token);
+        ordering = normalized;
+        state = await preferences.SetViewOptionsAsync(state.GridColumns, normalized, lifetime.Token);
         if (disposed) return;
         pendingMetadataRefresh = false;
         RenderToolbar(); ApplyVisibleEntries();

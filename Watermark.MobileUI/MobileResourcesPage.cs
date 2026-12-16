@@ -65,7 +65,7 @@ public sealed class MobileResourcesPage : UserControl, IMobileNavigationGuard, I
             new CornerRadius(19),
             Watermark.Avalonia.Controls.FrostedGlassTone.Button,
             Watermark.Avalonia.Controls.FrostedShadowLevel.Button,
-            liveBlur: true,
+            liveBlur: false,
             blurSigma: 14);
         backCircle.Width = 38;
         backCircle.Height = 38;
@@ -77,7 +77,7 @@ public sealed class MobileResourcesPage : UserControl, IMobileNavigationGuard, I
         import = Action("导入资源", "file-arrow-down", "导入", MobileVisuals.CtaDark, Brushes.White, 13.5); import.VerticalAlignment = VerticalAlignment.Center; import.MinHeight = 44; import.Height = 44; import.MinWidth = 84; import.Padding = new(14, 0); import.CornerRadius = new(22); import.Click += (_, _) => PendingAction = ImportAsync(); Grid.SetColumn(import, 2); overview.Children.Add(import);
         overviewFrame = MobileApplicationForms.Card(overview, 16); overviewFrame.Padding = new(14); overviewFrame.Margin = new(0, 0, 0, 16); Grid.SetRow(overviewFrame, 2); page.Children.Add(overviewFrame);
         Grid.SetRow(body, 3); page.Children.Add(body); frame.Child = page;
-        scroll = new() { Content = frame, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden }; Content = scroll;
+        scroll = MobileScrollPhysics.Attach(new ScrollViewer { Content = frame, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden }); Content = scroll;
         scroll.ScrollChanged += (_, _) => QueueImages(); SizeChanged += (_, _) => Resize(); session.Changed += SessionChanged; session.Notice += Report; session.AssetsChanged += NotifyAssetsChanged;
         AttachedToVisualTree += (_, _) => { Resize(); PendingLoad = session.ActivateAsync(); };
         DetachedFromVisualTree += (_, _) => { session.Deactivate(); ClearSources(); logoImages.SetVisibleUrls([]); fontImages.SetVisibleUrls([]); };

@@ -1,3 +1,4 @@
+using System.Globalization;
 using Watermark.Shared.Models;
 
 namespace Watermark.Avalonia.Controls;
@@ -69,8 +70,39 @@ internal static class PhotoListOrdering
         (PhotoGroup.Type,"文件类型"), (PhotoGroup.Day,"日"), (PhotoGroup.Month,"月"), (PhotoGroup.Year,"年"), (PhotoGroup.Rating,"评分"),
         (PhotoGroup.Pick,"选片"), (PhotoGroup.ColorLabel,"颜色标签"), (PhotoGroup.Place,"地点"), (PhotoGroup.Camera,"相机"), (PhotoGroup.Lens,"镜头")];
 
+    private static readonly long MinValidYearTicks = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).Ticks;
+    private static readonly string[] CachedYears = Enumerable.Range(1970, 131).Select(y => y.ToString(CultureInfo.InvariantCulture)).ToArray();
+
     internal static StringComparer GroupComparer(PhotoGroup group) => group == PhotoGroup.Folder && OperatingSystem.IsWindows()
         ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+
+    private static string? TryFormatTicksYear(long? ticks)
+    {
+        if (ticks is not { } value || value < MinValidYearTicks || value > DateTime.MaxValue.Ticks) return null;
+        var year = new DateTime(value, DateTimeKind.Utc).ToLocalTime().Year;
+        return year is >= 1970 and <= 2100 ? CachedYears[year - 1970] : year.ToString(CultureInfo.InvariantCulture);
+    }
+
+    private static bool IsUnknownGroupKey(PhotoGroup group, string? key)
+    {
+        if (string.IsNullOrWhiteSpace(key)) return true;
+        return group switch
+        {
+            PhotoGroup.Rating => key == "未评分",
+            PhotoGroup.Pick => key == PhotoPickOptions.Label(PhotoPick.None),
+            PhotoGroup.ColorLabel => key == PhotoColorLabelOptions.Label(WMPhotoColorLabel.None),
+            _ => false
+        };
+    }
+
+    private static IEnumerable<IGrouping<string?, T>> OrderGroups<T>(
+        IEnumerable<IGrouping<string?, T>> grouped, PhotoGroup group, bool descending)
+    {
+        var ordered = grouped.OrderBy(g => IsUnknownGroupKey(group, g.Key));
+        return descending
+            ? ordered.ThenByDescending(g => g.Key, NaturalNameComparer.Instance)
+            : ordered.ThenBy(g => g.Key, NaturalNameComparer.Instance);
+    }
 
     public static string? GroupKey(DesktopAssetRow row, PhotoGroup group)
     {
@@ -89,7 +121,7 @@ internal static class PhotoListOrdering
             },
             PhotoGroup.Day => photo?.DateTimeOriginal?.ToString("yyyy-MM-dd"),
             PhotoGroup.Month => photo?.DateTimeOriginal?.ToString("yyyy-MM"),
-            PhotoGroup.Year => photo?.DateTimeOriginal?.ToString("yyyy"),
+            PhotoGroup.Year => photo?.DateTimeOriginal?.ToString("yyyy") ?? TryFormatTicksYear(facts?.Modified),
             PhotoGroup.Rating => facts?.Notes?.Rating is > 0 and var rating ? $"{rating} 星" : "未评分",
             PhotoGroup.Pick => PhotoPickOptions.Label(facts?.Notes?.Pick ?? PhotoPick.None),
             PhotoGroup.ColorLabel => PhotoColorLabelOptions.Label(facts?.Notes?.ColorLabel ?? WMPhotoColorLabel.None),
@@ -108,27 +140,30 @@ internal static class PhotoListOrdering
         IEnumerable<DesktopAssetRow> Numeric(Func<DesktopAssetRow, long?> key)
         {
             var known = rows.OrderBy(r => !key(r).HasValue);
-            return options.Descending ? known.ThenByDescending(key) : known.ThenBy(key);
+            var primary = options.Descending ? known.ThenByDescending(key) : known.ThenBy(key);
+            return primary.ThenBy(r => r.DisplayName, NaturalNameComparer.Instance);
         }
         var sorted = options.Sort switch
         {
-            PhotoSort.Name => options.Descending ? rows.OrderByDescending(r => r.DisplayName, StringComparer.CurrentCultureIgnoreCase)
-                : rows.OrderBy(r => r.DisplayName, StringComparer.CurrentCultureIgnoreCase),
+            PhotoSort.Name => options.Descending ? rows.OrderByDescending(r => r.DisplayName, NaturalNameComparer.Instance)
+                : rows.OrderBy(r => r.DisplayName, NaturalNameComparer.Instance),
             PhotoSort.Type => options.Descending
-                ? rows.OrderByDescending(r => r.FileType, StringComparer.CurrentCultureIgnoreCase).ThenByDescending(r => r.DisplayName, StringComparer.CurrentCultureIgnoreCase)
-                : rows.OrderBy(r => r.FileType, StringComparer.CurrentCultureIgnoreCase).ThenBy(r => r.DisplayName, StringComparer.CurrentCultureIgnoreCase),
+                ? rows.OrderByDescending(r => r.FileType, StringComparer.CurrentCultureIgnoreCase).ThenByDescending(r => r.DisplayName, NaturalNameComparer.Instance)
+                : rows.OrderBy(r => r.FileType, StringComparer.CurrentCultureIgnoreCase).ThenBy(r => r.DisplayName, NaturalNameComparer.Instance),
             PhotoSort.Created => Numeric(r => r.Facts?.Created),
             PhotoSort.Modified => Numeric(r => r.Facts?.Modified),
-            PhotoSort.Taken => Numeric(r => r.Facts?.Photo?.DateTimeOriginal?.Ticks),
+            PhotoSort.Taken => Numeric(r => r.Facts?.Photo?.DateTimeOriginal?.UtcTicks),
             PhotoSort.Size => Numeric(r => r.Facts?.Bytes),
             PhotoSort.Dimensions => Numeric(r => (long?)r.Facts?.Photo?.Width * r.Facts?.Photo?.Height),
             PhotoSort.Duration => Numeric(r => r.Facts?.DurationMs),
             PhotoSort.Random => Numeric(r => RandomRank(r.Id, options.Seed)),
-            _ => options.Descending ? rows.Reverse().OrderByDescending(r => r.Facts?.Added) : rows.OrderBy(r => r.Facts?.Added)
+            _ => rows.Any(r => r.Facts?.Added is not null)
+                ? Numeric(r => r.Facts?.Added)
+                : (options.Descending ? rows.Reverse() : rows)
         };
         if (options.Group == PhotoGroup.None) return sorted.ToArray();
-        return sorted.GroupBy(r => GroupKey(r, options.Group), GroupComparer(options.Group)).OrderBy(g => string.IsNullOrEmpty(g.Key))
-            .ThenBy(g => g.Key, StringComparer.CurrentCulture).SelectMany(g => g).ToArray();
+        return OrderGroups(sorted.GroupBy(r => GroupKey(r, options.Group), GroupComparer(options.Group)), options.Group, options.Descending)
+            .SelectMany(g => g).ToArray();
     }
 
     internal static string StemKey(DesktopAssetRow row)
@@ -206,7 +241,7 @@ internal static class PhotoListOrdering
             var key = order[i];
             var members = map[key]
                 .OrderBy(r => r.FileType, StringComparer.CurrentCultureIgnoreCase)
-                .ThenBy(r => r.DisplayName, StringComparer.CurrentCultureIgnoreCase)
+                .ThenBy(r => r.DisplayName, NaturalNameComparer.Instance)
                 .ToArray();
             buckets.Add((key.Folder, key.Stem, members, i));
         }
@@ -228,19 +263,19 @@ internal static class PhotoListOrdering
             var withKey = buckets.Select(b => (Bucket: b, Value: BucketNumeric(b.Members, selector)));
             var known = withKey.OrderBy(x => !x.Value.HasValue);
             return (options.Descending
-                ? known.ThenByDescending(x => x.Value).ThenByDescending(x => x.Bucket.Stem, StringComparer.CurrentCultureIgnoreCase)
-                : known.ThenBy(x => x.Value).ThenBy(x => x.Bucket.Stem, StringComparer.CurrentCultureIgnoreCase))
+                ? known.ThenByDescending(x => x.Value).ThenBy(x => x.Bucket.Stem, NaturalNameComparer.Instance)
+                : known.ThenBy(x => x.Value).ThenBy(x => x.Bucket.Stem, NaturalNameComparer.Instance))
                 .Select(x => x.Bucket);
         }
 
         var sortedBuckets = options.Sort switch
         {
             PhotoSort.Name or PhotoSort.Type => options.Descending
-                ? buckets.OrderByDescending(b => b.Stem, StringComparer.CurrentCultureIgnoreCase).ThenByDescending(b => b.Folder, folderComparer)
-                : buckets.OrderBy(b => b.Stem, StringComparer.CurrentCultureIgnoreCase).ThenBy(b => b.Folder, folderComparer),
+                ? buckets.OrderByDescending(b => b.Stem, NaturalNameComparer.Instance).ThenByDescending(b => b.Folder, folderComparer)
+                : buckets.OrderBy(b => b.Stem, NaturalNameComparer.Instance).ThenBy(b => b.Folder, folderComparer),
             PhotoSort.Created => SortNumeric(r => r.Facts?.Created),
             PhotoSort.Modified => SortNumeric(r => r.Facts?.Modified),
-            PhotoSort.Taken => SortNumeric(r => r.Facts?.Photo?.DateTimeOriginal?.Ticks),
+            PhotoSort.Taken => SortNumeric(r => r.Facts?.Photo?.DateTimeOriginal?.UtcTicks),
             PhotoSort.Size => SortNumeric(r => r.Facts?.Bytes),
             PhotoSort.Dimensions => SortNumeric(r => (long?)r.Facts?.Photo?.Width * r.Facts?.Photo?.Height),
             PhotoSort.Duration => SortNumeric(r => r.Facts?.DurationMs),
@@ -255,10 +290,10 @@ internal static class PhotoListOrdering
         if (options.Group == PhotoGroup.None)
             return sortedBuckets.SelectMany(b => b.Members).ToArray();
 
-        return sortedBuckets
-            .GroupBy(b => EffectiveGroupKeyForBucket(b.Members, options.Group), GroupComparer(options.Group))
-            .OrderBy(g => string.IsNullOrEmpty(g.Key))
-            .ThenBy(g => g.Key, StringComparer.CurrentCulture)
+        return OrderGroups(
+                sortedBuckets.GroupBy(b => EffectiveGroupKeyForBucket(b.Members, options.Group), GroupComparer(options.Group)),
+                options.Group,
+                options.Descending)
             .SelectMany(g => g.SelectMany(b => b.Members))
             .ToArray();
     }
@@ -282,5 +317,70 @@ internal static class PhotoListOrdering
         ulong hash = 14695981039346656037UL ^ (uint)seed;
         foreach (var ch in path) hash = unchecked((hash ^ ch) * 1099511628211UL);
         return unchecked((long)(hash ^ (hash >> 33)) * -49064778989728563L);
+    }
+
+    private sealed class NaturalNameComparer : IComparer<string?>
+    {
+        public static readonly NaturalNameComparer Instance = new();
+
+        public int Compare(string? x, string? y)
+        {
+            if (ReferenceEquals(x, y)) return 0;
+            if (x is null) return -1;
+            if (y is null) return 1;
+
+            var compareInfo = CultureInfo.CurrentCulture.CompareInfo;
+            int ix = 0, iy = 0;
+            int lx = x.Length, ly = y.Length;
+            while (ix < lx && iy < ly)
+            {
+                var dx = IsAsciiDigit(x[ix]);
+                var dy = IsAsciiDigit(y[iy]);
+                if (dx && dy)
+                {
+                    var sx = ix;
+                    while (ix < lx && IsAsciiDigit(x[ix])) ix++;
+                    var sy = iy;
+                    while (iy < ly && IsAsciiDigit(y[iy])) iy++;
+
+                    var nzX = sx;
+                    while (nzX < ix && x[nzX] == '0') nzX++;
+                    var nzY = sy;
+                    while (nzY < iy && y[nzY] == '0') nzY++;
+
+                    var sigLenX = ix - nzX;
+                    var sigLenY = iy - nzY;
+                    if (sigLenX != sigLenY) return sigLenX.CompareTo(sigLenY);
+
+                    for (var k = 0; k < sigLenX; k++)
+                    {
+                        var cmp = x[nzX + k].CompareTo(y[nzY + k]);
+                        if (cmp != 0) return cmp;
+                    }
+                    continue;
+                }
+
+                var tx = ix;
+                while (ix < lx && !IsAsciiDigit(x[ix])) ix++;
+                var ty = iy;
+                while (iy < ly && !IsAsciiDigit(y[iy])) iy++;
+
+                if (tx == ix || ty == iy)
+                {
+                    var cmp = compareInfo.Compare(x.AsSpan(tx, lx - tx), y.AsSpan(ty, ly - ty), CompareOptions.IgnoreCase);
+                    if (cmp != 0) return cmp;
+                    return string.Compare(x, y, StringComparison.OrdinalIgnoreCase);
+                }
+
+                var textCmp = compareInfo.Compare(x.AsSpan(tx, ix - tx), y.AsSpan(ty, iy - ty), CompareOptions.IgnoreCase);
+                if (textCmp != 0) return textCmp;
+            }
+
+            if (ix < lx) return 1;
+            if (iy < ly) return -1;
+            return compareInfo.Compare(x, y, CompareOptions.IgnoreCase);
+        }
+
+        private static bool IsAsciiDigit(char c) => (uint)(c - '0') <= 9;
     }
 }

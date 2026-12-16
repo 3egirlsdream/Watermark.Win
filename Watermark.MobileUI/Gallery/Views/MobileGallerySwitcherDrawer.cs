@@ -5,6 +5,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 using Watermark.Avalonia.Controls;
 using Watermark.MobileUI.Platform;
 using Watermark.MobileUI.Serialization;
@@ -71,33 +72,40 @@ public sealed class MobileGallerySwitcherDrawer : Grid
 
     private void WireDragGesture()
     {
+        double dragOrigin = 0;
+        var scrollScopeActive = false;
+        var snapGen = 0;
+
         drawer.AddHandler(PointerPressedEvent, (_, e) =>
         {
-            if (isOpen && dragPointer is null && e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
-            {
-                dragPointer = e.Pointer;
-                dragStart = e.GetPosition(this);
-            }
+            if (!isOpen || dragPointer is not null || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+            if (Compact && scroll.Offset.Y > 0.5) return;
+            snapGen++;
+            dragPointer = e.Pointer;
+            dragStart = e.GetPosition(this);
         }, RoutingStrategies.Tunnel);
         drawer.AddHandler(PointerMovedEvent, (_, e) =>
         {
             if (dragPointer != e.Pointer) return;
-            var delta = e.GetPosition(this) - dragStart;
+            var current = e.GetPosition(this);
+            var delta = current - dragStart;
             var compact = Compact;
             var primary = compact ? delta.Y : -delta.X;
             var secondary = compact ? Math.Abs(delta.X) : Math.Abs(delta.Y);
             if (!dragging)
             {
-                if (secondary > 10 && secondary > Math.Abs(primary)) { dragPointer = null; return; }
-                if (primary < 10 || primary < secondary) return;
-                if (compact && scroll.Offset.Y > 1) { dragPointer = null; return; }
+                if (primary < -6 || (secondary > 10 && secondary > Math.Abs(primary))) { dragPointer = null; return; }
+                if (compact && scroll.Offset.Y > 0.5) { dragPointer = null; return; }
+                if (primary < 14 || primary < secondary * 1.25) return;
                 e.Pointer.Capture(drawer);
                 dragging = true;
+                dragOrigin = compact ? current.Y : -current.X;
+                SetScrollScope(true);
             }
             e.PreventGestureRecognition();
             e.Handled = true;
             var travel = Travel;
-            var clamped = Math.Clamp(primary, 0, travel);
+            var clamped = Math.Clamp((compact ? current.Y : -current.X) - dragOrigin, 0, travel);
             slide.Transitions = null;
             if (compact) slide.Y = clamped;
             else slide.X = -clamped;
@@ -109,30 +117,58 @@ public sealed class MobileGallerySwitcherDrawer : Grid
             if (dragPointer != e.Pointer) return;
             var wasDragging = dragging;
             var end = e.GetPosition(this);
-            var distance = Compact ? end.Y - dragStart.Y : dragStart.X - end.X;
+            var distance = (Compact ? end.Y : -end.X) - dragOrigin;
             EndDrag();
+            SetScrollScope(false);
             if (!wasDragging) return;
             e.PreventGestureRecognition();
             e.Handled = true;
             if (distance > 64) owner.CloseSwitcher();
-            else
-            {
-                slide.Transitions = null;
-                slide.X = 0; slide.Y = 0;
-                scrim.Opacity = 1;
-            }
+            else SnapBack();
         }, RoutingStrategies.Tunnel, handledEventsToo: true);
         drawer.PointerCaptureLost += (_, e) =>
         {
             if (!dragging || dragPointer != e.Pointer) return;
             EndDrag();
-            if (isOpen)
+            SetScrollScope(false);
+            if (isOpen) SnapBack();
+        };
+
+        void SetScrollScope(bool active)
+        {
+            if (scrollScopeActive == active) return;
+            scrollScopeActive = active;
+            if (active) FrostedGlassBackdrop.BeginScrollActivity();
+            else FrostedGlassBackdrop.EndScrollActivity();
+        }
+
+        void SnapBack()
+        {
+            var startX = slide.X;
+            var startY = slide.Y;
+            var startOpacity = scrim.Opacity;
+            if ((Math.Abs(startX) < 0.5 && Math.Abs(startY) < 0.5) || TopLevel.GetTopLevel(drawer) is not { } top || !MobileMotion.ShouldAnimatePages)
             {
                 slide.Transitions = null;
                 slide.X = 0; slide.Y = 0;
                 scrim.Opacity = 1;
+                return;
             }
-        };
+            var gen = ++snapGen;
+            var started = System.Diagnostics.Stopwatch.GetTimestamp();
+            void Step(TimeSpan _)
+            {
+                if (gen != snapGen || !isOpen || !drawer.IsAttachedToVisualTree()) return;
+                var t = Math.Clamp(System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds / 150.0, 0.0, 1.0);
+                var ease = 1.0 - Math.Pow(1.0 - t, 3);
+                slide.X = startX * (1.0 - ease);
+                slide.Y = startY * (1.0 - ease);
+                scrim.Opacity = startOpacity + (1.0 - startOpacity) * ease;
+                if (t < 1.0) top.RequestAnimationFrame(Step);
+                else { slide.X = 0; slide.Y = 0; scrim.Opacity = 1; }
+            }
+            top.RequestAnimationFrame(Step);
+        }
     }
 
     private void EndDrag()

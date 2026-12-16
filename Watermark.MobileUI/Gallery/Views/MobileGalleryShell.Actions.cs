@@ -408,7 +408,7 @@ public sealed partial class MobileGalleryShell
 
     private async Task OpenOrderingAsync()
     {
-        var sheet = new MobilePhotoOrderingSheet(ordering);
+        var sheet = new MobilePhotoOrderingSheet(ordering, MobileGalleryOrdering.DefaultOptions, allowFolderGroup: true);
         var dialog = ShowSheet<PhotoListOptions>(sheet);
         sheet.Applied += options => dialog.Close(options);
         sheet.Cancelled += () => dialog.Close();

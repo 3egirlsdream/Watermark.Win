@@ -422,7 +422,7 @@ internal static class MobileGalleryUi
             new CornerRadius(18),
             tone: FrostedGlassTone.Button,
             shadow: FrostedShadowLevel.Button,
-            liveBlur: true,
+            liveBlur: false,
             blurSigma: 12);
         circle.Width = 36;
         circle.Height = 36;
@@ -463,8 +463,9 @@ internal static class MobileGalleryUi
     {
         if (GetFrostedBackdrop(circle) is { } glass)
         {
-            glass.Tone = active ? FrostedGlassTone.Selected : (scrolled ? FrostedGlassTone.Floating : FrostedGlassTone.Button);
-            glass.Shadow = active ? FrostedShadowLevel.Selected : (scrolled ? FrostedShadowLevel.Floating : FrostedShadowLevel.Button);
+            // Keep Tone/Shadow constant across scroll start so the GPU cached surface is reused without a mid-scroll rebake spike.
+            glass.Tone = active ? FrostedGlassTone.Selected : FrostedGlassTone.Button;
+            glass.Shadow = active ? FrostedShadowLevel.Selected : FrostedShadowLevel.Button;
             glass.LiveBlur = scrolled;
             return;
         }

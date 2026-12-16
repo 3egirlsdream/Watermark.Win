@@ -6,6 +6,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using System.Runtime.CompilerServices;
 using Watermark.Avalonia.Controls;
 using Watermark.Editor;
@@ -17,7 +18,7 @@ namespace Watermark.MobileUI;
 public enum MobileTemplateTab { Local, Market, Favorites }
 
 /// <summary>The retained mobile templates root. Uses single-component virtualized drawing via MobileTemplateFastList while reusing all existing library, market and rendering services.</summary>
-public sealed partial class MobileTemplatesPage : UserControl, IMobileNavigationGuard, IMobileSafeAreaAware, IMobileAsyncPage
+public sealed partial class MobileTemplatesPage : UserControl, IMobileNavigationGuard, IMobileSafeAreaAware, IMobileAsyncPage, IMobileTransitionAware
 {
     private readonly WMNativeTemplateLibraryHost library;
     private readonly IWMTemplateMarketplaceService market;
@@ -102,7 +103,7 @@ public sealed partial class MobileTemplatesPage : UserControl, IMobileNavigation
             new CornerRadius(19),
             Watermark.Avalonia.Controls.FrostedGlassTone.Button,
             Watermark.Avalonia.Controls.FrostedShadowLevel.Button,
-            liveBlur: true,
+            liveBlur: false,
             blurSigma: 14);
         backCircle.Width = 38;
         backCircle.Height = 38;
@@ -205,10 +206,16 @@ public sealed partial class MobileTemplatesPage : UserControl, IMobileNavigation
         };
         library.Library.Changed += LibraryChanged;
         SizeChanged += (_, _) => Resize();
-        AttachedToVisualTree += (_, _) => { Resize(); PendingLoad = ActivateCurrentAsync(); };
+        AttachedToVisualTree += (_, _) => { Resize(); if (!MobileMotion.ShouldAnimatePages) OnPageTransitionSettled(); };
         DetachedFromVisualTree += (_, _) => Deactivate();
         RefreshChrome();
         Resize();
+    }
+
+    public void OnPageTransitionSettled()
+    {
+        if (disposed || !this.IsAttachedToVisualTree()) return;
+        PendingLoad = ActivateCurrentAsync();
     }
 
     private static Button IconButton(string name, string icon, double size)

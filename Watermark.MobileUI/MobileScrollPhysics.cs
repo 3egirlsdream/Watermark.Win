@@ -20,7 +20,10 @@ internal static class MobileScrollPhysics
     public static ScrollViewer Attach(ScrollViewer scroll)
     {
         if (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS())
+        {
+            scroll.BringIntoViewOnFocusChange = false;
             _ = new Controller(scroll);
+        }
         return scroll;
     }
 
@@ -66,12 +69,14 @@ internal static class MobileScrollPhysics
 
         private void OnPointerPressed(object? sender, PointerPressedEventArgs e)
         {
+            if (IsFromNestedScrollViewer(e.Source as Visual)) return;
             if (e.Pointer.Type is PointerType.Touch or PointerType.Pen)
                 StopInertia();
         }
 
         private void OnScrollGesture(object? sender, ScrollGestureEventArgs e)
         {
+            if (IsFromNestedScrollViewer(e.Source as Visual)) return;
             if (Math.Abs(e.Delta.Y) < 1e-6) return;
             var now = Stopwatch.GetTimestamp();
             if (e.Id != activeGestureId)
@@ -102,6 +107,7 @@ internal static class MobileScrollPhysics
 
         private void OnScrollGestureEnded(object? sender, ScrollGestureEndedEventArgs e)
         {
+            if (IsFromNestedScrollViewer(e.Source as Visual)) return;
             if (e.Id != activeGestureId) return;
             activeGestureId = -1;
             var velocity = ComputeReleaseVelocity(Stopwatch.GetTimestamp());
@@ -114,6 +120,17 @@ internal static class MobileScrollPhysics
                 return;
             }
             StartInertia(Math.Clamp(velocity, -MaxFlingSpeedDpPerSec, MaxFlingSpeedDpPerSec));
+        }
+
+        private bool IsFromNestedScrollViewer(Visual? source)
+        {
+            var current = source;
+            while (current is not null && !ReferenceEquals(current, scroll))
+            {
+                if (current is ScrollViewer) return true;
+                current = current.GetVisualParent();
+            }
+            return false;
         }
 
         private double ComputeReleaseVelocity(long releaseTimestamp)
@@ -138,18 +155,22 @@ internal static class MobileScrollPhysics
             }
             if (count == 0) return 0;
 
-            // Determine dominant drag direction to filter finger-pad lift-off reversal micro-jitter.
+            // Determine dominant drag direction from the final 45ms so an intentional direction
+            // reversal before lift-off never launches inertia backwards.
             double signedSum = 0;
             for (var i = 0; i < count; i++)
+            {
+                if (recent[i].AgeMs > 45.0 && Math.Abs(signedSum) >= 1.5) break;
                 signedSum += recent[i].DeltaY;
+            }
             if (Math.Abs(signedSum) < 1.5) return 0;
             var direction = Math.Sign(signedSum);
 
-            // Drop up to 2 trailing tiny reversal samples right at lift-off.
+            // Drop at most 1 trailing tiny lift-off reversal micro-jitter sample.
             var start = 0;
-            while (start < count && start < 2 &&
-                   Math.Sign(recent[start].DeltaY) != direction &&
-                   Math.Abs(recent[start].DeltaY) < 4.0)
+            if (start < count &&
+                Math.Sign(recent[start].DeltaY) != direction &&
+                Math.Abs(recent[start].DeltaY) < 2.5)
             {
                 start++;
             }

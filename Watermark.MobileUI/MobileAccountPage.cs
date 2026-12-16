@@ -47,7 +47,7 @@ public sealed class MobileAccountPage:UserControl,IMobileNavigationGuard,IMobile
         submit=MobileApplicationForms.Action("登录","登录",MobileVisuals.CtaDark,Brushes.White);submit.MinHeight=50;submit.CornerRadius=new(25);submit.Click+=(_,_)=>PendingAction=SubmitAsync();
         sendCode=MobileApplicationForms.Action("发送验证码","发送验证码",MobileVisuals.PrimarySoft,MobileVisuals.PrimaryText);sendCode.Height=sendCode.MinHeight=48;sendCode.CornerRadius=new(14);sendCode.Click+=(_,_)=>PendingAction=SendCodeAsync();
         card=MobileApplicationForms.Card(body,20);page.Children.Add(new Border());page.Children.Add(card);
-        Content=new ScrollViewer{Content=page,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,VerticalScrollBarVisibility=ScrollBarVisibility.Hidden};
+        Content=MobileScrollPhysics.Attach(new ScrollViewer{Content=page,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,VerticalScrollBarVisibility=ScrollBarVisibility.Hidden});
         accountInput.Text=accounts.State.IsAuthenticated?accounts.State.UserName??"":"";
         validation.TextWrapping=TextWrapping.Wrap;timer.Tick+=(_,_)=>RefreshCountdown();SizeChanged+=(_,_)=>Resize();AttachedToVisualTree+=(_,_)=>{RefreshCountdown();Resize();};
         KeyDown+=(_,e)=>{if(e.Key==Key.Enter&&!e.Handled){e.Handled=true;PendingAction=SubmitAsync();}};SetMode(mode);

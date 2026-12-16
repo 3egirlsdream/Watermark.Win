@@ -238,7 +238,7 @@ public abstract class MobileStudioPage : UserControl, IMobileSafeAreaAware, IMob
             CornerRadius = new(22, 22, 0, 0),
             Tone = FrostedGlassTone.Sheet,
             Shadow = FrostedShadowLevel.Sheet,
-            LiveBlur = true,
+            LiveBlur = false,
             BlurSigma = 18
         };
         var sheetHost = new Grid { ClipToBounds = false };
@@ -1310,8 +1310,8 @@ public abstract class MobileStudioPage : UserControl, IMobileSafeAreaAware, IMob
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled
         };
     }
-    protected static ScrollViewer Vertical(Control content) => new() { Content = content,
-        HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden };
+    protected static ScrollViewer Vertical(Control content) => MobileScrollPhysics.Attach(new ScrollViewer { Content = content,
+        HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden });
     protected static ScrollViewer PanelContent(params Control[] children)
     {
         var body = Column(children);

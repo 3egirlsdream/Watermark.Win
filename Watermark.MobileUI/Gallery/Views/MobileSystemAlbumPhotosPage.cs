@@ -13,13 +13,14 @@ namespace Watermark.MobileUI.Gallery;
 /// <summary>Full album contents, loaded only when the user opens an album from the preview tab.</summary>
 public sealed class MobileSystemAlbumPhotosPage : UserControl, IMobileSafeAreaAware, IMobileAsyncPage, IMobileTransitionAware
 {
-    private static readonly PhotoListOptions DefaultOrdering = new(PhotoSort.Taken, Descending: true);
+    private static readonly PhotoListOptions DefaultOrdering = MobileGalleryOrdering.DefaultOptions;
 
     private readonly MobileGalleryShell shell;
     private readonly MobileThumbnailAndMetadataService imaging;
     private readonly IMobileSystemPhotoLibrary library;
     private readonly string albumId;
     private readonly string albumName;
+    private readonly string? albumFingerprint;
     private readonly FastFileList photos = new() { MobileMode = true, BottomPadding = 24 };
     private readonly ScrollViewer scroll;
     private readonly Border top = new();
@@ -32,7 +33,9 @@ public sealed class MobileSystemAlbumPhotosPage : UserControl, IMobileSafeAreaAw
     private readonly ProgressBar progressBar = new() { Height = 4, Minimum = 0, Maximum = 1, IsIndeterminate = true, Width = 198 };
     private readonly StackPanel loading = new() { Spacing = 10, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsVisible = false };
     private readonly DispatcherTimer loadingRevealTimer = new(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(160) };
+    private readonly DispatcherTimer transitionFallbackTimer = new(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(320) };
     private readonly Progress<MobilePhotoLibraryProgress> progress;
+    private volatile bool loadingVisible;
     private readonly TextBlock count = MutedText("", 12);
     private readonly MobileTaskGroup work = new();
     private readonly CancellationTokenSource lifetime = new();
@@ -60,9 +63,11 @@ public sealed class MobileSystemAlbumPhotosPage : UserControl, IMobileSafeAreaAw
     internal FastFileList PhotoList => photos;
 
     public MobileSystemAlbumPhotosPage(MobileGalleryShell shell, MobileThumbnailAndMetadataService imaging,
-        IMobileSystemPhotoLibrary library, string albumId, string albumName)
+        IMobileSystemPhotoLibrary library, string albumId, string albumName, string? albumFingerprint = null)
     {
-        this.shell = shell; this.imaging = imaging; this.library = library; this.albumId = albumId; this.albumName = albumName;
+        this.shell = shell; this.imaging = imaging; this.library = library;
+        this.albumId = albumId; this.albumName = albumName; this.albumFingerprint = albumFingerprint;
+        ordering = MobileGalleryOrdering.NormalizeMobileOptions(shell.CurrentAlbumOrdering, allowFolderGroup: false);
         TopLevel.SetAutoSafeAreaPadding(this, false);
         Token(this, BackgroundProperty, "WindowBackgroundBrush");
         photos.SetAppearance(new PhotoGridAppearance(Size: 120, Compact: false, NameOutside: false,
@@ -137,9 +142,40 @@ public sealed class MobileSystemAlbumPhotosPage : UserControl, IMobileSafeAreaAw
         loadingRevealTimer.Tick += (_, _) =>
         {
             loadingRevealTimer.Stop();
-            if (!disposed && !loadCompleted) loading.IsVisible = true;
+            if (!disposed && !loadCompleted)
+            {
+                loadingVisible = true;
+                loading.IsVisible = true;
+            }
         };
-        OnPageTransitionSettled();
+        transitionFallbackTimer.Tick += (_, _) =>
+        {
+            transitionFallbackTimer.Stop();
+            if (!disposed) photos.SetDeferColdThumbnails(false);
+        };
+        if (MobileMotion.ShouldAnimatePages)
+        {
+            photos.SetDeferColdThumbnails(true);
+            transitionFallbackTimer.Start();
+        }
+        if (shell.TryGetCachedSystemAlbumPhotos(albumId, albumFingerprint, ordering, shell.CurrentState, out var cachedEntries, out var cachedBuilt))
+        {
+            entries = cachedEntries;
+            loadStarted = true;
+            loadCompleted = true;
+            loadingVisible = false;
+            loading.IsVisible = false;
+            if (cachedBuilt is not null)
+                ApplyBuiltResult(cachedBuilt);
+            else
+                ApplyVisibleEntries();
+            count.Text = $"{entries.Length} 张照片";
+            QueueIndexIfNeeded();
+        }
+        else
+        {
+            StartLoad();
+        }
     }
 
     private void RenderHeaderTools()
@@ -172,7 +208,7 @@ public sealed class MobileSystemAlbumPhotosPage : UserControl, IMobileSafeAreaAw
 
     private async Task OpenOrderingAsync()
     {
-        var sheet = new MobilePhotoOrderingSheet(ordering, DefaultOrdering);
+        var sheet = new MobilePhotoOrderingSheet(ordering, DefaultOrdering, allowFolderGroup: false);
         var dialog = shell.ShowSheet<PhotoListOptions>(sheet);
         sheet.Applied += options => dialog.Close(options);
         sheet.Cancelled += () => dialog.Close();
@@ -183,8 +219,10 @@ public sealed class MobileSystemAlbumPhotosPage : UserControl, IMobileSafeAreaAw
     public void ApplyOrdering(PhotoListOptions options)
     {
         if (disposed) return;
-        ordering = options;
+        var normalized = MobileGalleryOrdering.NormalizeMobileOptions(options, allowFolderGroup: false);
+        ordering = normalized;
         pendingMetadataRefresh = false;
+        _ = work.Run(() => shell.SaveAlbumOrderingAsync(normalized));
         RenderHeaderTools();
         ApplyVisibleEntries();
         QueueIndexIfNeeded();
@@ -227,7 +265,7 @@ public sealed class MobileSystemAlbumPhotosPage : UserControl, IMobileSafeAreaAw
         photos.TopPadding = height + 8;
     }
 
-    public void OnPageTransitionSettled()
+    private void StartLoad()
     {
         if (disposed || loadStarted) return;
         loadStarted = true;
@@ -235,14 +273,23 @@ public sealed class MobileSystemAlbumPhotosPage : UserControl, IMobileSafeAreaAw
         PendingLoad = work.Run(LoadAsync);
     }
 
+    public void OnPageTransitionSettled()
+    {
+        transitionFallbackTimer.Stop();
+        if (disposed) return;
+        photos.SetDeferColdThumbnails(false);
+        StartLoad();
+    }
+
     private void OnProgress(MobilePhotoLibraryProgress value)
     {
-        if (disposed) return;
+        if (disposed || !loadingVisible) return;
         if (!Dispatcher.UIThread.CheckAccess())
         {
             Dispatcher.UIThread.Post(() => OnProgress(value));
             return;
         }
+        if (!loading.IsVisible) return;
         var determinate = value.Total > 0;
         progressBar.IsIndeterminate = !determinate;
         if (determinate) progressBar.Value = value.Fraction;
@@ -253,13 +300,27 @@ public sealed class MobileSystemAlbumPhotosPage : UserControl, IMobileSafeAreaAw
     {
         try
         {
-            entries = (await library.GetPhotosAsync(albumId, progress, lifetime.Token).ConfigureAwait(true)).ToArray();
+            var stateSnapshot = shell.CurrentState;
+            var orderingSnapshot = ordering;
+            var (loaded, built) = await Task.Run(async () =>
+            {
+                var list = (await library.GetPhotosAsync(albumId, progress, lifetime.Token).ConfigureAwait(false)).ToArray();
+                lifetime.Token.ThrowIfCancellationRequested();
+                var result = MobileGalleryOrdering.BuildAlbumSnapshot(list, albumName, stateSnapshot, null, orderingSnapshot);
+                return (list, result);
+            }, lifetime.Token).ConfigureAwait(true);
             if (disposed) return;
+            entries = loaded;
             metadata.Clear();
             metadataRead.Clear();
-            ApplyVisibleEntries();
+            shell.CacheSystemAlbumPhotos(albumId, albumFingerprint, loaded, orderingSnapshot, stateSnapshot, built);
+            if (ordering == orderingSnapshot && ReferenceEquals(shell.CurrentState, stateSnapshot))
+                ApplyBuiltResult(built);
+            else
+                ApplyVisibleEntries();
             count.Text = $"{entries.Length} 张照片";
             loadCompleted = true;
+            loadingVisible = false;
             loadingRevealTimer.Stop();
             loading.IsVisible = false;
             QueueIndexIfNeeded();
@@ -281,20 +342,26 @@ public sealed class MobileSystemAlbumPhotosPage : UserControl, IMobileSafeAreaAw
 
     private void ApplyVisibleEntries()
     {
-        var (rows, lookup) = MobileGalleryOrdering.BuildAlbumRows(entries, albumName, shell.CurrentState, metadata);
-        var snapshot = new PhotoListSnapshot(rows, ordering, PhotoFilter.All);
-        byId = lookup;
-        visibleEntries = snapshot.VisibleRows.Select(row => lookup[row.Id]).ToArray();
+        var stateSnapshot = shell.CurrentState;
+        var built = MobileGalleryOrdering.BuildAlbumSnapshot(entries, albumName, stateSnapshot, metadata, ordering);
+        if (entries.Length > 0 && metadata.Count == 0)
+            shell.CacheSystemAlbumPhotos(albumId, albumFingerprint, entries, ordering, stateSnapshot, built);
+        ApplyBuiltResult(built);
+    }
+
+    private void ApplyBuiltResult(MobilePhotoListResult built)
+    {
+        byId = built.ById;
+        visibleEntries = built.VisibleEntries;
         photos.IsMobileSelectionMode = false;
-        if (photos.Options != ordering) photos.SetOptions(ordering);
-        photos.Present(rows, null, _ => null, null,
+        photos.Present(built.Rows, null, _ => null, null,
             row => byId.TryGetValue(row.Id, out var entry) ? imaging.TryAcquireCachedThumbnail(entry, photos.ThumbnailPixels) : null,
             (row, ct) => byId.TryGetValue(row.Id, out var entry)
                 ? imaging.GetThumbnailAsync(entry, photos.ThumbnailPixels, ct) : Task.FromResult<NativePreviewBitmapCache.Lease?>(null),
             null,
             (row, pixels, ct) => byId.TryGetValue(row.Id, out var entry)
                 ? imaging.GetDiskCachedThumbnailAsync(entry, pixels, ct) : Task.FromResult<NativePreviewBitmapCache.Lease?>(null),
-            snapshot);
+            built.Snapshot);
     }
 
     private void QueueIndexIfNeeded()
@@ -386,7 +453,9 @@ public sealed class MobileSystemAlbumPhotosPage : UserControl, IMobileSafeAreaAw
     {
         if (disposed) return;
         disposed = true;
+        loadingVisible = false;
         loadingRevealTimer.Stop();
+        transitionFallbackTimer.Stop();
         indexing?.Cancel();
         lifetime.Cancel();
         photos.ClearThumbnails();

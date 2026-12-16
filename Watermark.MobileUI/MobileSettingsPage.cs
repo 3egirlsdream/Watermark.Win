@@ -44,7 +44,8 @@ public sealed class MobileSettingsPage:UserControl,IMobileNavigationGuard,IMobil
     private WMAppSettingsState? draft;
     private MobileConfirmation? confirmation;
     private Thickness safe;
-    private bool disposed,busy,started,saving,measured;
+    private bool disposed,busy,started,saving,measured,transitionSettled=!MobileMotion.ShouldAnimatePages;
+    private TaskCompletionSource<bool>? transitionSettledTcs;
     private long loadVersion;
     private Border? menuTopBar;
     private Control? menuRoot;
@@ -88,6 +89,8 @@ public sealed class MobileSettingsPage:UserControl,IMobileNavigationGuard,IMobil
     public void OnPageTransitionSettled()
     {
         if(disposed)return;
+        transitionSettled=true;
+        transitionSettledTcs?.TrySetResult(true);
         EnsureLoadStarted();
         if(!measured&&draft is not null){measured=true;_=maintenance.MeasureAsync();}
     }
@@ -132,7 +135,6 @@ public sealed class MobileSettingsPage:UserControl,IMobileNavigationGuard,IMobil
             if(headerScrolled==scrolled)return;
             headerScrolled=scrolled;
             ApplyScrollGlassBar(topBar,scrolled);
-            if(backCircle is not null)StyleTitlebarIconCircle(backCircle,scrolled);
         };
         topBar.SizeChanged+=(_,_)=>
         {
@@ -149,14 +151,21 @@ public sealed class MobileSettingsPage:UserControl,IMobileNavigationGuard,IMobil
         try
         {
             var loadTask=services.Settings.LoadAsync(lifetime.Token);
+            var wasSync=loadTask.IsCompletedSuccessfully;
             if(!loadTask.IsCompleted)
             {
                 loading.Text="正在加载设置…";loading.IsVisible=true;cards.IsVisible=false;
             }
             var loaded=await loadTask;
+            if(!transitionSettled&&!wasSync)
+            {
+                transitionSettledTcs??=new(TaskCreationOptions.RunContinuationsAsynchronously);
+                using var reg=lifetime.Token.Register(()=>transitionSettledTcs.TrySetCanceled());
+                await transitionSettledTcs.Task;
+            }
             if(disposed||version!=loadVersion)return;
             draft=loaded;enhanced.IsChecked=loaded.EnhancedExif;threads.Maximum=Math.Max(1,loaded.MaximumAllowedThreads);threads.Value=loaded.MaximumThreads;limit.Text=$"1–{loaded.MaximumAllowedThreads}，受设备预算限制";cards.IsVisible=true;loading.IsVisible=false;
-            if(!MobileMotion.ShouldAnimatePages&&!measured){measured=true;_=maintenance.MeasureAsync();}
+            if(transitionSettled&&!measured){measured=true;_=maintenance.MeasureAsync();}
         }
         catch(OperationCanceledException){}catch(Exception ex){if(!disposed&&version==loadVersion){failed=true;loading.Text="设置加载失败，请重试。";retry.IsVisible=true;cards.IsVisible=false;Report(ex.Message,true);}}finally{if(!disposed&&version==loadVersion)loading.IsVisible=failed;}
     });

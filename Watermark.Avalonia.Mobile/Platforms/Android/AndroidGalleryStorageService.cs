@@ -146,7 +146,7 @@ internal sealed class AndroidGalleryStorageService(MobileStagingCache cache) : I
                     var separator = item.Id.IndexOf(':');
                     var volumePath = folder.IsRemovable && separator >= 0 ? item.Id[(separator + 1)..] : relative;
                     yield return new($"{folder.Id}:{item.Id}", item.Name, volumePath, uri.ToString()!, item.Size,
-                        item.Modified, 0, MobilePhotoExtensions.NormalizeExtension(item.Name), folder.IsRemovable || folder.IsReadOnly, folder.Id);
+                        MobilePhotoExtensions.NormalizePhotoTimestampMs(item.Modified), 0, MobilePhotoExtensions.NormalizeExtension(item.Name), folder.IsRemovable || folder.IsReadOnly, folder.Id);
                 }
             }
         }

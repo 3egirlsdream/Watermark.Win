@@ -16,6 +16,7 @@ using Watermark.Avalonia.Controls;
 using Watermark.MobileUI;
 using Watermark.MobileUI.Gallery;
 using Watermark.MobileUI.Platform;
+using Watermark.MobileUI.Serialization;
 using Watermark.Razor.Workspace;
 using Xunit;
 
@@ -258,13 +259,12 @@ public sealed class MobileMilestone2GalleryTests : IDisposable
 
             Click(shell, "筛选与排序");
             Pump(window);
-            var sort = Assert.Single(shell.Dialogs.GetVisualDescendants().OfType<NativeSelect>(),
-                control => AutomationProperties.GetName(control) == "排序字段");
-            sort.IsDropDownOpen = true;
-            Assert.True(shell.TryHandleBack());
-            Assert.False(sort.IsDropDownOpen);
+            Assert.Empty(shell.Dialogs.GetVisualDescendants().OfType<NativeSelect>());
+            Assert.True(FindButton(shell.Dialogs, "排序：修改日期").IsVisible);
+            Assert.True(FindButton(shell.Dialogs, "分组：年").IsVisible);
             Assert.Equal(1, shell.Dialogs.Count);
             Assert.True(shell.TryHandleBack());
+            Assert.Equal(0, shell.Dialogs.Count);
             await shell.ApplyFilterAsync(new(Format: MobileGalleryFileFilter.Raw), new(PhotoSort.Name, true));
             Assert.Equal("A.CR3", Assert.Single(shell.VisibleEntries).DisplayName);
             await shell.ApplyFilterAsync(new(), new(PhotoSort.Name, true));
@@ -560,7 +560,7 @@ public sealed class MobileMilestone2GalleryTests : IDisposable
     }
 
     [AvaloniaFact]
-    public async Task OrderingSheetReusesDesktopGroupingSortingAndPersistsIgnoreFileFormat()
+    public async Task OrderingSheetUsesFlatButtonsSimplifiedOptionsAndPersistsIgnoreFileFormat()
     {
         var catalog = new MobileGalleryCatalog(root);
         var storage = new Storage
@@ -580,23 +580,38 @@ public sealed class MobileMilestone2GalleryTests : IDisposable
         {
             await shell.PendingLoad;
             Pump(window);
+            Assert.Equal(PhotoSort.Modified, shell.CurrentOrdering.Sort);
+            Assert.True(shell.CurrentOrdering.Descending);
+            Assert.Equal(0, storage.Opens);
+
             Click(shell, "分组与排序");
             Pump(window);
-            var sort = Assert.Single(shell.Dialogs.GetVisualDescendants().OfType<NativeSelect>(),
-                control => AutomationProperties.GetName(control) == "排序字段");
-            var group = Assert.Single(shell.Dialogs.GetVisualDescendants().OfType<NativeSelect>(),
-                control => AutomationProperties.GetName(control) == "分组字段");
+            Assert.Empty(shell.Dialogs.GetVisualDescendants().OfType<NativeSelect>());
+            var buttonNames = shell.Dialogs.GetVisualDescendants().OfType<Button>()
+                .Select(b => AutomationProperties.GetName(b) ?? "").ToHashSet(StringComparer.Ordinal);
+            Assert.Contains("排序：修改日期", buttonNames);
+            Assert.DoesNotContain("排序：拍摄日期", buttonNames);
+            Assert.DoesNotContain("排序：创建日期", buttonNames);
+            Assert.DoesNotContain("排序：时长", buttonNames);
+            Assert.Contains("分组：年", buttonNames);
+            Assert.Contains("分组：文件夹", buttonNames);
+            Assert.DoesNotContain("分组：日", buttonNames);
+            Assert.DoesNotContain("分组：月", buttonNames);
+            Assert.DoesNotContain("分组：选片", buttonNames);
+
             var ignoreToggle = Assert.Single(shell.Dialogs.GetVisualDescendants().OfType<global::Avalonia.Controls.ToggleSwitch>(),
                 control => AutomationProperties.GetName(control) == "忽略文件格式");
 
-            sort.SelectedIndex = Array.FindIndex(PhotoListOrdering.Sorts, item => item.Key == PhotoSort.Name);
-            group.SelectedIndex = Array.FindIndex(PhotoListOrdering.Groups, item => item.Key == PhotoGroup.Type);
+            Click(shell.Dialogs, "排序：名称");
+            Click(shell.Dialogs, "升序");
+            Click(shell.Dialogs, "分组：文件类型");
             ignoreToggle.IsChecked = true;
             Click(shell.Dialogs, "应用");
             await WaitAsync(() => shell.Dialogs.Count == 0 && shell.CurrentOrdering.Group == PhotoGroup.Type);
             Pump(window);
 
             Assert.Equal(PhotoSort.Name, shell.CurrentOrdering.Sort);
+            Assert.False(shell.CurrentOrdering.Descending);
             Assert.Equal(PhotoGroup.Type, shell.CurrentOrdering.Group);
             Assert.True(shell.CurrentOrdering.IgnoreFileFormat);
             var fastList = Assert.Single(shell.GetVisualDescendants().OfType<FastFileList>());
@@ -606,6 +621,7 @@ public sealed class MobileMilestone2GalleryTests : IDisposable
 
             var reopened = await new MobilePhotoBrowserStateStore(root).ReadAsync();
             Assert.Equal(nameof(PhotoSort.Name), reopened.SortField);
+            Assert.False(reopened.SortDescending);
             Assert.Equal(nameof(PhotoGroup.Type), reopened.GroupField);
             Assert.True(reopened.IgnoreFileFormat);
         }
@@ -613,76 +629,164 @@ public sealed class MobileMilestone2GalleryTests : IDisposable
     }
 
     [AvaloniaFact]
-    public async Task SystemAlbumPhotosPageSupportsGroupingSortingViewSwitchWithoutScrollJitter()
+    public async Task SystemAlbumPhotosPageLoadsPreSortedPersistsOrderingAndCachesWithoutExifResorting()
     {
         var catalog = new MobileGalleryCatalog(root);
         var storage = new Storage { Open = _ => new MemoryStream(Jpeg(64, 48)) };
-        var day1 = new DateTimeOffset(2026, 6, 10, 12, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds();
-        var day2 = new DateTimeOffset(2026, 6, 12, 12, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds();
+        var year2024 = new DateTimeOffset(2024, 6, 10, 12, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds();
+        var year2026 = new DateTimeOffset(2026, 6, 12, 12, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds();
+        // Provide photos intentionally unsorted (2024 first, 2026 second) to prove first-frame pre-sorting.
         var albumPhotos = Enumerable.Range(0, 24).Select(i =>
         {
             var ext = i % 2 == 0 ? ".jpg" : ".dng";
-            var name = $"IMG_{i:D2}{ext}";
+            var name = $"IMG_{i + 1}{ext}";
             return new MobilePhotoEntry(
-                $"mediastore:{i}", name, "Camera/" + name, "", 1000 + i * 100,
-                i < 12 ? day1 : day2, i < 12 ? day1 : day2, ext, false, null);
+                $"mediastore:{i}", name, "Camera/" + name, "content://media/" + i, 1000 + i * 100,
+                i < 12 ? year2024 + i * 1000 : year2026 + i * 1000, 0, ext, false, null);
         }).ToArray();
         var library = new StubPhotoLibrary(albumPhotos);
         var (window, shell, imaging) = OpenShell(catalog, storage);
         try
         {
             await shell.PendingLoad;
-            var page = new MobileSystemAlbumPhotosPage(shell, imaging, library, "cam", "Camera");
+            var page = new MobileSystemAlbumPhotosPage(shell, imaging, library, "cam", "Camera", "24|mediastore:23");
             shell.PushPage(page);
             await page.PendingLoad;
             Pump(window);
 
             var fastList = Assert.Single(page.GetVisualDescendants().OfType<FastFileList>());
             Assert.Equal(24, page.VisibleEntries.Count);
-            Assert.Equal(PhotoSort.Taken, page.CurrentOrdering.Sort);
+            Assert.Equal(PhotoSort.Modified, page.CurrentOrdering.Sort);
             Assert.True(page.CurrentOrdering.Descending);
             Assert.Equal(page.CurrentOrdering, fastList.Options);
+            // First frame already sorted newest (2026) first with zero EXIF file opens.
+            Assert.All(page.VisibleEntries.Take(12), entry => Assert.True(entry.ModifiedUnixMs >= year2026));
+            Assert.Equal("IMG_24.dng", page.VisibleEntries[0].DisplayName);
+            Assert.Equal(0, storage.Opens);
+            Assert.Equal(1, library.GetPhotosCalls);
 
-            // Group by Type and sort by Name via the shared ordering sheet.
+            // Group by Year descending via flat buttons: 2026 must precede 2024 with zero EXIF reads.
             Click(page, "分组与排序");
             Pump(window);
-            var sort = Assert.Single(shell.Dialogs.GetVisualDescendants().OfType<NativeSelect>(),
-                control => AutomationProperties.GetName(control) == "排序字段");
-            var group = Assert.Single(shell.Dialogs.GetVisualDescendants().OfType<NativeSelect>(),
-                control => AutomationProperties.GetName(control) == "分组字段");
-            sort.SelectedIndex = Array.FindIndex(PhotoListOrdering.Sorts, item => item.Key == PhotoSort.Name);
-            group.SelectedIndex = Array.FindIndex(PhotoListOrdering.Groups, item => item.Key == PhotoGroup.Type);
+            Assert.Empty(shell.Dialogs.GetVisualDescendants().OfType<NativeSelect>());
+            var dialogButtons = shell.Dialogs.GetVisualDescendants().OfType<Button>()
+                .Select(b => AutomationProperties.GetName(b) ?? "").ToHashSet(StringComparer.Ordinal);
+            Assert.DoesNotContain("分组：文件夹", dialogButtons);
+            Assert.Contains("分组：年", dialogButtons);
+
+            Click(shell.Dialogs, "分组：年");
+            Click(shell.Dialogs, "应用");
+            await WaitAsync(() => shell.Dialogs.Count == 0 && page.CurrentOrdering.Group == PhotoGroup.Year);
+            Pump(window);
+
+            Assert.Equal(PhotoGroup.Year, fastList.Options.Group);
+            Assert.All(page.VisibleEntries.Take(12), entry => Assert.True(entry.ModifiedUnixMs >= year2026));
+            Assert.All(page.VisibleEntries.Skip(12), entry => Assert.True(entry.ModifiedUnixMs < year2026));
+            Assert.Equal(0, storage.Opens);
+
+            // Switch to Name ascending + Group by Type: DNG precedes JPG, and IMG_2 precedes IMG_10.
+            Click(page, "分组与排序");
+            Pump(window);
+            Click(shell.Dialogs, "排序：名称");
+            Click(shell.Dialogs, "升序");
+            Click(shell.Dialogs, "分组：文件类型");
             Click(shell.Dialogs, "应用");
             await WaitAsync(() => shell.Dialogs.Count == 0 && page.CurrentOrdering.Group == PhotoGroup.Type);
             Pump(window);
 
-            Assert.Equal(PhotoGroup.Type, fastList.Options.Group);
             Assert.All(page.VisibleEntries.Take(12), entry => Assert.Equal(".dng", entry.Extension));
+            Assert.Equal("IMG_2.dng", page.VisibleEntries[0].DisplayName);
+            Assert.Equal("IMG_10.dng", page.VisibleEntries[4].DisplayName);
             Assert.All(page.VisibleEntries.Skip(12), entry => Assert.Equal(".jpg", entry.Extension));
 
-            // Toggle to List view and verify scrolling never mutates TopPadding (no vertical jitter).
-            Click(page, "视图切换");
+            // Pop and re-enter the same album: hits memory cache synchronously and preserves persisted ordering.
+            await shell.PopPageAsync();
+            var reopenedPage = new MobileSystemAlbumPhotosPage(shell, imaging, library, "cam", "Camera", "24|mediastore:23");
+            shell.PushPage(reopenedPage);
+            await reopenedPage.PendingLoad;
             Pump(window);
-            Assert.True(fastList.IsListView);
-            var initialTopPadding = fastList.TopPadding;
+            Assert.Equal(1, library.GetPhotosCalls);
+            Assert.Equal(PhotoSort.Name, reopenedPage.CurrentOrdering.Sort);
+            Assert.Equal(PhotoGroup.Type, reopenedPage.CurrentOrdering.Group);
+            Assert.All(reopenedPage.VisibleEntries.Take(12), entry => Assert.Equal(".dng", entry.Extension));
+
+            // Toggle to List view and verify scrolling never mutates TopPadding (no vertical jitter).
+            var reopenedList = Assert.Single(reopenedPage.GetVisualDescendants().OfType<FastFileList>());
+            Click(reopenedPage, "视图切换");
+            Pump(window);
+            Assert.True(reopenedList.IsListView);
+            var initialTopPadding = reopenedList.TopPadding;
             foreach (var y in new double[] { 10, 24, 180, 360, 120, 4, 0 })
             {
-                fastList.Offset = new Vector(0, y);
+                reopenedList.Offset = new Vector(0, y);
                 Pump(window);
-                Assert.Equal(initialTopPadding, fastList.TopPadding, 2);
+                Assert.Equal(initialTopPadding, reopenedList.TopPadding, 2);
             }
         }
         finally { await CloseAsync(window, shell); }
     }
 
+    [Fact]
+    public void OrderingEngineHandlesNaturalNamesDescendingGroupsUnknownLastAndLegacyMigration()
+    {
+        var y2024 = new DateTimeOffset(2024, 3, 1, 10, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds();
+        var y2026 = new DateTimeOffset(2026, 5, 1, 10, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds();
+        var entries = new[]
+        {
+            new MobilePhotoEntry("id-10", "IMG_10.jpg", "a/IMG_10.jpg", "", 100, y2024, 0, ".jpg", false, null),
+            new MobilePhotoEntry("id-2", "IMG_2.jpg", "a/IMG_2.jpg", "", 200, y2026, 0, ".jpg", false, null),
+            new MobilePhotoEntry("id-1", "IMG_1.jpg", "a/IMG_1.jpg", "", 150, 0, 0, ".jpg", false, null)
+        };
+        var state = new MobilePhotoBrowserStateRecord(null, 3, nameof(PhotoSort.Modified), true, nameof(PhotoGroup.None),
+            new Dictionary<string, MobilePhotoNoteRecord>
+            {
+                ["id-10"] = new(false, 2, []),
+                ["id-2"] = new(false, 5, [])
+            }, []);
+
+        // Natural name order ascending & descending.
+        var nameAsc = MobileGalleryOrdering.BuildSnapshot(entries, state, null, new(), new(PhotoSort.Name, Descending: false), false, null);
+        Assert.Equal(["IMG_1.jpg", "IMG_2.jpg", "IMG_10.jpg"], nameAsc.VisibleEntries.Select(e => e.DisplayName));
+        var nameDesc = MobileGalleryOrdering.BuildSnapshot(entries, state, null, new(), new(PhotoSort.Name, Descending: true), false, null);
+        Assert.Equal(["IMG_10.jpg", "IMG_2.jpg", "IMG_1.jpg"], nameDesc.VisibleEntries.Select(e => e.DisplayName));
+
+        // Year group descending: 2026 -> 2024 -> 未知 (never 2024 first!).
+        var yearDesc = MobileGalleryOrdering.BuildSnapshot(entries, state, null, new(), new(PhotoSort.Modified, Descending: true, PhotoGroup.Year), false, null);
+        Assert.Equal(["2026", "2024", "未知"], yearDesc.Snapshot.Sections.Select(s => s.Label));
+        Assert.Equal(["IMG_2.jpg", "IMG_10.jpg", "IMG_1.jpg"], yearDesc.VisibleEntries.Select(e => e.DisplayName));
+
+        // Year group ascending: 2024 -> 2026 -> 未知.
+        var yearAsc = MobileGalleryOrdering.BuildSnapshot(entries, state, null, new(), new(PhotoSort.Modified, Descending: false, PhotoGroup.Year), false, null);
+        Assert.Equal(["2024", "2026", "未知"], yearAsc.Snapshot.Sections.Select(s => s.Label));
+
+        // Rating group descending: 5 星 -> 2 星 -> 未评分 (unrated always last!).
+        var ratingDesc = MobileGalleryOrdering.BuildSnapshot(entries, state, null, new(), new(PhotoSort.Modified, Descending: true, PhotoGroup.Rating), false, null);
+        Assert.Equal(["5 星", "2 星", "未评分"], ratingDesc.Snapshot.Sections.Select(s => s.Label));
+
+        // Legacy desktop/v2.0.27 options migrate smoothly to mobile simplified options without needing metadata.
+        var migrated = MobileGalleryOrdering.NormalizeMobileOptions(new(PhotoSort.Taken, true, PhotoGroup.Month));
+        Assert.Equal(PhotoSort.Modified, migrated.Sort);
+        Assert.Equal(PhotoGroup.Year, migrated.Group);
+        Assert.False(MobileGalleryOrdering.NeedsMetadata(migrated));
+
+        // Timestamp normalizer handles both seconds and milliseconds safely.
+        Assert.Equal(y2026, MobilePhotoExtensions.NormalizePhotoTimestampMs(y2026));
+        Assert.Equal(y2026, MobilePhotoExtensions.NormalizePhotoTimestampMs(y2026 / 1000));
+        Assert.Equal(0, MobilePhotoExtensions.NormalizePhotoTimestampMs(123));
+    }
+
     private sealed class StubPhotoLibrary(IReadOnlyList<MobilePhotoEntry> photos) : IMobileSystemPhotoLibrary
     {
+        public int GetPhotosCalls { get; private set; }
         public Task<MobilePhotoLibraryAccess> GetAccessAsync(CancellationToken ct = default) => Task.FromResult(MobilePhotoLibraryAccess.Full);
         public Task<MobilePhotoLibraryAccess> RequestAccessAsync(CancellationToken ct = default) => Task.FromResult(MobilePhotoLibraryAccess.Full);
         public Task<IReadOnlyList<MobileSystemAlbum>> GetAlbumsAsync(IProgress<MobilePhotoLibraryProgress>? progress = null, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<MobileSystemAlbum>>([new("cam", "Camera", photos.Count, photos.Take(3).ToArray())]);
-        public Task<IReadOnlyList<MobilePhotoEntry>> GetPhotosAsync(string albumId, IProgress<MobilePhotoLibraryProgress>? progress = null, CancellationToken ct = default) =>
-            Task.FromResult(photos);
+        public Task<IReadOnlyList<MobilePhotoEntry>> GetPhotosAsync(string albumId, IProgress<MobilePhotoLibraryProgress>? progress = null, CancellationToken ct = default)
+        {
+            GetPhotosCalls++;
+            return Task.FromResult(photos);
+        }
     }
 
     private (Window Window, MobileGalleryShell Shell, MobileThumbnailAndMetadataService Imaging) OpenShell(MobileGalleryCatalog catalog, Storage storage)

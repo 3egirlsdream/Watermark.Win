@@ -67,8 +67,6 @@ public sealed class MobileTemplateFastList : Panel, ILogicalScrollable
     private static readonly IBrush AmberTextDark = new SolidColorBrush(Color.Parse("#F8BD38"));
     private static readonly IBrush AmberInk = new SolidColorBrush(Color.Parse("#1A1A1A"));
     private static readonly IBrush DarkPillBg = new SolidColorBrush(Color.Parse("#BA18181C"));
-    private static readonly BoxShadows LightCardShadow = BoxShadows.Parse("0 2 10 -2 #12000000, 0 1 2 0 #08000000");
-    private static readonly BoxShadows DarkCardShadow = BoxShadows.Parse("0 2 10 -2 #32000000");
 
     private readonly DrawingLayer drawing;
     private readonly Canvas interactionLayer = new();
@@ -531,12 +529,11 @@ public sealed class MobileTemplateFastList : Panel, ILogicalScrollable
         var ink = dark ? DarkInk : LightInk;
         var muted = dark ? DarkMuted : LightMuted;
         var border = dark ? DarkBorder : LightBorder;
-        var shadow = dark ? DarkCardShadow : LightCardShadow;
         var amber = dark ? AmberDark : Amber;
         var amberSoft = dark ? AmberSoftDark : AmberSoftLight;
         var amberText = dark ? AmberTextDark : AmberTextLight;
 
-        context.DrawRectangle(cardSurface, border, new RoundedRect(bounds, 18), shadow);
+        context.DrawRectangle(cardSurface, border, new RoundedRect(bounds, 18));
 
         var preview = new Rect(bounds.X + 10, bounds.Y + 10, Math.Max(20, bounds.Width - 20), featuredPreviewHeight);
         var previewShape = new RoundedRect(preview, 13);
@@ -600,10 +597,9 @@ public sealed class MobileTemplateFastList : Panel, ILogicalScrollable
         var ink = dark ? DarkInk : LightInk;
         var muted = dark ? DarkMuted : LightMuted;
         var border = dark ? DarkBorder : LightBorder;
-        var shadow = dark ? DarkCardShadow : LightCardShadow;
         var amber = dark ? AmberDark : Amber;
 
-        context.DrawRectangle(cardSurface, border, new RoundedRect(bounds, 16), shadow);
+        context.DrawRectangle(cardSurface, border, new RoundedRect(bounds, 16));
 
         // Inset gallery preview showcase
         var preview = new Rect(bounds.X + 6, bounds.Y + 6, Math.Max(16, bounds.Width - 12), previewHeight);

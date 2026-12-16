@@ -126,13 +126,13 @@ internal sealed class MobileUpdateDialog : IDisposable
         MobileVisuals.BindToken(notesText, TextBlock.ForegroundProperty, "TextSecondaryBrush");
         notesText.TextWrapping = TextWrapping.Wrap;
         notesText.LineHeight = 20.5;
-        var notesScroll = new ScrollViewer
+        var notesScroll = MobileScrollPhysics.Attach(new ScrollViewer
         {
             Content = notesText,
             MaxHeight = 200,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto
-        };
+        });
         notesCard = new Border
         {
             CornerRadius = new CornerRadius(14),

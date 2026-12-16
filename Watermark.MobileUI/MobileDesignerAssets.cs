@@ -51,7 +51,7 @@ public sealed class MobileDesignerAssets : Grid, IDisposable
         Grid.SetRow(sources, 2); Children.Add(sources);
         var body = new StackPanel { Margin = new Thickness(12, 8, 12, 14), Spacing = 12 };
         import = MobileVisuals.Button("从设备选择照片", MobileVisuals.Text("从设备选择照片", 12, MobileVisuals.Primary, FontWeight.Bold)); import.MinHeight = 64; import.HorizontalContentAlignment = HorizontalAlignment.Center; import.Background = MobileVisuals.Brush("#EDF4FF"); import.CornerRadius = new CornerRadius(10); import.Click += (_, _) => PendingImport = ImportAsync(); body.Children.Add(import); body.Children.Add(status); body.Children.Add(cards);
-        var scroll = new ScrollViewer { Content = body, HorizontalScrollBarVisibility = global::Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled }; Grid.SetRow(scroll, 3); Children.Add(scroll);
+        var scroll = MobileScrollPhysics.Attach(new ScrollViewer { Content = body, HorizontalScrollBarVisibility = global::Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled }); Grid.SetRow(scroll, 3); Children.Add(scroll);
         SizeChanged += (_, _) => ResizeCards(); Refresh();
     }
     public Task LoadAsync(WMPosterAssetSource value)

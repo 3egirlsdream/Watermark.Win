@@ -46,7 +46,7 @@ public sealed class MobileDiagnosticsPage : UserControl, IMobileSafeAreaAware, I
         export.Click += (_, _) => PendingAction = ExportAsync(); export.MinHeight = 58; toolbar.Children.Add(export);
         clear = Command("清除", "trash", clearTitle, MobileVisuals.PrimaryText, MobileVisuals.PrimarySoft); clear.MinWidth = 78; clear.BorderThickness = new(0); clear.Click += (_, _) => PendingAction = ClearAsync(); toolbar.Children.Add(clear);
         page.Children.Add(toolbar); page.Children.Add(content); frame.Child = page;
-        Content = new ScrollViewer { Content = frame, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden };
+        Content = MobileScrollPhysics.Attach(new ScrollViewer { Content = frame, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden });
         session.Changed += SessionChanged; session.Notice += Report;
         AttachedToVisualTree += (_, _) => { Resize(); PendingLoad = session.ActivateAsync(); };
         DetachedFromVisualTree += (_, _) => session.Deactivate(); SizeChanged += (_, _) => Resize(); Render();
@@ -153,7 +153,7 @@ public sealed class MobileDiagnosticsPage : UserControl, IMobileSafeAreaAware, I
             new CornerRadius(19),
             Watermark.Avalonia.Controls.FrostedGlassTone.Button,
             Watermark.Avalonia.Controls.FrostedShadowLevel.Button,
-            liveBlur: true,
+            liveBlur: false,
             blurSigma: 14);
         circle.Width = 38;
         circle.Height = 38;

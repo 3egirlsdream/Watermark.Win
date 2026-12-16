@@ -111,6 +111,17 @@ public static class MobilePhotoExtensions
     public static bool IsValidPhotoTimestamp(long unixMs) =>
         unixMs is >= 946684800000L and <= 253402300799999L;
 
+    /// <summary>
+    /// Normalizes a provider timestamp that may be reported in either Unix seconds or Unix milliseconds
+    /// into validated Unix milliseconds, returning 0 if invalid.
+    /// </summary>
+    public static long NormalizePhotoTimestampMs(long raw)
+    {
+        if (raw <= 0) return 0;
+        var unixMs = raw < 10_000_000_000L ? raw * 1000L : raw;
+        return IsValidPhotoTimestamp(unixMs) ? unixMs : 0;
+    }
+
     public static string NormalizeExtension(string? fileName) =>
         fileName?.Trim() is { } name
             ? (name.StartsWith('.') && name.IndexOf('.', 1) < 0 && name.IndexOfAny(['/', '\\']) < 0

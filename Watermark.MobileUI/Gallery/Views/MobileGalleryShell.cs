@@ -91,7 +91,7 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
     private MobilePhotoEntry? viewerDrawerEntry;
     private MobileGalleryRecord[] galleries = [];
     private IReadOnlyList<MobileStorageVolume> volumes = [];
-    private MobilePhotoBrowserStateRecord state = new(null, 3, nameof(PhotoSort.Added), false, nameof(PhotoGroup.None), [], []);
+    private MobilePhotoBrowserStateRecord state = new(null, 3, nameof(PhotoSort.Modified), true, nameof(PhotoGroup.None), [], []);
     private int lastThumbnailColumns = 3;
     private string active = "default";
     private string? tabsSignature;
@@ -110,8 +110,26 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
     private IDisposable? navPhotosIconSub, navAlbumsIconSub, navSettingsIconSub;
     private IDisposable? navPhotosLabelSub, navAlbumsLabelSub, navSettingsLabelSub;
     private MobileGalleryFilter filter = new();
-    private PhotoListOptions ordering = new();
+    private PhotoListOptions ordering = MobileGalleryOrdering.DefaultOptions;
+    private PhotoListOptions albumOrdering = MobileGalleryOrdering.DefaultOptions;
+    private readonly LinkedList<CachedSystemAlbum> albumPhotosCache = new();
     private MobilePhotoEntry[] inventory = [];
+
+    private sealed class CachedSystemAlbum(
+        string albumId,
+        string? fingerprint,
+        MobilePhotoEntry[] entries,
+        PhotoListOptions? builtOrdering,
+        MobilePhotoBrowserStateRecord? builtState,
+        MobilePhotoListResult? builtResult)
+    {
+        public string AlbumId { get; } = albumId;
+        public string? Fingerprint { get; } = fingerprint;
+        public MobilePhotoEntry[] Entries { get; } = entries;
+        public PhotoListOptions? BuiltOrdering { get; set; } = builtOrdering;
+        public MobilePhotoBrowserStateRecord? BuiltState { get; set; } = builtState;
+        public MobilePhotoListResult? BuiltResult { get; set; } = builtResult;
+    }
     private MobilePhotoEntry[] visibleEntries = [];
     private Dictionary<string, MobilePhotoEntry> visibleById = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Watermark.Shared.Models.WMPhotoMetadata> metadata = [];
@@ -139,8 +157,94 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
     internal IReadOnlyList<MobilePhotoEntry> StudioPhotoEntries => inventory;
     public IReadOnlyList<MobilePhotoEntry> VisibleEntries => visibleEntries;
     public PhotoListOptions CurrentOrdering => ordering;
+    public PhotoListOptions CurrentAlbumOrdering => albumOrdering;
     internal FastFileList PhotoList => photos;
     internal MobilePhotoBrowserStateRecord CurrentState => state;
+
+    internal Task SaveAlbumOrderingAsync(PhotoListOptions options)
+    {
+        var normalized = MobileGalleryOrdering.NormalizeMobileOptions(options, allowFolderGroup: false);
+        albumOrdering = normalized;
+        return disposed ? Task.CompletedTask : PersistAlbumOrderingAsync(normalized);
+    }
+
+    private async Task PersistAlbumOrderingAsync(PhotoListOptions options)
+    {
+        try
+        {
+            await selectionWrites.WaitAsync(lifetime.Token);
+            try { await preferences.SetAlbumOrderingAsync(options, lifetime.Token); }
+            finally { selectionWrites.Release(); }
+        }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
+    internal bool TryGetCachedSystemAlbumPhotos(
+        string albumId,
+        string? fingerprint,
+        PhotoListOptions ordering,
+        MobilePhotoBrowserStateRecord state,
+        out MobilePhotoEntry[] entries,
+        out MobilePhotoListResult? built)
+    {
+        for (var node = albumPhotosCache.First; node is not null; node = node.Next)
+        {
+            if (node.Value.AlbumId != albumId) continue;
+            if (fingerprint is not null && node.Value.Fingerprint != fingerprint)
+            {
+                albumPhotosCache.Remove(node);
+                break;
+            }
+            albumPhotosCache.Remove(node);
+            albumPhotosCache.AddFirst(node);
+            entries = node.Value.Entries;
+            built = node.Value.BuiltResult is { } cached &&
+                    node.Value.BuiltOrdering == ordering &&
+                    ReferenceEquals(node.Value.BuiltState, state)
+                ? cached
+                : null;
+            return true;
+        }
+        entries = [];
+        built = null;
+        return false;
+    }
+
+    internal void CacheSystemAlbumPhotos(
+        string albumId,
+        string? fingerprint,
+        MobilePhotoEntry[] entries,
+        PhotoListOptions? builtOrdering = null,
+        MobilePhotoBrowserStateRecord? builtState = null,
+        MobilePhotoListResult? builtResult = null)
+    {
+        for (var node = albumPhotosCache.First; node is not null; node = node.Next)
+        {
+            if (node.Value.AlbumId == albumId)
+            {
+                albumPhotosCache.Remove(node);
+                break;
+            }
+        }
+        albumPhotosCache.AddFirst(new CachedSystemAlbum(albumId, fingerprint, entries, builtOrdering, builtState, builtResult));
+        while (albumPhotosCache.Count > 6) albumPhotosCache.RemoveLast();
+    }
+
+    internal void InvalidateSystemAlbumPhotosCache(string? albumId = null)
+    {
+        if (albumId is null)
+        {
+            albumPhotosCache.Clear();
+            return;
+        }
+        for (var node = albumPhotosCache.First; node is not null;)
+        {
+            var next = node.Next;
+            if (node.Value.AlbumId == albumId) albumPhotosCache.Remove(node);
+            node = next;
+        }
+    }
     private MobileGalleryRecord? CurrentGallery => galleries.FirstOrDefault(gallery => gallery.Id == active);
 
     public MobileGalleryShell(MobileGalleryCatalog catalog, MobilePhotoBrowserStateStore preferences,
@@ -441,7 +545,7 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
             switcher.ClipToBounds = false;
             switcher.Content = titlePill;
 
-            var orderingActive = ordering.Group != PhotoGroup.None || ordering.Sort != PhotoSort.Added || ordering.Descending || ordering.IgnoreFileFormat;
+            var orderingActive = ordering.Group != PhotoGroup.None || ordering != MobileGalleryOrdering.DefaultOptions;
             var orderingBtn = ChromeCircleButton("分组与排序", "arrows-down-up", () => _ = RunAsync(OpenOrderingAsync), active: orderingActive, scrolled: topChromeScrolled);
             if (orderingBtn.Content is Border orderingCircle) activeTitleIcons.Add((orderingCircle, orderingActive));
             var orderingSlot = new Grid { Children = { orderingBtn }, VerticalAlignment = VerticalAlignment.Center };

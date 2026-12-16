@@ -41,6 +41,18 @@ internal sealed partial class FastFileList
     private bool mobileRepaintQueued;
     private int? morphAnchorIndex;
     private Point morphFocalOrigin;
+    private bool deferColdThumbnails;
+
+    internal void SetDeferColdThumbnails(bool defer)
+    {
+        if (deferColdThumbnails == defer) return;
+        deferColdThumbnails = defer;
+        if (!defer && mobileMode && items.Count > 0)
+        {
+            refreshThumbnails = true;
+            SyncMobileSlots(refresh: true);
+        }
+    }
 
     internal event Action<int>? MobileColumnsChanged;
     internal event Action? MobileHapticRequested;
@@ -593,7 +605,8 @@ internal sealed partial class FastFileList
         }
 
         LoadMobileViewportThumbnails(first, end);
-        InvalidateRows();
+        if (!viewportIdle.IsEnabled || refresh)
+            InvalidateRows();
     }
 
     private void LoadMobileViewportThumbnails(int first, int end)
@@ -746,8 +759,8 @@ internal sealed partial class FastFileList
                 ShowThumbnail(fallback.Bitmap, fallback);
             }
 
-            // While pinching or morphing, avoid starting cold decodes; resolve once settled.
-            if (owner.sizing || owner.morphStarts is not null)
+            // While pinching, morphing, or sliding a page in, serve memory/disk cache immediately without stalling on cold decodes.
+            if (owner.sizing || owner.morphStarts is not null || owner.deferColdThumbnails)
             {
                 if (visible && Pixels is null && cachedRequestPixels != pixels && owner.loadCachedThumbnail is { } cachedDuringZoom)
                 {

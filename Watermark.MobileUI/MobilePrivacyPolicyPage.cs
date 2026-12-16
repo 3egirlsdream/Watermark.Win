@@ -63,7 +63,7 @@ public sealed class MobilePrivacyPolicyPage : UserControl, IMobileSafeAreaAware,
         }
         document = new Border { Child = body, MaxWidth = 860, Padding = new(22, 28, 22, 52), HorizontalAlignment = HorizontalAlignment.Stretch };
         TextElement.SetFontFamily(document, new FontFamily("SF Pro Text,PingFang SC,Microsoft YaHei,sans-serif"));
-        var scroll = new ScrollViewer { Content = document, Background = Brushes.White, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        var scroll = MobileScrollPhysics.Attach(new ScrollViewer { Content = document, Background = Brushes.White, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden });
         AutomationProperties.SetName(scroll, "水印相框软件隐私政策"); Grid.SetRow(scroll, 1); page.Children.Add(scroll); Content = page;
         KeyDown += (_, e) => { if (e.Key == Key.Escape && !e.Handled) { e.Handled = true; PendingAction = RunAsync(returnAsync); } };
     }

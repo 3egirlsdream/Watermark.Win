@@ -79,7 +79,7 @@ public sealed class MobilePhotoBrowserStateStore
         return await database.ReadAsync((conn, _) => Task.FromResult(ReadSnapshot(conn, null)), ct).ConfigureAwait(false);
     }
 
-    internal async Task<(MobilePhotoBrowserStateRecord State, int ThumbnailColumns)> ReadStateAndThumbnailColumnsAsync(CancellationToken ct = default)
+    internal async Task<(MobilePhotoBrowserStateRecord State, int ThumbnailColumns, PhotoListOptions AlbumOrdering)> ReadStateAndThumbnailColumnsAsync(CancellationToken ct = default)
     {
         await EnsureMigratedAsync(ct).ConfigureAwait(false);
         return await database.ReadAsync((conn, _) =>
@@ -88,8 +88,37 @@ public sealed class MobilePhotoBrowserStateStore
             var snapshot = ReadSnapshotFromPrefs(conn, null, prefs);
             var raw = prefs.GetValueOrDefault("thumbnail_columns");
             var cols = int.TryParse(raw, CultureInfo.InvariantCulture, out var parsed) ? parsed : 3;
-            return Task.FromResult((snapshot, Math.Clamp(cols, 2, 8)));
+            var albumOrdering = ReadAlbumOrderingFromPrefs(prefs);
+            return Task.FromResult((snapshot, Math.Clamp(cols, 2, 8), albumOrdering));
         }, ct).ConfigureAwait(false);
+    }
+
+    public async Task<PhotoListOptions> ReadAlbumOrderingAsync(CancellationToken ct = default)
+    {
+        await EnsureMigratedAsync(ct).ConfigureAwait(false);
+        return await database.ReadAsync((conn, _) =>
+        {
+            var prefs = WMSettingsStore.GetNamespace(conn, null, SettingsNs);
+            return Task.FromResult(ReadAlbumOrderingFromPrefs(prefs));
+        }, ct).ConfigureAwait(false);
+    }
+
+    public async Task<PhotoListOptions> SetAlbumOrderingAsync(PhotoListOptions options, CancellationToken ct = default)
+    {
+        var normalized = MobileGalleryOrdering.NormalizeMobileOptions(options, allowFolderGroup: false);
+        await EnsureMigratedAsync(ct).ConfigureAwait(false);
+        await database.WriteAsync((conn, tx, _) =>
+        {
+            WMSettingsStore.SetBatch(conn, tx, SettingsNs,
+            [
+                new("album_sort_field", normalized.Sort.ToString()),
+                new("album_sort_descending", normalized.Descending.ToString()),
+                new("album_group_field", normalized.Group.ToString()),
+                new("album_ignore_file_format", normalized.IgnoreFileFormat.ToString())
+            ]);
+            return Task.CompletedTask;
+        }, ct).ConfigureAwait(false);
+        return normalized;
     }
 
     public static string GetNoteKey(MobilePhotoEntry entry) =>
@@ -236,9 +265,10 @@ public sealed class MobilePhotoBrowserStateStore
         var activeGalleryId = prefs.GetValueOrDefault("active_gallery_id");
         if (string.IsNullOrEmpty(activeGalleryId)) activeGalleryId = null;
         var gridColumns = int.TryParse(prefs.GetValueOrDefault("grid_columns"), CultureInfo.InvariantCulture, out var cols) ? cols : 3;
-        var sortField = prefs.GetValueOrDefault("sort_field");
-        if (string.IsNullOrWhiteSpace(sortField)) sortField = nameof(PhotoSort.Added);
-        var sortDesc = bool.TryParse(prefs.GetValueOrDefault("sort_descending"), out var desc) && desc;
+        var hasSortField = prefs.TryGetValue("sort_field", out var rawSortField) && !string.IsNullOrWhiteSpace(rawSortField);
+        var sortField = hasSortField ? rawSortField! : nameof(PhotoSort.Modified);
+        var sortDesc = prefs.TryGetValue("sort_descending", out var sortDescRaw) && bool.TryParse(sortDescRaw, out var desc)
+            ? desc : !hasSortField;
         var groupField = prefs.GetValueOrDefault("group_field");
         if (string.IsNullOrWhiteSpace(groupField)) groupField = nameof(PhotoGroup.None);
         var ignoreFormat = bool.TryParse(prefs.GetValueOrDefault("ignore_file_format"), out var ignore) && ignore;
@@ -250,6 +280,23 @@ public sealed class MobilePhotoBrowserStateStore
 
         var externalChecks = WMPhotoBrowserRepository.ReadAllExternalChecks(conn, tx, WMPhotoBrowserRepository.MobileScope);
         return new MobilePhotoBrowserStateRecord(activeGalleryId, gridColumns, sortField, sortDesc, groupField, notes, externalChecks, ignoreFormat);
+    }
+
+    private static PhotoListOptions ReadAlbumOrderingFromPrefs(Dictionary<string, string> prefs)
+    {
+        var sort = prefs.TryGetValue("album_sort_field", out var rawSort) && Enum.TryParse<PhotoSort>(rawSort, out var parsedSort)
+            ? parsedSort
+            : MobileGalleryOrdering.DefaultOptions.Sort;
+        var desc = prefs.TryGetValue("album_sort_descending", out var rawDesc) && bool.TryParse(rawDesc, out var parsedDesc)
+            ? parsedDesc
+            : MobileGalleryOrdering.DefaultOptions.Descending;
+        var group = prefs.TryGetValue("album_group_field", out var rawGroup) && Enum.TryParse<PhotoGroup>(rawGroup, out var parsedGroup)
+            ? parsedGroup
+            : MobileGalleryOrdering.DefaultOptions.Group;
+        var ignore = prefs.TryGetValue("album_ignore_file_format", out var rawIgnore) && bool.TryParse(rawIgnore, out var parsedIgnore)
+            ? parsedIgnore
+            : MobileGalleryOrdering.DefaultOptions.IgnoreFileFormat;
+        return MobileGalleryOrdering.NormalizeMobileOptions(new PhotoListOptions(sort, desc, group, IgnoreFileFormat: ignore), allowFolderGroup: false);
     }
 
     private static WMPhotoNoteRow ToRow(string key, MobilePhotoNoteRecord note) =>

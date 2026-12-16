@@ -50,7 +50,7 @@ public sealed class MobilePhotoViewerPage : UserControl, IMobileSafeAreaAware, I
         canvas.Swipe += offset => Move(offset);
 
         // Liquid Glass Top Bar (circular glass back & info buttons, translucent bar over photo)
-        var back = ChromeCircleButton("返回图库", "caret-left", () => _ = shell.RunAsync(async () => await shell.PopPageAsync()));
+        var back = ChromeCircleButton("返回图库", "caret-left", () => _ = shell.RunAsync(async () => await shell.PopPageAsync()), scrolled: false);
 
         title.MaxWidth = 220;
         var titleBlock = Column(1, title, position);
@@ -59,7 +59,7 @@ public sealed class MobilePhotoViewerPage : UserControl, IMobileSafeAreaAware, I
 
         select = MobileMotion.CapsuleButton(Button("勾选当前照片", () => _ = shell.RunAsync(() => shell.ToggleSelectionAsync(CurrentEntry))));
         select.Padding = new(0);
-        var info = ChromeCircleButton("信息", "info", () => _ = shell.RunAsync(OpenInfoAsync));
+        var info = ChromeCircleButton("信息", "info", () => _ = shell.RunAsync(OpenInfoAsync), scrolled: false);
 
         var topBar = Bar(back, titleBlock, Row(4, select, info), 54);
         topBar.Margin = new Thickness(8, 4, 10, 4);

@@ -3,7 +3,6 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
-using Avalonia.Media;
 using Watermark.Avalonia.Controls;
 using static Watermark.MobileUI.Gallery.MobileGalleryUi;
 
@@ -15,16 +14,12 @@ public sealed class MobileGalleryFilterSheet : UserControl
     private readonly TextBox search = new() { Watermark = "搜索文件名、相机、镜头", MinHeight = 44 };
     private readonly StackPanel cameras = Row(8);
     private readonly TextBlock reading = MutedText("", 12);
-    private readonly NativeSelect sort;
-    private readonly NativeSelect group;
-    private readonly Button direction;
+    private readonly MobilePhotoOrderingPicker orderingPicker;
     private readonly StackPanel formats = Row(8), ratings = Row(8), shapes = Row(8);
     private readonly ToggleSwitch favorite = new() { OnContent = null, OffContent = null, MinWidth = 44, MinHeight = 36, Padding = new(0), VerticalAlignment = VerticalAlignment.Center };
     private readonly ToggleSwitch ignoreFormat = new() { OnContent = null, OffContent = null, MinWidth = 44, MinHeight = 36, Padding = new(0), VerticalAlignment = VerticalAlignment.Center };
-    private readonly int seed;
     private string[] brands;
     private string? camera;
-    private bool descending;
     private int format, rating, shape;
     public event Action<Result>? Applied;
     public event Action? Cancelled;
@@ -32,7 +27,6 @@ public sealed class MobileGalleryFilterSheet : UserControl
     public MobileGalleryFilterSheet(MobileGalleryFilter filter, PhotoListOptions options, string[] brands)
     {
         this.brands = brands;
-        seed = options.Seed;
         search.Text = filter.Search;
         favorite.IsChecked = filter.FavoriteOnly;
         ignoreFormat.IsChecked = options.IgnoreFileFormat;
@@ -40,16 +34,12 @@ public sealed class MobileGalleryFilterSheet : UserControl
         format = (int)filter.Format;
         rating = Math.Clamp(filter.MinimumRating, 0, 5);
         shape = filter.Shape is { } value ? (int)value + 1 : 0;
-        descending = options.Descending;
         AutomationProperties.SetName(search, "搜索文件名、相机、镜头");
         AutomationProperties.SetName(favorite, "仅收藏");
         AutomationProperties.SetName(ignoreFormat, "忽略文件格式");
-        sort = Select("排序字段", PhotoListOrdering.Sorts.Select(item => item.Label),
-            Array.FindIndex(PhotoListOrdering.Sorts, item => item.Key == options.Sort));
-        group = Select("分组字段", PhotoListOrdering.Groups.Select(item => item.Label),
-            Array.FindIndex(PhotoListOrdering.Groups, item => item.Key == options.Group));
-        direction = Button("升序或降序", () => { descending = !descending; RenderDirection(); });
-        RenderDirection();
+
+        orderingPicker = new MobilePhotoOrderingPicker(options, allowFolderGroup: true);
+
         var close = CloseCircleButton("关闭筛选", () => Cancelled?.Invoke());
         var reset = MobileMotion.ChromeButton(Button("重置筛选", Reset, text: "重置", ink: AmberText));
         reset.Padding = new Thickness(8, 0);
@@ -65,18 +55,9 @@ public sealed class MobileGalleryFilterSheet : UserControl
         Grid.SetColumn(favorite, 1);
         favRow.Children.Add(favorite);
 
-        var sortGrid = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 8, Children = { sort, direction } };
-        Grid.SetColumn(direction, 1);
-        MobileMotion.SurfaceButton(direction);
-        direction.Height = 42;
-        direction.CornerRadius = new(10);
-        direction.Padding = new(12, 0);
-        direction.BorderThickness = new(0);
-        Token(direction, TemplatedControl.BackgroundProperty, "SurfaceMutedBrush");
-
-        var sortWrap = new Border { Padding = new Thickness(14, 12), Child = Column(12, Field("排序", sortGrid), Field("分组", group)) };
+        var sortWrap = new Border { Padding = new Thickness(14, 14), Child = orderingPicker };
         var ignoreRow = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 12, Margin = new Thickness(14, 10) };
-        var ignoreCopy = Column(2, Text("忽略文件格式", 15, true), MutedText("将同名不同格式（如 RAW 与 JPG）排列在一起", 12));
+        var ignoreCopy = Column(2, Text("忽略文件格式", 15, true), MutedText("将同名 RAW 与 JPG 相邻排列", 12));
         ignoreCopy.VerticalAlignment = VerticalAlignment.Center;
         ignoreRow.Children.Add(ignoreCopy);
         Grid.SetColumn(ignoreFormat, 1);
@@ -91,13 +72,9 @@ public sealed class MobileGalleryFilterSheet : UserControl
 
         var apply = MobileMotion.SurfaceButton(Button("应用", () =>
         {
-            var nextSort = PhotoListOrdering.Sorts[Math.Max(0, sort.SelectedIndex)].Key;
-            var nextSeed = nextSort == PhotoSort.Random ? Random.Shared.Next() : seed;
             Applied?.Invoke(new(new(search.Text ?? "", (MobileGalleryFileFilter)format,
                 favorite.IsChecked == true, rating, shape == 0 ? null : (PhotoShape)(shape - 1), camera),
-                new(nextSort, descending,
-                    PhotoListOrdering.Groups[Math.Max(0, group.SelectedIndex)].Key, nextSeed,
-                    ignoreFormat.IsChecked == true)));
+                orderingPicker.BuildOptions(ignoreFormat.IsChecked == true)));
         }, primary: true));
         apply.HorizontalAlignment = HorizontalAlignment.Stretch;
         apply.MinHeight = 50;
@@ -159,11 +136,6 @@ public sealed class MobileGalleryFilterSheet : UserControl
         row.Children.Add(chip);
     }
 
-    private void RenderDirection()
-    {
-        direction.Content = Row(5, Icon(descending ? "sort-descending" : "sort-ascending", 17), Text(descending ? "降序" : "升序"));
-    }
-
     private void Reset()
     {
         search.Text = "";
@@ -171,9 +143,7 @@ public sealed class MobileGalleryFilterSheet : UserControl
         ignoreFormat.IsChecked = false;
         camera = null;
         format = rating = shape = 0;
-        sort.SelectedIndex = Array.FindIndex(PhotoListOrdering.Sorts, item => item.Key == PhotoSort.Added);
-        group.SelectedIndex = 0;
-        descending = false;
-        RenderDirection(); RenderChips();
+        orderingPicker.Apply(MobileGalleryOrdering.DefaultOptions);
+        RenderChips();
     }
 }
