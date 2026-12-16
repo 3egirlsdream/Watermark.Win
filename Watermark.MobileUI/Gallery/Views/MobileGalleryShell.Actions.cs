@@ -18,19 +18,21 @@ public sealed partial class MobileGalleryShell
     public int SelectionIndex(MobilePhotoEntry entry) => selectionRanks.GetValueOrDefault(entry.EntryId);
     public MobilePhotoNoteRecord GetNote(MobilePhotoEntry entry) => MobilePhotoBrowserStateStore.GetNote(state, entry);
 
-    private MobileTileBadges GetTileBadges(string entryId)
+    internal MobileTileBadges GetTileBadgesForEntry(MobilePhotoEntry entry, bool includeSelection = false)
     {
-        if (!visibleById.TryGetValue(entryId, out var entry)) return default;
         var note = GetNote(entry);
         var label = MobilePhotoExtensions.GetFormatBadge(entry.DisplayName);
         var showFormat = MobilePhotoExtensions.IsRawExtension(entry.Extension) || label is "TIFF" or "HEIC";
         return new MobileTileBadges(
-            SelectionIndex: selectionRanks.GetValueOrDefault(entryId),
+            SelectionIndex: includeSelection ? selectionRanks.GetValueOrDefault(entry.EntryId) : 0,
             Favorite: note.Favorite,
             Rating: note.Rating,
             HasColorRecipe: !string.IsNullOrEmpty(note.ColorRecipeJson),
             FormatBadge: showFormat ? label : null);
     }
+
+    private MobileTileBadges GetTileBadges(string entryId) =>
+        visibleById.TryGetValue(entryId, out var entry) ? GetTileBadgesForEntry(entry, includeSelection: true) : default;
 
     internal void ActivatePhoto(MobilePhotoEntry entry)
     {
@@ -403,6 +405,16 @@ public sealed partial class MobileGalleryShell
 
     private Task<bool> ConfirmAsync(string title, string explanation, string label) =>
         Dialogs.ConfirmAsync(title, explanation, label, lifetime.Token);
+
+    private async Task OpenOrderingAsync()
+    {
+        var sheet = new MobilePhotoOrderingSheet(ordering);
+        var dialog = ShowSheet<PhotoListOptions>(sheet);
+        sheet.Applied += options => dialog.Close(options);
+        sheet.Cancelled += () => dialog.Close();
+        if (await dialog.Result is { } next)
+            await ApplyOrderingAsync(next);
+    }
 
     private async Task OpenFiltersAsync()
     {

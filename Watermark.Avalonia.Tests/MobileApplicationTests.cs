@@ -81,8 +81,11 @@ public sealed partial class MobileProfileAccountTests
         public readonly string Root = Path.Combine(Path.GetTempPath(), "watermark-mobile-app-" + Guid.NewGuid().ToString("N"));
         public readonly Settings Settings = new(); public readonly Accounts Accounts = new(); public readonly ApplicationPicker Picker = new();
         public readonly ApplicationAssets Assets = new(); public readonly ApplicationMarket Market = new(); public readonly PrivacyStartup Startup = new();
+        public readonly Updates AppUpdates = new();
         public WMNativeWorkspaceHost Workspace = null!; public WMNativeTemplateLibraryHost Templates = null!; public MobileV2ApplicationView View = null!; public Window Window = null!;
         public ApplicationExportSink Exports = null!;
+        public bool IsAndroid;
+        public TimeSpan? StartupUpdateDelay;
         public bool AllowDisposalError;
         public static async Task<ApplicationFixture> CreateAsync(bool accepted = true, Action<ApplicationFixture>? configure = null, int width = 393, int height = 870, bool show = true)
         {
@@ -94,11 +97,12 @@ public sealed partial class MobileProfileAccountTests
             {
                 Workspace = f.Workspace, Templates = f.Templates, Photos = f.Picker, Assets = f.Assets, OpenAssetPreview = _ => null,
                 Accounts = f.Accounts, Marketplace = f.Market, Admin = new Admin(), Membership = new Membership(), Settings = f.Settings,
-                Cache = new Cache(), Updates = new Updates(), Resources = new ResourceLibrary(), External = new External(),
+                Cache = new Cache(), Updates = f.AppUpdates, Resources = new ResourceLibrary(), External = new External(),
                 Startup = f.Startup, Capabilities = new Capabilities(), Storage = new MobileMilestone2GalleryTests.Storage(),
-                ExportSink = f.Exports,
+                ExportSink = f.Exports, IsAndroid = f.IsAndroid,
                 Diagnostics = new(f.Workspace.Diagnostics, f.Workspace.Traces, new DiagnosticReports())
             }, f.Root, Path.Combine(f.Root, "cache"));
+            if (f.StartupUpdateDelay is { } delay) f.View.StartupUpdateCheckDelay = delay;
             f.Window = new() { Content = f.View, Width = width, Height = height }; if (show) { f.Window.Show(); await f.View.Privacy.PendingLoad; }
             f.Window.UpdateLayout(); return f;
         }

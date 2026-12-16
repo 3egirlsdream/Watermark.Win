@@ -18,7 +18,7 @@ public sealed partial class MobileGalleryShell
         galleries = galleriesTask.Result;
         (state, var thumbCols) = stateTask.Result;
         lastThumbnailColumns = state.GridColumns >= 2 ? Math.Clamp(state.GridColumns, 2, 8) : thumbCols;
-        ordering = new(Parse(state.SortField, PhotoSort.Added), state.SortDescending, Parse(state.GroupField, PhotoGroup.None));
+        ordering = new(Parse(state.SortField, PhotoSort.Added), state.SortDescending, Parse(state.GroupField, PhotoGroup.None), IgnoreFileFormat: state.IgnoreFileFormat);
         active = state.ActiveGalleryId is { } id && (galleries.Any(item => item.Id == id) ||
             id == Favorites || id.StartsWith(TagPrefix, StringComparison.Ordinal)) ? id : galleries[0].Id;
         RefreshLayout();
@@ -325,8 +325,19 @@ public sealed partial class MobileGalleryShell
         ordering = options;
         state = await preferences.SetViewOptionsAsync(state.GridColumns, options, lifetime.Token);
         if (disposed) return;
+        pendingMetadataRefresh = false;
         RenderToolbar(); ApplyVisibleEntries();
         QueueIndexIfNeeded();
+    }
+
+    public Task ApplyOrderingAsync(PhotoListOptions options) => ApplyFilterAsync(filter, options);
+
+    private void FlushPendingMetadataRefresh()
+    {
+        if (disposed || !pendingMetadataRefresh || photos.IsViewportMoving || FrostedGlassBackdrop.IsScrolling) return;
+        pendingMetadataRefresh = false;
+        if (filter.NeedsMetadata || MobileGalleryOrdering.NeedsMetadata(ordering))
+            ApplyVisibleEntries();
     }
 
     private async Task CycleLayoutAsync()
@@ -395,7 +406,15 @@ public sealed partial class MobileGalleryShell
             void Notify(bool finished)
             {
                 MetadataIndexUpdated?.Invoke(finished);
-                if (filter.NeedsMetadata || MobileGalleryOrdering.NeedsMetadata(ordering)) ApplyVisibleEntries();
+                if (!filter.NeedsMetadata && !MobileGalleryOrdering.NeedsMetadata(ordering)) return;
+                // Avoid re-grouping or shifting offsets mid-scroll (prevents vertical jitter & inertia cancellation).
+                if (photos.IsViewportMoving || FrostedGlassBackdrop.IsScrolling)
+                {
+                    pendingMetadataRefresh = true;
+                    return;
+                }
+                pendingMetadataRefresh = false;
+                ApplyVisibleEntries();
             }
         }
         finally

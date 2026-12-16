@@ -20,6 +20,7 @@ public sealed class MobileGalleryFilterSheet : UserControl
     private readonly Button direction;
     private readonly StackPanel formats = Row(8), ratings = Row(8), shapes = Row(8);
     private readonly ToggleSwitch favorite = new() { OnContent = null, OffContent = null, MinWidth = 44, MinHeight = 36, Padding = new(0), VerticalAlignment = VerticalAlignment.Center };
+    private readonly ToggleSwitch ignoreFormat = new() { OnContent = null, OffContent = null, MinWidth = 44, MinHeight = 36, Padding = new(0), VerticalAlignment = VerticalAlignment.Center };
     private readonly int seed;
     private string[] brands;
     private string? camera;
@@ -34,6 +35,7 @@ public sealed class MobileGalleryFilterSheet : UserControl
         seed = options.Seed;
         search.Text = filter.Search;
         favorite.IsChecked = filter.FavoriteOnly;
+        ignoreFormat.IsChecked = options.IgnoreFileFormat;
         camera = filter.Camera;
         format = (int)filter.Format;
         rating = Math.Clamp(filter.MinimumRating, 0, 5);
@@ -41,6 +43,7 @@ public sealed class MobileGalleryFilterSheet : UserControl
         descending = options.Descending;
         AutomationProperties.SetName(search, "搜索文件名、相机、镜头");
         AutomationProperties.SetName(favorite, "仅收藏");
+        AutomationProperties.SetName(ignoreFormat, "忽略文件格式");
         sort = Select("排序字段", PhotoListOrdering.Sorts.Select(item => item.Label),
             Array.FindIndex(PhotoListOrdering.Sorts, item => item.Key == options.Sort));
         group = Select("分组字段", PhotoListOrdering.Groups.Select(item => item.Label),
@@ -72,7 +75,13 @@ public sealed class MobileGalleryFilterSheet : UserControl
         Token(direction, TemplatedControl.BackgroundProperty, "SurfaceMutedBrush");
 
         var sortWrap = new Border { Padding = new Thickness(14, 12), Child = Column(12, Field("排序", sortGrid), Field("分组", group)) };
-        var groupedOptions = InsetGroup(14, "SurfaceBrush", favRow, sortWrap);
+        var ignoreRow = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 12, Margin = new Thickness(14, 10) };
+        var ignoreCopy = Column(2, Text("忽略文件格式", 15, true), MutedText("将同名不同格式（如 RAW 与 JPG）排列在一起", 12));
+        ignoreCopy.VerticalAlignment = VerticalAlignment.Center;
+        ignoreRow.Children.Add(ignoreCopy);
+        Grid.SetColumn(ignoreFormat, 1);
+        ignoreRow.Children.Add(ignoreFormat);
+        var groupedOptions = InsetGroup(14, "SurfaceBrush", favRow, sortWrap, ignoreRow);
 
         var optionsList = Column(14, SearchBar(search),
             Field("文件格式", Chips(formats)),
@@ -80,10 +89,16 @@ public sealed class MobileGalleryFilterSheet : UserControl
             Field("相机品牌", Chips(cameras)), reading, groupedOptions);
         optionsList.Margin = new Thickness(0, 2, 0, 8);
 
-        var apply = MobileMotion.SurfaceButton(Button("应用", () => Applied?.Invoke(new(new(search.Text ?? "", (MobileGalleryFileFilter)format,
-            favorite.IsChecked == true, rating, shape == 0 ? null : (PhotoShape)(shape - 1), camera),
-            new(PhotoListOrdering.Sorts[Math.Max(0, sort.SelectedIndex)].Key, descending,
-                PhotoListOrdering.Groups[Math.Max(0, group.SelectedIndex)].Key, seed))), primary: true));
+        var apply = MobileMotion.SurfaceButton(Button("应用", () =>
+        {
+            var nextSort = PhotoListOrdering.Sorts[Math.Max(0, sort.SelectedIndex)].Key;
+            var nextSeed = nextSort == PhotoSort.Random ? Random.Shared.Next() : seed;
+            Applied?.Invoke(new(new(search.Text ?? "", (MobileGalleryFileFilter)format,
+                favorite.IsChecked == true, rating, shape == 0 ? null : (PhotoShape)(shape - 1), camera),
+                new(nextSort, descending,
+                    PhotoListOrdering.Groups[Math.Max(0, group.SelectedIndex)].Key, nextSeed,
+                    ignoreFormat.IsChecked == true)));
+        }, primary: true));
         apply.HorizontalAlignment = HorizontalAlignment.Stretch;
         apply.MinHeight = 50;
         apply.CornerRadius = new(25);
@@ -153,6 +168,7 @@ public sealed class MobileGalleryFilterSheet : UserControl
     {
         search.Text = "";
         favorite.IsChecked = false;
+        ignoreFormat.IsChecked = false;
         camera = null;
         format = rating = shape = 0;
         sort.SelectedIndex = Array.FindIndex(PhotoListOrdering.Sorts, item => item.Key == PhotoSort.Added);

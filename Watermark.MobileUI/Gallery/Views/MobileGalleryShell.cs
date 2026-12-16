@@ -102,9 +102,10 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
     private Border? selMorePill;
     private TextBlock? selMoreLabel;
     private Button? navPhotosBtn, navAlbumsBtn, navSettingsBtn;
-    private Border? navPhotosPill, navAlbumsPill, navSettingsPill;
+    private Border? navPhotosPill, navAlbumsPill, navSettingsPill, navSettingsBadge;
     private PhosphorIcon? navPhotosIcon, navAlbumsIcon, navSettingsIcon;
     private TextBlock? navPhotosLabel, navAlbumsLabel, navSettingsLabel;
+    private bool hasUpdateBadge;
     private IDisposable? navPhotosBgSub, navAlbumsBgSub, navSettingsBgSub;
     private IDisposable? navPhotosIconSub, navAlbumsIconSub, navSettingsIconSub;
     private IDisposable? navPhotosLabelSub, navAlbumsLabelSub, navSettingsLabelSub;
@@ -118,7 +119,7 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
     private CancellationTokenSource? loading, indexing;
     private IDisposable? safeAreaSubscription;
     private Thickness safe;
-    private bool isLoading, disposed, popping, online;
+    private bool isLoading, disposed, popping, online, pendingMetadataRefresh;
     private int operationCount;
     private string? loadError;
 
@@ -128,6 +129,8 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
     public Task PendingLoad { get; private set; } = Task.CompletedTask;
     public Task PendingDisposal { get; private set; } = Task.CompletedTask;
     public Control CurrentPage => pages.Count == 0 ? home : pages[^1];
+    internal bool IsOnHomePage => pages.Count == 0;
+    public bool HasUpdateBadge => hasUpdateBadge;
     public bool IsSelectionMode => SelectedCount > 0;
     public int SelectedCount => selection.Count;
     public bool IsLeftDrawerOpen => leftDrawer.IsOpen;
@@ -135,7 +138,9 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
     internal bool IsCompactViewport => Bounds.Width <= 0 || Bounds.Width < 720;
     internal IReadOnlyList<MobilePhotoEntry> StudioPhotoEntries => inventory;
     public IReadOnlyList<MobilePhotoEntry> VisibleEntries => visibleEntries;
+    public PhotoListOptions CurrentOrdering => ordering;
     internal FastFileList PhotoList => photos;
+    internal MobilePhotoBrowserStateRecord CurrentState => state;
     private MobileGalleryRecord? CurrentGallery => galleries.FirstOrDefault(gallery => gallery.Id == active);
 
     public MobileGalleryShell(MobileGalleryCatalog catalog, MobilePhotoBrowserStateStore preferences,
@@ -186,6 +191,7 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
         photoScroll.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         photoScroll.SizeChanged += (_, _) => RefreshLayout();
         photos.ScrollOffsetChanged += _ => RefreshTopChromeGlass();
+        photos.ViewportSettled += FlushPendingMetadataRefresh;
         toolbar.Background = Brushes.Transparent;
         tabHost.Background = Brushes.Transparent;
         bannerHost.Background = Brushes.Transparent;
@@ -254,7 +260,9 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
             {
                 if (scrollHeaderStack.Opacity < 1) scrollHeaderStack.Opacity = 1;
                 scrollHeaderStack.IsHitTestVisible = scrollY < headerH;
-                scrollHeaderTranslate.Y = -scrollY;
+                var scale = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1.0;
+                var snappedY = scale > 0 && double.IsFinite(scale) ? Math.Round(scrollY * scale) / scale : scrollY;
+                scrollHeaderTranslate.Y = -snappedY;
             }
             else if (scrollHeaderStack.Opacity > 0)
             {
@@ -268,7 +276,8 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
             scrollHeaderTranslate.Y = 0;
         }
 
-        var scrolled = scrollY > 12;
+        // Hysteresis prevents titlebar font/padding/glass flicker when hovering near the top edge.
+        var scrolled = topChromeScrolled ? scrollY > 6 : scrollY > 18;
         if (topChromeScrolled == scrolled) return;
         topChromeScrolled = scrolled;
         ApplyTitlebarScrollVisuals();
@@ -432,6 +441,18 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
             switcher.ClipToBounds = false;
             switcher.Content = titlePill;
 
+            var orderingActive = ordering.Group != PhotoGroup.None || ordering.Sort != PhotoSort.Added || ordering.Descending || ordering.IgnoreFileFormat;
+            var orderingBtn = ChromeCircleButton("分组与排序", "arrows-down-up", () => _ = RunAsync(OpenOrderingAsync), active: orderingActive, scrolled: topChromeScrolled);
+            if (orderingBtn.Content is Border orderingCircle) activeTitleIcons.Add((orderingCircle, orderingActive));
+            var orderingSlot = new Grid { Children = { orderingBtn }, VerticalAlignment = VerticalAlignment.Center };
+            if (orderingActive)
+                orderingSlot.Children.Add(new Border
+                {
+                    Width = 6, Height = 6, CornerRadius = new(3), Background = Amber,
+                    HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
+                    Margin = new(0, 5, 5, 0), IsHitTestVisible = false
+                });
+
             var filterActive = filter != new MobileGalleryFilter();
             var filters = ChromeCircleButton("筛选与排序", "sliders-horizontal", () => _ = RunAsync(OpenFiltersAsync), active: filterActive, scrolled: topChromeScrolled);
             if (filters.Content is Border filterCircle) activeTitleIcons.Add((filterCircle, filterActive));
@@ -453,7 +474,7 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
             activeTitleCount = countText;
             ApplyTitlebarScrollVisuals();
 
-            var tools = Row(6, filterSlot, grid);
+            var tools = Row(6, orderingSlot, filterSlot, grid);
             tools.VerticalAlignment = VerticalAlignment.Center;
             var normal = new Grid { Height = 54, ColumnDefinitions = new("*,Auto"), ColumnSpacing = 10, Margin = new(14, 0, 14, 0), Children = { switcher } };
             Grid.SetColumn(tools, 1); normal.Children.Add(tools);
@@ -510,10 +531,11 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
         (navAlbumsBtn, navAlbumsPill, navAlbumsIcon, navAlbumsLabel) = CreateNavItem(
             albumAvailable ? "系统相册" : "图库列表", "相册", "folders",
             albumAvailable ? () => _ = RunAsync(EnterAlbumModeAsync) : OpenSwitcher);
-        (navSettingsBtn, navSettingsPill, navSettingsIcon, navSettingsLabel) = CreateNavItem("设置", "设置", "gear-six", () =>
+        (navSettingsBtn, navSettingsPill, navSettingsIcon, navSettingsLabel, navSettingsBadge) = CreateNavItem("设置", "设置", "gear-six", () =>
         {
-            if (management is not null) PushPage(management(this));
-        });
+            OpenSettings();
+        }, withBadge: true);
+        if (navSettingsBadge is not null) navSettingsBadge.IsVisible = hasUpdateBadge;
         navSettingsBtn.IsEnabled = management is not null;
 
         var pillTabs = new Grid { ColumnDefinitions = new("*,*,*") };
@@ -602,12 +624,45 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
     private static (Button Button, Border Pill, PhosphorIcon Icon, TextBlock Label) CreateNavItem(
         string automationName, string label, string icon, Action click)
     {
+        var (button, pill, glyph, caption, _) = CreateNavItem(automationName, label, icon, click, withBadge: false);
+        return (button, pill, glyph, caption);
+    }
+
+    private static (Button Button, Border Pill, PhosphorIcon Icon, TextBlock Label, Border? Badge) CreateNavItem(
+        string automationName, string label, string icon, Action click, bool withBadge)
+    {
         var glyph = Icon(icon, 19);
         Token(glyph, TextElement.ForegroundProperty, "TextSecondaryBrush");
+        Control visual = glyph;
+        Border? badge = null;
+        if (withBadge)
+        {
+            badge = new Border
+            {
+                Width = 7,
+                Height = 7,
+                CornerRadius = new(3.5),
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(0, -1, -3, 0),
+                IsHitTestVisible = false,
+                IsVisible = false
+            };
+            Token(badge, Border.BackgroundProperty, "DangerBrush");
+            AutomationProperties.SetAutomationId(badge, "mobile-settings-update-badge");
+            visual = new Grid
+            {
+                Width = 24,
+                Height = 20,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                ClipToBounds = false,
+                Children = { glyph, badge }
+            };
+        }
         var caption = Text(label, 10.5, true);
         Token(caption, TextBlock.ForegroundProperty, "TextSecondaryBrush");
         caption.HorizontalAlignment = HorizontalAlignment.Center;
-        var stack = Column(2, glyph, caption);
+        var stack = Column(2, visual, caption);
         stack.HorizontalAlignment = HorizontalAlignment.Center;
         stack.VerticalAlignment = VerticalAlignment.Center;
         var inner = new Border
@@ -626,7 +681,7 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
         button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         button.Padding = new(0);
         button.Content = inner;
-        return (button, inner, glyph, caption);
+        return (button, inner, glyph, caption, badge);
     }
 
     private static void UpdateNavVisual(Border pill, PhosphorIcon glyph, TextBlock caption, bool activeTab,
@@ -1139,8 +1194,25 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
         rightLayer.IsHitTestVisible = drawerOpen;
     }
 
+    internal void SetUpdateBadge(bool visible)
+    {
+        if (disposed) return;
+        hasUpdateBadge = visible;
+        if (navSettingsBadge is not null) navSettingsBadge.IsVisible = visible;
+    }
+
+    internal void OpenSettings()
+    {
+        if (disposed || management is null || CurrentPage is MobileSettingsPage) return;
+        PushPage(management(this));
+    }
+
     internal void ShowToast(string message, bool error = false)
     { if (!disposed) toast.Show(message, error); }
+
+    internal void ShowToast(string message, bool error, string? actionLabel, Action? action,
+        bool dismissible = false, TimeSpan? duration = null, bool clickBody = false)
+    { if (!disposed) toast.Show(message, error, actionLabel, action, dismissible, duration, clickBody); }
 
     internal MobileDialog<T> ShowSheet<T>(Control content, bool bottom = true, Func<bool>? canDismiss = null, Func<bool>? handleBack = null)
     {

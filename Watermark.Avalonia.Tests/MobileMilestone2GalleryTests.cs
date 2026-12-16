@@ -559,6 +559,132 @@ public sealed class MobileMilestone2GalleryTests : IDisposable
         }
     }
 
+    [AvaloniaFact]
+    public async Task OrderingSheetReusesDesktopGroupingSortingAndPersistsIgnoreFileFormat()
+    {
+        var catalog = new MobileGalleryCatalog(root);
+        var storage = new Storage
+        {
+            Entries =
+            [
+                Entry("b-jpg", "B.jpg", ""),
+                Entry("a-cr3", "A.CR3", ""),
+                Entry("a-jpg", "A.jpg", ""),
+                Entry("c-png", "C.png", "")
+            ],
+            Open = _ => new MemoryStream(Jpeg(64, 48))
+        };
+        await catalog.AddFolderAsync("default", Folder("camera"));
+        var (window, shell, _) = OpenShell(catalog, storage);
+        try
+        {
+            await shell.PendingLoad;
+            Pump(window);
+            Click(shell, "分组与排序");
+            Pump(window);
+            var sort = Assert.Single(shell.Dialogs.GetVisualDescendants().OfType<NativeSelect>(),
+                control => AutomationProperties.GetName(control) == "排序字段");
+            var group = Assert.Single(shell.Dialogs.GetVisualDescendants().OfType<NativeSelect>(),
+                control => AutomationProperties.GetName(control) == "分组字段");
+            var ignoreToggle = Assert.Single(shell.Dialogs.GetVisualDescendants().OfType<global::Avalonia.Controls.ToggleSwitch>(),
+                control => AutomationProperties.GetName(control) == "忽略文件格式");
+
+            sort.SelectedIndex = Array.FindIndex(PhotoListOrdering.Sorts, item => item.Key == PhotoSort.Name);
+            group.SelectedIndex = Array.FindIndex(PhotoListOrdering.Groups, item => item.Key == PhotoGroup.Type);
+            ignoreToggle.IsChecked = true;
+            Click(shell.Dialogs, "应用");
+            await WaitAsync(() => shell.Dialogs.Count == 0 && shell.CurrentOrdering.Group == PhotoGroup.Type);
+            Pump(window);
+
+            Assert.Equal(PhotoSort.Name, shell.CurrentOrdering.Sort);
+            Assert.Equal(PhotoGroup.Type, shell.CurrentOrdering.Group);
+            Assert.True(shell.CurrentOrdering.IgnoreFileFormat);
+            var fastList = Assert.Single(shell.GetVisualDescendants().OfType<FastFileList>());
+            Assert.Equal(shell.CurrentOrdering, fastList.Options);
+            // With IgnoreFileFormat=true, A.CR3 and A.jpg stay adjacent in the same name bucket.
+            Assert.Equal(new[] { "A.CR3", "A.jpg", "B.jpg", "C.png" }, shell.VisibleEntries.Select(e => e.DisplayName));
+
+            var reopened = await new MobilePhotoBrowserStateStore(root).ReadAsync();
+            Assert.Equal(nameof(PhotoSort.Name), reopened.SortField);
+            Assert.Equal(nameof(PhotoGroup.Type), reopened.GroupField);
+            Assert.True(reopened.IgnoreFileFormat);
+        }
+        finally { await CloseAsync(window, shell); }
+    }
+
+    [AvaloniaFact]
+    public async Task SystemAlbumPhotosPageSupportsGroupingSortingViewSwitchWithoutScrollJitter()
+    {
+        var catalog = new MobileGalleryCatalog(root);
+        var storage = new Storage { Open = _ => new MemoryStream(Jpeg(64, 48)) };
+        var day1 = new DateTimeOffset(2026, 6, 10, 12, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds();
+        var day2 = new DateTimeOffset(2026, 6, 12, 12, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds();
+        var albumPhotos = Enumerable.Range(0, 24).Select(i =>
+        {
+            var ext = i % 2 == 0 ? ".jpg" : ".dng";
+            var name = $"IMG_{i:D2}{ext}";
+            return new MobilePhotoEntry(
+                $"mediastore:{i}", name, "Camera/" + name, "", 1000 + i * 100,
+                i < 12 ? day1 : day2, i < 12 ? day1 : day2, ext, false, null);
+        }).ToArray();
+        var library = new StubPhotoLibrary(albumPhotos);
+        var (window, shell, imaging) = OpenShell(catalog, storage);
+        try
+        {
+            await shell.PendingLoad;
+            var page = new MobileSystemAlbumPhotosPage(shell, imaging, library, "cam", "Camera");
+            shell.PushPage(page);
+            await page.PendingLoad;
+            Pump(window);
+
+            var fastList = Assert.Single(page.GetVisualDescendants().OfType<FastFileList>());
+            Assert.Equal(24, page.VisibleEntries.Count);
+            Assert.Equal(PhotoSort.Taken, page.CurrentOrdering.Sort);
+            Assert.True(page.CurrentOrdering.Descending);
+            Assert.Equal(page.CurrentOrdering, fastList.Options);
+
+            // Group by Type and sort by Name via the shared ordering sheet.
+            Click(page, "分组与排序");
+            Pump(window);
+            var sort = Assert.Single(shell.Dialogs.GetVisualDescendants().OfType<NativeSelect>(),
+                control => AutomationProperties.GetName(control) == "排序字段");
+            var group = Assert.Single(shell.Dialogs.GetVisualDescendants().OfType<NativeSelect>(),
+                control => AutomationProperties.GetName(control) == "分组字段");
+            sort.SelectedIndex = Array.FindIndex(PhotoListOrdering.Sorts, item => item.Key == PhotoSort.Name);
+            group.SelectedIndex = Array.FindIndex(PhotoListOrdering.Groups, item => item.Key == PhotoGroup.Type);
+            Click(shell.Dialogs, "应用");
+            await WaitAsync(() => shell.Dialogs.Count == 0 && page.CurrentOrdering.Group == PhotoGroup.Type);
+            Pump(window);
+
+            Assert.Equal(PhotoGroup.Type, fastList.Options.Group);
+            Assert.All(page.VisibleEntries.Take(12), entry => Assert.Equal(".dng", entry.Extension));
+            Assert.All(page.VisibleEntries.Skip(12), entry => Assert.Equal(".jpg", entry.Extension));
+
+            // Toggle to List view and verify scrolling never mutates TopPadding (no vertical jitter).
+            Click(page, "视图切换");
+            Pump(window);
+            Assert.True(fastList.IsListView);
+            var initialTopPadding = fastList.TopPadding;
+            foreach (var y in new double[] { 10, 24, 180, 360, 120, 4, 0 })
+            {
+                fastList.Offset = new Vector(0, y);
+                Pump(window);
+                Assert.Equal(initialTopPadding, fastList.TopPadding, 2);
+            }
+        }
+        finally { await CloseAsync(window, shell); }
+    }
+
+    private sealed class StubPhotoLibrary(IReadOnlyList<MobilePhotoEntry> photos) : IMobileSystemPhotoLibrary
+    {
+        public Task<MobilePhotoLibraryAccess> GetAccessAsync(CancellationToken ct = default) => Task.FromResult(MobilePhotoLibraryAccess.Full);
+        public Task<MobilePhotoLibraryAccess> RequestAccessAsync(CancellationToken ct = default) => Task.FromResult(MobilePhotoLibraryAccess.Full);
+        public Task<IReadOnlyList<MobileSystemAlbum>> GetAlbumsAsync(IProgress<MobilePhotoLibraryProgress>? progress = null, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<MobileSystemAlbum>>([new("cam", "Camera", photos.Count, photos.Take(3).ToArray())]);
+        public Task<IReadOnlyList<MobilePhotoEntry>> GetPhotosAsync(string albumId, IProgress<MobilePhotoLibraryProgress>? progress = null, CancellationToken ct = default) =>
+            Task.FromResult(photos);
+    }
+
     private (Window Window, MobileGalleryShell Shell, MobileThumbnailAndMetadataService Imaging) OpenShell(MobileGalleryCatalog catalog, Storage storage)
     {
         var preferences = new MobilePhotoBrowserStateStore(root);

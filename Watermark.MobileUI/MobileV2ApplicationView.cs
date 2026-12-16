@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Threading;
 using Watermark.MobileUI.Gallery;
 using Watermark.MobileUI.Export;
 using Watermark.MobileUI.Studios;
@@ -9,6 +10,8 @@ namespace Watermark.MobileUI;
 
 public sealed class MobileV2ApplicationView : UserControl, IMobileApplicationRoot
 {
+    internal static readonly TimeSpan StartupUpdateDelay = TimeSpan.FromSeconds(4);
+
     private readonly MobileApplicationServices services;
     private readonly string rootDir;
     private readonly string cacheDir;
@@ -16,11 +19,16 @@ public sealed class MobileV2ApplicationView : UserControl, IMobileApplicationRoo
     private readonly CancellationTokenSource lifetime = new();
     private readonly MobileTaskGroup operations = new();
     private Task? startup;
+    private MobileUpdateDialog? activeUpdateDialog;
+    private bool startupUpdateStarted;
+    private bool updateSubscribed;
     private bool disposed;
 
     public MobilePrivacyStartupGate Privacy { get; }
     public MobileGalleryShell? Shell { get; private set; }
     public Task PendingDisposal { get; private set; } = Task.CompletedTask;
+    public TimeSpan StartupUpdateCheckDelay { get; set; } = StartupUpdateDelay;
+    public Task PendingStartupUpdate { get; private set; } = Task.CompletedTask;
     Control IMobileApplicationRoot.View => this;
     internal MobileOverlayHost? ConfirmationHost =>
         Shell?.CurrentPage is MobileSettingsPage settingsPage ? settingsPage.Dialogs : Shell?.Dialogs;
@@ -62,9 +70,16 @@ public sealed class MobileV2ApplicationView : UserControl, IMobileApplicationRoo
         if (studioFactories is not null)
             foreach (var (feature, factory) in studioFactories) factories[feature] = factory;
         var router = new GalleryStudioRouter(() => Shell!, ExportAsync, factories);
-        return Shell = new(catalog, preferences, storage, previews, copier, services.Back, services.Haptic,
+        Shell = new(catalog, preferences, storage, previews, copier, services.Back, services.Haptic,
             services.SystemAppearance, gallery => new MobileSettingsPage(gallery, services, exportPreferences, cacheDir), router,
             services.SystemPhotos, albumStore, albumCache);
+        if (!updateSubscribed)
+        {
+            updateSubscribed = true;
+            services.Updates.Changed += OnUpdateStateChanged;
+        }
+        SyncUpdateBadge();
+        return Shell;
 
         async Task ExportAsync(MobileStudioLaunchContext context, CancellationToken ct)
         {
@@ -98,14 +113,203 @@ public sealed class MobileV2ApplicationView : UserControl, IMobileApplicationRoo
                 catch (Exception ex) { Console.Error.WriteLine("请求相册权限失败 " + ex.GetType().Name); }
             }
             if (!disposed) await services.Templates.Library.ForceReloadAsync(lifetime.Token);
+            if (!disposed && services.IsAndroid) ScheduleStartupUpdateCheck();
         });
         return startup.WaitAsync(token);
+    }
+
+    private void ScheduleStartupUpdateCheck()
+    {
+        if (disposed || !services.IsAndroid || startupUpdateStarted) return;
+        PendingStartupUpdate = operations.Run(() => CheckStartupUpdateAsync(StartupUpdateCheckDelay));
+    }
+
+    internal async Task CheckStartupUpdateAsync(TimeSpan? delay = null)
+    {
+        if (disposed || !services.IsAndroid || startupUpdateStarted) return;
+        startupUpdateStarted = true;
+
+        var updates = services.Updates;
+        try
+        {
+            var wait = delay ?? StartupUpdateDelay;
+            if (wait > TimeSpan.Zero) await Task.Delay(wait, lifetime.Token);
+            if (disposed || lifetime.IsCancellationRequested) return;
+            if (updates.State is { HasChecked: true } or { IsChecking: true } or { IsDownloading: true }) return;
+
+            var state = await updates.CheckAsync(lifetime.Token).WaitAsync(lifetime.Token);
+            if (disposed || lifetime.IsCancellationRequested) return;
+            if (state.HasError)
+            {
+                await RecordUpdateCheckFailureAsync("mobile-startup-update-check-failed", state.Message ?? "更新服务暂时不可用。");
+                return;
+            }
+            if (!ReferenceEquals(state, updates.State) || !state.UpdateAvailable
+                || string.IsNullOrWhiteSpace(state.AvailableVersion))
+            {
+                return;
+            }
+            await Dispatcher.UIThread.InvokeAsync(() => PresentStartupUpdatePrompt(state));
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            if (!disposed && !lifetime.IsCancellationRequested)
+                await RecordUpdateCheckFailureAsync("mobile-startup-update-check-failed", ex.Message);
+        }
+    }
+
+    private void OnUpdateStateChanged()
+    {
+        if (disposed) return;
+        if (Dispatcher.UIThread.CheckAccess()) SyncUpdateBadge();
+        else Dispatcher.UIThread.Post(() => { if (!disposed) SyncUpdateBadge(); });
+    }
+
+    private void SyncUpdateBadge()
+    {
+        if (disposed || Shell is not { } shell) return;
+        var state = services.Updates.State;
+        shell.SetUpdateBadge(state.UpdateAvailable || state.IsDownloading);
+    }
+
+    private void PresentStartupUpdatePrompt(WMUpdateState state)
+    {
+        if (disposed || Shell is not { } shell) return;
+        SyncUpdateBadge();
+        if (shell.CurrentPage is MobileSettingsPage) return;
+
+        if (shell.IsOnHomePage && shell.Dialogs.Count == 0 && !shell.IsLeftDrawerOpen && !shell.IsRightDrawerOpen
+            && activeUpdateDialog is null)
+        {
+            ShowInteractiveUpdateDialog(shell.Dialogs);
+            return;
+        }
+
+        shell.ShowToast(
+            $"发现新版本 {state.AvailableVersion}",
+            false,
+            "查看更新",
+            OpenUpdateFromToast,
+            dismissible: true,
+            duration: TimeSpan.FromSeconds(10),
+            clickBody: true);
+    }
+
+    private void OpenUpdateFromToast()
+    {
+        if (disposed || Shell is not { } shell) return;
+        if (shell.CurrentPage is MobileSettingsPage) return;
+        if (ConfirmationHost is { Count: 0 } host && activeUpdateDialog is null && !services.Updates.State.IsDownloading)
+        {
+            ShowInteractiveUpdateDialog(host);
+            return;
+        }
+        shell.OpenSettings();
+    }
+
+    private void ShowInteractiveUpdateDialog(MobileOverlayHost host)
+    {
+        if (disposed || activeUpdateDialog is not null || Shell is not { } shell) return;
+        var prompt = MobileUpdateDialog.ShowInteractive(
+            host,
+            services.Updates,
+            services.IsAndroid,
+            StartBackgroundUpdateAsync,
+            onMovedToBackground: () =>
+            {
+                if (!disposed) shell.ShowToast("已在后台继续下载更新，可在设置中查看进度");
+            });
+        activeUpdateDialog = prompt;
+        _ = operations.Run(async () =>
+        {
+            try { await prompt.Result; }
+            finally
+            {
+                if (ReferenceEquals(activeUpdateDialog, prompt)) activeUpdateDialog = null;
+                prompt.Dispose();
+            }
+        });
+    }
+
+    private Task<WMResourceResult> StartBackgroundUpdateAsync(CancellationToken dialogToken)
+    {
+        var completion = new TaskCompletionSource<WMResourceResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _ = operations.Run(async () =>
+        {
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token, dialogToken);
+            try
+            {
+                var result = await services.Updates.StartUpdateAsync(linked.Token);
+                completion.TrySetResult(result);
+                if (!disposed && !lifetime.IsCancellationRequested)
+                {
+                    await Dispatcher.UIThread.InvokeAsync(() =>
+                    {
+                        if (!disposed) Shell?.ShowToast(result.Message, !result.Succeeded);
+                    });
+                }
+            }
+            catch (OperationCanceledException) when (dialogToken.IsCancellationRequested && !lifetime.IsCancellationRequested)
+            {
+                completion.TrySetCanceled(dialogToken);
+                if (!disposed)
+                {
+                    await Dispatcher.UIThread.InvokeAsync(() =>
+                    {
+                        if (!disposed) Shell?.ShowToast("已取消更新下载。");
+                    });
+                }
+            }
+            catch (OperationCanceledException ex)
+            {
+                completion.TrySetCanceled(ex.CancellationToken);
+            }
+            catch (Exception ex)
+            {
+                completion.TrySetException(ex);
+                if (!disposed && !lifetime.IsCancellationRequested)
+                {
+                    await Dispatcher.UIThread.InvokeAsync(() =>
+                    {
+                        if (!disposed) Shell?.ShowToast(ex.Message, true);
+                    });
+                }
+            }
+        });
+        return completion.Task;
+    }
+
+    private async Task RecordUpdateCheckFailureAsync(string eventName, string message)
+    {
+        try
+        {
+            await services.Diagnostics.Traces.RecordLogAsync(new WMDiagnosticLogEvent(
+                DateTime.UtcNow,
+                WMDiagnosticLogLevel.Warning,
+                "Application.Update",
+                eventName,
+                message));
+        }
+        catch
+        {
+            // Startup update check failure logging is best-effort.
+        }
     }
 
     public void Dispose()
     {
         if (disposed) return;
         disposed = true;
+        if (updateSubscribed)
+        {
+            updateSubscribed = false;
+            services.Updates.Changed -= OnUpdateStateChanged;
+        }
+        activeUpdateDialog?.Dispose();
+        activeUpdateDialog = null;
         lifetime.Cancel();
         Privacy.Dispose();
         Content = null;

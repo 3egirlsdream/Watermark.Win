@@ -12,7 +12,8 @@ public sealed record MobileGalleryRecord(
 public sealed record MobilePhotoNoteRecord(bool Favorite, int Rating, string[] Tags, string? ColorRecipeJson = null);
 public sealed record MobilePhotoBrowserStateRecord(
     string? ActiveGalleryId, int GridColumns, string SortField, bool SortDescending, string GroupField,
-    Dictionary<string, MobilePhotoNoteRecord> Notes, Dictionary<string, string[]> ExternalCheckedByVolume);
+    Dictionary<string, MobilePhotoNoteRecord> Notes, Dictionary<string, string[]> ExternalCheckedByVolume,
+    bool IgnoreFileFormat = false);
 public sealed record MobileExportPreferencesRecord(
     string Format, int JpegQuality, string SizePreset, int CustomLongEdge, string DestinationKind);
 public sealed record MobileSystemAlbumSettingsRecord(string[] HiddenAlbumIds);

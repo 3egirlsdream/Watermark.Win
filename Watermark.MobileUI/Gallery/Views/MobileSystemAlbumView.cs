@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -5,9 +6,13 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Media.TextFormatting;
+using Avalonia.Rendering.SceneGraph;
+using Avalonia.Skia;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using SkiaSharp;
 using Watermark.Avalonia.Controls;
 using Watermark.MobileUI.Platform;
 using Watermark.MobileUI.Serialization;
@@ -408,9 +413,13 @@ public sealed class MobileSystemAlbumView : UserControl
         private const double FooterHeight = 58;
         private const double LabelAreaHeight = 46;
         private const int BufferOverscanRows = 2;
+        private const float CardBleedDp = 16f;
+        private const int MaxBakedCards = 48;
 
-        private static readonly Geometry DotsIcon = Geometry.Parse(WmPhosphorIconPaths.Get("dots-three", "regular"));
         private static readonly Geometry EyeSlashIcon = Geometry.Parse(WmPhosphorIconPaths.Get("eye-slash", "regular"));
+        private static readonly SKPath DotsSkPath = SKPath.ParseSvgPathData(WmPhosphorIconPaths.Get("dots-three", "regular"));
+        private static readonly SKColor LightInkSk = SKColor.Parse("#14161A");
+        private static readonly SKColor DarkInkSk = SKColor.Parse("#F3F4F6");
         private static readonly IBrush LightInk = new SolidColorBrush(Color.Parse("#14161A"));
         private static readonly IBrush DarkInk = new SolidColorBrush(Color.Parse("#F3F4F6"));
         private static readonly IBrush LightMuted = new SolidColorBrush(Color.Parse("#6E7582"));
@@ -424,12 +433,21 @@ public sealed class MobileSystemAlbumView : UserControl
         private readonly Dictionary<string, NativePreviewBitmapCache.Lease> loaded = new(StringComparer.Ordinal);
         private readonly HashSet<string> inFlight = new(StringComparer.Ordinal);
         private readonly Dictionary<(string Text, int Width, double Size, bool Bold, bool Dark, bool Muted), TextLayout> texts = [];
+        private readonly object bakedLock = new();
+        private readonly Dictionary<string, BakedCardEntry> bakedCards = new(StringComparer.Ordinal);
+        private readonly LinkedList<string> bakedLru = new();
+        private IntPtr bakedGrContextHandle;
+        private SKImage? bakedHiddenPill;
+        private (int WidthPx, int HeightPx, int ScaleMilli, bool Dark) bakedHiddenPillKey;
 
         private MobileSystemAlbum[] items = [];
         private int hiddenCount;
         private Size viewport;
         private double offset, bottomPadding = 110, topPadding;
         private (int First, int End) renderedRange;
+        private (int First, int End) lastWarmRange;
+        private long lastScrollTick;
+        private bool warmQueuePending;
         private int columns = 2;
         private double cardWidth = 160, cardHeight = 196;
         private IPointer? pressedPointer;
@@ -484,14 +502,20 @@ public sealed class MobileSystemAlbumView : UserControl
                 var next = double.IsFinite(value.Y) ? Math.Clamp(value.Y, 0, max) : 0;
                 if (Math.Abs(offset - next) < 0.0001) return;
                 offset = next;
-                idleTimer.Stop();
-                idleTimer.Start();
+                lastScrollTick = Stopwatch.GetTimestamp();
+                if (!idleTimer.IsEnabled) idleTimer.Start();
                 var visible = VisibleCardRange(overscanRows: 0);
                 if (visible.First < renderedRange.First || visible.End > renderedRange.End)
                     renderedRange = VisibleCardRange(BufferOverscanRows);
                 drawing.InvalidateVisual();
-                QueueVisibleCollages(warmOnly: true);
-                RaiseScrollInvalidated(EventArgs.Empty);
+                if (visible != lastWarmRange)
+                {
+                    lastWarmRange = visible;
+                    QueueWarmCollagesDeferred();
+                }
+                // Avoid re-entering ScrollViewer property updates on every 60-120Hz frame when unclamped.
+                if (Math.Abs(offset - value.Y) > 0.001)
+                    RaiseScrollInvalidated(EventArgs.Empty);
                 ScrollOffsetChanged?.Invoke(offset);
             }
         }
@@ -510,10 +534,38 @@ public sealed class MobileSystemAlbumView : UserControl
             Children.Add(drawing);
             idleTimer.Tick += (_, _) =>
             {
+                if (Stopwatch.GetElapsedTime(lastScrollTick) < idleTimer.Interval) return;
                 idleTimer.Stop();
                 if (!disposed) QueueVisibleCollages(warmOnly: false);
             };
-            ActualThemeVariantChanged += (_, _) => { ClearTexts(); InvalidateCanvas(); };
+            ActualThemeVariantChanged += (_, _) => { ClearTexts(); ClearBakedCards(); InvalidateCanvas(); };
+        }
+
+        private void QueueWarmCollagesDeferred()
+        {
+            if (warmQueuePending || disposed) return;
+            warmQueuePending = true;
+            if (TopLevel.GetTopLevel(this) is { } top)
+            {
+                top.RequestAnimationFrame(_ =>
+                {
+                    warmQueuePending = false;
+                    if (!disposed && this.IsAttachedToVisualTree())
+                        QueueVisibleCollages(warmOnly: true);
+                });
+            }
+            else
+            {
+                warmQueuePending = false;
+                QueueVisibleCollages(warmOnly: true);
+            }
+        }
+
+        protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+        {
+            idleTimer.Stop();
+            ClearBakedCards();
+            base.OnDetachedFromVisualTree(e);
         }
 
         private void InvalidateCanvas()
@@ -526,15 +578,21 @@ public sealed class MobileSystemAlbumView : UserControl
         {
             items = visible;
             hiddenCount = hidden;
+            lastWarmRange = default;
             var keep = new HashSet<string>(StringComparer.Ordinal);
+            var keepAlbums = new HashSet<string>(StringComparer.Ordinal);
             foreach (var album in items)
+            {
+                keepAlbums.Add(album.Id);
                 foreach (var entry in album.PreviewEntries.Take(3))
                     keep.Add(entry.EntryId);
+            }
             foreach (var key in loaded.Keys.Where(k => !keep.Contains(k)).ToArray())
             {
                 loaded[key].Dispose();
                 loaded.Remove(key);
             }
+            PruneBakedCards(keepAlbums);
             UpdateMetrics(viewport);
             offset = Math.Clamp(offset, 0, Math.Max(0, TotalContentHeight() - viewport.Height));
             QueueVisibleCollages(warmOnly: false);
@@ -711,7 +769,7 @@ public sealed class MobileSystemAlbumView : UserControl
                 ? Math.Round(offset * scale) / scale
                 : offset;
 
-            if (topPadding + HeaderHeight - drawOffset > -viewport.Height)
+            if (topPadding + HeaderHeight - drawOffset >= 0 && topPadding - drawOffset <= viewport.Height)
             {
                 var header = FormatText($"共 {items.Length} 个相册", viewport.Width - 32, 12.5, bold: false, dark: dark, muted: true);
                 header.Draw(context, new Point(16, topPadding - drawOffset));
@@ -719,49 +777,313 @@ public sealed class MobileSystemAlbumView : UserControl
 
             var (first, end) = VisibleCardRange(overscanRows: 0);
             end = Math.Min(items.Length, end);
-            for (var i = first; i < end; i++)
-            {
-                var album = items[i];
-                var rect = CardRectAt(i, drawOffset);
-                var stageHeight = Math.Max(64, rect.Height - LabelAreaHeight);
-                var stageRect = new Rect(rect.X, rect.Y, rect.Width, stageHeight);
-
-                // Desktop home page style: static fanned/folded photographic prints without outer folder or animation.
-                var previews = album.PreviewEntries;
-                var count = Math.Min(3, previews.Count);
-                var bitmaps = new global::Avalonia.Media.Imaging.Bitmap?[count];
-                for (var p = 0; p < count; p++)
-                {
-                    if (loaded.TryGetValue(previews[p].EntryId, out var lease))
-                        bitmaps[p] = lease.Bitmap;
-                }
-                SubAlbumFolderRenderer.DrawStaticAlbumStack(context, stageRect, bitmaps, dark);
-
-                // Top-right frosted more circle button (26x26, borderless frosted satin + convergent shadow)
-                var circle = MoreButtonRect(rect);
-                FrostedGlassBackdrop.Draw(context, circle, new CornerRadius(13), FrostedGlassTone.Floating, FrostedShadowLevel.Button,
-                    liveBlur: false, blurSigma: 0, dark: dark);
-                DrawGeometry(context, DotsIcon, circle.Center, 14, ink);
-
-                // Centered album title + muted photo count matching desktop home page gallery labels.
-                var labelMaxW = Math.Max(40, rect.Width - 12);
-                var nameText = FormatText(album.Name, labelMaxW, 14, bold: true, dark: dark, muted: false);
-                var countText = FormatText($"{album.PhotoCount} 张", labelMaxW, 12, bold: false, dark: dark, muted: true);
-                var titleY = stageRect.Bottom + 4;
-                nameText.Draw(context, new Point(rect.X + (rect.Width - nameText.Width) * 0.5, titleY));
-                countText.Draw(context, new Point(rect.X + (rect.Width - countText.Width) * 0.5, titleY + nameText.Height + 2));
-            }
-
+            var cardCount = Math.Max(0, end - first);
+            Rect? visibleHiddenPill = null;
             if (hiddenCount > 0)
             {
                 var pill = HiddenPillRectAt(drawOffset);
-                FrostedGlassBackdrop.Draw(context, pill, new CornerRadius(14), FrostedGlassTone.Button, FrostedShadowLevel.Button,
-                    liveBlur: false, blurSigma: 0, dark: dark);
-                var label = FormatText($"已隐藏 {hiddenCount} 个相册", pill.Width - 48, 13.5, bold: true, dark: dark, muted: false);
+                if (pill.Bottom >= -12 && pill.Top <= viewport.Height + 12)
+                    visibleHiddenPill = pill;
+            }
+
+            if (cardCount > 0 || visibleHiddenPill.HasValue)
+            {
+                var specs = cardCount > 0 ? new BakedCardSpec[cardCount] : Array.Empty<BakedCardSpec>();
+                for (var idx = 0; idx < cardCount; idx++)
+                {
+                    var i = first + idx;
+                    var album = items[i];
+                    var rect = CardRectAt(i, drawOffset);
+                    var stageHeight = Math.Max(64, rect.Height - LabelAreaHeight);
+                    var stageRect = new Rect(rect.X, rect.Y, rect.Width, stageHeight);
+                    var previews = album.PreviewEntries;
+                    var count = Math.Min(3, previews.Count);
+                    Bitmap? b0 = count > 0 && loaded.TryGetValue(previews[0].EntryId, out var l0) ? l0.Bitmap : null;
+                    Bitmap? b1 = count > 1 && loaded.TryGetValue(previews[1].EntryId, out var l1) ? l1.Bitmap : null;
+                    Bitmap? b2 = count > 2 && loaded.TryGetValue(previews[2].EntryId, out var l2) ? l2.Bitmap : null;
+                    specs[idx] = new BakedCardSpec(album.Id, stageRect, count, b0, b1, b2);
+                }
+
+                // Single Skia lease blits all visible pre-composited album card stacks, '...' buttons, and footer pill.
+                context.Custom(new BakedAlbumCardsOperation(this, new Rect(viewport), specs, visibleHiddenPill, dark));
+
+                for (var idx = 0; idx < cardCount; idx++)
+                {
+                    var i = first + idx;
+                    var album = items[i];
+                    var rect = CardRectAt(i, drawOffset);
+                    var stageBottom = rect.Y + Math.Max(64, rect.Height - LabelAreaHeight);
+                    var labelMaxW = Math.Max(40, rect.Width - 12);
+                    var nameText = FormatText(album.Name, labelMaxW, 14, bold: true, dark: dark, muted: false);
+                    var countText = FormatText($"{album.PhotoCount} 张", labelMaxW, 12, bold: false, dark: dark, muted: true);
+                    var titleY = stageBottom + 4;
+                    nameText.Draw(context, new Point(rect.X + (rect.Width - nameText.Width) * 0.5, titleY));
+                    countText.Draw(context, new Point(rect.X + (rect.Width - countText.Width) * 0.5, titleY + nameText.Height + 2));
+                }
+            }
+
+            if (visibleHiddenPill is { } hiddenPill)
+            {
+                var label = FormatText($"已隐藏 {hiddenCount} 个相册", hiddenPill.Width - 48, 13.5, bold: true, dark: dark, muted: false);
                 var totalW = 18 + 8 + label.Width;
-                var startX = pill.Center.X - totalW / 2;
-                DrawGeometry(context, EyeSlashIcon, new Point(startX + 9, pill.Center.Y), 16, ink);
-                label.Draw(context, new Point(startX + 24, pill.Center.Y - label.Height / 2));
+                var startX = hiddenPill.Center.X - totalW / 2;
+                DrawGeometry(context, EyeSlashIcon, new Point(startX + 9, hiddenPill.Center.Y), 16, ink);
+                label.Draw(context, new Point(startX + 24, hiddenPill.Center.Y - label.Height / 2));
+            }
+        }
+
+        private readonly record struct BakedCardSpec(string AlbumId, Rect StageRect, int PreviewCount, Bitmap? B0, Bitmap? B1, Bitmap? B2);
+
+        private readonly record struct BakedCardKey(
+            int WidthPx,
+            int HeightPx,
+            int ScaleMilli,
+            bool Dark,
+            int PreviewCount,
+            Bitmap? B0,
+            Bitmap? B1,
+            Bitmap? B2);
+
+        private sealed class BakedCardEntry(BakedCardKey key, SKImage image, LinkedListNode<string> node) : IDisposable
+        {
+            public BakedCardKey Key { get; } = key;
+            public SKImage Image { get; } = image;
+            public LinkedListNode<string> Node { get; } = node;
+            public void Dispose() => Image.Dispose();
+        }
+
+        private void ClearBakedCards()
+        {
+            lock (bakedLock)
+            {
+                foreach (var entry in bakedCards.Values) entry.Dispose();
+                bakedCards.Clear();
+                bakedLru.Clear();
+                bakedHiddenPill?.Dispose();
+                bakedHiddenPill = null;
+                bakedHiddenPillKey = default;
+                bakedGrContextHandle = IntPtr.Zero;
+            }
+        }
+
+        private void PruneBakedCards(HashSet<string> keepAlbums)
+        {
+            lock (bakedLock)
+            {
+                foreach (var id in bakedCards.Keys.Where(k => !keepAlbums.Contains(k)).ToArray())
+                {
+                    var entry = bakedCards[id];
+                    bakedLru.Remove(entry.Node);
+                    entry.Dispose();
+                    bakedCards.Remove(id);
+                }
+            }
+        }
+
+        private void RenderBakedCards(SKCanvas canvas, GRContext? gr, BakedCardSpec[] specs, Rect? hiddenPillRect, bool dark)
+        {
+            var matrix = canvas.TotalMatrix;
+            var scaleX = (float)Math.Sqrt(matrix.ScaleX * matrix.ScaleX + matrix.SkewY * matrix.SkewY);
+            var scaleY = (float)Math.Sqrt(matrix.ScaleY * matrix.ScaleY + matrix.SkewX * matrix.SkewX);
+            var scale = scaleX > 0.05f && scaleY > 0.05f && float.IsFinite(scaleX + scaleY) ? Math.Max(scaleX, scaleY) : 1f;
+            var scaleMilli = (int)Math.Round(scale * 1000f);
+
+            lock (bakedLock)
+            {
+                if (disposed) return;
+                var grHandle = gr?.Handle ?? IntPtr.Zero;
+                if (bakedGrContextHandle != grHandle)
+                {
+                    foreach (var entry in bakedCards.Values) entry.Dispose();
+                    bakedCards.Clear();
+                    bakedLru.Clear();
+                    bakedHiddenPill?.Dispose();
+                    bakedHiddenPill = null;
+                    bakedHiddenPillKey = default;
+                    bakedGrContextHandle = grHandle;
+                }
+
+                for (var i = 0; i < specs.Length; i++)
+                {
+                    var spec = specs[i];
+                    var stage = spec.StageRect;
+                    if (stage.Width <= 4 || stage.Height <= 4) continue;
+
+                    var logicalW = (float)stage.Width + CardBleedDp * 2f;
+                    var logicalH = (float)stage.Height + CardBleedDp * 2f;
+                    var widthPx = Math.Max(8, (int)Math.Ceiling(logicalW * scale));
+                    var heightPx = Math.Max(8, (int)Math.Ceiling(logicalH * scale));
+                    var key = new BakedCardKey(widthPx, heightPx, scaleMilli, dark, spec.PreviewCount, spec.B0, spec.B1, spec.B2);
+
+                    SKImage? image = null;
+                    if (bakedCards.TryGetValue(spec.AlbumId, out var existing))
+                    {
+                        if (existing.Key == key)
+                        {
+                            bakedLru.Remove(existing.Node);
+                            bakedLru.AddLast(existing.Node);
+                            image = existing.Image;
+                        }
+                        else
+                        {
+                            bakedLru.Remove(existing.Node);
+                            existing.Dispose();
+                            bakedCards.Remove(spec.AlbumId);
+                        }
+                    }
+
+                    if (image is null)
+                    {
+                        image = BakeAlbumCard(gr, widthPx, heightPx, scale, stage.Width, stage.Height, spec, dark);
+                        if (image is not null)
+                        {
+                            var node = bakedLru.AddLast(spec.AlbumId);
+                            bakedCards[spec.AlbumId] = new BakedCardEntry(key, image, node);
+                            while (bakedCards.Count > MaxBakedCards && bakedLru.First is { } oldest)
+                            {
+                                var evictId = oldest.Value;
+                                bakedLru.RemoveFirst();
+                                if (bakedCards.Remove(evictId, out var evicted))
+                                    evicted.Dispose();
+                            }
+                        }
+                    }
+
+                    if (image is not null)
+                    {
+                        var destLeft = (float)stage.X - CardBleedDp;
+                        var destTop = (float)stage.Y - CardBleedDp;
+                        var dest = new SKRect(destLeft, destTop, destLeft + image.Width / scale, destTop + image.Height / scale);
+                        canvas.DrawImage(image, new SKRect(0, 0, image.Width, image.Height), dest, new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.None));
+                    }
+                    else
+                    {
+                        // Fallback direct draw if offscreen allocation failed.
+                        DrawAlbumCardDirect(canvas, stage, spec, dark);
+                    }
+                }
+
+                if (hiddenPillRect is { Width: > 4, Height: > 4 } pill)
+                {
+                    const float pillBleed = 10f;
+                    var pillW = Math.Max(8, (int)Math.Ceiling(((float)pill.Width + pillBleed * 2f) * scale));
+                    var pillH = Math.Max(8, (int)Math.Ceiling(((float)pill.Height + pillBleed * 2f) * scale));
+                    var pillKey = (pillW, pillH, scaleMilli, dark);
+                    if (bakedHiddenPill is null || bakedHiddenPillKey != pillKey)
+                    {
+                        bakedHiddenPill?.Dispose();
+                        bakedHiddenPill = null;
+                        var info = new SKImageInfo(pillW, pillH, SKColorType.Rgba8888, SKAlphaType.Premul);
+                        using var surface = gr is not null
+                            ? SKSurface.Create(gr, budgeted: true, info) ?? SKSurface.Create(new SKImageInfo(pillW, pillH, SKImageInfo.PlatformColorType, SKAlphaType.Premul))
+                            : SKSurface.Create(new SKImageInfo(pillW, pillH, SKImageInfo.PlatformColorType, SKAlphaType.Premul));
+                        if (surface is not null)
+                        {
+                            var bc = surface.Canvas;
+                            bc.Clear(SKColors.Transparent);
+                            bc.Scale(scale, scale);
+                            bc.Translate(pillBleed, pillBleed);
+                            FrostedGlassBackdrop.RenderStaticToCanvas(bc, new Rect(0, 0, pill.Width, pill.Height),
+                                new CornerRadius(14), FrostedGlassTone.Button, FrostedShadowLevel.Button, dark, opacity: 1f);
+                            bakedHiddenPill = surface.Snapshot();
+                            bakedHiddenPillKey = pillKey;
+                        }
+                    }
+
+                    if (bakedHiddenPill is not null)
+                    {
+                        var destLeft = (float)pill.X - pillBleed;
+                        var destTop = (float)pill.Y - pillBleed;
+                        var dest = new SKRect(destLeft, destTop, destLeft + bakedHiddenPill.Width / scale, destTop + bakedHiddenPill.Height / scale);
+                        canvas.DrawImage(bakedHiddenPill, new SKRect(0, 0, bakedHiddenPill.Width, bakedHiddenPill.Height), dest, new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.None));
+                    }
+                    else
+                    {
+                        FrostedGlassBackdrop.RenderStaticToCanvas(canvas, pill, new CornerRadius(14),
+                            FrostedGlassTone.Button, FrostedShadowLevel.Button, dark, opacity: 1f);
+                    }
+                }
+            }
+        }
+
+        private static SKImage? BakeAlbumCard(
+            GRContext? gr,
+            int widthPx,
+            int heightPx,
+            float scale,
+            double stageW,
+            double stageH,
+            BakedCardSpec spec,
+            bool dark)
+        {
+            var info = new SKImageInfo(widthPx, heightPx, SKColorType.Rgba8888, SKAlphaType.Premul);
+            using var surface = gr is not null
+                ? SKSurface.Create(gr, budgeted: true, info) ?? SKSurface.Create(new SKImageInfo(widthPx, heightPx, SKImageInfo.PlatformColorType, SKAlphaType.Premul))
+                : SKSurface.Create(new SKImageInfo(widthPx, heightPx, SKImageInfo.PlatformColorType, SKAlphaType.Premul));
+            if (surface is null) return null;
+
+            var bc = surface.Canvas;
+            bc.Clear(SKColors.Transparent);
+            bc.Scale(scale, scale);
+            bc.Translate(CardBleedDp, CardBleedDp);
+            DrawAlbumCardDirect(bc, new Rect(0, 0, stageW, stageH), spec, dark);
+            return surface.Snapshot();
+        }
+
+        private static void DrawAlbumCardDirect(SKCanvas canvas, Rect stageRect, BakedCardSpec spec, bool dark)
+        {
+            var bitmaps = spec.PreviewCount switch
+            {
+                >= 3 => new[] { spec.B0, spec.B1, spec.B2 },
+                2 => new[] { spec.B0, spec.B1 },
+                1 => new[] { spec.B0 },
+                _ => Array.Empty<Bitmap?>()
+            };
+            var skStage = new SKRect((float)stageRect.X, (float)stageRect.Y, (float)stageRect.Right, (float)stageRect.Bottom);
+            SubAlbumFolderRenderer.RenderStaticAlbumStackToCanvas(canvas, skStage, bitmaps, dark);
+
+            // Top-right frosted more circle button (26x26, borderless frosted satin + convergent shadow)
+            var circle = new Rect(stageRect.Right - 30, stageRect.Y + 4, 26, 26);
+            FrostedGlassBackdrop.RenderStaticToCanvas(canvas, circle, new CornerRadius(13),
+                FrostedGlassTone.Floating, FrostedShadowLevel.Button, dark, opacity: 1f);
+            DrawSkDotsIcon(canvas, circle.Center, 14f, dark ? DarkInkSk : LightInkSk);
+        }
+
+        private static void DrawSkDotsIcon(SKCanvas canvas, Point center, float size, SKColor color)
+        {
+            var save = canvas.Save();
+            try
+            {
+                canvas.Translate((float)center.X - size * 0.5f, (float)center.Y - size * 0.5f);
+                canvas.Scale(size / 256f, size / 256f);
+                using var paint = new SKPaint { Color = color, IsAntialias = true, Style = SKPaintStyle.Fill };
+                canvas.DrawPath(DotsSkPath, paint);
+            }
+            finally
+            {
+                canvas.RestoreToCount(save);
+            }
+        }
+
+        private sealed class BakedAlbumCardsOperation(
+            AlbumGridCanvas owner,
+            Rect bounds,
+            BakedCardSpec[] specs,
+            Rect? hiddenPillRect,
+            bool dark) : ICustomDrawOperation
+        {
+            public Rect Bounds => bounds;
+            public bool HitTest(Point p) => false;
+            public bool Equals(ICustomDrawOperation? other) => ReferenceEquals(this, other);
+            public void Dispose() { }
+
+            public void Render(ImmediateDrawingContext context)
+            {
+                var feature = context.TryGetFeature<ISkiaSharpApiLeaseFeature>();
+                if (feature is null) return;
+                using var lease = feature.Lease();
+                if (lease.CurrentOpacity <= 0) return;
+                owner.RenderBakedCards(lease.SkCanvas, lease.GrContext, specs, hiddenPillRect, dark);
             }
         }
 
@@ -844,6 +1166,7 @@ public sealed class MobileSystemAlbumView : UserControl
             foreach (var lease in loaded.Values) lease.Dispose();
             loaded.Clear();
             inFlight.Clear();
+            ClearBakedCards();
             ClearTexts();
         }
     }

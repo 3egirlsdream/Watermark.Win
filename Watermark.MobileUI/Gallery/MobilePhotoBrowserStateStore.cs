@@ -42,7 +42,8 @@ public sealed class MobilePhotoBrowserStateStore
                         new("grid_columns", legacy.GridColumns.ToString(CultureInfo.InvariantCulture)),
                         new("sort_field", string.IsNullOrWhiteSpace(legacy.SortField) ? nameof(PhotoSort.Added) : legacy.SortField),
                         new("sort_descending", legacy.SortDescending.ToString()),
-                        new("group_field", string.IsNullOrWhiteSpace(legacy.GroupField) ? nameof(PhotoGroup.None) : legacy.GroupField)
+                        new("group_field", string.IsNullOrWhiteSpace(legacy.GroupField) ? nameof(PhotoGroup.None) : legacy.GroupField),
+                        new("ignore_file_format", legacy.IgnoreFileFormat.ToString())
                     ]);
 
                     var count = 1;
@@ -145,12 +146,13 @@ public sealed class MobilePhotoBrowserStateStore
         await EnsureMigratedAsync(ct).ConfigureAwait(false);
         return await database.WriteAsync((conn, tx, _) =>
         {
-            var batch = new List<KeyValuePair<string, string>>(5)
+            var batch = new List<KeyValuePair<string, string>>(6)
             {
                 new("grid_columns", gridColumns.ToString(CultureInfo.InvariantCulture)),
                 new("sort_field", options.Sort.ToString()),
                 new("sort_descending", options.Descending.ToString()),
-                new("group_field", options.Group.ToString())
+                new("group_field", options.Group.ToString()),
+                new("ignore_file_format", options.IgnoreFileFormat.ToString())
             };
             if (gridColumns >= 2)
                 batch.Add(new("thumbnail_columns", gridColumns.ToString(CultureInfo.InvariantCulture)));
@@ -239,6 +241,7 @@ public sealed class MobilePhotoBrowserStateStore
         var sortDesc = bool.TryParse(prefs.GetValueOrDefault("sort_descending"), out var desc) && desc;
         var groupField = prefs.GetValueOrDefault("group_field");
         if (string.IsNullOrWhiteSpace(groupField)) groupField = nameof(PhotoGroup.None);
+        var ignoreFormat = bool.TryParse(prefs.GetValueOrDefault("ignore_file_format"), out var ignore) && ignore;
 
         var noteRows = WMPhotoBrowserRepository.ReadAllNotes(conn, tx, WMPhotoBrowserRepository.MobileScope, StringComparer.Ordinal);
         var notes = new Dictionary<string, MobilePhotoNoteRecord>(noteRows.Count, StringComparer.Ordinal);
@@ -246,7 +249,7 @@ public sealed class MobilePhotoBrowserStateStore
             notes[key] = FromRow(row);
 
         var externalChecks = WMPhotoBrowserRepository.ReadAllExternalChecks(conn, tx, WMPhotoBrowserRepository.MobileScope);
-        return new MobilePhotoBrowserStateRecord(activeGalleryId, gridColumns, sortField, sortDesc, groupField, notes, externalChecks);
+        return new MobilePhotoBrowserStateRecord(activeGalleryId, gridColumns, sortField, sortDesc, groupField, notes, externalChecks, ignoreFormat);
     }
 
     private static WMPhotoNoteRow ToRow(string key, MobilePhotoNoteRecord note) =>

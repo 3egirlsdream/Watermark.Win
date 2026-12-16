@@ -263,10 +263,254 @@ public sealed class MobileSettingsPage:UserControl,IMobileNavigationGuard,IMobil
             var staging=Row("清理外置暂存","broom",()=>PendingAction=maintenance.ClearStagingAsync(),maintenance.StagingDescription);
             staging.IsEnabled=!maintenance.CacheBusy;storageBody.Children.Insert(1,staging);
         }
-        updateBody.Children.Clear();var state=maintenance.Updates.State;var info=Copy("轻影 "+state.CurrentVersion,state.Message??"点击检查是否有新版本");var check=MobileApplicationForms.Action("检查更新","检查",MobileVisuals.PrimarySoft,MobileVisuals.PrimaryText);check.MinHeight=34;check.Height=34;check.CornerRadius=new(17);check.Padding=new(14,0);check.IsEnabled=!maintenance.UpdateBusy;check.Click+=(_,_)=>{if(Current)PendingAction=maintenance.CheckUpdateAsync(useAvailable:false);};var row=new Grid{ColumnDefinitions=new("*,Auto"),ColumnSpacing=12};row.Children.Add(info);Grid.SetColumn(check,1);row.Children.Add(check);updateBody.Children.Add(Line(row));
-        if(state.IsDownloading){var progress=new StackPanel{Spacing=7,Margin=new(2,10,2,12)};progress.Children.Add(MobileVisuals.Text($"正在下载更新 {state.DownloadProgress}%",10.56,MobileVisuals.PrimaryText));progress.Children.Add(new ProgressBar{Minimum=0,Maximum=100,Value=state.DownloadProgress,IsIndeterminate=state.DownloadProgress<=0,Height=4});updateBody.Children.Add(progress);}
-        if(state.UpdateAvailable){var update=Row(maintenance.IsAndroid?$"下载并安装 {state.AvailableVersion}":$"获取版本 {state.AvailableVersion}",maintenance.IsAndroid?"download-simple":"arrow-square-out",()=>PendingAction=maintenance.StartUpdateAsync(),primary:true);update.IsEnabled=!maintenance.UpdateBusy;updateBody.Children.Add(update);}
-        updateBody.Children.Add(Row("诊断与日志","caret-right",()=>Navigate(MobileProfileDestination.Diagnostics)));RestoreFocus();
+        updateBody.Children.Clear();
+        RenderUpdateSection(maintenance.Updates.State);
+        updateBody.Children.Add(Row("诊断与日志","caret-right",()=>Navigate(MobileProfileDestination.Diagnostics)));
+        RestoreFocus();
+    }
+
+    private void RenderUpdateSection(WMUpdateState state)
+    {
+        var titleRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
+        var versionTitle = MobileVisuals.Text("轻影 " + state.CurrentVersion, 15, weight: FontWeight.Medium);
+        titleRow.Children.Add(versionTitle);
+        if (state.UpdateAvailable && !state.IsDownloading)
+        {
+            var badgeLabel = MobileVisuals.Text("新版本", 11, weight: FontWeight.SemiBold);
+            MobileVisuals.BindToken(badgeLabel, TextBlock.ForegroundProperty, "AccentTextBrush");
+            var badge = new Border
+            {
+                CornerRadius = new CornerRadius(999),
+                Padding = new Thickness(7, 2),
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = badgeLabel
+            };
+            MobileVisuals.BindToken(badge, Border.BackgroundProperty, "AccentSoftBrush");
+            titleRow.Children.Add(badge);
+        }
+
+        string statusCopy;
+        string statusBrushKey;
+        if (state.IsDownloading)
+        {
+            statusCopy = state.AvailableVersion is { Length: > 0 } target ? $"正在升级至 {target}" : "新版本安装包";
+            statusBrushKey = "TextMutedBrush";
+        }
+        else if (state.IsChecking)
+        {
+            statusCopy = "正在检查新版本…";
+            statusBrushKey = "TextMutedBrush";
+        }
+        else if (state.HasError)
+        {
+            statusCopy = state.Message ?? "检查更新失败，请重试";
+            statusBrushKey = "DangerBrush";
+        }
+        else if (state.UpdateAvailable && state.AvailableVersion is { Length: > 0 } available)
+        {
+            statusCopy = $"发现新版本 {available}";
+            statusBrushKey = "AccentTextBrush";
+        }
+        else
+        {
+            statusCopy = state.Message ?? "点击检查是否有新版本";
+            statusBrushKey = "TextMutedBrush";
+        }
+
+        var statusText = MobileVisuals.Text(statusCopy, 12);
+        statusText.TextWrapping = TextWrapping.Wrap;
+        MobileVisuals.BindToken(statusText, TextBlock.ForegroundProperty, statusBrushKey);
+
+        var info = new StackPanel
+        {
+            Spacing = 3,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children = { titleRow, statusText }
+        };
+
+        var checkLabel = MobileVisuals.Text(state.IsChecking ? "检查中…" : "检查", 13.5, weight: FontWeight.SemiBold);
+        MobileVisuals.BindToken(checkLabel, TextBlock.ForegroundProperty, "AccentTextBrush");
+        var check = MobileMotion.SurfaceButton(MobileVisuals.Button("检查更新", checkLabel));
+        check.Classes.Remove("tool");
+        check.HorizontalAlignment = HorizontalAlignment.Right;
+        check.HorizontalContentAlignment = HorizontalAlignment.Center;
+        check.VerticalContentAlignment = VerticalAlignment.Center;
+        check.MinHeight = 34;
+        check.Height = 34;
+        check.CornerRadius = new CornerRadius(17);
+        check.Padding = new Thickness(14, 0);
+        MobileVisuals.BindToken(check, TemplatedControl.BackgroundProperty, "AccentSoftBrush");
+        check.IsEnabled = !maintenance.UpdateBusy;
+        check.Click += (_, _) => { if (Current) PendingAction = maintenance.CheckUpdateAsync(useAvailable: false); };
+
+        var headerRow = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 12 };
+        headerRow.Children.Add(info);
+        Grid.SetColumn(check, 1);
+        headerRow.Children.Add(check);
+        updateBody.Children.Add(Line(headerRow));
+
+        if (state.IsDownloading)
+        {
+            var progress = Math.Clamp(state.DownloadProgress, 0, 100);
+            var cancelling = maintenance.IsCancellingUpdate;
+            var downloadIcon = MobileVisuals.Icon("download-simple", 15);
+            MobileVisuals.BindToken(downloadIcon, TextElement.ForegroundProperty, "AccentTextBrush");
+            var progressText = MobileVisuals.Text(
+                cancelling
+                    ? "正在取消下载…"
+                    : progress > 0 ? $"正在下载更新 {progress}%" : "正在连接更新服务器…",
+                13,
+                weight: FontWeight.SemiBold);
+            var progressLead = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 6,
+                VerticalAlignment = VerticalAlignment.Center,
+                Children = { downloadIcon, progressText }
+            };
+
+            var progressHeader = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 10 };
+            progressHeader.Children.Add(progressLead);
+            if (maintenance.CanCancelUpdate)
+            {
+                var cancelLabel = MobileVisuals.Text("取消", 12, weight: FontWeight.Medium);
+                MobileVisuals.BindToken(cancelLabel, TextBlock.ForegroundProperty, "TextSecondaryBrush");
+                var cancel = MobileMotion.SurfaceButton(MobileVisuals.Button("取消下载", cancelLabel));
+                cancel.Classes.Remove("tool");
+                cancel.HorizontalAlignment = HorizontalAlignment.Right;
+                cancel.HorizontalContentAlignment = HorizontalAlignment.Center;
+                cancel.VerticalContentAlignment = VerticalAlignment.Center;
+                cancel.MinWidth = 0;
+                cancel.MinHeight = 28;
+                cancel.Height = 28;
+                cancel.Padding = new Thickness(10, 0);
+                cancel.CornerRadius = new CornerRadius(14);
+                MobileVisuals.BindToken(cancel, TemplatedControl.BackgroundProperty, "SurfaceBrush");
+                cancel.Click += (_, _) => maintenance.CancelUpdateDownload();
+                Grid.SetColumn(cancel, 1);
+                progressHeader.Children.Add(cancel);
+            }
+            else if (state.AvailableVersion is { Length: > 0 } target)
+            {
+                var targetTag = MobileVisuals.Text("v" + target, 11.5);
+                MobileVisuals.BindToken(targetTag, TextBlock.ForegroundProperty, "TextMutedBrush");
+                Grid.SetColumn(targetTag, 1);
+                progressHeader.Children.Add(targetTag);
+            }
+
+            var bar = new ProgressBar
+            {
+                Minimum = 0,
+                Maximum = 100,
+                Value = progress,
+                IsIndeterminate = !cancelling && progress <= 0,
+                Height = 6,
+                CornerRadius = new CornerRadius(3),
+                Margin = new Thickness(0, 10, 0, 8)
+            };
+            AutomationProperties.SetName(bar, "更新下载进度");
+
+            var helper = MobileVisuals.Text(
+                maintenance.IsAndroid ? "下载完成后将自动打开系统安装程序" : "正在处理版本更新",
+                11.5);
+            helper.TextWrapping = TextWrapping.Wrap;
+            MobileVisuals.BindToken(helper, TextBlock.ForegroundProperty, "TextMutedBrush");
+
+            var progressBox = new Border
+            {
+                Margin = new Thickness(16, 4, 16, 14),
+                Padding = new Thickness(14, 12),
+                CornerRadius = new CornerRadius(14),
+                BorderThickness = new Thickness(0.8),
+                Child = new StackPanel { Children = { progressHeader, bar, helper } }
+            };
+            MobileVisuals.BindToken(progressBox, Border.BackgroundProperty, "WindowBackgroundBrush");
+            MobileVisuals.BindToken(progressBox, Border.BorderBrushProperty, "BorderBrush");
+            updateBody.Children.Add(progressBox);
+        }
+        else if (state.UpdateAvailable)
+        {
+            var badgeIcon = MobileVisuals.Icon("rocket-launch", 18);
+            MobileVisuals.BindToken(badgeIcon, TextElement.ForegroundProperty, "AccentTextBrush");
+            var badgeTile = new Border
+            {
+                Width = 34,
+                Height = 34,
+                CornerRadius = new CornerRadius(10),
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = badgeIcon
+            };
+            MobileVisuals.BindToken(badgeTile, Border.BackgroundProperty, "AccentSoftBrush");
+
+            var releaseTitle = MobileVisuals.Text($"轻影 {state.AvailableVersion}", 14.5, weight: FontWeight.SemiBold);
+            var releaseSubtitle = MobileVisuals.Text(
+                state.HasError ? "上次下载未完成，可重新尝试" : "新版本已准备就绪",
+                12);
+            MobileVisuals.BindToken(releaseSubtitle, TextBlock.ForegroundProperty, state.HasError ? "DangerBrush" : "TextMutedBrush");
+            var releaseMeta = new StackPanel
+            {
+                Spacing = 2,
+                VerticalAlignment = VerticalAlignment.Center,
+                Children = { releaseTitle, releaseSubtitle }
+            };
+            var releaseHeader = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 10 };
+            releaseHeader.Children.Add(badgeTile);
+            Grid.SetColumn(releaseMeta, 1);
+            releaseHeader.Children.Add(releaseMeta);
+
+            var boxBody = new StackPanel { Spacing = 0, Children = { releaseHeader } };
+            if (!string.IsNullOrWhiteSpace(state.ReleaseNotes))
+            {
+                var notes = MobileVisuals.Text(state.ReleaseNotes.Trim(), 12.5);
+                notes.TextWrapping = TextWrapping.Wrap;
+                notes.LineHeight = 18.5;
+                notes.MaxLines = 4;
+                notes.TextTrimming = TextTrimming.CharacterEllipsis;
+                notes.Margin = new Thickness(0, 10, 0, 0);
+                MobileVisuals.BindToken(notes, TextBlock.ForegroundProperty, "TextSecondaryBrush");
+                boxBody.Children.Add(notes);
+            }
+
+            var actionName = maintenance.IsAndroid ? $"下载并安装 {state.AvailableVersion}" : $"获取版本 {state.AvailableVersion}";
+            var actionText = maintenance.IsAndroid && state.HasError ? $"重新下载 {state.AvailableVersion}" : actionName;
+            var ctaInner = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 6,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Children =
+                {
+                    MobileVisuals.Icon(maintenance.IsAndroid ? "download-simple" : "arrow-square-out", 16, Brushes.White),
+                    MobileVisuals.Text(actionText, 14, Brushes.White, FontWeight.SemiBold)
+                }
+            };
+            var cta = MobileMotion.SurfaceButton(MobileVisuals.Button(actionName, ctaInner));
+            cta.Classes.Remove("tool");
+            cta.HorizontalAlignment = HorizontalAlignment.Stretch;
+            cta.HorizontalContentAlignment = HorizontalAlignment.Center;
+            cta.VerticalContentAlignment = VerticalAlignment.Center;
+            cta.MinHeight = 42;
+            cta.Height = 42;
+            cta.CornerRadius = new CornerRadius(12);
+            cta.Margin = new Thickness(0, 12, 0, 0);
+            MobileVisuals.BindToken(cta, TemplatedControl.BackgroundProperty, "AccentBrush");
+            cta.IsEnabled = !maintenance.UpdateBusy;
+            cta.Click += (_, _) => { if (Current && !busy) PendingAction = maintenance.StartUpdateAsync(); };
+            boxBody.Children.Add(cta);
+
+            var releaseBox = new Border
+            {
+                Margin = new Thickness(16, 4, 16, 14),
+                Padding = new Thickness(14, 13),
+                CornerRadius = new CornerRadius(14),
+                BorderThickness = new Thickness(0.8),
+                Child = boxBody
+            };
+            MobileVisuals.BindToken(releaseBox, Border.BackgroundProperty, "WindowBackgroundBrush");
+            MobileVisuals.BindToken(releaseBox, Border.BorderBrushProperty, "BorderBrush");
+            updateBody.Children.Add(releaseBox);
+        }
     }
     private void RefreshBusy(){enhanced.IsEnabled=threads.IsEnabled=save.IsEnabled=!busy;saveLabel.Text=saving?"正在保存…":"保存处理设置";AutomationProperties.SetName(save,saveLabel.Text);foreach(var child in accountBody.Children)child.IsEnabled=!busy;if(!busy)RestoreFocus();}
     private void RestoreFocus()

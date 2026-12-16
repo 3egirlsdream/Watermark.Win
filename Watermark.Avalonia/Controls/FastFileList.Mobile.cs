@@ -687,6 +687,7 @@ internal sealed partial class FastFileList
         public int Index { get; set; }
         public string SizeText { get; private set; } = "—";
         public string TypeText { get; private set; } = "";
+        public string DetailText { get; private set; } = "PHOTO · —";
         public IImage? Pixels { get; private set; }
 
         public MobileSlot(FastFileList owner, DesktopAssetRow row, int index)
@@ -707,6 +708,7 @@ internal sealed partial class FastFileList
                 { Kind: PhotoMergeKind.SubAlbum } group => $"{group.ReasonLabel} · {group.ShotCount}",
                 _ => row.FileType
             };
+            DetailText = $"{(string.IsNullOrEmpty(TypeText) ? "PHOTO" : TypeText)} · {SizeText}";
         }
 
         public void SetStaticThumbnail(IImage? image, NativePreviewBitmapCache.Lease? lease)

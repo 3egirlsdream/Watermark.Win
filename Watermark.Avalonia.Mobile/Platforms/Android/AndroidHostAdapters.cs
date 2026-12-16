@@ -101,11 +101,15 @@ internal sealed class AndroidUpdateHost : IWMAppUpdateHost
         if (!Uri.TryCreate(result.data.PATH, UriKind.Absolute, out var uri) || uri.Scheme is not ("https" or "http")) throw new InvalidOperationException("更新服务返回了无效的下载地址。");
         LinkPath = uri.AbsoluteUri; return true;
     }
-    public async Task Update(Action<long, long> progress)
+    public Task Update(Action<long, long> progress) => Update(progress, CancellationToken.None);
+
+    public async Task Update(Action<long, long> progress, CancellationToken token)
     {
         if (string.IsNullOrWhiteSpace(LinkPath)) throw new InvalidOperationException("请先检查并确认有可用的新版本。");
+        token.ThrowIfCancellationRequested();
         Global.APK = DateTime.Now.ToString("yyyyMMddHHmmss") + ".apk";
-        await installer.DownloadFileAsync(LinkPath, progress);
+        await installer.DownloadFileAsync(LinkPath, progress, token);
+        token.ThrowIfCancellationRequested();
         await Dispatcher.UIThread.InvokeAsync(installer.InstallNewVersion);
     }
 }

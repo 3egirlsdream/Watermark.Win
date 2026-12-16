@@ -53,7 +53,10 @@ namespace Watermark.Avalonia.Mobile
             Android.App.Application.Context.StartActivity(intent);
         }
 
-        public async Task DownloadFileAsync(string url, Action<long, long> action)
+        public Task DownloadFileAsync(string url, Action<long, long> action) =>
+            DownloadFileAsync(url, action, CancellationToken.None);
+
+        public async Task DownloadFileAsync(string url, Action<long, long> action, CancellationToken cancellationToken)
         {
             if (!Uri.TryCreate(url, UriKind.Absolute, out var downloadUri)
                 || (!string.Equals(downloadUri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase)
@@ -64,10 +67,10 @@ namespace Watermark.Avalonia.Mobile
             try
             {
                 using var req = new HttpRequestMessage(HttpMethod.Get, downloadUri);
-                using var response = await _client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead);
+                using var response = await _client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
                 response.EnsureSuccessStatusCode();
                 var allLength = response.Content.Headers.ContentLength ?? 0;
-                await using var stream = await response.Content.ReadAsStreamAsync();
+                await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
                 await using var fileStream = new FileStream(
                     file,
                     FileMode.Create,
@@ -78,13 +81,13 @@ namespace Watermark.Avalonia.Mobile
                 var buffer = new byte[64 * 1024];
                 long readLength = 0;
                 int length;
-                while ((length = await stream.ReadAsync(buffer.AsMemory(0, buffer.Length))) != 0)
+                while ((length = await stream.ReadAsync(buffer.AsMemory(0, buffer.Length), cancellationToken)) != 0)
                 {
                     readLength += length;
-                    await fileStream.WriteAsync(buffer.AsMemory(0, length));
+                    await fileStream.WriteAsync(buffer.AsMemory(0, length), cancellationToken);
                     action(readLength, allLength);
                 }
-                await fileStream.FlushAsync();
+                await fileStream.FlushAsync(cancellationToken);
                 if (readLength == 0)
                     throw new InvalidDataException("更新服务器返回了空安装包。");
                 action(readLength, allLength > 0 ? allLength : readLength);

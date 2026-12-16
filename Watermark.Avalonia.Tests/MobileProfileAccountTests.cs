@@ -272,8 +272,8 @@ public sealed partial class MobileProfileAccountTests
     }
     private sealed class Updates:IWMAppUpdateService
     {
-        public WMUpdateState State{get;set;}=new("1.2.26");public int Checks,Starts;public CancellationToken CheckToken;public event Action? Changed;public Func<CancellationToken,Task<WMUpdateState>>? Check;
-        public async Task<WMUpdateState> CheckAsync(CancellationToken token=default){Checks++;CheckToken=token;State=Check is null?State with{HasChecked=true}:await Check(token);Changed?.Invoke();return State;}public Task<WMResourceResult> StartUpdateAsync(CancellationToken token=default){Starts++;return Task.FromResult(new WMResourceResult(true,"已开始"));}public void Notify()=>Changed?.Invoke();
+        public WMUpdateState State{get;set;}=new("1.2.26");public int Checks,Starts;public CancellationToken CheckToken,StartToken;public event Action? Changed;public Func<CancellationToken,Task<WMUpdateState>>? Check;public Func<CancellationToken,Task<WMResourceResult>>? Start;
+        public async Task<WMUpdateState> CheckAsync(CancellationToken token=default){Checks++;CheckToken=token;State=Check is null?State with{HasChecked=true}:await Check(token);Changed?.Invoke();return State;}public Task<WMResourceResult> StartUpdateAsync(CancellationToken token=default){Starts++;StartToken=token;return Start is null?Task.FromResult(new WMResourceResult(true,"已开始")):Start(token);}public void Notify()=>Changed?.Invoke();
     }
     private sealed class External:IWMExternalActionService{public List<string> Opened=[],Copied=[];public Func<string,Task> Open=_=>Task.CompletedTask;public Task OpenUrlAsync(string url){Opened.Add(url);return Open(url);}public Task CopyTextAsync(string text){Copied.Add(text);return Task.CompletedTask;}}
     private sealed class Admin:IWMAdminDashboardService

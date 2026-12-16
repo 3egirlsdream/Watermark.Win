@@ -165,6 +165,7 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
     internal event Action<string>? LongPressed;
     internal event Action<string[]>? SweepSelected;
     internal event Action<double>? ScrollOffsetChanged;
+    internal event Action? ViewportSettled;
     internal int RealizedTileCount => mobileMode ? mobileSlots.Count : realized.Count;
     internal int EffectiveGridColumns => groups.Columns;
     private double MobileGridGap => mobileColumns <= 2 ? 6.0 : mobileColumns == 3 ? 4.0 : 3.0;
@@ -550,6 +551,7 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
             InvalidateRows();
             InvalidateMeasure();
         }
+        ViewportSettled?.Invoke();
     }
 
     public bool BringIntoView(Control target, Rect targetRect)

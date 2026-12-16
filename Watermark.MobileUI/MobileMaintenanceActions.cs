@@ -12,7 +12,8 @@ public sealed class MobileMaintenanceActions:IDisposable
     private readonly MobilePageNavigator shell;
     private readonly CancellationTokenSource lifetime=new();
     private readonly HashSet<Task> operations=[];
-    private readonly List<MobileConfirmation> confirmations=[];
+    private readonly List<IDisposable> activeDialogs=[];
+    private CancellationTokenSource? downloadCancellation;
     private bool disposed,checking,cacheBusy;
     private long measureVersion;
     private long stagingMeasureVersion;
@@ -21,6 +22,8 @@ public sealed class MobileMaintenanceActions:IDisposable
     public bool IsAndroid{get;}
     public bool CacheBusy=>cacheBusy;
     public bool UpdateBusy=>checking||Updates.State.IsChecking||Updates.State.IsDownloading;
+    public bool CanCancelUpdate=>downloadCancellation is {IsCancellationRequested:false}&&Updates.State.IsDownloading;
+    public bool IsCancellingUpdate=>downloadCancellation is {IsCancellationRequested:true}&&Updates.State.IsDownloading;
     public WMCacheSummary? Summary{get;private set;}
     public bool HasStagingCache => staging is not null;
     public string StagingDescription { get; private set; } = "计算中…";
@@ -114,20 +117,43 @@ public sealed class MobileMaintenanceActions:IDisposable
     });
     public Task StartUpdateAsync()=>Run(async()=>
     {if(disposed||UpdateBusy||!Updates.State.UpdateAvailable)return;checking=true;Changed?.Invoke();try{await StartUpdateCoreAsync();}catch(OperationCanceledException){}catch(Exception ex){Report(ex.Message,true);}finally{checking=false;if(!disposed)Changed?.Invoke();}});
+    public void CancelUpdateDownload()
+    {
+        if(disposed||downloadCancellation is not {IsCancellationRequested:false} cts)return;
+        try{cts.Cancel();}catch(ObjectDisposedException){}
+        Changed?.Invoke();
+    }
     private async Task StartUpdateCoreAsync()
     {
         if(IsAndroid)
         {
-            var notes=string.IsNullOrWhiteSpace(Updates.State.ReleaseNotes)?"是否立即下载并安装？":Updates.State.ReleaseNotes.Trim()+"\n\n是否立即下载并安装？";
-            if(!await ConfirmAsync("发现新版本 "+Updates.State.AvailableVersion,notes,"下载并安装")||disposed)return;
+            if(!await ConfirmUpdateAsync()||disposed)return;
         }
-        var result=await Updates.StartUpdateAsync(lifetime.Token);if(!disposed&&!lifetime.IsCancellationRequested)Report(result.Message,!result.Succeeded);
+        using var localCancellation=CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        downloadCancellation=localCancellation;
+        Changed?.Invoke();
+        try
+        {
+            var result=await Updates.StartUpdateAsync(localCancellation.Token);
+            if(!disposed&&!lifetime.IsCancellationRequested)Report(result.Message,!result.Succeeded);
+        }
+        catch(OperationCanceledException)when(localCancellation.IsCancellationRequested&&!lifetime.IsCancellationRequested)
+        {
+            if(!disposed)Report("已取消更新下载。");
+        }
+        finally
+        {
+            if(ReferenceEquals(downloadCancellation,localCancellation))downloadCancellation=null;
+            if(!disposed)Changed?.Invoke();
+        }
     }
     public Task OpenUrlAsync(string url)=>Run(async()=>{if(disposed)return;try{await External.OpenUrlAsync(url);}catch(Exception ex){Report(ex.Message,true);}});
     private async Task<bool> ConfirmAsync(string title,string message,string yes)
-    {using var prompt=MobileApplicationForms.Confirm(shell,title,message,yes);confirmations.Add(prompt);try{return await prompt.Result;}finally{confirmations.Remove(prompt);}}
+    {using var prompt=MobileApplicationForms.Confirm(shell,title,message,yes);activeDialogs.Add(prompt);try{return await prompt.Result;}finally{activeDialogs.Remove(prompt);}}
+    private async Task<bool> ConfirmUpdateAsync()
+    {using var prompt=MobileUpdateDialog.Confirm(shell.Dialogs,Updates,IsAndroid);activeDialogs.Add(prompt);try{return await prompt.Result;}finally{activeDialogs.Remove(prompt);}}
     public Task CopyGroupAsync()=>Run(async()=>{if(disposed)return;try{await External.CopyTextAsync("836325187");Report("群号已复制。");}catch(Exception ex){Report(ex.Message,true);}});
     private void Report(string message,bool error=false){if(disposed)return;shell.ShowToast(message,error);Notice?.Invoke(message,error);}
     public static string FormatBytes(long value)=>value<1024*1024?$"{value/1024d:0.#} KB":$"{value/1024d/1024d:0.#} MB";
-    public void Dispose(){if(disposed)return;disposed=true;Updates.Changed-=UpdatesChanged;lifetime.Cancel();foreach(var prompt in confirmations.AsEnumerable().Reverse().ToArray())prompt.Dispose();PendingDisposal=DrainAsync();async Task DrainAsync(){while(operations.Count>0){try{await Task.WhenAll(operations.ToArray());}catch{}await Task.Yield();}lifetime.Dispose();}}
+    public void Dispose(){if(disposed)return;disposed=true;Updates.Changed-=UpdatesChanged;lifetime.Cancel();foreach(var prompt in activeDialogs.AsEnumerable().Reverse().ToArray())prompt.Dispose();PendingDisposal=DrainAsync();async Task DrainAsync(){while(operations.Count>0){try{await Task.WhenAll(operations.ToArray());}catch{}await Task.Yield();}lifetime.Dispose();}}
 }

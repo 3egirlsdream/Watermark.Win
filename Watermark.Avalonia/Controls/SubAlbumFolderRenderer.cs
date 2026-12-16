@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Platform;
 using Avalonia.Rendering.SceneGraph;
 using Avalonia.Skia;
 using SkiaSharp;
@@ -48,6 +49,18 @@ internal static class SubAlbumFolderRenderer
         context.Custom(new StaticCardStackDrawOperation(bounds, bitmaps, cornerRadius: 0f, drawBackdrop: false, dark: dark));
     }
 
+    internal static void RenderStaticAlbumStackToCanvas(
+        SKCanvas canvas,
+        SKRect tileRect,
+        Bitmap?[] bitmaps,
+        bool dark,
+        float cornerRadius = 0f,
+        bool drawBackdrop = false)
+    {
+        if (tileRect.Width <= 4 || tileRect.Height <= 4) return;
+        StaticCardStackDrawOperation.RenderToCanvas(canvas, tileRect, bitmaps, cornerRadius, drawBackdrop, dark);
+    }
+
     private sealed class StaticCardStackDrawOperation(
         Rect bounds,
         Bitmap?[] bitmaps,
@@ -67,16 +80,25 @@ internal static class SubAlbumFolderRenderer
             using var lease = feature.Lease();
             if (lease.CurrentOpacity <= 0) return;
 
-            var canvas = lease.SkCanvas;
+            var tileRect = new SKRect(
+                (float)bounds.X,
+                (float)bounds.Y,
+                (float)bounds.Right,
+                (float)bounds.Bottom);
+            RenderToCanvas(lease.SkCanvas, tileRect, bitmaps, cornerRadius, drawBackdrop, dark);
+        }
+
+        internal static void RenderToCanvas(
+            SKCanvas canvas,
+            SKRect tileRect,
+            Bitmap?[] bitmaps,
+            float cornerRadius,
+            bool drawBackdrop,
+            bool dark)
+        {
             var save = canvas.Save();
             try
             {
-                var tileRect = new SKRect(
-                    (float)bounds.X,
-                    (float)bounds.Y,
-                    (float)bounds.Right,
-                    (float)bounds.Bottom);
-
                 if (drawBackdrop)
                 {
                     using (var tileClip = new SKRoundRect(tileRect, cornerRadius))
@@ -237,7 +259,8 @@ internal static class SubAlbumFolderRenderer
             {
                 var size = bitmap.PixelSize;
                 if (size.Width <= 0 || size.Height <= 0) return null;
-                var info = new SKImageInfo(size.Width, size.Height, SKColorType.Bgra8888, SKAlphaType.Premul);
+                var colorType = bitmap.Format == PixelFormat.Rgba8888 ? SKColorType.Rgba8888 : SKColorType.Bgra8888;
+                var info = new SKImageInfo(size.Width, size.Height, colorType, SKAlphaType.Premul);
                 var stride = info.RowBytes;
                 using var skBitmap = new SKBitmap(info);
                 bitmap.CopyPixels(new PixelRect(0, 0, size.Width, size.Height), skBitmap.GetPixels(), stride * size.Height, stride);

@@ -82,13 +82,16 @@ internal sealed partial class FastFileList
             var drawOffset = scale > 0 && double.IsFinite(scale)
                 ? Math.Round(offset * scale) / scale
                 : offset;
-            if (Grouped && realizedRange.HeaderStart >= 0)
+            if (Grouped && groups.Sections.Count > 0)
             {
-                var lastHeader = Math.Min(groups.Sections.Count - 1, realizedRange.HeaderEnd);
-                for (var i = realizedRange.HeaderStart; i <= lastHeader; i++)
+                var firstHeader = groups.SectionAt(drawOffset);
+                var lastHeader = groups.SectionAt(drawOffset + viewport.Height);
+                for (var i = firstHeader; i <= lastHeader; i++)
                 {
                     var section = groups.Sections[i];
-                    DrawGroupHeader(context, section.Label, section.Count, section.Top - drawOffset);
+                    var headerY = section.Top - drawOffset;
+                    if (headerY + PhotoGroupLayout.HeaderHeight < 0 || headerY > viewport.Height) continue;
+                    DrawGroupHeader(context, section.Label, section.Count, headerY);
                 }
             }
 
@@ -312,9 +315,8 @@ internal sealed partial class FastFileList
         var textWidth = Math.Max(20, bounds.Right - rightReserve - textX);
         var nameLayout = Format(row.DisplayName, textWidth, 13.5, ink, FontWeight.SemiBold);
 
-        var detailText = $"{(string.IsNullOrEmpty(slot.TypeText) ? "PHOTO" : slot.TypeText)} · {slot.SizeText}";
         var noteIconsWidth = (badges.Favorite ? 16 : 0) + (badges.Rating > 0 ? 28 : 0) + (badges.HasColorRecipe ? 12 : 0);
-        var detailLayout = Format(detailText, Math.Max(20, textWidth - noteIconsWidth), 11.5, muted, FontWeight.Normal);
+        var detailLayout = Format(slot.DetailText, Math.Max(20, textWidth - noteIconsWidth), 11.5, muted, FontWeight.Normal);
 
         var totalTextHeight = nameLayout.Height + 2 + detailLayout.Height;
         var topY = bounds.Center.Y - totalTextHeight / 2;
