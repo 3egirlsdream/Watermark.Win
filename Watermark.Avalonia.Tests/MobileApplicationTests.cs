@@ -8,6 +8,7 @@ using SkiaSharp;
 using Watermark.MobileUI;
 using Watermark.MobileUI.Export;
 using Watermark.MobileUI.Gallery;
+using Watermark.MobileUI.Platform;
 using Watermark.MobileUI.Studios;
 using Watermark.Razor.Workspace;
 using Watermark.Shared.Models;
@@ -50,6 +51,26 @@ public sealed partial class MobileProfileAccountTests
         public Task<IReadOnlyList<IWMPhotoImportSource>> PickMultipleAsync(CancellationToken cancellationToken = default, WMPhotoPickerPresentation presentation = WMPhotoPickerPresentation.SystemPhotoPicker)
         { Calls++; Token = cancellationToken; return Pick(cancellationToken); }
     }
+    private sealed class ApplicationSystemPhotos : IMobileSystemPhotoLibrary
+    {
+        public MobilePhotoLibraryAccess Access = MobilePhotoLibraryAccess.Denied;
+        public int AccessChecks, AccessRequests;
+        public Task<MobilePhotoLibraryAccess> GetAccessAsync(CancellationToken ct = default)
+        {
+            AccessChecks++;
+            return Task.FromResult(Access);
+        }
+        public Task<MobilePhotoLibraryAccess> RequestAccessAsync(CancellationToken ct = default)
+        {
+            AccessRequests++;
+            return Task.FromResult(Access);
+        }
+        public Task<IReadOnlyList<MobileSystemAlbum>> GetAlbumsAsync(IProgress<MobilePhotoLibraryProgress>? progress = null,
+            CancellationToken ct = default) => Task.FromResult<IReadOnlyList<MobileSystemAlbum>>([]);
+        public Task<IReadOnlyList<MobilePhotoEntry>> GetPhotosAsync(string albumId,
+            IProgress<MobilePhotoLibraryProgress>? progress = null, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<MobilePhotoEntry>>([]);
+    }
     private sealed class ApplicationAssets : IWMPosterAssetLibrary, IAsyncDisposable
     {
         public int Disposals; public Func<Task> Release = () => Task.CompletedTask;
@@ -81,6 +102,7 @@ public sealed partial class MobileProfileAccountTests
         public readonly string Root = Path.Combine(Path.GetTempPath(), "watermark-mobile-app-" + Guid.NewGuid().ToString("N"));
         public readonly Settings Settings = new(); public readonly Accounts Accounts = new(); public readonly ApplicationPicker Picker = new();
         public readonly ApplicationAssets Assets = new(); public readonly ApplicationMarket Market = new(); public readonly PrivacyStartup Startup = new();
+        public IMobileSystemPhotoLibrary? SystemPhotos;
         public readonly Updates AppUpdates = new();
         public WMNativeWorkspaceHost Workspace = null!; public WMNativeTemplateLibraryHost Templates = null!; public MobileV2ApplicationView View = null!; public Window Window = null!;
         public ApplicationExportSink Exports = null!;
@@ -99,7 +121,7 @@ public sealed partial class MobileProfileAccountTests
                 Accounts = f.Accounts, Marketplace = f.Market, Admin = new Admin(), Membership = new Membership(), Settings = f.Settings,
                 Cache = new Cache(), Updates = f.AppUpdates, Resources = new ResourceLibrary(), External = new External(),
                 Startup = f.Startup, Capabilities = new Capabilities(), Storage = new MobileMilestone2GalleryTests.Storage(),
-                ExportSink = f.Exports, IsAndroid = f.IsAndroid,
+                ExportSink = f.Exports, SystemPhotos = f.SystemPhotos, IsAndroid = f.IsAndroid,
                 Diagnostics = new(f.Workspace.Diagnostics, f.Workspace.Traces, new DiagnosticReports())
             }, f.Root, Path.Combine(f.Root, "cache"));
             if (f.StartupUpdateDelay is { } delay) f.View.StartupUpdateCheckDelay = delay;
@@ -141,6 +163,46 @@ public sealed partial class MobileProfileAccountTests
             try { await View.PendingDisposal; } catch (AggregateException) when (AllowDisposalError) { }
             Directory.Delete(Root, true);
         }
+    }
+
+    [AvaloniaFact]
+    public async Task MobileApplication_StartupDoesNotRequestSystemPhotoPermission()
+    {
+        var photos = new ApplicationSystemPhotos();
+        await using var f = await ApplicationFixture.CreateAsync(configure: fix =>
+        {
+            fix.IsAndroid = true;
+            fix.SystemPhotos = photos;
+        });
+        await f.View.Privacy.PendingStartup;
+
+        Assert.Equal(0, photos.AccessChecks);
+        Assert.Equal(0, photos.AccessRequests);
+    }
+
+    [AvaloniaFact]
+    public async Task MobileApplication_SystemAlbumPermissionRequiresFeatureAndUserAction()
+    {
+        var photos = new ApplicationSystemPhotos();
+        await using var f = await ApplicationFixture.CreateAsync(configure: fix =>
+        {
+            fix.IsAndroid = true;
+            fix.SystemPhotos = photos;
+        });
+        await f.View.Privacy.PendingStartup;
+        var shell = f.View.Shell!;
+        await shell.PendingLoad;
+
+        Assert.Equal((0, 0), (photos.AccessChecks, photos.AccessRequests));
+        Click(shell, "系统相册");
+        await Until(() => photos.AccessChecks == 1);
+        Assert.Equal(0, photos.AccessRequests);
+        await Until(() => Button(shell, "授权访问").IsVisible);
+        Click(shell, "授权访问");
+        await Until(() => photos.AccessRequests == 1);
+        await Until(() => Button(shell, "重新申请").IsVisible);
+        await Task.Delay(100);
+        Assert.Equal(1, photos.AccessRequests);
     }
 
     [AvaloniaFact]

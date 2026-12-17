@@ -104,14 +104,6 @@ public sealed class MobileV2ApplicationView : UserControl, IMobileApplicationRoo
         startup ??= operations.Run(async () =>
         {
             await services.Startup.InitializeAfterPrivacyConsentAsync();
-            // The system photo library is requested on the first launch so the album tab can render
-            // previews without interrupting navigation later. A denial is handled by the tab itself.
-            if (services.SystemPhotos is { } library)
-            {
-                try { await library.RequestAccessAsync(lifetime.Token); }
-                catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { throw; }
-                catch (Exception ex) { Console.Error.WriteLine("请求相册权限失败 " + ex.GetType().Name); }
-            }
             if (!disposed) await services.Templates.Library.ForceReloadAsync(lifetime.Token);
             if (!disposed && services.IsAndroid) ScheduleStartupUpdateCheck();
         });
