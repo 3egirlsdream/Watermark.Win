@@ -67,12 +67,6 @@ if __name__ == "__main__":
     scope = "" if validate else requested_scope()
     publish_app = os.environ.get("PUBLISH_REQUESTED") == "true" if validate else release or scope in ("app", "full")
     publish_installer = not validate and (installer_release or scope in ("installer", "full"))
-    web_changed = False
-    if not validate and sys.argv[1] != "0" * 40:
-        web_changed = bool(subprocess.check_output([
-            "git", "diff", "--name-only", sys.argv[1], "HEAD", "--", "Watermark.Web", "Watermark.Workspace",
-            "Watermark.Editor", "Watermark.Shared", ".github/workflows/deploy-markweb.yml",
-        ]))
     if publish_app:
         release_notes(version)
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
@@ -82,8 +76,5 @@ if __name__ == "__main__":
             "installer": publish_installer or validate,
             "publish_app": publish_app,
             "publish_installer": publish_installer,
-            # App releases reuse the same CDN and backend links, so the site is only built
-            # and redeployed when its own sources changed.
-            "web_changed": web_changed,
         }.items():
             print(f"{key}={str(value).lower()}", file=output)

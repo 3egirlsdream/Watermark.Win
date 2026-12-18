@@ -35,7 +35,6 @@ jobs:
       installer: ${{ steps.detect.outputs.installer }}
       publish_app: ${{ steps.detect.outputs.publish_app }}
       publish_installer: ${{ steps.detect.outputs.publish_installer }}
-      web_changed: ${{ steps.detect.outputs.web_changed }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -85,16 +84,6 @@ jobs:
     secrets: inherit
     with:
       version: ${{ needs.version.outputs.version }}
-
-  web:
-    needs: [version]
-    if: >-
-      ${{ !cancelled() && github.ref == 'refs/heads/master' &&
-      needs.version.outputs.web_changed == 'true' }}
-    uses: ./.github/workflows/deploy-markweb.yml
-    secrets: inherit
-    with:
-      deploy: true
 
   publish:
     if: >-
