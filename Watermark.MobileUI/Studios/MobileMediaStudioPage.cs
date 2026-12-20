@@ -43,9 +43,22 @@ public abstract class MobileMediaStudioPage : MobileStudioPage
     {
         Preview = new MobileWorkspacePreview(Session!.Host, studio: true);
         Preview.Notice += Gallery.ShowToast;
+        Preview.DisplayedFrameChanged += OnPreviewDisplayedFrame;
+        if (PlaceholderBitmap is { } cached)
+        {
+            Preview.SetPlaceholder(cached);
+            if (Preview.HasDisplayedFrame) ReleasePlaceholder();
+            else SetOuterPlaceholderVisible(false);
+        }
         Stage.Children.Insert(1, Preview);
         Controller.Changed += QueueState;
         PresentState();
+    }
+
+    private void OnPreviewDisplayedFrame()
+    {
+        if (!Disposing && Preview.HasDisplayedFrame)
+            ReleasePlaceholder();
     }
 
     private void QueueState(WMWorkspaceState _)
@@ -153,6 +166,7 @@ public abstract class MobileMediaStudioPage : MobileStudioPage
         if (Preview is not null)
         {
             Preview.Notice -= Gallery.ShowToast;
+            Preview.DisplayedFrameChanged -= OnPreviewDisplayedFrame;
             Preview.Dispose();
         }
     }

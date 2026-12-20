@@ -272,6 +272,16 @@ public sealed partial class TemplateLayoutPanel : StackPanel, IDisposable
         }, desktopTypography: true, fixedSelection: fixedSelection, wrapOptions: workbench), label);
     }
 
+    private void VisualCards<T>(string label, T value, (T Value, string Label)[] choices,
+        Func<T, Control> previewFactory, Action<T> set, WMTemplateChangeKind kind = LayoutPaint)
+    {
+        var current = CurrentContext();
+        AddField(new InspectorVisualCardGroup<T>(label, value, choices, previewFactory, next =>
+        {
+            if (current()) Write(label, () => set(next), kind, refresh: true);
+        }, desktopTypography: true), label);
+    }
+
     private sealed record Choice<T>(T Value, string Label)
     {
         public override string ToString() => Label;

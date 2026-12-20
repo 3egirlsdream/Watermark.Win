@@ -42,17 +42,10 @@ public sealed partial class MobileTemplatesPage
         var preview = new Border { Child = image, CornerRadius = new(16), ClipToBounds = true };
         MobileVisuals.BindToken(preview, Border.BackgroundProperty, "SurfaceMutedBrush");
         detailPanel.Children.Add(preview);
-        var title = new Grid { ColumnDefinitions = new("*,42"), ColumnSpacing = 10 };
-        var texts = new StackPanel { Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
+        var texts = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center };
         texts.Children.Add(MobileVisuals.Text(selectedLocal?.Canvas.Name ?? (selectedCloud is { } selected ? CloudName(selected) : "未命名模板"), 16.5, weight: FontWeight.Bold));
         texts.Children.Add(MobileVisuals.Text(selectedLocal is not null ? "本地模板" : $"{Creator(selectedCloud!)} · {Downloads(selectedCloud!.DownloadTimes)} 次下载", 12, MobileVisuals.Muted));
-        title.Children.Add(texts);
-        var close = IconButton("关闭模板详情", "x", 42);
-        close.CornerRadius = new(21);
-        MobileVisuals.BindToken(close, global::Avalonia.Controls.Primitives.TemplatedControl.BackgroundProperty, "SurfaceMutedBrush");
-        close.Click += (_, _) => { if (!acting) CloseDetails(); };
-        detailCommands.Add(close); Grid.SetColumn(close, 1); title.Children.Add(close);
-        Grid.SetRow(title, 1); detailPanel.Children.Add(title);
+        Grid.SetRow(texts, 1); detailPanel.Children.Add(texts);
         var actions = new Grid { ColumnDefinitions = new(selectedLocal is not null ? "1.5*,*,*" : "1.45*,*"), ColumnSpacing = 8 };
         if (selectedLocal is { } local)
         {
@@ -63,7 +56,12 @@ public sealed partial class MobileTemplatesPage
         }
         else if (selectedCloud is { } cloud)
         {
-            actions.Children.Add(DetailButton(Downloaded(cloud) ? "立即使用模板" : "下载到本地", Downloaded(cloud) ? "立即使用" : "下载到本地", Downloaded(cloud) ? "image" : "download-simple", () => DownloadOrUseAsync(cloud), true));
+            var downloaded = Downloaded(cloud);
+            var upgradeRequired = !downloaded && !WMTemplateFeatureLevels.IsSupported(cloud.RequiredFeatureLevel);
+            var ctaName = downloaded ? "立即使用模板" : upgradeRequired ? "需升级应用后使用" : "下载到本地";
+            var ctaLabel = downloaded ? "立即使用" : upgradeRequired ? "需升级" : "下载到本地";
+            var ctaIcon = downloaded ? "image" : upgradeRequired ? "arrow-circle-up" : "download-simple";
+            actions.Children.Add(DetailButton(ctaName, ctaLabel, ctaIcon, () => DownloadOrUseAsync(cloud), true));
             var favorite = favoriteIds.Contains(cloud.WatermarkId);
             var button = DetailButton(favorite ? "取消收藏模板" : "收藏模板", favorite ? "取消收藏" : "收藏", "heart", () => ToggleFavoriteAsync(cloud));
             Grid.SetColumn(button, 1); actions.Children.Add(button);
@@ -94,7 +92,7 @@ public sealed partial class MobileTemplatesPage
     }
     private void ResizeDetails()
     {
-        if(detailPanel is null)return;var height=shell.Bounds.Height>0?shell.Bounds.Height:Bounds.Height;
+        if(detailPanel is null)return;var height=shell.ViewportHeight>0?shell.ViewportHeight:Bounds.Height;
         var preview=Math.Min(height*.38,320);detailPanel.Height=Math.Min(Math.Max(220,height*.82),preview+164);detailPanel.MaxHeight=720;
         detail?.UpdatePresentation(Bounds.Width<720,DetailAppearance());
     }
@@ -110,7 +108,7 @@ public sealed partial class MobileTemplatesPage
             Dispatcher.UIThread.Post(()=>
             {
                 if(disposed||acting||!ReferenceEquals(detail,session)||!close.IsEffectivelyEnabled)return;
-                var focused=TopLevel.GetTopLevel(shell)?.FocusManager?.GetFocusedElement() as Control;
+                var focused=TopLevel.GetTopLevel(shell.Dialogs)?.FocusManager?.GetFocusedElement() as Control;
                 if(focused is null||!focused.GetVisualAncestors().Contains(detailPanel))close.Focus();
             },DispatcherPriority.Loaded);
     }
@@ -118,7 +116,7 @@ public sealed partial class MobileTemplatesPage
     public Task CreateTemplateAsync()=>RunTracked(async()=>
     {
         if(!IsCurrent||acting||shell.Dialogs.Count>0)return;
-        var form=new MobileNewTemplateForm(library,picker);using var surface=new MobileNewTemplateSurface(form,shell.Dialogs);var dialog=shell.Dialogs.Show<string>(surface,false,()=>disposed||!form.IsBusy,new(new(0),Brushes.White,Fullscreen:true),form.TryHandleBack);Action close=()=>dialog.Close();closeOwned=close;
+        var form=new MobileNewTemplateForm(library,picker);using var surface=new MobileNewTemplateSurface(form,shell.Dialogs);var bg=Gallery.MobileGalleryUi.ResolveResource(this,"WindowBackgroundBrush",MobileVisuals.Page);var dialog=shell.Dialogs.Show<string>(surface,false,()=>disposed||!form.IsBusy,new(new(0),bg,Fullscreen:true),form.TryHandleBack);Action close=()=>dialog.Close();closeOwned=close;
         form.Created+=id=>dialog.Close(id);form.Canceled+=()=>dialog.Close();string? created=null;
         try{created=await dialog.Result;}finally{if(ReferenceEquals(closeOwned,close))closeOwned=null;form.Dispose();await form.PendingDisposal;}
         if(!disposed&&created is not null){await ReloadLocalAsync();await EditLocalAsync(created);}
@@ -127,7 +125,7 @@ public sealed partial class MobileTemplatesPage
     public Task EditLocalAsync(string id)=>RunTracked(async()=>
     {
         if(!IsCurrent||acting)return;CloseDetails();acting=true;UpdateBusy();
-        MobileTemplateDesignerPage? editor=null;WMWorkspaceState? opened=null;var transferred=false;
+        Studios.MobileStudioPage? editor=null;WMWorkspaceState? opened=null;var transferred=false;
         try
         {
             var document=await WMTemplateDocument.LoadAsync(library.ConfigPath(id),lifetime.Token);
@@ -139,12 +137,20 @@ public sealed partial class MobileTemplatesPage
                 if(!await workspace.OpenAsync(existing.Id,lifetime.Token))throw new IOException(workspace.Controller.State.ErrorMessage??"无法打开模板设计会话。");
                 opened=workspace.Controller.State;
                 if(!IsCurrent)return;
-                editor=await MobileTemplateWorkspaceLauncher.CreateAsync(workspace,library,assets,openAssetPreview,shell,haptic,back,lifetime.Token);
+                var templateEditor=await MobileTemplateWorkspaceLauncher.CreateAsync(workspace,library,assets,openAssetPreview,shell.StudioHost,haptic,back,lifetime.Token,market);
+                editor=templateEditor;
             }
             else
             {
                 var draft=WMNativeTemplateDraftSession.Create(workspace,document);
-                try{editor=new(document,library,assets,openAssetPreview,shell,haptic,back,draftSession:draft);}
+                try
+                {
+                    var context=new Studios.MobileTemplateDesignContext(document,library,assets,openAssetPreview,DraftSession:draft);
+                    var host=shell.StudioHost;
+                    editor=document.PosterManifest.Kind==WMTemplateKind.Collage
+                        ?new Studios.MobileCollageStudioPage(host,context,market,haptic,back)
+                        :new Studios.MobileWatermarkStudioPage(host,context,market,haptic,back);
+                }
                 catch{await draft.DisposeAsync();throw;}
             }
             if(!IsCurrent||editor is null)return;

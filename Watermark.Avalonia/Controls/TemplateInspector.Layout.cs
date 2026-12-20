@@ -1,3 +1,4 @@
+using Watermark.Editor;
 using Watermark.Razor.Workspace;
 using Watermark.Razor.Components.Mac.Editor;
 using Watermark.Shared.Models;
@@ -50,7 +51,28 @@ public sealed partial class TemplateInspector
                 Resource("默认主图", canvas.Path, path => canvas.Path = path,
                     () => { canvas.Path = ""; if (WMPosterAssetSlots.FindPrimary(canvas) is { } slot) slot.DefaultAssetId = null; });
             if (WMPosterAssetSlots.FindPrimary(canvas) is { } primary) BuildAssetFit(primary, primary: true);
+            if (canvas.CanvasSizing.Mode == WMCanvasSizingMode.Fixed)
+            {
+                Section("主图视口");
+                Toggle("启用自定义主图视口", canvas.PrimaryViewport is not null, value =>
+                {
+                    canvas.PrimaryViewport = value ? (canvas.PrimaryViewport ?? new WMPrimaryViewport()) : null;
+                    RefreshLater();
+                }, WMTemplateChangeKind.Canvas | WMTemplateChangeKind.Paint);
+                if (canvas.PrimaryViewport is { } vp)
+                {
+                    Number("视口左边距", vp.Left, -50, 150, .5, v => vp.Left = v, WMTemplateChangeKind.Canvas | WMTemplateChangeKind.Paint, unit: "%");
+                    Number("视口顶边距", vp.Top, -50, 150, .5, v => vp.Top = v, WMTemplateChangeKind.Canvas | WMTemplateChangeKind.Paint, unit: "%");
+                    Number("视口宽度", vp.Width, 1, 100, .5, v => vp.Width = v, WMTemplateChangeKind.Canvas | WMTemplateChangeKind.Paint, unit: "%");
+                    Number("视口高度", vp.Height, 1, 100, .5, v => vp.Height = v, WMTemplateChangeKind.Canvas | WMTemplateChangeKind.Paint, unit: "%");
+                    Number("视口圆角", vp.CornerRadius, 0, 50, .5, v => vp.CornerRadius = v, WMTemplateChangeKind.Canvas | WMTemplateChangeKind.Paint, unit: "% 短边");
+                    Number("视口旋转", vp.Rotation, -180, 179.9, .5, v => vp.Rotation = v, WMTemplateChangeKind.Canvas | WMTemplateChangeKind.Paint, unit: "°");
+                    Number("视口层叠", vp.ZIndex, -20, 20, 1, v => vp.ZIndex = (int)v, WMTemplateChangeKind.Canvas | WMTemplateChangeKind.Order, unit: "");
+                }
+            }
         }
+
+        BuildSheetPresentationSection(canvas);
 
         if (MobileStyle)
         {
@@ -316,6 +338,46 @@ public sealed partial class TemplateInspector
         BuildDesktopCollageAspectControls(canvas);
         Section("画布背景");
         ColorField("背景颜色", canvas.BackgroundColor, value => canvas.BackgroundColor = value);
+        BuildSheetPresentationSection(canvas);
+    }
+
+    private void BuildSheetPresentationSection(WMCanvas canvas)
+    {
+        Section("画纸展示");
+        Toggle("启用画纸偏转与底衬", canvas.SheetPresentation is not null, value =>
+        {
+            canvas.SheetPresentation = value ? (canvas.SheetPresentation ?? new WMSheetPresentation()) : null;
+            RefreshLater();
+        }, WMTemplateChangeKind.Canvas | WMTemplateChangeKind.Paint);
+        if (canvas.SheetPresentation is { } sp)
+        {
+            ColorField("衬底颜色", sp.BackdropColor, v => sp.BackdropColor = v, WMTemplateChangeKind.Canvas | WMTemplateChangeKind.Paint);
+            Number("偏转角度", sp.Rotation, -180, 179.9, .5, v => sp.Rotation = v, WMTemplateChangeKind.Canvas | WMTemplateChangeKind.Paint, unit: "°");
+            Number("画纸缩放", sp.Scale, 0.5, 1.0, 0.01, v => sp.Scale = v, WMTemplateChangeKind.Canvas | WMTemplateChangeKind.Paint);
+            Number("画纸圆角", sp.CornerRadius, 0, 15, 0.1, v => sp.CornerRadius = v, WMTemplateChangeKind.Canvas | WMTemplateChangeKind.Paint, unit: "% 短边");
+            Number("画纸阴影", sp.ShadowRange, 0, 80, 1, v => sp.ShadowRange = v, WMTemplateChangeKind.Canvas | WMTemplateChangeKind.Paint);
+            ColorField("阴影颜色", sp.ShadowColor, v => sp.ShadowColor = v, WMTemplateChangeKind.Canvas | WMTemplateChangeKind.Paint);
+            Text("画纸边缘颜色（留空默认淡黑）", sp.EdgeColor ?? "", v =>
+            {
+                if (!string.IsNullOrWhiteSpace(v) && !WMTemplateColor.TryParse(v, out _))
+                    throw new ArgumentException("请输入有效的十六进制颜色。");
+                sp.EdgeColor = string.IsNullOrWhiteSpace(v) ? null : v;
+            }, WMTemplateChangeKind.Canvas | WMTemplateChangeKind.Paint);
+            Number("边缘线宽", sp.EdgeWidth, 0, 5, 0.02, v => sp.EdgeWidth = v, WMTemplateChangeKind.Canvas | WMTemplateChangeKind.Paint, unit: "% 短边");
+            VisualCards("边缘样式", sp.EdgeStyle, new[] { (WMBorderStyle.Solid, "实线"), (WMBorderStyle.Dashed, "虚线"), (WMBorderStyle.Dotted, "点线"), (WMBorderStyle.DashDot, "点划线") }, InspectorVisualPreviews.BorderStyle, v => sp.EdgeStyle = v, WMTemplateChangeKind.Canvas | WMTemplateChangeKind.Paint);
+            Text("顶部胶带颜色（留空无）", sp.TopTapeColor ?? "", v =>
+            {
+                if (!string.IsNullOrWhiteSpace(v) && !WMTemplateColor.TryParse(v, out _))
+                    throw new ArgumentException("请输入有效的十六进制颜色。");
+                sp.TopTapeColor = string.IsNullOrWhiteSpace(v) ? null : v;
+            }, WMTemplateChangeKind.Canvas | WMTemplateChangeKind.Paint);
+            Text("底部胶带颜色（留空无）", sp.BottomTapeColor ?? "", v =>
+            {
+                if (!string.IsNullOrWhiteSpace(v) && !WMTemplateColor.TryParse(v, out _))
+                    throw new ArgumentException("请输入有效的十六进制颜色。");
+                sp.BottomTapeColor = string.IsNullOrWhiteSpace(v) ? null : v;
+            }, WMTemplateChangeKind.Canvas | WMTemplateChangeKind.Paint);
+        }
     }
 
     private void BuildDesktopCollageCanvasQuickSection()

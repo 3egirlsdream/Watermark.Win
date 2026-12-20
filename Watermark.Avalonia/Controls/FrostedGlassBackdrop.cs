@@ -1,13 +1,13 @@
-using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform;
 using Avalonia.Rendering.SceneGraph;
 using Avalonia.Skia;
 using Avalonia.Styling;
-using Avalonia.Threading;
 using SkiaSharp;
+using Color = Avalonia.Media.Color;
 
 namespace Watermark.Avalonia.Controls;
 
@@ -47,77 +47,93 @@ internal enum FrostedShadowLevel
 }
 
 /// <summary>
-/// GPU-accelerated frosted matte glass renderer with downsampled backdrop blur, saturation boost,
-/// milky satin veil, fine etched micro-grain, and borderless uniform convergent outer shadow.
+/// Rounded GPU backdrop blur visual powered by Avalonia 12's native <see cref="Visual.BackdropEffect"/>
+/// with retained compositor caching (zero CPU/GPU <c>surface.Snapshot()</c> readback stalls).
 /// </summary>
-internal sealed class FrostedGlassBackdrop : Control
+internal sealed class GpuBackdropBlur : Border
 {
-    private static readonly Lazy<SKImage?> CachedGrainImage = new(CreateGrainTexture);
-    private static readonly Lazy<SKShader?> CachedGrainShader = new(() =>
-        CachedGrainImage.Value?.ToShader(SKShaderTileMode.Repeat, SKShaderTileMode.Repeat));
-    private static readonly SKColorFilter Saturation122Filter = SKColorFilter.CreateColorMatrix(CreateSaturationMatrix(1.22f));
-    private static readonly object ActiveInstancesLock = new();
-    private static readonly List<WeakReference<FrostedGlassBackdrop>> ActiveInstances = [];
-    private static int activeScrollCount;
-    private static int settleRefreshGeneration;
-    private readonly SurfaceRenderCache renderCache = new();
+    private static readonly BackdropEffectCache? RetainedCache = BackdropEffectCache.Parse("Retained");
+    private double sigma = 10;
+    private double radius;
+    private CornerRadius cornerRadius;
+    private bool useCornerRadius;
 
-    internal static void BeginScrollActivity()
+    public double Sigma
     {
-        Interlocked.Increment(ref activeScrollCount);
-        Interlocked.Increment(ref settleRefreshGeneration);
+        get => sigma;
+        set { if (Math.Abs(sigma - value) < 1e-3) return; sigma = value; ApplyEffect(); }
     }
+
+    public double Radius
+    {
+        get => radius;
+        set { if (Math.Abs(radius - value) < 1e-3 && !useCornerRadius) return; radius = value; useCornerRadius = false; ApplyClip(); }
+    }
+
+    public new CornerRadius CornerRadius
+    {
+        get => cornerRadius;
+        set { if (cornerRadius == value && useCornerRadius) return; cornerRadius = value; useCornerRadius = true; ApplyClip(); }
+    }
+
+    public bool MirrorEdges { get; set; }
+
+    public GpuBackdropBlur()
+    {
+        IsHitTestVisible = false;
+        Background = null;
+        Opacity = 1;
+        BackdropEffectBoundsSource = BackdropEffectBoundsSource.Layout;
+        BackdropEffectCache = RetainedCache;
+        ApplyEffect();
+    }
+
+    protected override Size MeasureOverride(Size availableSize) => default;
+
+    protected override void OnSizeChanged(SizeChangedEventArgs e)
+    {
+        base.OnSizeChanged(e);
+        ApplyClip();
+    }
+
+    private void ApplyEffect()
+    {
+        BackdropEffect = sigma > 0.25
+            ? new BlurEffect { Radius = Math.Clamp(sigma * 1.5, 1.0, 60.0) }
+            : null;
+    }
+
+    private void ApplyClip()
+    {
+        var size = Bounds.Size;
+        if (size.Width <= 0 || size.Height <= 0)
+        {
+            Clip = null;
+            return;
+        }
+        var cr = useCornerRadius ? cornerRadius : new CornerRadius(radius);
+        Clip = FrostedGlassBackdrop.BuildClipGeometry(new Rect(size), cr);
+    }
+}
+
+/// <summary>
+/// GPU-accelerated frosted matte glass material powered by Avalonia 12's native <see cref="Visual.BackdropEffect"/>,
+/// milky satin veil gradient, subtle top light sheen, and restrained convergent outer shadow.
+/// </summary>
+internal sealed class FrostedGlassBackdrop : Grid
+{
+    private static readonly BackdropEffectCache? RetainedCache = BackdropEffectCache.Parse("Retained");
+    private static int activeScrollCount;
+
+    internal static void BeginScrollActivity() => Interlocked.Increment(ref activeScrollCount);
 
     internal static void EndScrollActivity()
     {
         var remaining = Interlocked.Decrement(ref activeScrollCount);
-        if (remaining < 0)
-        {
-            Interlocked.Exchange(ref activeScrollCount, 0);
-            remaining = 0;
-        }
-        if (remaining == 0)
-        {
-            var gen = Interlocked.Increment(ref settleRefreshGeneration);
-            // Defer live-blur GPU readback until ~65ms after scroll rests so the final deceleration
-            // frame never stalls on surface.Snapshot().
-            _ = Task.Delay(65).ContinueWith(_ =>
-            {
-                if (Volatile.Read(ref settleRefreshGeneration) != gen || IsScrolling) return;
-                Dispatcher.UIThread.Post(() =>
-                {
-                    if (Volatile.Read(ref settleRefreshGeneration) == gen && !IsScrolling)
-                        RefreshLiveBackdropsAfterScroll();
-                }, DispatcherPriority.Background);
-            }, TaskScheduler.Default);
-        }
+        if (remaining < 0) Interlocked.Exchange(ref activeScrollCount, 0);
     }
-    internal static bool IsScrolling => Volatile.Read(ref activeScrollCount) > 0;
 
-    private static void RefreshLiveBackdropsAfterScroll()
-    {
-        if (IsScrolling) return;
-        List<FrostedGlassBackdrop>? targets = null;
-        lock (ActiveInstancesLock)
-        {
-            for (var i = ActiveInstances.Count - 1; i >= 0; i--)
-            {
-                if (!ActiveInstances[i].TryGetTarget(out var instance))
-                {
-                    ActiveInstances.RemoveAt(i);
-                    continue;
-                }
-                if (instance.Active && instance.LiveBlur && instance.renderCache.BlurDirty && instance.IsVisible)
-                {
-                    targets ??= [];
-                    targets.Add(instance);
-                }
-            }
-        }
-        if (targets is null) return;
-        foreach (var instance in targets)
-            instance.InvalidateVisual();
-    }
+    internal static bool IsScrolling => Volatile.Read(ref activeScrollCount) > 0;
 
     public static readonly StyledProperty<CornerRadius> CornerRadiusProperty =
         AvaloniaProperty.Register<FrostedGlassBackdrop, CornerRadius>(nameof(CornerRadius), new CornerRadius(16));
@@ -137,16 +153,26 @@ internal sealed class FrostedGlassBackdrop : Control
     public static readonly StyledProperty<bool> ActiveProperty =
         AvaloniaProperty.Register<FrostedGlassBackdrop, bool>(nameof(Active), true);
 
-    static FrostedGlassBackdrop()
+    private readonly Border backdropLayer = new()
     {
-        AffectsRender<FrostedGlassBackdrop>(
-            CornerRadiusProperty,
-            ToneProperty,
-            ShadowProperty,
-            LiveBlurProperty,
-            BlurSigmaProperty,
-            ActiveProperty);
-    }
+        IsHitTestVisible = false,
+        Background = null,
+        Opacity = 1,
+        BackdropEffectBoundsSource = BackdropEffectBoundsSource.Layout,
+        BackdropEffectCache = RetainedCache
+    };
+
+    private readonly Border veilLayer = new()
+    {
+        IsHitTestVisible = false,
+        BorderThickness = new(0)
+    };
+
+    private readonly Border sheenLayer = new()
+    {
+        IsHitTestVisible = false,
+        VerticalAlignment = VerticalAlignment.Top
+    };
 
     public CornerRadius CornerRadius
     {
@@ -188,79 +214,150 @@ internal sealed class FrostedGlassBackdrop : Control
     {
         IsHitTestVisible = false;
         ClipToBounds = false;
-        ActualThemeVariantChanged += (_, _) =>
-        {
-            renderCache.Invalidate();
-            InvalidateVisual();
-        };
-    }
-
-    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
-    {
-        base.OnAttachedToVisualTree(e);
-        lock (ActiveInstancesLock)
-        {
-            ActiveInstances.Add(new WeakReference<FrostedGlassBackdrop>(this));
-        }
-    }
-
-    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
-    {
-        lock (ActiveInstancesLock)
-        {
-            for (var i = ActiveInstances.Count - 1; i >= 0; i--)
-            {
-                if (!ActiveInstances[i].TryGetTarget(out var target) || ReferenceEquals(target, this))
-                    ActiveInstances.RemoveAt(i);
-            }
-        }
-        renderCache.Dispose();
-        base.OnDetachedFromVisualTree(e);
+        Children.Add(backdropLayer);
+        Children.Add(veilLayer);
+        Children.Add(sheenLayer);
+        ActualThemeVariantChanged += (_, _) => ApplyMaterial();
+        ApplyMaterial();
     }
 
     protected override Size MeasureOverride(Size availableSize) => default;
 
+    protected override void OnSizeChanged(SizeChangedEventArgs e)
+    {
+        base.OnSizeChanged(e);
+        ApplyClip();
+        UpdateSheenHeight(e.NewSize.Height);
+    }
+
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
-        if (change.Property == LiveBlurProperty || change.Property == ActiveProperty)
-            renderCache.MarkBlurDirty();
+        if (change.Property == CornerRadiusProperty)
+        {
+            ApplyClip();
+            ApplyMaterial();
+        }
+        else if (change.Property == ToneProperty
+            || change.Property == ShadowProperty
+            || change.Property == LiveBlurProperty
+            || change.Property == BlurSigmaProperty
+            || change.Property == ActiveProperty)
+        {
+            ApplyMaterial();
+        }
     }
 
-    public override void Render(DrawingContext context)
+    private void ApplyMaterial()
     {
-        if (!Active) return;
-        var size = Bounds.Size;
-        if (size.Width <= 0 || size.Height <= 0) return;
+        var active = Active;
+        IsVisible = active;
+        if (!active)
+        {
+            backdropLayer.BackdropEffect = null;
+            return;
+        }
         var dark = ActualThemeVariant == ThemeVariant.Dark;
-        Draw(context, new Rect(size), CornerRadius, Tone, Shadow, LiveBlur, BlurSigma, dark, renderCache);
+        var hasLiveBlur = LiveBlur && Tone != FrostedGlassTone.PrimaryCta && BlurSigma > 0.5;
+        backdropLayer.BackdropEffect = hasLiveBlur
+            ? new BlurEffect { Radius = Math.Clamp(BlurSigma * 1.5, 2.0, 48.0) }
+            : null;
+        var (cTop, cMid, cBottom, sheenTopAlpha) = ResolvePalette(Tone, dark, hasLiveBlur);
+        veilLayer.CornerRadius = CornerRadius;
+        veilLayer.Background = new LinearGradientBrush
+        {
+            StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+            EndPoint = new RelativePoint(0.35, 1, RelativeUnit.Relative),
+            GradientStops =
+            [
+                new GradientStop(ToAvalonia(cTop), 0),
+                new GradientStop(ToAvalonia(cMid), 0.52),
+                new GradientStop(ToAvalonia(cBottom), 1)
+            ]
+        };
+        veilLayer.BoxShadow = ResolveBoxShadow(Shadow, dark);
+
+        if (sheenTopAlpha > 0)
+        {
+            sheenLayer.IsVisible = true;
+            sheenLayer.CornerRadius = new CornerRadius(CornerRadius.TopLeft, CornerRadius.TopRight, 0, 0);
+            sheenLayer.Background = new LinearGradientBrush
+            {
+                StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+                EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
+                GradientStops =
+                [
+                    new GradientStop(Color.FromArgb((byte)Math.Clamp(sheenTopAlpha, 0, 255), 255, 255, 255), 0),
+                    new GradientStop(Color.FromArgb(0, 255, 255, 255), 1)
+                ]
+            };
+            UpdateSheenHeight(Bounds.Height);
+        }
+        else
+        {
+            sheenLayer.IsVisible = false;
+        }
     }
 
-    internal static void Draw(
-        DrawingContext context,
-        Rect rect,
-        CornerRadius cornerRadius,
-        FrostedGlassTone tone,
-        FrostedShadowLevel shadow,
-        bool liveBlur,
-        double blurSigma,
-        bool dark) =>
-        Draw(context, rect, cornerRadius, tone, shadow, liveBlur, blurSigma, dark, cache: null);
-
-    private static void Draw(
-        DrawingContext context,
-        Rect rect,
-        CornerRadius cornerRadius,
-        FrostedGlassTone tone,
-        FrostedShadowLevel shadow,
-        bool liveBlur,
-        double blurSigma,
-        bool dark,
-        SurfaceRenderCache? cache)
+    private void UpdateSheenHeight(double height)
     {
-        if (rect.Width <= 0 || rect.Height <= 0) return;
-        context.Custom(new FrostedOperation(rect, cornerRadius, tone, shadow, liveBlur, blurSigma, dark, cache));
+        if (height > 0 && sheenLayer.IsVisible)
+            sheenLayer.Height = Math.Max(14, Math.Min(height, height * 0.42));
     }
+
+    private void ApplyClip()
+    {
+        var size = Bounds.Size;
+        if (size.Width <= 0 || size.Height <= 0)
+        {
+            backdropLayer.Clip = null;
+            return;
+        }
+        backdropLayer.Clip = BuildClipGeometry(new Rect(size), CornerRadius);
+    }
+
+    internal static Geometry? BuildClipGeometry(Rect rect, CornerRadius cr)
+    {
+        if (rect.Width <= 0 || rect.Height <= 0) return null;
+        var maxR = Math.Min(rect.Width, rect.Height) * 0.5;
+        var tl = Math.Clamp(cr.TopLeft, 0, maxR);
+        var tr = Math.Clamp(cr.TopRight, 0, maxR);
+        var br = Math.Clamp(cr.BottomRight, 0, maxR);
+        var bl = Math.Clamp(cr.BottomLeft, 0, maxR);
+        if (tl <= 0.01 && tr <= 0.01 && br <= 0.01 && bl <= 0.01) return null;
+        if (Math.Abs(tl - tr) < 0.01 && Math.Abs(tl - br) < 0.01 && Math.Abs(tl - bl) < 0.01)
+            return new RectangleGeometry(rect, tl, tl);
+
+        var geo = new StreamGeometry();
+        using (var g = geo.Open())
+        {
+            g.BeginFigure(new Point(rect.Left + tl, rect.Top), isFilled: true);
+            g.LineTo(new Point(rect.Right - tr, rect.Top));
+            if (tr > 0) g.ArcTo(new Point(rect.Right, rect.Top + tr), new Size(tr, tr), 0, false, SweepDirection.Clockwise);
+            g.LineTo(new Point(rect.Right, rect.Bottom - br));
+            if (br > 0) g.ArcTo(new Point(rect.Right - br, rect.Bottom), new Size(br, br), 0, false, SweepDirection.Clockwise);
+            g.LineTo(new Point(rect.Left + bl, rect.Bottom));
+            if (bl > 0) g.ArcTo(new Point(rect.Left, rect.Bottom - bl), new Size(bl, bl), 0, false, SweepDirection.Clockwise);
+            g.LineTo(new Point(rect.Left, rect.Top + tl));
+            if (tl > 0) g.ArcTo(new Point(rect.Left + tl, rect.Top), new Size(tl, tl), 0, false, SweepDirection.Clockwise);
+            g.EndFigure(true);
+        }
+        return geo;
+    }
+
+    private static BoxShadows ResolveBoxShadow(FrostedShadowLevel level, bool dark) => level switch
+    {
+        FrostedShadowLevel.Button => new(new BoxShadow { OffsetY = 0.75, Blur = dark ? 3.5 : 3.0, Color = dark ? Color.FromArgb(62, 0, 0, 0) : Color.FromArgb(20, 15, 20, 30) }),
+        FrostedShadowLevel.Card => new(new BoxShadow { OffsetY = 1.0, Blur = dark ? 4.5 : 4.0, Color = dark ? Color.FromArgb(68, 0, 0, 0) : Color.FromArgb(18, 15, 20, 30) }),
+        FrostedShadowLevel.Floating => new(new BoxShadow { OffsetY = 1.5, Blur = dark ? 6.5 : 5.5, Color = dark ? Color.FromArgb(84, 0, 0, 0) : Color.FromArgb(24, 15, 20, 30) }),
+        FrostedShadowLevel.Selected => new(new BoxShadow { OffsetY = 0.75, Blur = 4.5, Color = dark ? Color.FromArgb(58, 59, 130, 246) : Color.FromArgb(40, 37, 99, 235) }),
+        // Bottom sheets already sit above a dimmed scrim or full-width dock; skip Gaussian border shadows.
+        FrostedShadowLevel.Sheet => default,
+        FrostedShadowLevel.Primary => new(new BoxShadow { OffsetY = 1.0, Blur = 4.5, Color = dark ? Color.FromArgb(72, 0, 0, 0) : Color.FromArgb(32, 20, 22, 26) }),
+        _ => default
+    };
+
+    private static Color ToAvalonia(SKColor c) => Color.FromArgb(c.Alpha, c.Red, c.Green, c.Blue);
 
     internal static void RenderStaticToCanvas(
         SKCanvas canvas,
@@ -275,7 +372,50 @@ internal sealed class FrostedGlassBackdrop : Control
         var spec = ResolveShadow(shadow, dark);
         using var rr = BuildRoundRect(rect, cornerRadius);
         var skRect = new SKRect((float)rect.X, (float)rect.Y, (float)rect.Right, (float)rect.Bottom);
-        RenderBody(canvas, skRect, rr, tone, spec, dark, opacity, blurredBackdrop: null, sampleArea: SKRectI.Empty, backdropOffset: default);
+        if (spec.Sigma > 0) DrawOuterShadow(canvas, rr, spec, opacity);
+
+        var save = canvas.Save();
+        try
+        {
+            canvas.ClipRoundRect(rr, antialias: true);
+            var (cTop, cMid, cBottom, sheenTopAlpha) = ResolvePalette(tone, dark, hasLiveBlur: false);
+            using (var veilPaint = new SKPaint
+            {
+                IsAntialias = true,
+                Style = SKPaintStyle.Fill,
+                Shader = SKShader.CreateLinearGradient(
+                    new SKPoint(skRect.Left, skRect.Top),
+                    new SKPoint(skRect.Right * 0.35f + skRect.Left * 0.65f, skRect.Bottom),
+                    [ScaleAlpha(cTop, opacity), ScaleAlpha(cMid, opacity), ScaleAlpha(cBottom, opacity)],
+                    [0f, 0.52f, 1f],
+                    SKShaderTileMode.Clamp)
+            })
+            {
+                canvas.DrawRect(skRect, veilPaint);
+            }
+            if (sheenTopAlpha > 0)
+            {
+                var sa = (byte)Math.Clamp((int)Math.Round(sheenTopAlpha * opacity), 0, 255);
+                if (sa > 0)
+                {
+                    var sheenBottom = skRect.Top + Math.Max(14f, skRect.Height * 0.42f);
+                    using var sheenPaint = new SKPaint
+                    {
+                        IsAntialias = true,
+                        Shader = SKShader.CreateLinearGradient(
+                            new SKPoint(skRect.Left, skRect.Top),
+                            new SKPoint(skRect.Left, sheenBottom),
+                            [new SKColor(255, 255, 255, sa), new SKColor(255, 255, 255, 0)],
+                            SKShaderTileMode.Clamp)
+                    };
+                    canvas.DrawRect(new SKRect(skRect.Left, skRect.Top, skRect.Right, sheenBottom), sheenPaint);
+                }
+            }
+        }
+        finally
+        {
+            canvas.RestoreToCount(save);
+        }
     }
 
     internal static void DrawConvergentShadow(
@@ -341,11 +481,9 @@ internal sealed class FrostedGlassBackdrop : Control
         if (spec.Sigma <= 0 || spec.Color.Alpha == 0) return;
         var alpha = (byte)Math.Clamp((int)Math.Round(spec.Color.Alpha * opacity), 0, 255);
         if (alpha == 0) return;
-
         var save = canvas.Save();
         try
         {
-            // Cut out the interior so the outer shadow never muddies translucent frosted glass.
             canvas.ClipRoundRect(clip, SKClipOperation.Difference, antialias: true);
             using var mask = SKMaskFilter.CreateBlur(SKBlurStyle.Normal, spec.Sigma);
             using var paint = new SKPaint
@@ -361,17 +499,6 @@ internal sealed class FrostedGlassBackdrop : Control
         {
             canvas.RestoreToCount(save);
         }
-    }
-
-    private static SKSurface? CreateScratchSurface(GRContext? gr, int width, int height)
-    {
-        var rgba = new SKImageInfo(width, height, SKColorType.Rgba8888, SKAlphaType.Premul);
-        if (gr is not null)
-        {
-            var gpu = SKSurface.Create(gr, budgeted: true, rgba);
-            if (gpu is not null) return gpu;
-        }
-        return SKSurface.Create(new SKImageInfo(width, height, SKImageInfo.PlatformColorType, SKAlphaType.Premul));
     }
 
     private sealed class ShadowOnlyOperation(Rect rect, CornerRadius cornerRadius, FrostedShadowLevel shadow, bool dark) : ICustomDrawOperation
@@ -393,458 +520,54 @@ internal sealed class FrostedGlassBackdrop : Control
         }
     }
 
-    private readonly record struct SurfaceCacheKey(
-        int WidthPx,
-        int HeightPx,
-        int ScaleXMilli,
-        int ScaleYMilli,
-        CornerRadius CornerRadius,
-        FrostedGlassTone Tone,
-        FrostedShadowLevel Shadow,
-        bool Dark,
-        byte OpacityByte);
-
-    private sealed class SurfaceRenderCache : IDisposable
-    {
-        private SKImage? image;
-        private IntPtr grContextHandle;
-        private SurfaceCacheKey key;
-        private bool hasLiveBlur;
-        private volatile bool blurDirty = true;
-
-        public bool BlurDirty => blurDirty;
-
-        public void MarkBlurDirty() => blurDirty = true;
-
-        public void Invalidate()
-        {
-            image?.Dispose();
-            image = null;
-            grContextHandle = IntPtr.Zero;
-            hasLiveBlur = false;
-            blurDirty = true;
-        }
-
-        public bool TryGet(SurfaceCacheKey requestedKey, GRContext? currentGr, bool requireFreshLiveBlur, out SKImage? cached)
-        {
-            var handle = currentGr?.Handle ?? IntPtr.Zero;
-            if (image is not null && key == requestedKey && grContextHandle == handle)
-            {
-                if (!requireFreshLiveBlur || (hasLiveBlur && !blurDirty))
-                {
-                    cached = image;
-                    return true;
-                }
-            }
-            cached = null;
-            return false;
-        }
-
-        public void Store(SKImage next, GRContext? currentGr, SurfaceCacheKey nextKey, bool nextHasLiveBlur, bool keepDirty)
-        {
-            image?.Dispose();
-            image = next;
-            grContextHandle = currentGr?.Handle ?? IntPtr.Zero;
-            key = nextKey;
-            hasLiveBlur = nextHasLiveBlur;
-            blurDirty = keepDirty;
-        }
-
-        public void Dispose() => Invalidate();
-    }
-
-    private sealed class FrostedOperation(
-        Rect rect,
-        CornerRadius cornerRadius,
-        FrostedGlassTone tone,
-        FrostedShadowLevel shadow,
-        bool liveBlur,
-        double blurSigma,
-        bool dark,
-        SurfaceRenderCache? cache = null) : ICustomDrawOperation
-    {
-        private readonly ShadowSpec spec = ResolveShadow(shadow, dark);
-        public Rect Bounds => spec.Outset > 0 ? rect.Inflate(spec.Outset) : rect;
-        public bool HitTest(Point p) => false;
-        public bool Equals(ICustomDrawOperation? other) => ReferenceEquals(this, other);
-        public void Dispose() { }
-
-        public void Render(ImmediateDrawingContext context)
-        {
-            var feature = context.TryGetFeature<ISkiaSharpApiLeaseFeature>();
-            if (feature is null) return;
-            using var lease = feature.Lease();
-            var opacity = (float)lease.CurrentOpacity;
-            if (opacity <= 0) return;
-
-            var canvas = lease.SkCanvas;
-            var surface = lease.SkSurface;
-            var skRect = new SKRect((float)rect.X, (float)rect.Y, (float)rect.Right, (float)rect.Bottom);
-            var hasBlur = liveBlur && tone != FrostedGlassTone.PrimaryCta && blurSigma > 0.5 && surface is not null;
-            var matrix = canvas.TotalMatrix;
-            var axisAligned = Math.Abs(matrix.SkewX) < 0.001f && Math.Abs(matrix.SkewY) < 0.001f
-                && Math.Abs(matrix.Persp0) < 0.0001f && Math.Abs(matrix.Persp1) < 0.0001f
-                && matrix.ScaleX > 0.05f && matrix.ScaleY > 0.05f;
-
-            // Fast cached surface path for control-backed frosted pills/docks: eliminates per-frame Gaussian
-            // outer shadows, difference clips, Perlin grain overlays, and mid-scroll GPU snapshot readbacks.
-            if (cache is not null && axisAligned)
-            {
-                var scaleX = matrix.ScaleX;
-                var scaleY = matrix.ScaleY;
-                var outsetDp = spec.Outset;
-                var logicalW = skRect.Width + outsetDp * 2f;
-                var logicalH = skRect.Height + outsetDp * 2f;
-                var widthPx = Math.Max(1, (int)Math.Ceiling(logicalW * scaleX));
-                var heightPx = Math.Max(1, (int)Math.Ceiling(logicalH * scaleY));
-                if (widthPx <= 2048 && heightPx <= 2048)
-                {
-                    var key = new SurfaceCacheKey(
-                        widthPx,
-                        heightPx,
-                        (int)Math.Round(scaleX * 1000f),
-                        (int)Math.Round(scaleY * 1000f),
-                        cornerRadius,
-                        tone,
-                        shadow,
-                        dark,
-                        (byte)Math.Clamp((int)Math.Round(opacity * 255f), 0, 255));
-
-                    var scrolling = IsScrolling;
-                    if (!hasBlur)
-                    {
-                        if (cache.TryGet(key, lease.GrContext, requireFreshLiveBlur: false, out var staticCached) && staticCached is not null)
-                        {
-                            BlitCachedSurface(canvas, staticCached, skRect, outsetDp, scaleX, scaleY);
-                            return;
-                        }
-                    }
-                    else if (scrolling)
-                    {
-                        // Never stall scroll frames with surface.Snapshot(); reuse last cached frosted image
-                        // (or bake a lightweight satin fallback once) and refresh live blur when scroll settles.
-                        if (cache.TryGet(key, lease.GrContext, requireFreshLiveBlur: false, out var scrollCached) && scrollCached is not null)
-                        {
-                            cache.MarkBlurDirty();
-                            BlitCachedSurface(canvas, scrollCached, skRect, outsetDp, scaleX, scaleY);
-                            return;
-                        }
-                    }
-                    else if (cache.TryGet(key, lease.GrContext, requireFreshLiveBlur: true, out var freshCached) && freshCached is not null)
-                    {
-                        BlitCachedSurface(canvas, freshCached, skRect, outsetDp, scaleX, scaleY);
-                        return;
-                    }
-
-                    SKImage? blurredBackdrop = null;
-                    var sampleArea = SKRectI.Empty;
-                    if (hasBlur && !scrolling)
-                    {
-                        blurredBackdrop = CaptureBlurredBackdrop(canvas, surface!, lease.GrContext, skRect, scaleX, scaleY, blurSigma, out sampleArea);
-                    }
-
-                    try
-                    {
-                        using var bakedSurface = CreateScratchSurface(lease.GrContext, widthPx, heightPx);
-                        if (bakedSurface is not null)
-                        {
-                            var bc = bakedSurface.Canvas;
-                            bc.Clear(SKColors.Transparent);
-                            bc.Scale(scaleX, scaleY);
-                            bc.Translate(-(skRect.Left - outsetDp), -(skRect.Top - outsetDp));
-                            using var bakedRr = BuildRoundRect(rect, cornerRadius);
-                            var offOriginDev = new SKPoint(
-                                (skRect.Left - outsetDp) * scaleX + matrix.TransX,
-                                (skRect.Top - outsetDp) * scaleY + matrix.TransY);
-                            RenderBody(bc, skRect, bakedRr, tone, spec, dark, opacity, blurredBackdrop, sampleArea, offOriginDev);
-                            var baked = bakedSurface.Snapshot();
-                            if (baked is not null)
-                            {
-                                cache.Store(baked, lease.GrContext, key, blurredBackdrop is not null, keepDirty: hasBlur && scrolling);
-                                BlitCachedSurface(canvas, baked, skRect, outsetDp, scaleX, scaleY);
-                                return;
-                            }
-                        }
-                    }
-                    finally
-                    {
-                        blurredBackdrop?.Dispose();
-                    }
-                }
-            }
-
-            // Direct uncached path (static FrostedGlassBackdrop.Draw calls or transformed surfaces).
-            using var rr = BuildRoundRect(rect, cornerRadius);
-            SKImage? directBlur = null;
-            var directSampleArea = SKRectI.Empty;
-            if (hasBlur && !IsScrolling)
-            {
-                var scaleX = (float)Math.Sqrt(matrix.ScaleX * matrix.ScaleX + matrix.SkewY * matrix.SkewY);
-                var scaleY = (float)Math.Sqrt(matrix.ScaleY * matrix.ScaleY + matrix.SkewX * matrix.SkewX);
-                if (scaleX > 0 && scaleY > 0 && float.IsFinite(scaleX + scaleY))
-                    directBlur = CaptureBlurredBackdrop(canvas, surface!, lease.GrContext, skRect, scaleX, scaleY, blurSigma, out directSampleArea);
-            }
-            try
-            {
-                RenderBody(canvas, skRect, rr, tone, spec, dark, opacity, directBlur, directSampleArea, backdropOffset: default);
-            }
-            finally
-            {
-                directBlur?.Dispose();
-            }
-        }
-
-        private static void BlitCachedSurface(SKCanvas canvas, SKImage baked, SKRect skRect, float outsetDp, float scaleX, float scaleY)
-        {
-            var destLeft = skRect.Left - outsetDp;
-            var destTop = skRect.Top - outsetDp;
-            var dest = new SKRect(destLeft, destTop, destLeft + baked.Width / scaleX, destTop + baked.Height / scaleY);
-            canvas.DrawImage(baked, new SKRect(0, 0, baked.Width, baked.Height), dest, new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.None));
-        }
-
-        private static SKImage? CaptureBlurredBackdrop(
-            SKCanvas canvas,
-            SKSurface surface,
-            GRContext? gr,
-            SKRect skRect,
-            float scaleX,
-            float scaleY,
-            double blurSigma,
-            out SKRectI sampleArea)
-        {
-            sampleArea = SKRectI.Empty;
-            var outsetDp = (float)(blurSigma * 1.4);
-            var mapped = canvas.TotalMatrix.MapRect(new SKRect(
-                skRect.Left - outsetDp, skRect.Top - outsetDp,
-                skRect.Right + outsetDp, skRect.Bottom + outsetDp));
-            var available = canvas.DeviceClipBounds;
-            sampleArea = new SKRectI(
-                Math.Max(available.Left, (int)Math.Floor(mapped.Left)),
-                Math.Max(available.Top, (int)Math.Floor(mapped.Top)),
-                Math.Min(available.Right, (int)Math.Ceiling(mapped.Right)),
-                Math.Min(available.Bottom, (int)Math.Ceiling(mapped.Bottom)));
-            if (sampleArea.Width <= 2 || sampleArea.Height <= 2) return null;
-
-            using var snap = surface.Snapshot(sampleArea);
-            if (snap is null) return null;
-
-            var dpiScale = Math.Max(scaleX, scaleY);
-            var downScale = Math.Clamp(0.28f / dpiScale, 0.16f, 0.36f);
-            var smallW = Math.Max(4, (int)Math.Ceiling(sampleArea.Width * downScale));
-            var smallH = Math.Max(4, (int)Math.Ceiling(sampleArea.Height * downScale));
-            var actualScaleX = (float)smallW / sampleArea.Width;
-            var actualScaleY = (float)smallH / sampleArea.Height;
-            var downSigmaX = Math.Max(1.0f, (float)blurSigma * scaleX * actualScaleX);
-            var downSigmaY = Math.Max(1.0f, (float)blurSigma * scaleY * actualScaleY);
-
-            using var scratch = CreateScratchSurface(gr, smallW, smallH);
-            if (scratch is null) return null;
-
-            var sc = scratch.Canvas;
-            sc.Clear(SKColors.Transparent);
-            using var blurFilter = SKImageFilter.CreateBlur(downSigmaX, downSigmaY, SKShaderTileMode.Clamp);
-            using var combinedFilter = SKImageFilter.CreateColorFilter(Saturation122Filter, blurFilter);
-            using var downPaint = new SKPaint { IsAntialias = true, ImageFilter = combinedFilter };
-            sc.DrawImage(
-                snap,
-                new SKRect(0, 0, sampleArea.Width, sampleArea.Height),
-                new SKRect(0, 0, smallW, smallH),
-                new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.None),
-                downPaint);
-            return scratch.Snapshot();
-        }
-    }
-
-    private static void RenderBody(
-        SKCanvas canvas,
-        SKRect skRect,
-        SKRoundRect rr,
-        FrostedGlassTone tone,
-        ShadowSpec spec,
-        bool dark,
-        float opacity,
-        SKImage? blurredBackdrop,
-        SKRectI sampleArea,
-        SKPoint backdropOffset)
-    {
-        // 2. Draw borderless uniform convergent outer shadow (clipped to exterior).
-        if (spec.Sigma > 0)
-            DrawOuterShadow(canvas, rr, spec, opacity);
-
-        // 3. Draw frosted glass body clipped to the rounded silhouette.
-        var bodySave = canvas.Save();
-        try
-        {
-            canvas.ClipRoundRect(rr, antialias: true);
-
-            // 3a. Blurred + saturated backdrop (gives authentic physical optical diffusion).
-            if (blurredBackdrop is not null)
-            {
-                var blurSave = canvas.Save();
-                canvas.ResetMatrix();
-                using var upPaint = new SKPaint
-                {
-                    IsAntialias = true,
-                    Color = SKColors.White.WithAlpha((byte)Math.Round(opacity * 255))
-                };
-                canvas.DrawImage(
-                    blurredBackdrop,
-                    new SKRect(0, 0, blurredBackdrop.Width, blurredBackdrop.Height),
-                    new SKRect(
-                        sampleArea.Left - backdropOffset.X,
-                        sampleArea.Top - backdropOffset.Y,
-                        sampleArea.Right - backdropOffset.X,
-                        sampleArea.Bottom - backdropOffset.Y),
-                    new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.None),
-                    upPaint);
-                canvas.RestoreToCount(blurSave);
-            }
-
-            // 3b. Milky satin frosted veil (creates tactile frosted density instead of clear transparency).
-            var (cTop, cMid, cBottom, grainAlpha, sheenTopAlpha) = ResolvePalette(tone, dark, blurredBackdrop is not null);
-            using (var veilPaint = new SKPaint
-            {
-                IsAntialias = true,
-                Style = SKPaintStyle.Fill,
-                Shader = SKShader.CreateLinearGradient(
-                    new SKPoint(skRect.Left, skRect.Top),
-                    new SKPoint(skRect.Right * 0.35f + skRect.Left * 0.65f, skRect.Bottom),
-                    [ScaleAlpha(cTop, opacity), ScaleAlpha(cMid, opacity), ScaleAlpha(cBottom, opacity)],
-                    [0f, 0.52f, 1f],
-                    SKShaderTileMode.Clamp)
-            })
-            {
-                canvas.DrawRect(skRect, veilPaint);
-            }
-
-            // 3c. Fine acid-etched frosted micro-grain texture ("磨砂颗粒感").
-            if (grainAlpha > 0 && CachedGrainShader.Value is { } grainShader)
-            {
-                var ga = (byte)Math.Clamp((int)Math.Round(grainAlpha * opacity), 0, 255);
-                if (ga > 0)
-                {
-                    using var grainPaint = new SKPaint
-                    {
-                        IsAntialias = true,
-                        Shader = grainShader,
-                        Color = SKColors.White.WithAlpha(ga),
-                        BlendMode = SKBlendMode.Overlay
-                    };
-                    canvas.DrawRect(skRect, grainPaint);
-                }
-            }
-
-            // 3d. Soft diffused upper satin bloom (gives light-catching frosted volume without a stroke line).
-            if (sheenTopAlpha > 0)
-            {
-                var sa = (byte)Math.Clamp((int)Math.Round(sheenTopAlpha * opacity), 0, 255);
-                if (sa > 0)
-                {
-                    var sheenBottom = skRect.Top + Math.Max(14f, skRect.Height * 0.42f);
-                    using var sheenPaint = new SKPaint
-                    {
-                        IsAntialias = true,
-                        Shader = SKShader.CreateLinearGradient(
-                            new SKPoint(skRect.Left, skRect.Top),
-                            new SKPoint(skRect.Left, sheenBottom),
-                            [new SKColor(255, 255, 255, sa), new SKColor(255, 255, 255, 0)],
-                            SKShaderTileMode.Clamp)
-                    };
-                    canvas.DrawRect(new SKRect(skRect.Left, skRect.Top, skRect.Right, sheenBottom), sheenPaint);
-                }
-            }
-        }
-        finally
-        {
-            canvas.RestoreToCount(bodySave);
-        }
-    }
-
-    private static (SKColor Top, SKColor Mid, SKColor Bottom, int GrainAlpha, int SheenTopAlpha) ResolvePalette(
+    private static (SKColor Top, SKColor Mid, SKColor Bottom, int SheenTopAlpha) ResolvePalette(
         FrostedGlassTone tone, bool dark, bool hasLiveBlur)
     {
         if (tone == FrostedGlassTone.PrimaryCta)
         {
             return dark
-                ? (new SKColor(243, 244, 246, 245), new SKColor(235, 238, 244, 245), new SKColor(226, 230, 238, 245), 14, 26)
-                : (new SKColor(26, 29, 36, 242), new SKColor(20, 22, 26, 245), new SKColor(16, 18, 22, 248), 16, 24);
+                ? (new SKColor(243, 244, 246, 245), new SKColor(235, 238, 244, 245), new SKColor(226, 230, 238, 245), 26)
+                : (new SKColor(26, 29, 36, 242), new SKColor(20, 22, 26, 245), new SKColor(16, 18, 22, 248), 24);
         }
-
         if (tone == FrostedGlassTone.DarkGlass)
         {
             return hasLiveBlur
-                ? (new SKColor(26, 30, 38, 178), new SKColor(19, 22, 28, 194), new SKColor(15, 18, 24, 206), 34, 28)
-                : (new SKColor(28, 32, 40, 222), new SKColor(21, 24, 30, 232), new SKColor(16, 19, 25, 238), 28, 24);
+                ? (new SKColor(26, 30, 38, 178), new SKColor(19, 22, 28, 194), new SKColor(15, 18, 24, 206), 28)
+                : (new SKColor(28, 32, 40, 222), new SKColor(21, 24, 30, 232), new SKColor(16, 19, 25, 238), 24);
         }
-
         if (dark)
         {
             return tone switch
             {
                 FrostedGlassTone.Floating => hasLiveBlur
-                    ? (new SKColor(42, 48, 60, 182), new SKColor(30, 35, 44, 172), new SKColor(24, 28, 36, 186), 36, 26)
-                    : (new SKColor(44, 50, 62, 232), new SKColor(34, 39, 49, 228), new SKColor(28, 32, 41, 236), 30, 22),
+                    ? (new SKColor(42, 48, 60, 176), new SKColor(30, 35, 44, 166), new SKColor(24, 28, 36, 180), 26)
+                    : (new SKColor(44, 50, 62, 232), new SKColor(34, 39, 49, 228), new SKColor(28, 32, 41, 236), 22),
                 FrostedGlassTone.Selected =>
-                    (new SKColor(42, 68, 118, 226), new SKColor(32, 54, 96, 218), new SKColor(26, 46, 84, 228), 28, 30),
+                    (new SKColor(42, 68, 118, 226), new SKColor(32, 54, 96, 218), new SKColor(26, 46, 84, 228), 30),
                 FrostedGlassTone.Sheet => hasLiveBlur
-                    ? (new SKColor(27, 31, 40, 212), new SKColor(22, 25, 33, 218), new SKColor(19, 22, 29, 224), 26, 18)
-                    : (new SKColor(26, 30, 38, 244), new SKColor(22, 25, 32, 246), new SKColor(18, 21, 28, 248), 20, 16),
+                    ? (new SKColor(27, 31, 40, 206), new SKColor(22, 25, 33, 212), new SKColor(19, 22, 29, 220), 18)
+                    : (new SKColor(26, 30, 38, 244), new SKColor(22, 25, 32, 246), new SKColor(18, 21, 28, 248), 16),
                 _ => hasLiveBlur
-                    ? (new SKColor(46, 52, 65, 194), new SKColor(34, 39, 49, 184), new SKColor(29, 33, 42, 196), 34, 26)
-                    : (new SKColor(42, 48, 60, 236), new SKColor(34, 39, 49, 230), new SKColor(30, 35, 44, 238), 28, 22)
+                    ? (new SKColor(46, 52, 65, 188), new SKColor(34, 39, 49, 178), new SKColor(29, 33, 42, 192), 26)
+                    : (new SKColor(42, 48, 60, 236), new SKColor(34, 39, 49, 230), new SKColor(30, 35, 44, 238), 22)
             };
         }
-
-        // Light mode: creamy milky satin frosted glass (NOT plain clear transparency).
         return tone switch
         {
             FrostedGlassTone.Floating => hasLiveBlur
-                ? (new SKColor(255, 255, 255, 188), new SKColor(245, 247, 251, 174), new SKColor(238, 242, 248, 186), 44, 68)
-                : (new SKColor(255, 255, 255, 238), new SKColor(246, 248, 252, 232), new SKColor(240, 243, 249, 238), 36, 56),
+                ? (new SKColor(255, 255, 255, 176), new SKColor(245, 247, 251, 162), new SKColor(238, 242, 248, 176), 68)
+                : (new SKColor(255, 255, 255, 238), new SKColor(246, 248, 252, 232), new SKColor(240, 243, 249, 238), 56),
             FrostedGlassTone.Selected =>
-                (new SKColor(240, 246, 255, 242), new SKColor(224, 236, 255, 234), new SKColor(230, 240, 255, 242), 32, 62),
+                (new SKColor(240, 246, 255, 242), new SKColor(224, 236, 255, 234), new SKColor(230, 240, 255, 242), 62),
             FrostedGlassTone.Sheet => hasLiveBlur
-                ? (new SKColor(255, 255, 255, 216), new SKColor(247, 249, 252, 210), new SKColor(243, 245, 250, 222), 28, 48)
-                : (new SKColor(255, 255, 255, 244), new SKColor(248, 249, 252, 244), new SKColor(244, 246, 250, 248), 22, 42),
+                ? (new SKColor(255, 255, 255, 208), new SKColor(247, 249, 252, 204), new SKColor(243, 245, 250, 216), 48)
+                : (new SKColor(255, 255, 255, 244), new SKColor(248, 249, 252, 244), new SKColor(244, 246, 250, 248), 42),
             _ => hasLiveBlur
-                ? (new SKColor(255, 255, 255, 200), new SKColor(245, 247, 252, 184), new SKColor(239, 243, 249, 196), 40, 64)
-                : (new SKColor(255, 255, 255, 242), new SKColor(246, 248, 252, 232), new SKColor(240, 244, 250, 240), 34, 58)
+                ? (new SKColor(255, 255, 255, 190), new SKColor(245, 247, 252, 176), new SKColor(239, 243, 249, 188), 64)
+                : (new SKColor(255, 255, 255, 242), new SKColor(246, 248, 252, 232), new SKColor(240, 244, 250, 240), 58)
         };
     }
 
     private static SKColor ScaleAlpha(SKColor color, float opacity) =>
         color.WithAlpha((byte)Math.Clamp((int)Math.Round(color.Alpha * opacity), 0, 255));
-
-    private static float[] CreateSaturationMatrix(float s)
-    {
-        var inv = 1f - s;
-        var r = 0.2126f * inv;
-        var g = 0.7152f * inv;
-        var b = 0.0722f * inv;
-        return
-        [
-            r + s, g, b, 0, 0,
-            r, g + s, b, 0, 0,
-            r, g, b + s, 0, 0,
-            0, 0, 0, 1, 0
-        ];
-    }
-
-    private static SKImage? CreateGrainTexture()
-    {
-        try
-        {
-            var info = new SKImageInfo(160, 160, SKColorType.Rgba8888, SKAlphaType.Premul);
-            using var surface = SKSurface.Create(info);
-            if (surface is null) return null;
-            using var shader = SKShader.CreatePerlinNoiseFractalNoise(0.92f, 0.92f, 3, 23f, new SKPointI(160, 160));
-            using var paint = new SKPaint { Shader = shader };
-            surface.Canvas.DrawRect(0, 0, 160, 160, paint);
-            return surface.Snapshot();
-        }
-        catch
-        {
-            return null;
-        }
-    }
 }

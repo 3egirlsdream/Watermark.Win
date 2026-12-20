@@ -118,13 +118,14 @@ public sealed partial class TextContentEditor
         var version = settingsVersion;
         var section = new StackPanel { Spacing = 0 };
         var caption = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
-        caption.Children.Add(new PhosphorIcon("text-aa") { Width = 15, Height = 15 });
-        caption.Children.Add(new NativeCssTextBlock { Text = "片段样式覆盖", FontFamily = DesktopColorTypography.Family, FontSize = 10, FontWeight = FontWeight.Bold, LineHeight = 15 });
+        caption.Children.Add(new PhosphorIcon("text-aa") { Width = 15, Height = 15, VerticalAlignment = VerticalAlignment.Center });
+        caption.Children.Add(new NativeCssTextBlock { Text = "片段样式覆盖", FontFamily = DesktopColorTypography.Family, FontSize = 10, FontWeight = FontWeight.Bold, LineHeight = 15, VerticalAlignment = VerticalAlignment.Center });
         var content = new Grid { ColumnDefinitions = new("*,14") }; content.Children.Add(caption);
         var chevron = new PhosphorIcon(showStyles ? "caret-up" : "caret-down") { Width = 14, Height = 14, VerticalAlignment = VerticalAlignment.Center }; Grid.SetColumn(chevron, 1); content.Children.Add(chevron);
-        var toggle = new Button { Content = content, Padding = new(0), BorderThickness = new(0), MinHeight = 30, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Center, Classes = { "color-action" } };
+        var toggle = new Button { Content = content, Padding = new(8, 0), CornerRadius = new(6), BorderThickness = new(0), MinHeight = 32, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Center, Classes = { "color-action" } };
         toggle.Styles.Add(new global::Avalonia.Styling.Style(s => s.OfType<Button>()) { Setters = { new Setter(Button.BackgroundProperty, Brushes.Transparent), new Setter(Button.ForegroundProperty, Brush("#667488")) } });
-        toggle.Styles.Add(new global::Avalonia.Styling.Style(s => s.OfType<Button>().Class(":pointerover")) { Setters = { new Setter(Button.ForegroundProperty, Brush("#3F5065")) } });
+        toggle.Styles.Add(new global::Avalonia.Styling.Style(s => s.OfType<Button>().Class(":pointerover")) { Setters = { new Setter(Button.BackgroundProperty, Brush("#F1F5F9")), new Setter(Button.ForegroundProperty, Brush("#3F5065")) } });
+        toggle.Styles.Add(new global::Avalonia.Styling.Style(s => s.OfType<Button>().Class(":pressed")) { Setters = { new Setter(Button.BackgroundProperty, Brush("#E6ECF2")), new Setter(Button.ForegroundProperty, Brush("#334155")) } });
         AutomationProperties.SetName(toggle, "片段样式覆盖");
         toggle.Click += (_, _) => { if (!disposed && version == settingsVersion && ReferenceEquals(entry, selected) && toggle.IsEffectivelyEnabled && toggle.IsAttachedToVisualTree()) { showStyles = !showStyles; RenderSettings(); } };
         section.Children.Add(toggle);
@@ -279,13 +280,17 @@ public sealed partial class TextContentEditor
             color.TextValidated += () => validation.IsVisible = false;
             if (mobileStyle) { color.Hex.MinHeight = color.Hex.Height = 40; color.Hex.VerticalContentAlignment = VerticalAlignment.Center; color.Hex.HorizontalContentAlignment = HorizontalAlignment.Center; color.Hex.TextAlignment = TextAlignment.Center; }
             settingEditors.Add(color); panel.Children.Add(color); panel.Children.Add(validation);
-            var previousSize = style.FontSize;
-            INativeNumericPresentation? size = null;
-            var request = new NativeNumericRequest(name + "字号", style.FontSize, 0, 25, .1, value => style.FontSize = value,
-                () => previousSize = style.FontSize, () => { }, () => { style.FontSize = previousSize; size!.SetValue(previousSize); });
-            size = numericFactory?.Invoke(request) ?? new InspectorNumericField(request.Label, request.Value, request.Minimum, request.Maximum, request.Step,
-                request.Changed, request.Begin, request.End, request.Cancel);
-            settingEditors.Add(size); panel.Children.Add(size.View);
+            panel.Children.Add(Switch(name + "独立字号", style.OverrideFontSize, value => { style.OverrideFontSize = value; RenderSettings(); }));
+            if (style.OverrideFontSize)
+            {
+                var previousSize = style.FontSize;
+                INativeNumericPresentation? size = null;
+                var request = new NativeNumericRequest(name + "字号", style.FontSize, 0.1, 25, .1, value => style.FontSize = value,
+                    () => previousSize = style.FontSize, () => { }, () => { style.FontSize = previousSize; size!.SetValue(previousSize); });
+                size = numericFactory?.Invoke(request) ?? new InspectorNumericField(request.Label, request.Value, request.Minimum, request.Maximum, request.Step,
+                    request.Changed, request.Begin, request.End, request.Cancel);
+                settingEditors.Add(size); panel.Children.Add(size.View);
+            }
         }
         parent.Children.Add(Card(panel, 12));
     }

@@ -57,14 +57,12 @@ public sealed class MobileExternalCopySheet : UserControl, IDisposable
             Field("目标图库", fields.Target), name), radius: 16, padding: new Thickness(14, 14), surfaceKey: "SurfaceBrush");
         var actions = new Grid { ColumnDefinitions = new("*,1.35*"), ColumnSpacing = 10, Margin = new Thickness(0, 6, 0, 0), Children = { cancel } };
         Grid.SetColumn(start, 1); actions.Children.Add(start);
-        var closeBtn = CloseCircleButton("关闭拷回本地", () => { if (!TryCancelCopy()) Closed?.Invoke(null); });
-        var heading = Text("拷回本地", 17, true);
+        var heading = Text("拷回本地", 16.5, true);
         heading.HorizontalAlignment = HorizontalAlignment.Center;
-        var header = Bar(new Border { Width = 44 }, heading, closeBtn, 44);
-        var desc = MutedText("保持外置存储只读，安全复制所选照片到手机本地图库", 12.5);
+        var desc = MutedText("保持外置存储只读，安全复制所选照片到手机本地图库", 12);
         desc.HorizontalAlignment = HorizontalAlignment.Center;
-        var body = Column(10, header, desc, formCard, progress, status, actions);
-        body.Margin = new Thickness(16, 2, 16, 18);
+        var body = Column(8, heading, desc, formCard, progress, status, actions);
+        body.Margin = new Thickness(16, 0, 16, 16);
         Content = body;
     }
 

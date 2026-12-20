@@ -247,7 +247,7 @@ public sealed class MobileStarTrailStudioPage : MobileMediaStudioPage
         if (ReferenceEquals(current, next)) return;
         await Controller.UpdateMultiFrameDraftAsync(next, Token);
         dirty = true;
-        if (rebuild) RefreshPanel();
+        if (rebuild) InvalidateAllTabs();
         PresentState();
     });
 
@@ -261,7 +261,7 @@ public sealed class MobileStarTrailStudioPage : MobileMediaStudioPage
             await Controller.SelectMediaAsync(id, Token);
         }
         await Controller.SetCompareOriginalAsync(true, Token);
-        RefreshPanel();
+        InvalidateTab(0, refreshIfActive: ActiveTab == 0);
     }, exclusive: true);
 
     private Task AddFramesAsync() => Run(async () =>
@@ -289,7 +289,7 @@ public sealed class MobileStarTrailStudioPage : MobileMediaStudioPage
         await Controller.UpdateMultiFrameDraftAsync(previousDraft with { Roles = roles }, Token);
         SetHeading($"星轨 · {State.Media.Count}帧");
         dirty = true;
-        RefreshPanel();
+        InvalidateAllTabs();
         PresentState();
         if (added.Count != newSources.Length) Gallery.ShowToast("部分照片帧未能导入", true);
     }, exclusive: true);
@@ -313,7 +313,7 @@ public sealed class MobileStarTrailStudioPage : MobileMediaStudioPage
             finally
             {
                 stackCancellation = null;
-                if (!Disposing) { PresentState(); RefreshPanel(); }
+                if (!Disposing) { PresentState(); InvalidateAllTabs(); }
             }
 
             async Task PreviewAsync(CancellationToken token)

@@ -15,7 +15,7 @@ public sealed partial class AdminDashboardControls
     internal static readonly FontFamily DesktopMono = new("NSimSun, SimSun, Courier New, monospace");
     private static readonly FontFamily DesktopSerif = new("Iowan Old Style, Songti SC, Noto Serif SC, SimSun, serif");
     private readonly TranslateTransform desktopStickyHeader = new();
-    private DesktopBackdropBlur? desktopHeaderBlur;
+    private GpuBackdropBlur? desktopHeaderBlur;
     private (bool Stacked, bool Wrapped, bool AlignSummaryLeft)? filterArrangement;
 
     private ScrollViewer BuildDesktopScroll()
@@ -41,7 +41,7 @@ public sealed partial class AdminDashboardControls
 
     private Grid BuildDesktopHeader(Border tint)
     {
-        desktopHeaderBlur = new DesktopBackdropBlur { Sigma = 18, Radius = 0, MirrorEdges = true };
+        desktopHeaderBlur = new GpuBackdropBlur { Sigma = 18, Radius = 0, MirrorEdges = true };
         Id(desktopHeaderBlur, "headerBackdrop");
         return new Grid { RenderTransform = desktopStickyHeader, ZIndex = 12, Children = { desktopHeaderBlur, tint } };
     }

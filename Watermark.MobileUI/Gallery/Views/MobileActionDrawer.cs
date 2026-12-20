@@ -38,6 +38,7 @@ public sealed class MobileActionDrawer : UserControl, IDisposable
     private readonly Border manageGroup;
     private readonly List<StudioCard> studioCards = [];
 
+    internal Action<Control?, MobileStudioLaunchContext>? CaptureLaunchOrigin { get; set; }
     internal double ScrollOffsetY => scroll.Offset.Y;
 
     public MobileActionDrawer(MobileThumbnailAndMetadataService imaging, IMobileStudioRouter router,
@@ -65,9 +66,11 @@ public sealed class MobileActionDrawer : UserControl, IDisposable
             previews.Children.Add(tile);
         }
         var headerCopy = Column(2, selectionTitle, summary);
-        headerCopy.Margin = new Thickness(0, 0, 8, 0);
         headerCopy.VerticalAlignment = VerticalAlignment.Center;
-        var header = Bar(previews, headerCopy, CloseCircleButton("关闭功能菜单", close), 56);
+        var header = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 12, MinHeight = 44 };
+        header.Children.Add(previews);
+        Grid.SetColumn(headerCopy, 1);
+        header.Children.Add(headerCopy);
 
         var studioGrid = new UniformGrid { Columns = 2, ColumnSpacing = 10, RowSpacing = 10 };
         AddStudioCard(studioGrid, MobileStudioFeature.Watermark, "加水印", "frame-corners", "V2 模板与微调", AmberSoft, AmberText);
@@ -175,7 +178,8 @@ public sealed class MobileActionDrawer : UserControl, IDisposable
             padding: new Thickness(14, 13));
         card.MinHeight = 98;
         card.HorizontalAlignment = HorizontalAlignment.Stretch;
-        var button = MobileMotion.CapsuleButton(Button(name, () => Launch(context => router.LaunchFeatureAsync(feature, context, actionToken))));
+        Button? button = null;
+        button = MobileMotion.CapsuleButton(Button(name, () => Launch(context => router.LaunchFeatureAsync(feature, context, actionToken), button)));
         button.Content = card;
         button.HorizontalAlignment = HorizontalAlignment.Stretch;
         button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
@@ -187,9 +191,10 @@ public sealed class MobileActionDrawer : UserControl, IDisposable
         target.Children.Add(button);
     }
 
-    private void Launch(Func<MobileStudioLaunchContext, Task> action)
+    private void Launch(Func<MobileStudioLaunchContext, Task> action, Control? source = null)
     {
         if (shown is not { } context) return;
+        CaptureLaunchOrigin?.Invoke(source, context);
         close();
         run(() => action(context));
     }

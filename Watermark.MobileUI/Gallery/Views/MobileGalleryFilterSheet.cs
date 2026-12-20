@@ -40,13 +40,12 @@ public sealed class MobileGalleryFilterSheet : UserControl
 
         orderingPicker = new MobilePhotoOrderingPicker(options, allowFolderGroup: true);
 
-        var close = CloseCircleButton("关闭筛选", () => Cancelled?.Invoke());
         var reset = MobileMotion.ChromeButton(Button("重置筛选", Reset, text: "重置", ink: AmberText));
         reset.Padding = new Thickness(8, 0);
         reset.CornerRadius = new(10);
-        var title = Text("筛选与排序", 17, true);
+        var title = Text("筛选与排序", 16.5, true);
         title.HorizontalAlignment = HorizontalAlignment.Center;
-        var header = Bar(reset, title, close, 46);
+        var header = Bar(reset, title, new Border { Width = 52 }, 36);
 
         var favRow = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 12, Margin = new Thickness(14, 10) };
         var favCopy = Column(2, Text("仅收藏", 15, true), MutedText("只显示已标记收藏的照片", 12));
@@ -81,7 +80,7 @@ public sealed class MobileGalleryFilterSheet : UserControl
         apply.CornerRadius = new(25);
         var footer = new Border { Child = apply, CornerRadius = new(25), BoxShadow = ApplePrimaryShadow, Margin = new Thickness(0, 6, 0, 0) };
 
-        var layout = new Grid { RowDefinitions = new("Auto,*,Auto"), RowSpacing = 10, Margin = new Thickness(16, 2, 16, 16) };
+        var layout = new Grid { RowDefinitions = new("Auto,*,Auto"), RowSpacing = 8, Margin = new Thickness(16, 0, 16, 16) };
         layout.Children.Add(header);
         var scroller = Scroll(optionsList);
         Grid.SetRow(scroller, 1);

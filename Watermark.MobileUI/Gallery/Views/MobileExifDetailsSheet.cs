@@ -240,18 +240,36 @@ public sealed class MobileExifDetailsSheet : UserControl, IDisposable
             ? entry.RelativePath
             : entry.SourceUriOrPath;
 
+        var dateFromXmp = takenAt is not null && photo.HasAnyXmpKey("DateTimeOriginal");
+        var cameraFromXmp = camera is not null && photo.HasAnyXmpKey("Make", "Model");
+        var lensFromXmp = lens is not null && photo.HasAnyXmpKey("LensMake", "LensModel");
+        var focalFromXmp = focal is not null && photo.HasAnyXmpKey("FocalLength", "FocalLength35", "FocalLengthIn35mmFilm");
+        var apertureFromXmp = aperture is not null && photo.HasAnyXmpKey("FNumber", "ApertureValue");
+        var shutterFromXmp = shutter is not null && photo.HasAnyXmpKey("ExposureTime", "ShutterSpeedValue");
+        var isoFromXmp = iso is not null && photo.HasAnyXmpKey("ISOSpeedRatings", "PhotographicSensitivity");
+        var evFromXmp = ev is not null && photo.HasXmpKey("ExposureBiasValue");
+        var resolutionFromXmp = resolution is not null && photo.HasAnyXmpKey("ExifImageWidth", "ExifImageHeight", "ImageWidth", "ImageHeight");
+        var colorSpaceFromXmp = colorSpace is not null && photo.HasXmpKey("ColorSpace");
+        var whiteBalanceFromXmp = whiteBalance is not null && photo.HasXmpKey("WhiteBalance");
+        var filmSimFromXmp = filmSim is not null && photo.HasAnyXmpKey("FilmMode", "FilmSimulation");
+        var gpsFromXmp = gps is not null && photo.HasAnyXmpKey("GPSLatitude", "GPSLongitude");
+
         if (query.Length > 0)
         {
             RenderSearchResults(query, camera, lens, focal, focal35, aperture, shutter, iso, ev,
-                resolution, megapixels, sizeText, format, isRaw, colorSpace, whiteBalance, filmSim, takenAt, modifiedAt, gps, pathDisplay);
+                resolution, megapixels, sizeText, format, isRaw, colorSpace, whiteBalance, filmSim, takenAt, modifiedAt, gps, pathDisplay,
+                cameraFromXmp, lensFromXmp, focalFromXmp, apertureFromXmp, shutterFromXmp, isoFromXmp, evFromXmp,
+                resolutionFromXmp, colorSpaceFromXmp, whiteBalanceFromXmp, filmSimFromXmp, dateFromXmp, gpsFromXmp);
             return;
         }
 
         // 1. Photo Identity + Camera/Lens Hero Card
-        contentHost.Children.Add(BuildHeroCard(camera, lens, resolution, megapixels, sizeText, format, takenAt ?? modifiedAt));
+        contentHost.Children.Add(BuildHeroCard(camera, lens, resolution, megapixels, sizeText, format, takenAt ?? modifiedAt,
+            cameraFromXmp, lensFromXmp, dateFromXmp));
 
         // 2. Exposure Triangle Viewfinder Card (4 equal columns + optional technical badges)
-        contentHost.Children.Add(BuildExposureCard(focal, focal35, aperture, shutter, iso, ev, colorSpace, whiteBalance, filmSim));
+        contentHost.Children.Add(BuildExposureCard(focal, focal35, aperture, shutter, iso, ev, colorSpace, whiteBalance, filmSim,
+            focalFromXmp, apertureFromXmp, shutterFromXmp, isoFromXmp, evFromXmp, colorSpaceFromXmp, whiteBalanceFromXmp, filmSimFromXmp));
 
         // 3. RGB + Luminance Histogram Card
         contentHost.Children.Add(histogramCard);
@@ -259,22 +277,22 @@ public sealed class MobileExifDetailsSheet : UserControl, IDisposable
         // 4. Structured Technical Specifications & Location List
         var specRows = new List<Control>
         {
-            KeyValueRow(isRaw ? "EXIF 记录尺寸" : "分辨率", resolution ?? "—"),
+            KeyValueRow(isRaw ? "EXIF 记录尺寸" : "分辨率", resolution ?? "—", resolutionFromXmp),
             KeyValueRow("文件大小", sizeText ?? "—"),
             KeyValueRow("文件格式", string.IsNullOrEmpty(format) ? "—" : format)
         };
         if (colorSpace is not null)
-            specRows.Add(KeyValueRow("色彩空间", colorSpace));
+            specRows.Add(KeyValueRow("色彩空间", colorSpace, colorSpaceFromXmp));
         if (whiteBalance is not null)
-            specRows.Add(KeyValueRow("白平衡", whiteBalance));
+            specRows.Add(KeyValueRow("白平衡", whiteBalance, whiteBalanceFromXmp));
         if (filmSim is not null)
-            specRows.Add(KeyValueRow("色彩配置 / 胶片模拟", filmSim));
+            specRows.Add(KeyValueRow("色彩配置 / 胶片模拟", filmSim, filmSimFromXmp));
         if (takenAt is not null)
-            specRows.Add(KeyValueRow("拍摄时间", takenAt));
+            specRows.Add(KeyValueRow("拍摄时间", takenAt, dateFromXmp));
         else if (modifiedAt is not null)
             specRows.Add(KeyValueRow("修改时间", modifiedAt));
         if (gps is not null)
-            specRows.Add(KeyValueRow("位置坐标", gps));
+            specRows.Add(KeyValueRow("位置坐标", gps, gpsFromXmp));
         if (!string.IsNullOrWhiteSpace(pathDisplay))
             specRows.Add(PathRow("文件位置", pathDisplay));
 
@@ -291,7 +309,8 @@ public sealed class MobileExifDetailsSheet : UserControl, IDisposable
 
     private Border BuildHeroCard(
         string? camera, string? lens, string? resolution, string? megapixels,
-        string? sizeText, string format, string? dateText)
+        string? sizeText, string format, string? dateText,
+        bool cameraFromXmp, bool lensFromXmp, bool dateFromXmp)
     {
         var nameBlock = Text(entry.DisplayName, 16, bold: true);
         nameBlock.TextTrimming = TextTrimming.CharacterEllipsis;
@@ -318,7 +337,12 @@ public sealed class MobileExifDetailsSheet : UserControl, IDisposable
 
         var headerSection = Column(3, topRow, metricLine);
         if (dateText is not null)
-            headerSection.Children.Add(MutedText(dateText, 11.5));
+        {
+            Control dateLine = MutedText(dateText, 11.5);
+            if (dateFromXmp)
+                dateLine = Row(5, dateLine, XmpBadge());
+            headerSection.Children.Add(dateLine);
+        }
 
         var deviceIcon = new Border
         {
@@ -330,7 +354,9 @@ public sealed class MobileExifDetailsSheet : UserControl, IDisposable
         };
         deviceIcon.Background = AmberSoft;
 
-        var deviceTag = MutedText("拍摄设备", 11, bold: true);
+        Control deviceTag = MutedText("拍摄设备", 11, bold: true);
+        if (cameraFromXmp)
+            deviceTag = Row(5, deviceTag, XmpBadge());
         var cameraName = Text(camera ?? (metadataLoaded ? "未记录相机型号" : "正在读取…"), 14.5, bold: camera is not null);
         if (camera is null) Token(cameraName, TextBlock.ForegroundProperty, "TextSecondaryBrush");
         cameraName.TextWrapping = TextWrapping.Wrap;
@@ -340,7 +366,17 @@ public sealed class MobileExifDetailsSheet : UserControl, IDisposable
         {
             var lensText = MutedText(lens, 12);
             lensText.TextWrapping = TextWrapping.Wrap;
-            deviceStack.Children.Add(lensText);
+            if (lensFromXmp)
+            {
+                var lensWrap = new WrapPanel { Orientation = Orientation.Horizontal, ItemSpacing = 5, LineSpacing = 2 };
+                lensWrap.Children.Add(lensText);
+                lensWrap.Children.Add(XmpBadge());
+                deviceStack.Children.Add(lensWrap);
+            }
+            else
+            {
+                deviceStack.Children.Add(lensText);
+            }
         }
         deviceStack.VerticalAlignment = VerticalAlignment.Center;
 
@@ -355,24 +391,26 @@ public sealed class MobileExifDetailsSheet : UserControl, IDisposable
 
     private Border BuildExposureCard(
         string? focal, string? focal35, string? aperture, string? shutter,
-        string? iso, string? ev, string? colorSpace, string? whiteBalance, string? filmSim)
+        string? iso, string? ev, string? colorSpace, string? whiteBalance, string? filmSim,
+        bool focalFromXmp, bool apertureFromXmp, bool shutterFromXmp, bool isoFromXmp,
+        bool evFromXmp, bool colorSpaceFromXmp, bool whiteBalanceFromXmp, bool filmSimFromXmp)
     {
         var grid = new Grid
         {
             ColumnDefinitions = new("*,Auto,*,Auto,*,Auto,*")
         };
 
-        var cells = new (string Value, string Label)[]
+        var cells = new (string Value, string Label, bool FromXmp)[]
         {
-            (focal ?? "—", focal35 ?? "焦距"),
-            (aperture ?? "—", "光圈"),
-            (shutter ?? "—", "快门"),
-            (iso ?? "—", "ISO")
+            (focal ?? "—", focal35 ?? "焦距", focalFromXmp),
+            (aperture ?? "—", "光圈", apertureFromXmp),
+            (shutter ?? "—", "快门", shutterFromXmp),
+            (iso ?? "—", "ISO", isoFromXmp)
         };
 
         for (var i = 0; i < cells.Length; i++)
         {
-            var (val, lbl) = cells[i];
+            var (val, lbl, fromXmp) = cells[i];
             var hasValue = val != "—";
             var valueText = Text(val, 15.5, bold: true);
             valueText.HorizontalAlignment = HorizontalAlignment.Center;
@@ -382,8 +420,26 @@ public sealed class MobileExifDetailsSheet : UserControl, IDisposable
             var labelText = MutedText(lbl, 11);
             labelText.HorizontalAlignment = HorizontalAlignment.Center;
             labelText.TextAlignment = TextAlignment.Center;
+            Control labelHost = labelText;
+            if (fromXmp)
+            {
+                if (lbl.Length <= 4)
+                {
+                    var labelRow = Row(3, labelText, XmpBadge());
+                    labelRow.HorizontalAlignment = HorizontalAlignment.Center;
+                    labelHost = labelRow;
+                }
+                else
+                {
+                    var badge = XmpBadge();
+                    badge.HorizontalAlignment = HorizontalAlignment.Center;
+                    var labelStack = Column(2, labelText, badge);
+                    labelStack.HorizontalAlignment = HorizontalAlignment.Center;
+                    labelHost = labelStack;
+                }
+            }
 
-            var cell = Column(3, valueText, labelText);
+            var cell = Column(3, valueText, labelHost);
             cell.HorizontalAlignment = HorizontalAlignment.Center;
             cell.VerticalAlignment = VerticalAlignment.Center;
             cell.Margin = new Thickness(4, 2);
@@ -406,10 +462,10 @@ public sealed class MobileExifDetailsSheet : UserControl, IDisposable
         }
 
         var pills = new List<Control>();
-        if (!string.IsNullOrWhiteSpace(ev)) pills.Add(MetaPill("曝光补偿", ev));
-        if (!string.IsNullOrWhiteSpace(colorSpace)) pills.Add(MetaPill("色彩", colorSpace));
-        if (!string.IsNullOrWhiteSpace(whiteBalance)) pills.Add(MetaPill("白平衡", whiteBalance));
-        if (!string.IsNullOrWhiteSpace(filmSim)) pills.Add(MetaPill("模拟", filmSim));
+        if (!string.IsNullOrWhiteSpace(ev)) pills.Add(MetaPill("曝光补偿", ev, evFromXmp));
+        if (!string.IsNullOrWhiteSpace(colorSpace)) pills.Add(MetaPill("色彩", colorSpace, colorSpaceFromXmp));
+        if (!string.IsNullOrWhiteSpace(whiteBalance)) pills.Add(MetaPill("白平衡", whiteBalance, whiteBalanceFromXmp));
+        if (!string.IsNullOrWhiteSpace(filmSim)) pills.Add(MetaPill("模拟", filmSim, filmSimFromXmp));
 
         if (pills.Count == 0)
             return Card(grid, radius: 18, padding: new Thickness(10, 14));
@@ -420,9 +476,10 @@ public sealed class MobileExifDetailsSheet : UserControl, IDisposable
         return Card(Column(12, grid, Hairline(), wrap), radius: 18, padding: new Thickness(12, 13));
     }
 
-    private static Border MetaPill(string label, string value)
+    private static Border MetaPill(string label, string value, bool fromXmp = false)
     {
         var row = Row(5, MutedText(label, 11), Text(value, 11.5, bold: true));
+        if (fromXmp) row.Children.Add(XmpBadge());
         row.VerticalAlignment = VerticalAlignment.Center;
         var pill = new Border
         {
@@ -439,31 +496,36 @@ public sealed class MobileExifDetailsSheet : UserControl, IDisposable
         string? aperture, string? shutter, string? iso, string? ev,
         string? resolution, string? megapixels, string? sizeText, string format, bool isRaw,
         string? colorSpace, string? whiteBalance, string? filmSim,
-        string? takenAt, string? modifiedAt, string? gps, string pathDisplay)
+        string? takenAt, string? modifiedAt, string? gps, string pathDisplay,
+        bool cameraFromXmp, bool lensFromXmp, bool focalFromXmp, bool apertureFromXmp,
+        bool shutterFromXmp, bool isoFromXmp, bool evFromXmp, bool resolutionFromXmp,
+        bool colorSpaceFromXmp, bool whiteBalanceFromXmp, bool filmSimFromXmp,
+        bool dateFromXmp, bool gpsFromXmp)
     {
-        var allFields = new (string Group, string Label, string Keywords, string? Value)[]
+        var allFields = new (string Group, string Label, string Keywords, string? Value, bool FromXmp)[]
         {
-            ("拍摄设备", "相机", "camera make model device", camera),
-            ("拍摄设备", "镜头", "lens", lens),
-            ("曝光参数", "焦距", "focal length mm", focal35 is not null && focal is not null ? $"{focal} ({focal35})" : focal),
-            ("曝光参数", "光圈", "aperture fnumber", aperture),
-            ("曝光参数", "快门", "shutter exposure time", shutter),
-            ("曝光参数", "ISO", "iso sensitivity", iso),
-            ("曝光参数", "曝光补偿", "exposure bias compensation ev", ev),
+            ("拍摄设备", "相机", "camera make model device", camera, cameraFromXmp),
+            ("拍摄设备", "镜头", "lens", lens, lensFromXmp),
+            ("曝光参数", "焦距", "focal length mm", focal35 is not null && focal is not null ? $"{focal} ({focal35})" : focal, focalFromXmp),
+            ("曝光参数", "光圈", "aperture fnumber", aperture, apertureFromXmp),
+            ("曝光参数", "快门", "shutter exposure time", shutter, shutterFromXmp),
+            ("曝光参数", "ISO", "iso sensitivity", iso, isoFromXmp),
+            ("曝光参数", "曝光补偿", "exposure bias compensation ev", ev, evFromXmp),
             ("图像规格", isRaw ? "EXIF 记录尺寸" : "分辨率", "resolution dimensions width height",
-                resolution is not null ? (megapixels is not null ? $"{resolution} ({megapixels})" : resolution) : null),
-            ("图像规格", "文件大小", "size bytes", sizeText),
-            ("图像规格", "文件格式", "format type", string.IsNullOrEmpty(format) ? null : format),
-            ("图像规格", "色彩空间", "color colour space", colorSpace),
-            ("图像规格", "白平衡", "white balance", whiteBalance),
-            ("图像规格", "胶片模拟", "film simulation profile", filmSim),
-            ("图像规格", "拍摄时间", "date taken time", takenAt),
-            ("图像规格", "修改时间", "date modified time", modifiedAt),
-            ("位置与路径", "位置坐标", "location gps", gps),
-            ("位置与路径", "文件位置", "path file folder", pathDisplay)
+                resolution is not null ? (megapixels is not null ? $"{resolution} ({megapixels})" : resolution) : null, resolutionFromXmp),
+            ("图像规格", "文件大小", "size bytes", sizeText, false),
+            ("图像规格", "文件格式", "format type", string.IsNullOrEmpty(format) ? null : format, false),
+            ("图像规格", "色彩空间", "color colour space", colorSpace, colorSpaceFromXmp),
+            ("图像规格", "白平衡", "white balance", whiteBalance, whiteBalanceFromXmp),
+            ("图像规格", "胶片模拟", "film simulation profile", filmSim, filmSimFromXmp),
+            ("图像规格", "拍摄时间", "date taken time", takenAt, dateFromXmp),
+            ("图像规格", "修改时间", "date modified time", modifiedAt, false),
+            ("位置与路径", "位置坐标", "location gps", gps, gpsFromXmp),
+            ("位置与路径", "文件位置", "path file folder", pathDisplay, false)
         };
 
         var matched = allFields.Where(item =>
+            (item.FromXmp && query.Equals("xmp", StringComparison.OrdinalIgnoreCase)) ||
             $"{item.Group} {item.Label} {item.Keywords} {item.Value}".Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
 
         if (matched.Length == 0)
@@ -475,7 +537,7 @@ public sealed class MobileExifDetailsSheet : UserControl, IDisposable
             return;
         }
 
-        var rows = matched.Select(item => KeyValueRow(item.Label, item.Value ?? "—")).ToArray();
+        var rows = matched.Select(item => KeyValueRow(item.Label, item.Value ?? "—", item.FromXmp)).ToArray();
         contentHost.Children.Add(SectionCaption($"匹配结果（{matched.Length}）"));
         contentHost.Children.Add(InsetGroup(14, "SurfaceBrush", rows));
     }
@@ -487,10 +549,31 @@ public sealed class MobileExifDetailsSheet : UserControl, IDisposable
         return label;
     }
 
-    private static Control KeyValueRow(string label, string value)
+    private static Border XmpBadge()
     {
-        var key = MutedText(label, 13.5);
+        var badge = new Border
+        {
+            Classes = { "exif-xmp-badge" },
+            CornerRadius = new(4),
+            Padding = new Thickness(4, 1),
+            VerticalAlignment = VerticalAlignment.Center,
+            Background = AmberSoft,
+            Child = Text("XMP", 9.5, bold: true, ink: AmberText)
+        };
+        AutomationProperties.SetName(badge, "XMP");
+        return badge;
+    }
+
+    private static Control KeyValueRow(string label, string value, bool fromXmp = false)
+    {
+        Control key = MutedText(label, 13.5);
         key.VerticalAlignment = VerticalAlignment.Center;
+        if (fromXmp)
+        {
+            var keyRow = Row(5, key, XmpBadge());
+            keyRow.VerticalAlignment = VerticalAlignment.Center;
+            key = keyRow;
+        }
         var val = Text(value, 13.5, bold: true);
         val.HorizontalAlignment = HorizontalAlignment.Right;
         val.TextAlignment = TextAlignment.Right;

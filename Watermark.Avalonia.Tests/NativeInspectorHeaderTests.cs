@@ -59,19 +59,22 @@ public sealed class NativeInspectorHeaderTests
 
     [AvaloniaTheory]
     [InlineData(false)] [InlineData(true)]
-    public void CloseAction_IsMobileOnlyAndCommitsValidNameBeforeClosing(bool mobile)
+    public void CloseAction_IsOmittedOnBothDesktopAndMobileAndMobileUsesCompactInlineActions(bool mobile)
     {
-        var editor = Editor("text"); var closed = 0;
-        using var inspector = new TemplateInspector { MobileStyle = mobile, CloseRequested = () => closed++ }; inspector.Display(editor);
-        var window = new Window { Width = 280, Height = 850, Content = inspector }; window.Show(); Pump();
+        var editor = Editor("text");
+        using var inspector = new TemplateInspector { MobileStyle = mobile, CloseRequested = () => { } }; inspector.Display(editor);
+        var window = new Window { Width = 320, Height = 850, Content = inspector }; window.Show(); Pump();
         try
         {
             var close = inspector.GetVisualDescendants().OfType<Button>().SingleOrDefault(button => AutomationProperties.GetName(button) == "关闭属性面板");
-            if (!mobile) { Assert.Null(close); return; }
-            Assert.NotNull(close); Assert.Equal(new Size(36, 36), close.Bounds.Size); Assert.Equal(new Size(24, 24), Assert.IsType<PhosphorIcon>(close.Content).Bounds.Size);
-            Name(inspector).Text = "  完成改名  "; close.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
-            Assert.Equal(1, closed); Assert.Equal("完成改名", WMControlTree.Find(editor.Draft, "NODE")!.Name); Assert.Equal(2, editor.HistoryCount);
-            window.Content = null; close.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Assert.Equal(1, closed);
+            Assert.Null(close);
+            if (!mobile) return;
+            var name = Name(inspector);
+            var trash = inspector.GetVisualDescendants().OfType<Button>().Single(button => AutomationProperties.GetName(button) == "删除");
+            Assert.Equal(Math.Round(name.TranslatePoint(new Point(0, name.Bounds.Height / 2), inspector)!.Value.Y),
+                Math.Round(trash.TranslatePoint(new Point(0, trash.Bounds.Height / 2), inspector)!.Value.Y), 1);
+            name.Text = "  完成改名  "; inspector.CommitPendingInputs(); Pump();
+            Assert.Equal("完成改名", WMControlTree.Find(editor.Draft, "NODE")!.Name); Assert.Equal(2, editor.HistoryCount);
         }
         finally { window.Close(); }
     }

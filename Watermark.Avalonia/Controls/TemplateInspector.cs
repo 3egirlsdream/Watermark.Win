@@ -41,6 +41,7 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
     public bool EditDefaultPrimary { get; set; } = true;
     public Func<NativeNumericRequest, INativeNumericPresentation>? NumericFactory { get; init; }
     private WMTemplateMobileInspectorSection? sectionFilter;
+    private string currentSection = "";
     public WMTemplateMobileInspectorSection? SectionFilter
     {
         get => sectionFilter;
@@ -295,7 +296,8 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
 
     private void Section(string title, Control? action = null)
     {
-        group = new StackPanel { Spacing = 9, Margin = new Thickness(12, 13, 12, 14) };
+        currentSection = title;
+        group = new StackPanel { Spacing = 9, Margin = new Thickness(12, 13, MobileStyle ? 15 : 12, 14) };
         var heading = MobileStyle && sectionFilter == WMTemplateMobileInspectorSection.TextTypography && title == "文字" ? "字体"
             : MobileStyle && sectionFilter == WMTemplateMobileInspectorSection.TextFormat && title == "文字" ? "排版"
             : MobileStyle && sectionFilter == WMTemplateMobileInspectorSection.LogoSizing && title == "图片" ? "缩放"
@@ -378,15 +380,15 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
     private void Options<T>(string label, T value, IEnumerable<(T Value, string Label)> values,
         Action<T> set, WMTemplateChangeKind kind = LayoutPaint, bool enabled = true, bool fixedSelection = false)
     {
-        if (typeof(T).IsEnum)
+        var choices = values.Select(pair => new Choice<T>(pair.Value, pair.Label)).ToArray();
+        if (typeof(T).IsEnum && choices.Length <= 4)
         {
             var segmentContext = CurrentContext();
-            var segments = new InspectorOptionGroup<T>(label, value, InspectorOptions(values),
+            var segments = new InspectorOptionGroup<T>(label, value, InspectorOptions(choices.Select(pair => (pair.Value, pair.Label))),
                 next => { if (segmentContext()) Write(label, () => set(next), kind, true); },
                 desktopTypography: !MobileStyle, fixedSelection: fixedSelection) { IsEnabled = enabled };
             AddField(segments, label); return;
         }
-        var choices = values.Select(pair => new Choice<T>(pair.Value, pair.Label)).ToArray();
         var row = new StackPanel { Spacing = 5 };
         row.Children.Add(new TextBlock { Text = label, FontSize = 11 });
         var input = new NativeSelect { ItemsSource = choices, SelectedItem = choices.FirstOrDefault(c => EqualityComparer<T>.Default.Equals(c.Value, value)),
@@ -400,6 +402,17 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
                 Write(label, () => set(choice.Value), kind, true);
         };
         row.Children.Add(input); AddField(row, label);
+    }
+
+    private void VisualCards<T>(string label, T value, IEnumerable<(T Value, string Label)> values,
+        Func<T, Control> previewFactory, Action<T> set, WMTemplateChangeKind kind = LayoutPaint,
+        bool enabled = true, int? preferredColumns = null)
+    {
+        var cardContext = CurrentContext();
+        var cards = new InspectorVisualCardGroup<T>(label, value, values, previewFactory,
+            next => { if (cardContext()) Write(label, () => set(next), kind, true); },
+            desktopTypography: !MobileStyle, preferredColumns: preferredColumns) { IsEnabled = enabled };
+        AddField(cards, label);
     }
 
     private static IEnumerable<InspectorOption<T>> InspectorOptions<T>(IEnumerable<(T Value, string Label)> values) =>
@@ -454,10 +467,10 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
         var format = label is "文字样式" or "粗体" or "斜体" or "自动换行" or "关联容器" or "关联数据源";
         field.IsVisible = sectionFilter switch
         {
-            WMTemplateMobileInspectorSection.TextTypography => !format,
-            WMTemplateMobileInspectorSection.TextFormat => format,
-            WMTemplateMobileInspectorSection.LogoSizing => label is "角点调整保持图片比例" or "尺寸",
-            WMTemplateMobileInspectorSection.Logo => label is not "角点调整保持图片比例" and not "尺寸",
+            WMTemplateMobileInspectorSection.TextTypography => currentSection != "文字" || !format,
+            WMTemplateMobileInspectorSection.TextFormat => currentSection != "文字" || format,
+            WMTemplateMobileInspectorSection.LogoSizing => currentSection == "图片" && label is "角点调整保持图片比例" or "尺寸",
+            WMTemplateMobileInspectorSection.Logo => currentSection != "图片" || label is not "角点调整保持图片比例" and not "尺寸",
             _ => true
         };
         group.Children.Add(field);
@@ -467,11 +480,17 @@ public sealed partial class TemplateInspector : DockPanel, IDisposable
     {
         "容器" => Show(WMTemplateMobileInspectorSection.Container),
         "容器效果" => Show(WMTemplateMobileInspectorSection.ContainerImage, WMTemplateMobileInspectorSection.ContainerCorner, WMTemplateMobileInspectorSection.ContainerShadow, WMTemplateMobileInspectorSection.ContainerBlur),
+        "容器描边" => Show(WMTemplateMobileInspectorSection.Container, WMTemplateMobileInspectorSection.ContainerBorder),
+        "渐变背景" => Show(WMTemplateMobileInspectorSection.Container, WMTemplateMobileInspectorSection.ContainerGradient),
         "图片" => Show(WMTemplateMobileInspectorSection.Logo, WMTemplateMobileInspectorSection.LogoSizing),
+        "动态矢量图形" => Show(WMTemplateMobileInspectorSection.Container, WMTemplateMobileInspectorSection.Logo, WMTemplateMobileInspectorSection.GeneratedGraphic),
+        "混合与联动分组" => Show(WMTemplateMobileInspectorSection.Container, WMTemplateMobileInspectorSection.Logo, WMTemplateMobileInspectorSection.Line, WMTemplateMobileInspectorSection.TextFormat, WMTemplateMobileInspectorSection.LayerBlend),
         "文字" => Show(WMTemplateMobileInspectorSection.TextTypography),
         "排版" => Show(WMTemplateMobileInspectorSection.TextFormat),
+        "文字阴影" => Show(WMTemplateMobileInspectorSection.TextFormat, WMTemplateMobileInspectorSection.TextBorder),
         "文字边框" => Show(WMTemplateMobileInspectorSection.TextBorder),
         "分割线" => Show(WMTemplateMobileInspectorSection.Line),
+        "画纸展示" => Show(WMTemplateMobileInspectorSection.Canvas),
         "尺寸" => Show(WMTemplateMobileInspectorSection.Size),
         "位置" or "图层层级" => Show(WMTemplateMobileInspectorSection.Position),
         "间距（相对画布短边）" => Show(WMTemplateMobileInspectorSection.Spacing, WMTemplateMobileInspectorSection.MarginTop, WMTemplateMobileInspectorSection.MarginRight, WMTemplateMobileInspectorSection.MarginBottom, WMTemplateMobileInspectorSection.MarginLeft, WMTemplateMobileInspectorSection.Padding, WMTemplateMobileInspectorSection.Overflow),

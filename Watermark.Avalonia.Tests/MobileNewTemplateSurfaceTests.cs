@@ -9,6 +9,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Watermark.Avalonia.Controls;
 using Watermark.MobileUI;
+using Watermark.MobileUI.Studios;
 using Watermark.Shared.Models;
 using Watermark.Razor.Workspace;
 using Xunit;
@@ -26,7 +27,7 @@ public sealed partial class MobileTemplatesPageTests
             Assert.True(surface.Extent.Height>surface.Viewport.Height,$"extent {surface.Extent}, viewport {surface.Viewport}, form {form.Bounds}");Assert.True(form.Bounds.Height>height,$"form {form.Bounds}");var header=ControlId(form,"new-template-header");var initial=header.TranslatePoint(default,f.Window)!.Value.Y;surface.ScrollToEnd();PumpSurface(f.Window);Assert.True(header.TranslatePoint(default,f.Window)!.Value.Y<initial-80,$"header {header.TranslatePoint(default,f.Window)}, original {initial}, offset {surface.Offset}, extent {surface.Extent}, viewport {surface.Viewport}");
             var inner=(ScrollViewer)ControlId(form,"new-template-scroll");Assert.Equal(0,inner.Offset.Y);var create=Button(form,"创建并编辑");var top=create.TranslatePoint(default,f.Window)!.Value.Y;Assert.InRange(top,0,height-36);Assert.InRange(top+create.Bounds.Height,0,height-11);
             var center=create.TranslatePoint(new Point(create.Bounds.Width/2,create.Bounds.Height/2),f.Window)!.Value;f.Window.MouseDown(center,MouseButton.Left);f.Window.MouseUp(center,MouseButton.Left);await Until(()=>creating.IsCompleted);await creating;
-            var editor=Assert.IsType<MobileTemplateDesignerPage>(f.Shell.CurrentPage);Assert.False(editor.Editor.Draft.HasPrimaryImage);Assert.Equal(WMCanvasSizingMode.Fixed,editor.Editor.Draft.CanvasSizing.Mode);Assert.True(File.Exists(f.Library.ConfigPath(editor.Editor.Draft.ID)));Assert.Equal(0,f.Picker.Calls);Assert.True(await f.Shell.BackAsync());await editor.PendingDisposal;
+            var editor=Assert.IsType<MobileWatermarkStudioPage>(f.Shell.CurrentPage);Assert.False(editor.Editor.Draft.HasPrimaryImage);Assert.Equal(WMCanvasSizingMode.Fixed,editor.Editor.Draft.CanvasSizing.Mode);Assert.True(File.Exists(f.Library.ConfigPath(editor.Editor.Draft.ID)));Assert.Equal(0,f.Picker.Calls);Assert.True(await f.Shell.BackAsync());await editor.PendingDisposal;
         }
         finally{if(!creating.IsCompleted){form.RequestCancel();await creating;}}
     }

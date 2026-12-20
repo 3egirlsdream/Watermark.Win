@@ -67,19 +67,18 @@ public sealed partial class MobileGalleryShell
         rightDrawerMotion?.Dispose();
         rightDrawerMotion = null;
         drawerTranslation.Transitions = null;
-        drawerTranslation.X = 0;
-        drawerTranslation.Y = 0;
         rightScrim.Transitions = null;
         rightLayer.IsHitTestVisible = false;
         actionDrawer.Dismiss();
         RefreshInteraction();
         var anchor = IsCompactViewport ? new Vector(0, -1) : new Vector(-1, 0);
-        rightDrawerMotion = MobileMotion.AnimateSheet(this, rightDrawer, rightScrim, anchor, entering: false, () =>
+        rightDrawerMotion = MobileMotion.AnimateSheetDismiss(this, rightDrawer, rightScrim, drawerTranslation, anchor, DrawerTravel, () =>
         {
             if (!drawerOpen)
             {
                 rightScrim.Opacity = 0;
                 rightLayer.IsVisible = false;
+                rightDrawer.Opacity = 1;
             }
         });
     }
@@ -118,13 +117,16 @@ public sealed partial class MobileGalleryShell
     private void WireDrawerGesture()
     {
         double dragOrigin = 0;
+        var startedOnGrabber = false;
         var scrollScopeActive = false;
         var snapGen = 0;
 
         rightDrawer.AddHandler(PointerPressedEvent, (_, e) =>
         {
             if (!drawerOpen || drawerPointer is not null || !e.GetCurrentPoint(rightLayer).Properties.IsLeftButtonPressed) return;
-            if (IsCompactViewport && actionDrawer.ScrollOffsetY > 0.5) return;
+            var onGrabber = IsCompactViewport && e.GetPosition(rightDrawer).Y <= 24;
+            startedOnGrabber = onGrabber;
+            if (!onGrabber && IsCompactViewport && actionDrawer.ScrollOffsetY > 0.5) return;
             snapGen++;
             drawerPointer = e.Pointer;
             drawerStart = e.GetPosition(rightLayer);
@@ -139,9 +141,12 @@ public sealed partial class MobileGalleryShell
             var secondaryDelta = compact ? Math.Abs(delta.X) : Math.Abs(delta.Y);
             if (!draggingDrawer)
             {
-                if (primaryDelta < -6 || (secondaryDelta > 10 && secondaryDelta > Math.Abs(primaryDelta))) { drawerPointer = null; return; }
-                if (compact && actionDrawer.ScrollOffsetY > 0.5) { drawerPointer = null; return; }
-                if (primaryDelta < 14 || primaryDelta < secondaryDelta * 1.25) return;
+                if (!startedOnGrabber)
+                {
+                    if (primaryDelta < -6 || (secondaryDelta > 10 && secondaryDelta > Math.Abs(primaryDelta))) { drawerPointer = null; return; }
+                    if (compact && actionDrawer.ScrollOffsetY > 0.5) { drawerPointer = null; return; }
+                }
+                if (primaryDelta < (startedOnGrabber ? 4 : 14) || primaryDelta < secondaryDelta * 1.15) return;
                 e.Pointer.Capture(rightDrawer);
                 draggingDrawer = true;
                 dragOrigin = compact ? current.Y : current.X;
@@ -212,8 +217,11 @@ public sealed partial class MobileGalleryShell
         }
     }
 
-    internal void OpenCompare(MobilePhotoEntry left, MobilePhotoEntry right) =>
-        PushPage(new MobileComparePage(this, imaging, left, right));
+    internal void OpenCompare(MobilePhotoEntry left, MobilePhotoEntry right)
+    {
+        var origin = CaptureControlBounds(rightDrawer) ?? CapturePhotoTileBounds(left.EntryId);
+        PushPage(new MobileComparePage(this, imaging, left, right), origin);
+    }
 
     internal Task CopyFromDrawerAsync(MobileStudioLaunchContext context) => OpenCopyAsync(context);
 
@@ -221,17 +229,15 @@ public sealed partial class MobileGalleryShell
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, lifetime.Token);
         var sheet = new MobileExifDetailsSheet(entry, imaging, linked.Token);
-        var close = CloseCircleButton("关闭照片信息", () => { });
-        var header = Bar(new Border { Width = 44 }, Text("照片信息", 17, true), close, 46);
-        header.Margin = new Thickness(14, 2, 14, 0);
-        ((TextBlock)header.Children[1]).HorizontalAlignment = HorizontalAlignment.Center;
+        var title = Text("照片信息", 16.5, true);
+        title.HorizontalAlignment = HorizontalAlignment.Center;
+        title.Margin = new Thickness(14, 0, 14, 4);
         var wrapper = new Grid { RowDefinitions = new("Auto,*") };
-        wrapper.Children.Add(header);
+        wrapper.Children.Add(title);
         var scroller = Scroll(sheet);
         Grid.SetRow(scroller, 1);
         wrapper.Children.Add(scroller);
         var session = ShowSheet<bool>(wrapper);
-        close.Click += (_, _) => session.Close();
         try { await session.Result; }
         finally { sheet.Dispose(); await sheet.PendingLoad; }
     }
@@ -270,16 +276,13 @@ public sealed partial class MobileGalleryShell
             ((StackPanel)form.Child!).Children.Add(chips);
         }
         var footer = new Grid { ColumnDefinitions = new("*,1.35*"), ColumnSpacing = 10, Margin = new Thickness(0, 6, 0, 0) };
-        var heading = Text("评分与标签", 17, true);
+        var heading = Text("评分与标签", 16.5, true);
         heading.HorizontalAlignment = HorizontalAlignment.Center;
-        var closeBtn = CloseCircleButton("关闭评分与标签", () => { });
-        var header = Bar(new Border { Width = 44 }, heading, closeBtn, 44);
-        var countSub = MutedText($"共 {entries.Count} 张照片", 12.5);
+        var countSub = MutedText($"共 {entries.Count} 张照片", 12);
         countSub.HorizontalAlignment = HorizontalAlignment.Center;
-        var body = Column(10, header, countSub, form, footer);
-        body.Margin = new Thickness(16, 2, 16, 18);
+        var body = Column(8, heading, countSub, form, footer);
+        body.Margin = new Thickness(16, 0, 16, 16);
         var dialog = ShowSheet<bool>(Scroll(body));
-        closeBtn.Click += (_, _) => dialog.Close();
         var cancel = MobileMotion.SurfaceButton(Button("取消", () => dialog.Close()));
         cancel.HorizontalAlignment = HorizontalAlignment.Stretch;
         cancel.MinHeight = 48;

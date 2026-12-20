@@ -25,7 +25,7 @@ public sealed class DesktopPhotoExifTable : ScrollViewer
     protected override Type StyleKeyOverride => typeof(ScrollViewer);
     public double SurfaceHeight { set => surface.MinHeight = value; }
 
-    public DesktopPhotoExifTable(IReadOnlyDictionary<string, string> snapshot)
+    public DesktopPhotoExifTable(IReadOnlyDictionary<string, string> snapshot, IReadOnlyCollection<string>? xmpKeys = null)
     {
         Classes.Add("desktop-exif-scroll");
         AllowAutoHide = false;
@@ -35,6 +35,9 @@ public sealed class DesktopPhotoExifTable : ScrollViewer
         VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
         AutomationProperties.SetAutomationId(this, "desktop-photo-exif-scroll");
 
+        var xmpSet = xmpKeys is { Count: > 0 }
+            ? new HashSet<string>(xmpKeys, StringComparer.OrdinalIgnoreCase)
+            : null;
         var values = snapshot.OrderBy(pair => pair.Key, StringComparer.CurrentCulture).ToArray();
         var normal = NativeCssSystemFonts.Resolve(Families, FontWeight.Normal);
         var bold = NativeCssSystemFonts.Resolve(Families, FontWeight.Bold);
@@ -48,7 +51,11 @@ public sealed class DesktopPhotoExifTable : ScrollViewer
         for (var index = 0; index < values.Length; index++)
         {
             var (key, value) = values[index];
-            fields.Include(Measure(key, normal, FontWeight.Normal, 14));
+            var isFromXmp = xmpSet?.Contains(key) == true;
+            var measuredKey = Measure(key, normal, FontWeight.Normal, 14);
+            if (isFromXmp)
+                measuredKey = (Math.Max(measuredKey.Min, 38), measuredKey.Max + 38);
+            fields.Include(measuredKey);
             details.Include(Measure(value ?? "", normal, FontWeight.Normal, 14));
             var valueBox = new ExifValueBox
             {
@@ -62,8 +69,18 @@ public sealed class DesktopPhotoExifTable : ScrollViewer
             SetHorizontalScrollBarVisibility(valueBox, ScrollBarVisibility.Disabled);
             SetVerticalScrollBarVisibility(valueBox, ScrollBarVisibility.Disabled);
             AutomationProperties.SetName(valueBox, key);
-            rows.Children.Add(Row(Text(NativeCssTextBlock.CollapseWhitespace(key), normal, 14, 21, FontWeight.Normal, Brushes.Black),
-                valueBox, index, index + 1 < values.Length));
+            Control keyControl = Text(NativeCssTextBlock.CollapseWhitespace(key), normal, 14, 21, FontWeight.Normal, Brushes.Black);
+            if (isFromXmp)
+            {
+                keyControl = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 5,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Children = { keyControl, CreateXmpBadge() }
+                };
+            }
+            rows.Children.Add(Row(keyControl, valueBox, index, index + 1 < values.Length));
         }
         if (values.Length == 0)
         {
@@ -73,6 +90,32 @@ public sealed class DesktopPhotoExifTable : ScrollViewer
         }
         surface = new TableViewport(rows, fields, details) { VerticalAlignment = VerticalAlignment.Top };
         Content = surface;
+    }
+
+    private static Border CreateXmpBadge()
+    {
+        var badge = new Border
+        {
+            Classes = { "exif-xmp-badge" },
+            Background = new SolidColorBrush(Color.Parse("#1A0A66C2")),
+            BorderBrush = new SolidColorBrush(Color.Parse("#400A66C2")),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(4),
+            Padding = new Thickness(4, 0.5),
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = new TextBlock
+            {
+                Text = "XMP",
+                FontSize = 9,
+                FontWeight = FontWeight.SemiBold,
+                Foreground = new SolidColorBrush(Color.Parse("#0A66C2")),
+                LineHeight = 12,
+                VerticalAlignment = VerticalAlignment.Center
+            }
+        };
+        ToolTip.SetTip(badge, "该词条来自 XMP 元数据");
+        AutomationProperties.SetName(badge, "XMP");
+        return badge;
     }
 
     private static Border Row(Control key, Control value, int? index, bool hasDivider)

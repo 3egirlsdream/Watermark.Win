@@ -30,8 +30,8 @@ public sealed partial class TemplateMarketControls
         private WMZipedTemplate item;
         private string? requestedUrl;
         private long previewVersion;
-        private bool? downloadedState;
         private bool? recommendedState;
+        private string? downloadIconState;
         public bool HasPendingPreview { get; private set; }
         public string? RequestedUrl => requestedUrl;
 
@@ -125,17 +125,23 @@ public sealed partial class TemplateMarketControls
             if (count.Parent is Control downloads) ToolTip.SetTip(downloads, "下载量 " + current.DownloadTimes);
 
             var downloaded = owner.IsDownloaded(current.WatermarkId);
-            var downloadLabel = owner.downloading == current.WatermarkId ? "下载中" : downloaded ? "已添加" : "下载";
-            if (downloadedState != downloaded)
+            var upgradeRequired = !downloaded && !WMTemplateFeatureLevels.IsSupported(current.RequiredFeatureLevel);
+            var downloadLabel = owner.downloading == current.WatermarkId ? "下载中"
+                : downloaded ? "已添加"
+                : upgradeRequired ? "需升级"
+                : "下载";
+            var iconName = downloaded ? "check" : upgradeRequired ? "arrow-circle-up" : "download-simple";
+            if (downloadIconState != iconName)
             {
-                downloadedState = downloaded;
-                ((StackPanel)download.Content!).Children[0] = LightIcon(downloaded ? "check" : "download-simple");
+                downloadIconState = iconName;
+                ((StackPanel)download.Content!).Children[0] = LightIcon(iconName);
             }
             SetOverlayLabel(download, downloadLabel);
             download.Classes.Set("downloaded", downloaded);
             download.IsEnabled = owner.downloading is null && !downloaded;
             Focusable = downloaded && !admin;
-            AutomationProperties.SetName(download, "下载模板 " + current.Name);
+            AutomationProperties.SetName(download, (upgradeRequired ? "需升级应用后使用 " : "下载模板 ") + current.Name);
+            ToolTip.SetTip(download, upgradeRequired ? "当前版本暂不支持该模板，请升级到最新版后使用。" : null);
             downloadedBadge.IsVisible = downloaded;
 
             var recommendLabel = current.Recommend ? "下架推荐" : "加入推荐";

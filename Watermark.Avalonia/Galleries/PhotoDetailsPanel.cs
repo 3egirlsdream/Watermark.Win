@@ -63,6 +63,7 @@ internal sealed partial class PhotoDetailsPanel : Border
         TextWrapping = TextWrapping.Wrap
     };
     private readonly Dictionary<string, TextBlock> values = [];
+    private readonly Dictionary<string, Border> summaryXmpBadges = [];
     private readonly Button map;
     private readonly Button editMetadata;
     private readonly TextBox search = new();
@@ -348,14 +349,24 @@ internal sealed partial class PhotoDetailsPanel : Border
                 Text = "—",
                 FontSize = 12,
                 Foreground = StudioTheme.InkPrimary,
-                VerticalAlignment = VerticalAlignment.Top,
+                VerticalAlignment = VerticalAlignment.Center,
                 TextWrapping = TextWrapping.Wrap,
                 LineHeight = 17
             };
+            var xmpBadge = summaryXmpBadges[label] = CreateXmpBadge();
+            xmpBadge.IsVisible = false;
+            var valueHost = new WrapPanel
+            {
+                Orientation = Orientation.Horizontal,
+                VerticalAlignment = VerticalAlignment.Top,
+                ItemSpacing = 5,
+                LineSpacing = 2,
+                Children = { value, xmpBadge }
+            };
             var row = new Grid { ColumnDefinitions = new("64,*"), ColumnSpacing = 8 };
             row.Children.Add(key);
-            Grid.SetColumn(value, 1);
-            row.Children.Add(value);
+            Grid.SetColumn(valueHost, 1);
+            row.Children.Add(valueHost);
             firstRow ??= row;
             list.Children.Add(new Border
             {
@@ -455,7 +466,13 @@ internal sealed partial class PhotoDetailsPanel : Border
         finally { updating = false; }
         if (focusTagWhenReady) FocusTagEditorWhenReady();
         var photo = data.Photo;
-        void Set(string field, string? value) => values[field].Text = string.IsNullOrWhiteSpace(value) ? "—" : value;
+        void Set(string field, string? value, bool fromXmp = false)
+        {
+            var hasValue = !string.IsNullOrWhiteSpace(value);
+            values[field].Text = hasValue ? value : "—";
+            if (summaryXmpBadges.TryGetValue(field, out var badge))
+                badge.IsVisible = hasValue && fromXmp;
+        }
         Set("文件名", displayName);
         var folder = Path.GetDirectoryName(path);
         Set("文件夹", folder is null ? null : Path.GetFileName(folder) is { Length: > 0 } leaf ? leaf : folder);
@@ -469,16 +486,20 @@ internal sealed partial class PhotoDetailsPanel : Border
         {
             int a = w.Value, b = h.Value;
             while (b != 0) (a, b) = (b, a % b);
-            Set("尺寸", $"{w} × {h} · {w / a}:{h / a}（{w * (double)h / 1000000:0.##} MP）");
+            Set("尺寸", $"{w} × {h} · {w / a}:{h / a}（{w * (double)h / 1000000:0.##} MP）",
+                photo.HasAnyXmpKey("ImageWidth", "ImageHeight"));
         }
         else Set("尺寸", null);
         Set("时长", data.DurationMs is { } ms ? $"{ms / 1000d:0.###} 秒" : null);
         Set("创建日期", LocalDate(file.Created));
         Set("修改日期", LocalDate(file.Modified));
-        Set("拍摄时间", photo.DateTimeOriginal?.ToString("yyyy/MM/dd HH:mm:ss"));
+        Set("拍摄时间", photo.DateTimeOriginal?.ToString("yyyy/MM/dd HH:mm:ss"),
+            photo.HasAnyXmpKey("DateTimeOriginal"));
         Set("相机", photo.Model is { } model && photo.Make is { } make && !model.StartsWith(make, StringComparison.OrdinalIgnoreCase)
-            ? $"{make} {model}" : photo.Model ?? photo.Make);
-        Set("镜头", photo.LensModel ?? photo.LensMake);
+            ? $"{make} {model}" : photo.Model ?? photo.Make,
+            photo.HasAnyXmpKey("Make", "Model"));
+        Set("镜头", photo.LensModel ?? photo.LensMake,
+            photo.HasAnyXmpKey("LensModel", "LensMake"));
         var exif = data.Exif;
         Set("曝光参数", string.Join("，", new[]
         {
@@ -487,13 +508,21 @@ internal sealed partial class PhotoDetailsPanel : Border
             photo.FNumber is { } f ? $"f/{f:0.##}" : null,
             photo.Iso is { } iso ? $"ISO {iso}" : null,
             exif.GetValueOrDefault("ExposureBiasValue") ?? exif.GetValueOrDefault("ExposureCompensation")
-        }.Where(s => !string.IsNullOrWhiteSpace(s))));
-        Set("地点", data.Place);
+        }.Where(s => !string.IsNullOrWhiteSpace(s))),
+            photo.HasAnyXmpKey("FocalLength", "ExposureTime", "FNumber", "ISOSpeedRatings", "ExposureBiasValue"));
+        var placeFromXmp = photo.HasAnyXmpKey("City", "ProvinceState", "CountryPrimaryLocationName", "Sublocation")
+            || (!exif.ContainsKey("City") && !exif.ContainsKey("ProvinceState") && !exif.ContainsKey("CountryPrimaryLocationName")
+                && !exif.ContainsKey("Sublocation") && !exif.ContainsKey("Sub-location") && !exif.ContainsKey("Location")
+                && photo.HasAnyXmpKey("GPSLatitude", "GPSLongitude"));
+        Set("地点", data.Place, placeFromXmp);
         var coords = photo.Latitude is { } lat && photo.Longitude is { } lon ? FormattableString.Invariant($"{lat:0.######}, {lon:0.######}") : null;
-        Set("GPS", coords);
+        Set("GPS", coords, photo.HasAnyXmpKey("GPSLatitude", "GPSLongitude"));
         mapUrl = coords is null ? null : "https://maps.google.com/?q=" + Uri.EscapeDataString(coords);
         map.IsEnabled = mapUrl is not null;
         tags = exif;
+        xmpTagKeys = photo.XmpKeys.Count == 0
+            ? []
+            : new HashSet<string>(photo.XmpKeys, StringComparer.OrdinalIgnoreCase);
         exifExpanded = false;
         ShowTags();
     }

@@ -72,7 +72,7 @@ public sealed class MobileV2ApplicationView : UserControl, IMobileApplicationRoo
         var router = new GalleryStudioRouter(() => Shell!, ExportAsync, factories);
         Shell = new(catalog, preferences, storage, previews, copier, services.Back, services.Haptic,
             services.SystemAppearance, gallery => new MobileSettingsPage(gallery, services, exportPreferences, cacheDir), router,
-            services.SystemPhotos, albumStore, albumCache);
+            services.SystemPhotos, albumStore, albumCache, templatesMarket: CreateMarketPage);
         if (!updateSubscribed)
         {
             updateSubscribed = true;
@@ -80,6 +80,39 @@ public sealed class MobileV2ApplicationView : UserControl, IMobileApplicationRoo
         }
         SyncUpdateBadge();
         return Shell;
+
+        Control CreateMarketPage(MobileGalleryShell gallery)
+        {
+            var page = new MobileTemplatesPage(
+                services.Templates, services.Marketplace, services.Workspace, services.Assets, services.Photos,
+                new GalleryTemplateHost(gallery), UseMarketTemplateAsync, services.Haptic, services.Back,
+                url => services.OpenAssetPreview(url) ?? services.Workspace.Surfaces.OpenRead(url) ?? services.Templates.Surfaces.OpenRead(url),
+                initialTab: MobileTemplateTab.Market, embedded: true);
+            page.LoginRequested += () =>
+            {
+                if (gallery.CurrentPage is MobileSettingsPage existing) { existing.OpenAccount(); return; }
+                var settings = new MobileSettingsPage(gallery, services, exportPreferences, cacheDir);
+                gallery.PushPage(settings);
+                settings.OpenAccount();
+            };
+            page.Notice += (message, error) => gallery.ShowToast(message, error);
+            return page;
+        }
+
+        Task UseMarketTemplateAsync(Watermark.Shared.Models.WMCanvas canvas,
+            IReadOnlyList<IWMPhotoImportSource> photos, CancellationToken ct) => operations.Run(async () =>
+        {
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token, ct);
+            linked.Token.ThrowIfCancellationRequested();
+            if (Shell is not { } shell) return;
+            var selection = new MobileTemplateSelection(canvas, photos);
+            var context = new MobileStudioLaunchContext([], null, false, false) { Template = selection };
+            MobileStudioPage page = selection.IsCollage
+                ? new MobileCollageStudioPage(services, shell, exportPreferences, cacheDir, context, linked.Token)
+                : new MobileWatermarkStudioPage(services, shell, exportPreferences, cacheDir, context, linked.Token);
+            shell.PushPage(page);
+            await page.Initialization;
+        });
 
         async Task ExportAsync(MobileStudioLaunchContext context, CancellationToken ct)
         {

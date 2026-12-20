@@ -44,7 +44,8 @@ public sealed class InspectorNumericField : Grid, INativeNumericPresentation
         var format = precision == 0 ? "0" : "0." + new string('#', precision);
         if (desktopInspector && OperatingSystem.IsWindows())
             windowsRange = new WindowsRange(min, max, step, precision);
-        ColumnDefinitions = new ColumnDefinitions(showLabel ? "Auto,*,76" : "*,76");
+        var readoutWidth = unit.Length > 2 ? 94 : 76;
+        ColumnDefinitions = new ColumnDefinitions(showLabel ? $"Auto,*,{readoutWidth}" : $"*,{readoutWidth}");
         ColumnSpacing = 10; MinHeight = desktopInspector ? 42 : 38; UseLayoutRounding = false;
         Classes.Add("inspector-number");
         var caption = desktopInspector ? DesktopColorTypography.Text(label, 11, 14.85, "#334155", 650)
@@ -98,7 +99,7 @@ public sealed class InspectorNumericField : Grid, INativeNumericPresentation
             Number.FontFamily = DesktopColorTypography.Family;
             Number.ClipValueToMinMax = true;
         }
-        var readout = new Grid { Width = unit.Length > 2 ? 94 : 76, Height = 30, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center,
+        var readout = new Grid { Width = readoutWidth, Height = 30, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center,
             ColumnDefinitions = new ColumnDefinitions("*,Auto"), Classes = { "inspector-readout" } };
         NumberFrame = new Border { Background = Brushes.White, BorderBrush = new SolidColorBrush(Color.Parse("#CFD6DF")), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(5) };
         Grid.SetColumnSpan(NumberFrame, 2); readout.Children.Add(NumberFrame);

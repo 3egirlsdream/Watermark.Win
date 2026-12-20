@@ -42,7 +42,7 @@ public sealed class NativeToast : Border, IDisposable
         ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
         ColumnSpacing = 10
     };
-    private readonly DesktopBackdropBlur blur = new()
+    private readonly GpuBackdropBlur blur = new()
     {
         Sigma = 12,
         Radius = 14,

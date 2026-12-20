@@ -95,7 +95,8 @@ public sealed partial class MobileMilestone4WatermarkAndCollageTests : IDisposab
         await UntilAsync(window, () => fixture.Shell.Dialogs.GetVisualDescendants().OfType<MobileExportSheet>()
             .Any(sheet => FindStart(sheet) is { IsEffectivelyEnabled: true }));
         Assert.Equal("#FFF", page.Editor!.Draft.BackgroundColor);
-        Click(fixture.Shell.Dialogs, "关闭导出");
+        Assert.DoesNotContain(fixture.Shell.Dialogs.GetVisualDescendants().OfType<Button>(), button => AutomationProperties.GetName(button) == "关闭导出");
+        Assert.True(fixture.Shell.Dialogs.TryHandleBack());
         await UntilAsync(window, () => fixture.Shell.Dialogs.Count == 0 && !page.IsBusy);
     }
 
@@ -233,12 +234,82 @@ public sealed partial class MobileMilestone4WatermarkAndCollageTests : IDisposab
         var editor = Assert.IsType<WMTemplateEditorState>(page.Editor);
         var paths = WMCollageTemplate.Frames(editor.Draft).Select(frame => frame.Path).ToArray();
         Click(page, "模板市场");
-        await UntilAsync(window, () => !page.IsBusy && Find(page, template.Name) is not null);
-        Click(page, template.Name);
+        await UntilAsync(window, () => !page.IsBusy && (Find(page, "查看精选模板 " + template.Name) ?? Find(page, "查看模板 " + template.Name)) is not null);
+        Assert.True(page.IsPanelExpanded);
+        var marketCard = Find(page, "查看精选模板 " + template.Name) ?? Find(page, "查看模板 " + template.Name);
+        Assert.NotNull(marketCard);
+        marketCard.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));
+        await UntilAsync(window, () => Find(fixture.Shell.Dialogs, "下载到本地") is not null);
+        Click(fixture.Shell.Dialogs, "下载到本地");
+        await UntilAsync(window, () => Find(fixture.Shell.Dialogs, "立即使用") is not null);
+        Click(fixture.Shell.Dialogs, "立即使用");
         await UntilAsync(window, () => !page.IsBusy && editor.Draft.BackgroundColor == template.BackgroundColor);
+        Assert.False(page.IsPanelExpanded);
         Assert.Equal(paths, WMCollageTemplate.Frames(editor.Draft).Select(frame => frame.Path));
         Assert.Equal(new[] { "Camera A", "Camera B" },
             WMCollageTemplate.Frames(editor.Draft).Select(frame => editor.Draft.Exif[frame.ID]["Make"]));
+    }
+
+    [AvaloniaFact]
+    public async Task WatermarkMarketExpandsPanelSeparatesCollageAndRefreshesDownloadedList()
+    {
+        var photos = Photos(1);
+        var template = new WMCanvas
+        {
+            ID = "WM-MKT-1", Name = "云端极简水印", LayoutSchemaVersion = 2,
+            CanvasSizing = new() { Mode = WMCanvasSizingMode.FollowPrimary },
+            ImageProperties = new() { Show = true },
+            Children = [new WMText { ID = "T1", Name = "文字", Exifs = [new() { Prefix = "Test" }], Style = new() { Position = WMPosition.Absolute } }]
+        };
+        WMPosterAssetSlots.EnsurePrimary(template);
+        var requestedCategories = new List<WMTemplateMarketCategory>();
+        await using var fixture = await OpenGalleryAsync(photos, new Sink(root),
+            query =>
+            {
+                requestedCategories.Add(query.Category);
+                return new(WMTemplateMarketplaceStatus.Succeeded,
+                [
+                    new WMZipedTemplate { WatermarkId = "COLLAGE-LEAK", Name = "误混入的三格拼图", CanvasType = Watermark.Shared.Enums.CanvasType.Split },
+                    new WMZipedTemplate { WatermarkId = template.ID, Name = template.Name, UserDisplayName = "轻影", DownloadTimes = 12 }
+                ]);
+            },
+            async item =>
+            {
+                var dir = Path.Combine(root, "library", "Templates", item.WatermarkId);
+                Directory.CreateDirectory(dir);
+                await File.WriteAllTextAsync(Path.Combine(dir, "config.json"), Global.CanvasSerialize(template));
+                return new(WMTemplateMarketplaceStatus.Succeeded);
+            });
+        await SelectAsync(fixture, photos);
+        Click(fixture.Shell, "加水印");
+        var window = fixture.Window;
+        await UntilAsync(window, () => fixture.Shell.CurrentPage is MobileWatermarkStudioPage);
+        var page = Assert.IsType<MobileWatermarkStudioPage>(fixture.Shell.CurrentPage);
+        await page.Initialization;
+        Pump(window);
+
+        Assert.False(page.IsPanelExpanded);
+        Click(page, "模板市场");
+        await UntilAsync(window, () => !page.IsBusy && (Find(page, "查看精选模板 " + template.Name) ?? Find(page, "查看模板 " + template.Name)) is not null);
+        Assert.True(page.IsPanelExpanded);
+        Assert.All(requestedCategories, cat => Assert.NotEqual(WMTemplateMarketCategory.Collage, cat));
+        Assert.Null(Find(page, "市场分类 拼图"));
+        Assert.NotNull(Find(page, "市场分类 推荐"));
+        Assert.Null(Find(page, "查看精选模板 误混入的三格拼图"));
+        Assert.Null(Find(page, "查看模板 误混入的三格拼图"));
+
+        var card = Find(page, "查看精选模板 " + template.Name) ?? Find(page, "查看模板 " + template.Name);
+        Assert.NotNull(card);
+        card.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent));
+        await UntilAsync(window, () => Find(fixture.Shell.Dialogs, "下载到本地") is not null);
+        Click(fixture.Shell.Dialogs, "下载到本地");
+        await UntilAsync(window, () => Find(fixture.Shell.Dialogs, "立即使用") is not null);
+        Assert.True(fixture.Shell.Dialogs.TryHandleBack());
+        await UntilAsync(window, () => fixture.Shell.Dialogs.Count == 0);
+
+        Click(page, "已下载");
+        await UntilAsync(window, () => !page.IsPanelExpanded && Find(page, template.Name) is not null);
+        Assert.NotNull(Find(page, template.Name));
     }
 
     [AvaloniaFact]

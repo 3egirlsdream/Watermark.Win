@@ -115,6 +115,9 @@ internal sealed partial class PhotoDetailsPanel
         ["UserComment"] = "用户备注",
         ["ExifVersion"] = "EXIF 版本",
         ["Rating"] = "评分",
+        ["Label"] = "色标",
+        ["Title"] = "标题",
+        ["Sublocation"] = "子地点",
         ["GPSLatitude"] = "纬度",
         ["GPSLongitude"] = "经度",
         ["GPSAltitude"] = "海拔",
@@ -204,6 +207,7 @@ internal sealed partial class PhotoDetailsPanel
         ClipToBounds = true
     };
 
+    private HashSet<string> xmpTagKeys = new(StringComparer.OrdinalIgnoreCase);
     private ExifCategory selectedExifCategory = ExifCategory.All;
     private bool exifExpanded;
     private KeyValuePair<string, string>[] currentExifMatches = [];
@@ -289,6 +293,7 @@ internal sealed partial class PhotoDetailsPanel
     private void ResetExifState()
     {
         tags = EmptyExifTags;
+        xmpTagKeys = new(StringComparer.OrdinalIgnoreCase);
         selectedExifCategory = ExifCategory.All;
         exifExpanded = false;
         currentExifMatches = [];
@@ -298,6 +303,7 @@ internal sealed partial class PhotoDetailsPanel
         exifStatusRow.IsVisible = false;
         exifSearchBar.IsVisible = false;
         exifSearchClearButton.IsVisible = false;
+        foreach (var badge in summaryXmpBadges.Values) badge.IsVisible = false;
         UpdateExifHeader(0, 0, filtered: false);
     }
 
@@ -327,7 +333,7 @@ internal sealed partial class PhotoDetailsPanel
         if (selectedExifCategory != ExifCategory.All && !categoryCounts.ContainsKey(selectedExifCategory))
             selectedExifCategory = ExifCategory.All;
 
-        var filtered = ordered.Where(pair => MatchesExifFilter(pair, query, selectedExifCategory)).ToArray();
+        var filtered = ordered.Where(pair => MatchesExifFilter(pair, query, selectedExifCategory, xmpTagKeys.Contains(pair.Key))).ToArray();
         currentExifMatches = filtered;
 
         var isFiltered = query.Length > 0 || selectedExifCategory != ExifCategory.All;
@@ -449,6 +455,7 @@ internal sealed partial class PhotoDetailsPanel
         var displayValue = string.IsNullOrWhiteSpace(rawValue) ? "—" : rawValue.Trim();
         var chineseLabel = ExifChineseLabels.GetValueOrDefault(key);
 
+        var isFromXmp = xmpTagKeys.Contains(key);
         var keyLine = new WrapPanel
         {
             Orientation = Orientation.Horizontal,
@@ -462,7 +469,7 @@ internal sealed partial class PhotoDetailsPanel
             Foreground = StudioTheme.InkMuted,
             LineHeight = 15,
             TextWrapping = TextWrapping.Wrap,
-            Margin = new Thickness(0, 0, chineseLabel is null ? 0 : 6, 0),
+            Margin = new Thickness(0, 0, chineseLabel is null && !isFromXmp ? 0 : 6, 0),
             VerticalAlignment = VerticalAlignment.Center
         });
         if (chineseLabel is not null)
@@ -473,8 +480,13 @@ internal sealed partial class PhotoDetailsPanel
                 FontSize = 10.5,
                 Foreground = StudioTheme.InkSubtle,
                 LineHeight = 15,
+                Margin = new Thickness(0, 0, isFromXmp ? 5 : 0, 0),
                 VerticalAlignment = VerticalAlignment.Center
             });
+        }
+        if (isFromXmp)
+        {
+            keyLine.Children.Add(CreateXmpBadge());
         }
 
         var copyBtn = new Button
@@ -648,11 +660,39 @@ internal sealed partial class PhotoDetailsPanel
         }
     }
 
-    private static bool MatchesExifFilter(KeyValuePair<string, string> pair, string query, ExifCategory category)
+    internal static Border CreateXmpBadge()
+    {
+        var badge = new Border
+        {
+            Classes = { "exif-xmp-badge" },
+            Background = StudioTheme.AccentSoft,
+            BorderBrush = TagChipBorder,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(4),
+            Padding = new Thickness(4, 0.5),
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = new TextBlock
+            {
+                Text = "XMP",
+                FontSize = 9,
+                FontWeight = FontWeight.SemiBold,
+                Foreground = StudioTheme.Accent,
+                LineHeight = 12,
+                VerticalAlignment = VerticalAlignment.Center
+            }
+        };
+        ToolTip.SetTip(badge, "该词条来自 XMP 元数据");
+        AutomationProperties.SetName(badge, "XMP");
+        return badge;
+    }
+
+    private static bool MatchesExifFilter(KeyValuePair<string, string> pair, string query, ExifCategory category, bool isFromXmp)
     {
         if (category != ExifCategory.All && ClassifyExifKey(pair.Key) != category)
             return false;
         if (query.Length == 0)
+            return true;
+        if (isFromXmp && query.Equals("xmp", StringComparison.OrdinalIgnoreCase))
             return true;
         if (pair.Key.Contains(query, StringComparison.OrdinalIgnoreCase))
             return true;

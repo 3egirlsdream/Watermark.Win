@@ -359,6 +359,93 @@ public sealed class WMTemplateStoreTests : IDisposable
     }
 
     [Fact]
+    public void Validator_EnforcesCollageInvariantsAndContainedPhotoViewBounds()
+    {
+        var valid = WMCollageTemplate.Create();
+        var coverFrame = WMCollageTemplate.AddFrame(valid);
+        var containFrame = WMCollageTemplate.AddFrame(valid);
+        var containSlot = WMPosterAssetSlots.Find(valid, containFrame)!;
+        containSlot.Fit = WMPosterAssetFit.Contain;
+        containSlot.ContainedPhotoView = new WMContainedPhotoView(1.5, 0.5, 0.5);
+        var label = Assert.IsType<WMText>(WMControlTree.Add(valid, typeof(WMText), null));
+        label.Style.ZIndex = 1;
+
+        Assert.Empty(WMTemplateValidator.Validate(valid, Path.Combine(root, valid.ID)));
+
+        // Collage-level and frame-level errors
+        var invalid = WMCollageTemplate.Create();
+        var badFrame = WMCollageTemplate.AddFrame(invalid);
+        var badSlot = WMPosterAssetSlots.Find(invalid, badFrame)!;
+        invalid.CanvasSizing.Mode = WMCanvasSizingMode.FollowPrimary;
+        invalid.PosterManifest.PrimaryAssetSlotId = badSlot.Id;
+        badSlot.Purpose = WMPosterAssetPurpose.Graphic;
+        badSlot.ContainedPhotoView = new WMContainedPhotoView(99, double.NaN, 0.5);
+        badFrame.Style.ZIndex = 0;
+        badFrame.Controls.Add(new WMText { PNode = new WMPNode(0, badFrame.ID), Exifs = [new WMExifConfigInfo { Prefix = "装饰" }] });
+        var badDecorator = Assert.IsType<WMText>(WMControlTree.Add(invalid, typeof(WMText), null));
+        badDecorator.Style.ZIndex = int.MinValue;
+
+        var errors = WMTemplateValidator.Validate(invalid, Path.Combine(root, invalid.ID))
+            .Where(error => error.Severity == WMValidationSeverity.Error)
+            .ToArray();
+
+        Assert.Contains(errors, error => error.Field == "CanvasSizing.Mode");
+        Assert.Contains(errors, error => error.Field == "PosterManifest.PrimaryAssetSlotId");
+        Assert.Contains(errors, error => error.Field == "PosterManifest.AssetSlots.IsCollageFrame");
+        Assert.Contains(errors, error => error.Field == "PosterManifest.AssetSlots.Purpose");
+        Assert.Contains(errors, error => error.Field == "PosterManifest.AssetSlots.ContainedPhotoView" && error.Message.Contains("缩放倍率"));
+        Assert.Contains(errors, error => error.Field == "PosterManifest.AssetSlots.ContainedPhotoView" && error.Message.Contains("有限数值"));
+        Assert.Contains(errors, error => error.ControlId == badDecorator.ID && error.Field == "Style.ZIndex");
+
+        // Unshared frame container with wrong ZIndex and children
+        var structural = WMCollageTemplate.Create();
+        var frameWithChild = WMCollageTemplate.AddFrame(structural);
+        frameWithChild.Style.ZIndex = 2;
+        frameWithChild.Controls.Add(new WMText { PNode = new WMPNode(0, frameWithChild.ID), Exifs = [new WMExifConfigInfo { Prefix = "角标" }] });
+        var structuralErrors = WMTemplateValidator.Validate(structural, Path.Combine(root, structural.ID))
+            .Where(error => error.Severity == WMValidationSeverity.Error)
+            .ToArray();
+        Assert.Contains(structuralErrors, error => error.ControlId == frameWithChild.ID && error.Field == "Hierarchy");
+        Assert.Contains(structuralErrors, error => error.ControlId == frameWithChild.ID && error.Field == "Style.ZIndex");
+
+        // Warnings for Fill, unused ContainedPhotoView, border thickness, and outer frame
+        var warned = WMCollageTemplate.Create();
+        var warnedFrame = WMCollageTemplate.AddFrame(warned);
+        var warnedSlot = WMPosterAssetSlots.Find(warned, warnedFrame)!;
+        warnedSlot.Fit = WMPosterAssetFit.Fill;
+        warnedSlot.ContainedPhotoView = new WMContainedPhotoView(1.2, 1.5, 0.5);
+        warned.BorderThickness = new WMThickness(2);
+        warned.FrameProperties.Enabled = true;
+
+        var warnings = WMTemplateValidator.Validate(warned, Path.Combine(root, warned.ID))
+            .Where(error => error.Severity == WMValidationSeverity.Warning)
+            .ToArray();
+        Assert.Contains(warnings, error => error.Field == "PosterManifest.AssetSlots.Fit");
+        Assert.Contains(warnings, error => error.Field == "PosterManifest.AssetSlots.ContainedPhotoView" && error.Message.Contains("超出"));
+        Assert.Contains(warnings, error => error.Field == "PosterManifest.AssetSlots.ContainedPhotoView" && error.Message.Contains("全部显示"));
+        Assert.Contains(warnings, error => error.Field == "BorderThickness");
+        Assert.Contains(warnings, error => error.Field == "FrameProperties.Enabled");
+    }
+
+    [Fact]
+    public void Validator_RejectsInvalidKindAndCollageFrameOutsideCollage()
+    {
+        var canvas = SplitCanvas();
+        canvas.LayoutSchemaVersion = 2;
+        canvas.PosterManifest.Kind = (WMTemplateKind)99;
+        var container = Assert.IsType<WMContainer>(WMControlTree.Add(canvas, typeof(WMContainer), null));
+        WMPosterAssetSlots.Ensure(canvas, container, "照片").IsCollageFrame = true;
+
+        var errors = WMTemplateValidator.Validate(canvas, Path.Combine(root, canvas.ID))
+            .Where(error => error.Severity == WMValidationSeverity.Error)
+            .ToArray();
+
+        Assert.Contains(errors, error => error.Field == "PosterManifest.Kind");
+        Assert.Contains(errors, error => error.Field == "PosterManifest.AssetSlots.IsCollageFrame");
+        Assert.Contains(errors, error => error.ControlId == container.ID && error.Field == "Style.ZIndex");
+    }
+
+    [Fact]
     public void Validator_AcceptsOffsetBoundaries()
     {
         AssertTransformValid("Transform.OffsetXPercent", transform => transform.OffsetXPercent = -500);
@@ -604,6 +691,49 @@ public sealed class WMTemplateStoreTests : IDisposable
 
     private static void SetTransformField(WMTransform transform, string fieldName, double value) =>
         typeof(WMTransform).GetField(fieldName, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(transform, value);
+
+    [Fact]
+    public void Validator_ValidatesNewVisualFields_AndSkipsDecorativeMetadataWarning()
+    {
+        var canvas = SplitCanvas();
+        canvas.LayoutSchemaVersion = WMLayoutMigration.V2SchemaVersion;
+        canvas.CanvasSizing = new WMCanvasSizing { Mode = WMCanvasSizingMode.Fixed, ReferenceWidth = 1000, ReferenceHeight = 800 };
+        var dir = Path.Combine(root, canvas.ID);
+        Directory.CreateDirectory(dir);
+        canvas.PrimaryViewport = new WMPrimaryViewport { Left = 5, Top = 5, Width = 0, Height = 50 };
+        var container = new WMContainer
+        {
+            ID = "C1",
+            PNode = new WMPNode(0, "0"),
+            Style = Absolute(0, 0, 50, 50),
+            BackgroundGradient = new WMGradientFill { Stops = [new WMGradientStop { Offset = 0.5, Color = "#000000FF" }] },
+            Border = new WMContainerBorder { Width = 40, Color = "#000000FF" },
+            GeneratedGraphic = new WMGeneratedGraphic { Kind = WMGeneratedGraphicKind.CalendarGrid, Year = 1800, Month = 13 }
+        };
+        container.Style.Opacity = 1.5;
+        var decorative = new WMText
+        {
+            ID = "T1",
+            Name = "拍摄时间装饰",
+            PNode = new WMPNode(1, "0"),
+            Style = Absolute(0, 0, 30, 10),
+            IsDecorative = true,
+            LineHeight = 0.1,
+            Exifs = [new WMExifConfigInfo { Value = "2026" }]
+        };
+        canvas.Children.AddRange([container, decorative]);
+
+        var errors = WMTemplateValidator.Validate(canvas, dir);
+        Assert.Contains(errors, e => e.Field == "PrimaryViewport" && e.Severity == WMValidationSeverity.Error);
+        Assert.Contains(errors, e => e.Field == "PrimaryViewport.Width" && e.Severity == WMValidationSeverity.Error);
+        Assert.Contains(errors, e => e.Field == "BackgroundGradient.Stops" && e.Severity == WMValidationSeverity.Error);
+        Assert.Contains(errors, e => e.Field == "Border.Width" && e.Severity == WMValidationSeverity.Error);
+        Assert.Contains(errors, e => e.Field == "GeneratedGraphic.Year" && e.Severity == WMValidationSeverity.Error);
+        Assert.Contains(errors, e => e.Field == "GeneratedGraphic.Month" && e.Severity == WMValidationSeverity.Error);
+        Assert.Contains(errors, e => e.Field == "opacity" && e.Severity == WMValidationSeverity.Error);
+        Assert.Contains(errors, e => e.Field == "LineHeight" && e.Severity == WMValidationSeverity.Error);
+        Assert.DoesNotContain(errors, e => e.ControlId == "T1" && e.Field == "Exifs");
+    }
 
     public void Dispose()
     {

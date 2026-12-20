@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.VisualTree;
 using Watermark.MobileUI;
+using Watermark.MobileUI.Studios;
 using Watermark.Razor.Workspace;
 using Watermark.Shared.Models;
 using Xunit;
@@ -92,7 +93,7 @@ public sealed partial class MobileProfileAccountTests
     public async Task ApplicationSuspensionCommitsTheFocusedTemplateNameAndFlushesWithoutAnotherScene()
     {
         await using var f = await ApplicationFixture.CreateAsync(); await f.View.Privacy.PendingStartup;
-        var (id, _) = await LegacyTemplateDraftAsync(f); await f.OpenDraftAsync(id); var page = Assert.IsType<MobileTemplateDesignerPage>(f.Navigation.CurrentPage);
+        var (id, _) = await LegacyTemplateDraftAsync(f); await f.OpenDraftAsync(id); var page = Assert.IsType<MobileWatermarkStudioPage>(f.Navigation.CurrentPage);
         page.Editor.Select(null); Assert.True(await page.OpenToolAsync("canvas")); await page.WaitForRenderAsync(); f.Window.UpdateLayout();
         var name = Assert.Single(page.GetVisualDescendants().OfType<TextBox>(), input => AutomationProperties.GetName(input) == "模板名称");
         name.Focus(); name.Text = "后台前最后输入"; var metrics = page.Metrics;
@@ -105,7 +106,7 @@ public sealed partial class MobileProfileAccountTests
     public async Task ApplicationSuspensionKeepsAnUnfinishedCanvasGestureOutOfTheDurableHistory()
     {
         await using var f = await ApplicationFixture.CreateAsync(); await f.View.Privacy.PendingStartup;
-        var (id, _) = await LegacyTemplateDraftAsync(f); await f.OpenDraftAsync(id); var page = Assert.IsType<MobileTemplateDesignerPage>(f.Navigation.CurrentPage);
+        var (id, _) = await LegacyTemplateDraftAsync(f); await f.OpenDraftAsync(id); var page = Assert.IsType<MobileWatermarkStudioPage>(f.Navigation.CurrentPage);
         page.Editor.BeginTransaction("尚未结束的交互"); page.Editor.Mutate("移动", () => WMControlTree.Find(page.Editor.Draft, "LINE")!.Style.Left = WMStyleLength.Percent(90));
         await f.View.SuspendAsync(); var manifest = (await f.Workspace.Sessions.OpenAsync(id)).Session!;
         Assert.Equal(10, WMControlTree.Find(WMTemplateEditorState.Restore(page.Editor.Draft, manifest.TemplateDraft!.EditorState).Draft, "LINE")!.Style.Left!.Value);

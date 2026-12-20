@@ -17,6 +17,7 @@ namespace Watermark.MobileUI;
 public sealed class MobileWorkspacePreview : UserControl, IDisposable
 {
     private readonly WMNativeWorkspaceHost host;
+    private readonly Image placeholderImage = new() { Stretch = Stretch.Uniform, Margin = new Thickness(14, 8), IsVisible = false, IsHitTestVisible = false };
     private readonly Image image = new() { Stretch = Stretch.Uniform, Margin = new Thickness(14, 8) };
     private readonly TextBlock empty = MobileVisuals.Text("", 12, MobileVisuals.Brush("#788496"));
     private readonly Border original;
@@ -40,9 +41,11 @@ public sealed class MobileWorkspacePreview : UserControl, IDisposable
     public int DecodeCount => BitmapCache.DecodeCount;
     public int CachedBitmapCount => bitmaps.Count;
     public bool HasImage => image.Source is not null;
+    internal bool HasDisplayedFrame => image.Source is not null || (gpu.IsVisible && gpu.HasFrame);
     public string? DisplayedUrl { get; private set; }
     public event Action<string, bool>? Notice;
     internal event Action<PhotoHistogramData?>? GpuHistogramUpdated;
+    internal event Action? DisplayedFrameChanged;
 
     public MobileWorkspacePreview(WMNativeWorkspaceHost host) : this(host, studio: false) { }
 
@@ -69,6 +72,7 @@ public sealed class MobileWorkspacePreview : UserControl, IDisposable
             viewport.HoldEnded += CancelPress;
             surface.Children.Add(viewport);
         }
+        pixels.Children.Add(placeholderImage);
         pixels.Children.Add(image);
         gpu = new NativeColorPreview(host.ColorEngine) { Margin = new Thickness(14, 8), IsVisible = false };
         pixels.Children.Add(gpu); gpu.CapabilityChanged += CapabilityChanged; gpu.FrameChanged += UpdateVisibility;
@@ -136,11 +140,26 @@ public sealed class MobileWorkspacePreview : UserControl, IDisposable
         }
         catch (Exception ex) { failed.Add(url); Notice?.Invoke(ex.Message, true); return null; }
     }
+    internal void SetPlaceholder(Bitmap? bitmap)
+    {
+        if (disposed || HasDisplayedFrame) return;
+        placeholderImage.Source = bitmap;
+        placeholderImage.IsVisible = bitmap is not null;
+        UpdateVisibility();
+    }
+
     private void UpdateVisibility()
     {
         if (disposed) return;
+        var hasFrame = HasDisplayedFrame;
+        if (hasFrame && placeholderImage.IsVisible)
+        {
+            placeholderImage.IsVisible = false;
+            placeholderImage.Source = null;
+            DisplayedFrameChanged?.Invoke();
+        }
         image.IsVisible = !gpu.IsVisible || !gpu.HasFrame;
-        ((Control)empty.Tag!).IsVisible = image.Source is null && (!gpu.IsVisible || !gpu.HasFrame);
+        ((Control)empty.Tag!).IsVisible = !hasFrame && !placeholderImage.IsVisible;
     }
     private void OnGpuHistogramUpdated(PhotoHistogramData? data) => GpuHistogramUpdated?.Invoke(data);
 

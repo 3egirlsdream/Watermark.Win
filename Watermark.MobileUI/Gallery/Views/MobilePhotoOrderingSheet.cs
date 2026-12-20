@@ -247,13 +247,12 @@ public sealed class MobilePhotoOrderingSheet : UserControl
 
         picker = new MobilePhotoOrderingPicker(options, allowFolderGroup);
 
-        var close = CloseCircleButton("关闭分组与排序", () => Cancelled?.Invoke());
         var reset = MobileMotion.ChromeButton(Button("重置分组与排序", Reset, text: "重置", ink: AmberText));
         reset.Padding = new Thickness(8, 0);
         reset.CornerRadius = new(10);
-        var title = Text("分组与排序", 17, true);
+        var title = Text("分组与排序", 16.5, true);
         title.HorizontalAlignment = HorizontalAlignment.Center;
-        var header = Bar(reset, title, close, 46);
+        var header = Bar(reset, title, new Border { Width = 52 }, 36);
 
         var orderingWrap = new Border
         {

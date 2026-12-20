@@ -3,6 +3,7 @@ using Avalonia.Input;
 using Avalonia.VisualTree;
 using Watermark.Editor;
 using Watermark.MobileUI;
+using Watermark.MobileUI.Studios;
 using Watermark.Razor.Workspace;
 using Watermark.Shared.Models;
 using Xunit;
@@ -39,7 +40,7 @@ public sealed partial class MobileProfileAccountTests
     {
         await using var f = await ApplicationFixture.CreateAsync(); await f.View.Privacy.PendingStartup;
         var (id, original) = await LegacyTemplateDraftAsync(f); await f.OpenDraftAsync(id);
-        var page = Assert.IsType<MobileTemplateDesignerPage>(f.Navigation.CurrentPage); await page.WaitForRenderAsync();
+        var page = Assert.IsType<MobileWatermarkStudioPage>(f.Navigation.CurrentPage); await page.WaitForRenderAsync();
         Assert.Equal("未保存的草稿", page.Editor.Draft.Name); Assert.Equal("LINE", page.Editor.SelectedControlId);
         Assert.True(page.Editor.CanUndo); Assert.True(page.Editor.CanRedo); Assert.True(page.IsDirty);
         Assert.Equal(10, WMControlTree.Find(page.Editor.Draft, "LINE")!.Style.Left!.Value);
@@ -56,7 +57,7 @@ public sealed partial class MobileProfileAccountTests
         await using var f = await ApplicationFixture.CreateAsync(); await f.View.Privacy.PendingStartup;
         var document = DraftDocument(); await f.Templates.Store.SaveAsync(document, f.Templates.TemplatesRoot);
         var library = await f.OpenLibraryAsync();
-        await library.PendingLoad; await library.EditLocalAsync(document.ID); var page = Assert.IsType<MobileTemplateDesignerPage>(f.Navigation.CurrentPage);
+        await library.PendingLoad; await library.EditLocalAsync(document.ID); var page = Assert.IsType<MobileWatermarkStudioPage>(f.Navigation.CurrentPage);
         Assert.Empty(await f.Workspace.Sessions.ListRecentAsync());
         for (var i = 0; i < 40; i++) { var value = i; page.Editor.Mutate("名称", () => page.Editor.Draft.Name = "编辑 " + value); }
         await page.WaitForRenderAsync(); var before = page.Metrics; await page.FlushDraftAsync(); Assert.Equal(before, page.Metrics);
@@ -74,7 +75,7 @@ public sealed partial class MobileProfileAccountTests
     {
         await using var f = await ApplicationFixture.CreateAsync(); await f.View.Privacy.PendingStartup;
         var (id, _) = await LegacyTemplateDraftAsync(f); await f.OpenDraftAsync(id);
-        var page = Assert.IsType<MobileTemplateDesignerPage>(f.Navigation.CurrentPage);
+        var page = Assert.IsType<MobileWatermarkStudioPage>(f.Navigation.CurrentPage);
         page.Editor.Mutate("最后一次修改", () => page.Editor.Draft.Name = "关闭前的最后修改");
         f.View.Dispose(); await f.View.PendingDisposal;
         var persisted = (await f.Workspace.Sessions.OpenAsync(id)).Session!.TemplateDraft!;
@@ -87,7 +88,7 @@ public sealed partial class MobileProfileAccountTests
     {
         await using var f = await ApplicationFixture.CreateAsync(); await f.View.Privacy.PendingStartup;
         var (id, original) = await LegacyTemplateDraftAsync(f); await f.OpenDraftAsync(id);
-        var shell = f.Navigation; var page = Assert.IsType<MobileTemplateDesignerPage>(shell.CurrentPage);
+        var shell = f.Navigation; var page = Assert.IsType<MobileWatermarkStudioPage>(shell.CurrentPage);
         var leaving = shell.BackAsync(); Click(shell.Dialogs, "继续编辑"); Assert.False(await leaving); Assert.Same(page, shell.CurrentPage);
         page.Editor.Mutate("名称", () => page.Editor.Draft.Name = "待放弃修改");
         leaving = shell.BackAsync(); Click(shell.Dialogs, "放弃更改"); Assert.True(await leaving); await page.PendingDisposal;
@@ -155,7 +156,7 @@ public sealed partial class MobileProfileAccountTests
         var opening = f.OpenDraftAsync(id); await Until(() => shell.Dialogs.Count == 1); Click(shell.Dialogs, "取消"); await opening;
         Assert.IsType<MobileTemplatesPage>(shell.CurrentPage); Assert.Equal("{broken", (await f.Workspace.Sessions.OpenAsync(id)).Session!.TemplateDraft!.EditorState.History[0].Json);
         opening = f.OpenDraftAsync(id); await Until(() => shell.Dialogs.Count == 1); Click(shell.Dialogs, "打开已保存模板"); await opening;
-        var page = Assert.IsType<MobileTemplateDesignerPage>(shell.CurrentPage); Assert.Equal(original.Name, page.Editor.Draft.Name); Assert.False(page.IsDirty);
+        var page = Assert.IsType<MobileWatermarkStudioPage>(shell.CurrentPage); Assert.Equal(original.Name, page.Editor.Draft.Name); Assert.False(page.IsDirty);
         Assert.Null((await f.Workspace.Sessions.OpenAsync(id)).Session!.TemplateDraft);
     }
 
@@ -183,7 +184,7 @@ public sealed partial class MobileProfileAccountTests
         Assert.True(editor.TryExportDraftState(out var exported));
         var id = await f.Workspace.Sessions.CreateAsync(new WMWorkspaceCreateRequest(WMWorkspaceMode.TemplateDesign, [], document.ID));
         Assert.True(await f.Workspace.OpenAsync(id)); await f.Workspace.Controller.SaveTemplateDraftAsync(new(document.ID, Global.CanvasSerialize(original), exported!, DateTime.UtcNow));
-        await f.Workspace.Controller.CloseAsync(); await f.OpenDraftAsync(id); var page = Assert.IsType<MobileTemplateDesignerPage>(f.Navigation.CurrentPage);
+        await f.Workspace.Controller.CloseAsync(); await f.OpenDraftAsync(id); var page = Assert.IsType<MobileWatermarkStudioPage>(f.Navigation.CurrentPage);
         await page.WaitForRenderAsync(); Assert.Equal(replacement, page.Editor.Draft.Path); Assert.Equal("草稿相机", page.Editor.Draft.Exif[document.ID]["Model"]);
         page.Undo(); await page.WaitForRenderAsync(); Assert.Equal(original.Path, page.Editor.Draft.Path);
         page.Redo(); await page.WaitForRenderAsync(); Assert.Equal(replacement, page.Editor.Draft.Path); Assert.Equal("草稿相机", page.Editor.Draft.Exif[document.ID]["Model"]);
@@ -249,7 +250,7 @@ public sealed partial class MobileProfileAccountTests
     {
         await using var f = await ApplicationFixture.CreateAsync(); await f.View.Privacy.PendingStartup;
         var (id, _) = await LegacyTemplateDraftAsync(f); await f.OpenDraftAsync(id);
-        var page = Assert.IsType<MobileTemplateDesignerPage>(f.Navigation.CurrentPage);
+        var page = Assert.IsType<MobileWatermarkStudioPage>(f.Navigation.CurrentPage);
         Assert.True(await page.OpenToolAsync("position")); f.Window.UpdateLayout();
         var field = page.GetVisualDescendants().OfType<MobileNumericField>().Single(item => item.Label == "上");
         field.Trigger.Focus(); field.RaiseEvent(new KeyEventArgs { RoutedEvent = global::Avalonia.Input.InputElement.KeyDownEvent, Key = Key.Up });

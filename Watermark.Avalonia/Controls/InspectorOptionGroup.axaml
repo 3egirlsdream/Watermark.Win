@@ -15,7 +15,60 @@
         </ControlTemplate>
       </Setter>
     </ControlTheme>
+    <ControlTheme x:Key="InspectorVisualCardTheme" TargetType="RadioButton">
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Grid ClipToBounds="False">
+            <Border Name="PART_CardSurface" Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                    CornerRadius="{TemplateBinding CornerRadius}">
+              <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                                Padding="{TemplateBinding Padding}" HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+            </Border>
+            <Border Name="PART_KeyboardOutline" Margin="-3" BorderBrush="#4C82C6" BorderThickness="2" CornerRadius="10"
+                    IsVisible="False" IsHitTestVisible="False" />
+          </Grid>
+        </ControlTemplate>
+      </Setter>
+    </ControlTheme>
   </Styles.Resources>
+  <Style Selector="RadioButton.inspector-visual-card">
+    <Setter Property="Theme" Value="{StaticResource InspectorVisualCardTheme}" />
+    <Setter Property="Background" Value="White" />
+    <Setter Property="BorderBrush" Value="#DCE2EA" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="Foreground" Value="#475569" />
+    <Setter Property="FontWeight" Value="500" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="RadioButton.inspector-visual-card /template/ Border#PART_CardSurface">
+    <Setter Property="BoxShadow" Value="0 1 2 0 #080F172A" />
+  </Style>
+  <Style Selector="RadioButton.inspector-visual-card Border.inspector-visual-preview">
+    <Setter Property="Background" Value="#F5F7FA" />
+  </Style>
+  <Style Selector="RadioButton.inspector-visual-card:pointerover:not(:checked)">
+    <Setter Property="Background" Value="#F8FAFC" />
+    <Setter Property="BorderBrush" Value="#B8C7DC" />
+    <Setter Property="Foreground" Value="#1E293B" />
+  </Style>
+  <Style Selector="RadioButton.inspector-visual-card:checked">
+    <Setter Property="Background" Value="#EFF6FF" />
+    <Setter Property="BorderBrush" Value="#2878E5" />
+    <Setter Property="BorderThickness" Value="1.5" />
+    <Setter Property="Foreground" Value="#1769D2" />
+    <Setter Property="FontWeight" Value="650" />
+  </Style>
+  <Style Selector="RadioButton.inspector-visual-card:checked /template/ Border#PART_CardSurface">
+    <Setter Property="BoxShadow" Value="0 1 4 0 #1F2878E5" />
+  </Style>
+  <Style Selector="RadioButton.inspector-visual-card:checked Border.inspector-visual-preview">
+    <Setter Property="Background" Value="#FFFFFF" />
+  </Style>
+  <Style Selector="RadioButton.inspector-visual-card:disabled">
+    <Setter Property="Opacity" Value="0.48" />
+  </Style>
   <Style Selector="StackPanel.inspector-options:disabled">
     <Setter Property="Opacity" Value="0.62" />
   </Style>

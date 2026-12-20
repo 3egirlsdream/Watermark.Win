@@ -1399,17 +1399,40 @@ public sealed class FrostedFolderControl : Control
     }
 }
 
-/// <summary>Public rounded backdrop blur surface reusing DesktopBackdropBlur's Skia pipeline.</summary>
-public sealed class FrostedBackdropSurface : Control
+/// <summary>Public rounded GPU backdrop blur surface powered by Avalonia 12 BackdropEffect.</summary>
+public sealed class FrostedBackdropSurface : Border
 {
-    public double Sigma { get; set; } = 12;
-    public double Radius { get; set; } = 16;
+    private static readonly BackdropEffectCache? RetainedCache = BackdropEffectCache.Parse("Retained");
+    private double sigma = 12;
+    private double radius = 16;
+
+    public double Sigma
+    {
+        get => sigma;
+        set { sigma = value; BackdropEffect = sigma > 0.25 ? new BlurEffect { Radius = Math.Clamp(sigma * 1.5, 1.0, 60.0) } : null; }
+    }
+
+    public double Radius
+    {
+        get => radius;
+        set { radius = value; ApplyClip(); }
+    }
+
     public bool MirrorEdges { get; set; } = true;
 
-    public FrostedBackdropSurface() => IsHitTestVisible = false;
+    public FrostedBackdropSurface()
+    {
+        IsHitTestVisible = false;
+        Background = null;
+        Opacity = 1;
+        BackdropEffectBoundsSource = BackdropEffectBoundsSource.Layout;
+        BackdropEffectCache = RetainedCache;
+        BackdropEffect = new BlurEffect { Radius = Math.Clamp(sigma * 1.5, 1.0, 60.0) };
+    }
+
     protected override Size MeasureOverride(Size availableSize) => default;
-    public override void Render(DrawingContext context) =>
-        DesktopBackdropBlur.Draw(context, Bounds.Size, Sigma, Radius, MirrorEdges);
+    protected override void OnSizeChanged(SizeChangedEventArgs e) { base.OnSizeChanged(e); ApplyClip(); }
+    private void ApplyClip() => Clip = FrostedGlassBackdrop.BuildClipGeometry(new Rect(Bounds.Size), new CornerRadius(radius));
 }
 
 /// <summary>High-resolution preview canvas for displaying a single FrostedFolderCard (e.g. inside the lightbox modal).</summary>

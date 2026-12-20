@@ -240,7 +240,12 @@ public sealed class MobileSettingsPage:UserControl,IMobileNavigationGuard,IMobil
         if(Dispatcher.UIThread.CheckAccess())RenderMaintenance();
         else Dispatcher.UIThread.Post(()=>{if(!disposed)RenderMaintenance();});
     }
-    private void OnCacheCleared(WMCacheArea area){if(!disposed&&area==WMCacheArea.MarketPreviews&&navigation.CurrentPage is MobileTemplatesPage page)page.ResetPreviewCache();}
+    private void OnCacheCleared(WMCacheArea area)
+    {
+        if (disposed || area != WMCacheArea.MarketPreviews) return;
+        if (navigation.CurrentPage is MobileTemplatesPage page) page.ResetPreviewCache();
+        gallery.ResetMarketPreviewCache();
+    }
     private void RenderAccount()
     {
         accountBody.Children.Clear();var state=services.Accounts.State;
@@ -567,7 +572,7 @@ public sealed class MobileSettingsPage:UserControl,IMobileNavigationGuard,IMobil
         return task;
     }
     internal bool TryHandleNestedBack()=>!disposed&&back.TryDispatch();
-    public Task SuspendAsync(CancellationToken ct=default)=>disposed?Task.CompletedTask:work.Run(()=>navigation.CurrentPage is MobileTemplateDesignerPage editor?editor.SuspendAsync(ct):Task.CompletedTask);
+    public Task SuspendAsync(CancellationToken ct=default)=>disposed?Task.CompletedTask:work.Run(()=>navigation.CurrentPage is MobileStudioPage editor?editor.SuspendAsync(ct):Task.CompletedTask);
     public void Dispose()
     {
         if(disposed)return;disposed=true;lifetime.Cancel();

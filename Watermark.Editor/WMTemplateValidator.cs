@@ -71,7 +71,9 @@ public static class WMTemplateValidator
         foreach (var (control, isRoot) in controls)
             ValidateControl(control, v2, isRoot, templateDirectory, errors);
         ValidateCanvasSizing(canvas, templateDirectory, errors);
-        ValidatePosterAssetManifest(canvas, templateDirectory, controls.Select(entry => entry.Control), errors);
+        ValidatePrimaryViewport(canvas, errors);
+        ValidateSheetPresentation(canvas, errors);
+        ValidatePosterAssetManifest(canvas, templateDirectory, controls, v2, errors);
 
         if (!string.IsNullOrWhiteSpace(canvas.Path))
             ValidateImagePath(canvas.ID, "Path", canvas.Path, templateDirectory, false, errors);
@@ -123,10 +125,15 @@ public static class WMTemplateValidator
     private static void ValidatePosterAssetManifest(
         WMCanvas canvas,
         string templateDirectory,
-        IEnumerable<IWMControl> controls,
+        IReadOnlyList<(IWMControl Control, bool IsRoot)> controls,
+        bool v2,
         List<WMTemplateValidationError> errors)
     {
-        var slots = canvas.PosterManifest?.AssetSlots ?? [];
+        var manifest = canvas.PosterManifest;
+        if (manifest?.Kind is { } kind && !Enum.IsDefined(kind))
+            errors.Add(new(canvas.ID, "PosterManifest.Kind", "模板类型无效。"));
+        var collageKind = manifest?.Kind == WMTemplateKind.Collage;
+        var slots = manifest?.AssetSlots ?? [];
         var slotsById = new Dictionary<string, WMPosterAssetSlot>(StringComparer.Ordinal);
         foreach (var slot in slots)
         {
@@ -151,6 +158,26 @@ public static class WMTemplateValidator
                 errors.Add(new(canvas.ID, "PosterManifest.AssetSlots", $"图片槽“{slot.Name}”的裁切策略无效。"));
             if (!Enum.IsDefined(slot.Purpose))
                 errors.Add(new(canvas.ID, "PosterManifest.AssetSlots", $"图片槽“{slot.Name}”的用途无效。"));
+            if (slot.IsCollageFrame)
+            {
+                if (!collageKind)
+                    errors.Add(new(canvas.ID, "PosterManifest.AssetSlots.IsCollageFrame", $"图片槽“{slot.Name}”标记了拼图照片框，但模板类型不是拼图。"));
+                if (slot.Purpose != WMPosterAssetPurpose.Photo)
+                    errors.Add(new(canvas.ID, "PosterManifest.AssetSlots.Purpose", $"拼图照片框“{slot.Name}”必须使用照片用途。"));
+                if (slot.Fit == WMPosterAssetFit.Fill)
+                    errors.Add(new(canvas.ID, "PosterManifest.AssetSlots.Fit", $"拼图照片框“{slot.Name}”建议使用裁切填满或全部显示模式。", WMValidationSeverity.Warning));
+            }
+            if (slot.ContainedPhotoView is { } view)
+            {
+                if (!double.IsFinite(view.Zoom) || view.Zoom is < 0.1 or > 32)
+                    errors.Add(new(canvas.ID, "PosterManifest.AssetSlots.ContainedPhotoView", $"图片槽“{slot.Name}”的缩放倍率必须介于 0.1 和 32 之间。"));
+                if (!double.IsFinite(view.CenterX) || !double.IsFinite(view.CenterY))
+                    errors.Add(new(canvas.ID, "PosterManifest.AssetSlots.ContainedPhotoView", $"图片槽“{slot.Name}”的取景中心坐标必须是有限数值。"));
+                else if (view.CenterX is < 0 or > 1 || view.CenterY is < 0 or > 1)
+                    errors.Add(new(canvas.ID, "PosterManifest.AssetSlots.ContainedPhotoView", $"图片槽“{slot.Name}”的取景中心超出 [0, 1]，渲染时会夹紧至框内边界。", WMValidationSeverity.Warning));
+                if (!slot.IsCollageFrame || slot.Fit != WMPosterAssetFit.Contain)
+                    errors.Add(new(canvas.ID, "PosterManifest.AssetSlots.ContainedPhotoView", $"图片槽“{slot.Name}”的框内取景仅在拼图照片框且全部显示模式下生效。", WMValidationSeverity.Warning));
+            }
             if (slot.Crop?.Settings is null
                 && slot.Crop is not null
                 && (!double.IsFinite(slot.Crop.AspectRatio)
@@ -190,6 +217,27 @@ public static class WMTemplateValidator
                     "PosterManifest.AssetSlots",
                     $"图片槽“{slot.Name}”的裁切参数无效。"));
             }
+            if (slot.ToneOverride is { } tone)
+            {
+                ValidateFiniteRange(canvas.ID, "ToneOverride.Vignette", tone.Vignette, 0, 1, errors);
+                ValidateFiniteRange(canvas.ID, "ToneOverride.Warmth", tone.Warmth, -1, 1, errors);
+                ValidateFiniteRange(canvas.ID, "ToneOverride.Contrast", tone.Contrast, -1, 1, errors);
+            }
+        }
+
+        if (collageKind)
+        {
+            if (canvas.CanvasSizing.Mode != WMCanvasSizingMode.Fixed)
+                errors.Add(new(canvas.ID, "CanvasSizing.Mode", "拼图模板必须使用固定画布尺寸策略。"));
+            if (!string.IsNullOrWhiteSpace(manifest?.PrimaryAssetSlotId))
+                errors.Add(new(canvas.ID, "PosterManifest.PrimaryAssetSlotId", "拼图模板不能声明主图槽。"));
+            if (!slots.Any(slot => slot.IsCollageFrame))
+                errors.Add(new(canvas.ID, "PosterManifest.AssetSlots", "拼图模板尚未包含照片框。", WMValidationSeverity.Warning));
+            var border = canvas.BorderThickness;
+            if (border is not null && (border.Top != 0 || border.Right != 0 || border.Bottom != 0 || border.Left != 0))
+                errors.Add(new(canvas.ID, "BorderThickness", "拼图编辑界面隐藏了边框厚度，建议将四边设为 0。", WMValidationSeverity.Warning));
+            if (canvas.FrameProperties?.Enabled == true)
+                errors.Add(new(canvas.ID, "FrameProperties.Enabled", "拼图编辑界面隐藏了外框设置，建议设为 false。", WMValidationSeverity.Warning));
         }
 
         var slotOwners = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -206,6 +254,8 @@ public static class WMTemplateValidator
             else
             {
                 slotOwners[primaryId] = canvas.ID;
+                if (primary.IsCollageFrame)
+                    errors.Add(new(canvas.ID, "PosterManifest.AssetSlots.IsCollageFrame", "主图槽不能同时标记为拼图照片框。"));
                 if (primary.Purpose != WMPosterAssetPurpose.Photo)
                 {
                     errors.Add(new(
@@ -222,7 +272,8 @@ public static class WMTemplateValidator
                 }
             }
         }
-        foreach (var control in controls)
+        var collageFrameOwnerIds = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (control, isRoot) in controls)
         {
             var slotId = control.PosterMetadata?.AssetSlotId;
             if (string.IsNullOrWhiteSpace(slotId)) continue;
@@ -231,7 +282,7 @@ public static class WMTemplateValidator
                 errors.Add(new(control.ID, "PosterMetadata.AssetSlotId", "只有图片和容器背景可以引用可替换素材槽。"));
                 continue;
             }
-            if (!slotsById.ContainsKey(slotId))
+            if (!slotsById.TryGetValue(slotId, out var slot))
             {
                 errors.Add(new(control.ID, "PosterMetadata.AssetSlotId", "图层引用的可替换图片槽不存在。"));
                 continue;
@@ -242,6 +293,24 @@ public static class WMTemplateValidator
                     control.ID,
                     "PosterMetadata.AssetSlotId",
                     "一个可替换图片槽不能同时绑定多个图层。"));
+                continue;
+            }
+            if (!slot.IsCollageFrame) continue;
+            collageFrameOwnerIds.Add(control.ID);
+            if (control is not WMContainer frameContainer || !isRoot)
+                errors.Add(new(control.ID, "PosterMetadata.AssetSlotId", "拼图照片框槽位只能绑定到根级容器。"));
+            else if (frameContainer.Controls is { Count: > 0 })
+                errors.Add(new(control.ID, "Hierarchy", "拼图照片框容器不能包含子节点；请将装饰放在独立根层。"));
+            if (v2 && control.Style.ZIndex != int.MinValue)
+                errors.Add(new(control.ID, "Style.ZIndex", $"拼图照片框的层叠顺序必须为 {int.MinValue}（int.MinValue）。"));
+        }
+
+        if (collageKind && v2)
+        {
+            foreach (var (control, isRoot) in controls)
+            {
+                if (isRoot && !collageFrameOwnerIds.Contains(control.ID) && control.Style.ZIndex == int.MinValue)
+                    errors.Add(new(control.ID, "Style.ZIndex", $"拼图非照片框根节点的层叠顺序不能为 {int.MinValue}（int.MinValue）。"));
             }
         }
 
@@ -263,6 +332,7 @@ public static class WMTemplateValidator
             var resourcePath = isPrimaryOwner
                 ? canvas.Path
                 : controls
+                    .Select(entry => entry.Control)
                     .FirstOrDefault(control => string.Equals(control.ID, ownerId, StringComparison.Ordinal))
                     switch
                     {
@@ -354,16 +424,48 @@ public static class WMTemplateValidator
         {
             case WMContainer container:
                 ValidateContainerEffects(container, v2, errors);
+                ValidateContainerLayerRole(container, isRoot, errors);
+                ValidateContainerVisuals(container, errors);
                 if (!string.IsNullOrWhiteSpace(container.Path))
                     ValidateImagePath(control.ID, "Path", container.Path, templateDirectory, false, errors);
                 if (v2)
                     ValidateSiblingMetadata(container.Controls ?? [], container.ID, errors);
                 break;
-            case WMLogo logo when !string.IsNullOrWhiteSpace(logo.Path):
-                ValidateImagePath(control.ID, "Path", logo.Path, templateDirectory, true, errors);
+            case WMLogo logo:
+                if (logo.GeneratedGraphic is { } logoGraphic)
+                    ValidateGeneratedGraphic(logo.ID, logoGraphic, errors);
+                if (!string.IsNullOrWhiteSpace(logo.Path))
+                    ValidateImagePath(control.ID, "Path", logo.Path, templateDirectory, true, errors);
+                break;
+            case WMLine line:
+                if (!Enum.IsDefined(line.DashStyle))
+                    errors.Add(new(line.ID, "DashStyle", "线条虚线样式无效。"));
+                ValidateFiniteRange(line.ID, "DashLength", line.DashLength, 0.25, 20, errors);
+                ValidateFiniteRange(line.ID, "GapLength", line.GapLength, 0.25, 20, errors);
+                if (!Enum.IsDefined(line.LineCap))
+                    errors.Add(new(line.ID, "LineCap", "线条端点样式无效。"));
                 break;
             case WMText text:
                 ValidateFontPath(text, templateDirectory, errors);
+                if (!Enum.IsDefined(text.TextAlign))
+                    errors.Add(new(text.ID, "TextAlign", "文字水平对齐无效。"));
+                if (!Enum.IsDefined(text.VerticalAlign))
+                    errors.Add(new(text.ID, "VerticalAlign", "文字垂直对齐无效。"));
+                if (!Enum.IsDefined(text.WritingMode))
+                    errors.Add(new(text.ID, "WritingMode", "文字排版方向无效。"));
+                if (!Enum.IsDefined(text.BorderStyle))
+                    errors.Add(new(text.ID, "BorderStyle", "文字边框样式无效。"));
+                if (!Enum.IsDefined(text.BorderLineCap))
+                    errors.Add(new(text.ID, "BorderLineCap", "文字边框端点样式无效。"));
+                ValidateFiniteRange(text.ID, "BorderDashLength", text.BorderDashLength, 0.25, 20, errors);
+                ValidateFiniteRange(text.ID, "BorderGapLength", text.BorderGapLength, 0.25, 20, errors);
+                ValidateFiniteRange(text.ID, "LineHeight", text.LineHeight, 0.5, 4, errors);
+                if (text.TextShadow is { } shadow)
+                {
+                    ValidateFiniteRange(text.ID, "TextShadow.OffsetX", shadow.OffsetX, -10, 10, errors);
+                    ValidateFiniteRange(text.ID, "TextShadow.OffsetY", shadow.OffsetY, -10, 10, errors);
+                    ValidateFiniteRange(text.ID, "TextShadow.Blur", shadow.Blur, 0, 10, errors);
+                }
                 if (v2)
                 {
                     ValidateFiniteRange(text.ID, "LetterSpacing", text.LetterSpacing, -1, 3, errors);
@@ -399,6 +501,8 @@ public static class WMTemplateValidator
 
     private static void ValidatePhotoMetadataBinding(WMText text, List<WMTemplateValidationError> errors)
     {
+        if (text.IsDecorative)
+            return;
         if (!PhotoMetadataNameHints.Any(hint => (text.Name ?? string.Empty).Contains(hint, StringComparison.Ordinal)))
             return;
 
@@ -455,6 +559,10 @@ public static class WMTemplateValidator
         ValidateThickness(control.ID, "margin", style.Margin, -25, 25, errors);
         ValidateThickness(control.ID, "padding", style.Padding, 0, 25, errors);
         ValidateFiniteRange(control.ID, "gap", style.Gap, 0, 25, errors);
+        if (style.Opacity is { } opacity)
+            ValidateFiniteRange(control.ID, "opacity", opacity, 0, 1, errors);
+        if (!Enum.IsDefined(style.BlendMode))
+            errors.Add(new(control.ID, "blendMode", "图层混合模式无效。"));
         if (style.Position == WMPosition.Absolute)
         {
             ValidateFiniteRange(control.ID, "transform.scaleX", style.Transform.ScaleX, 0.1, 4, errors);
@@ -561,5 +669,124 @@ public static class WMTemplateValidator
 
         resolved = candidate;
         return true;
+    }
+
+    private static void ValidatePrimaryViewport(WMCanvas canvas, List<WMTemplateValidationError> errors)
+    {
+        if (canvas.PrimaryViewport is not { } vp) return;
+        if (canvas.CanvasSizing.Mode != WMCanvasSizingMode.Fixed)
+            errors.Add(new(canvas.ID, "PrimaryViewport", "主图视口仅适用于固定尺寸画布。"));
+        if (!canvas.HasPrimaryImage)
+            errors.Add(new(canvas.ID, "PrimaryViewport", "使用主图视口时必须声明主图槽。"));
+        ValidateFiniteRange(canvas.ID, "PrimaryViewport.Left", vp.Left, -50, 150, errors);
+        ValidateFiniteRange(canvas.ID, "PrimaryViewport.Top", vp.Top, -50, 150, errors);
+        ValidateFiniteRange(canvas.ID, "PrimaryViewport.Width", vp.Width, 0.1, 100, errors);
+        ValidateFiniteRange(canvas.ID, "PrimaryViewport.Height", vp.Height, 0.1, 100, errors);
+        ValidateFiniteRange(canvas.ID, "PrimaryViewport.CornerRadius", vp.CornerRadius, 0, 50, errors);
+        ValidateFiniteRange(canvas.ID, "PrimaryViewport.Rotation", vp.Rotation, -180, 180, errors, maximumInclusive: false);
+    }
+
+    private static void ValidateContainerLayerRole(WMContainer container, bool isRoot, List<WMTemplateValidationError> errors)
+    {
+        if (!Enum.IsDefined(container.LayerRole))
+        {
+            errors.Add(new(container.ID, "LayerRole", "容器层级角色无效。"));
+            return;
+        }
+        if (container.LayerRole == WMLayerRole.CollageBackground && !isRoot)
+            errors.Add(new(container.ID, "LayerRole", "拼图底图层必须是根级容器。"));
+    }
+
+    private static void ValidateContainerVisuals(WMContainer container, List<WMTemplateValidationError> errors)
+    {
+        if (container.Border is { } border)
+        {
+            ValidateFiniteRange(container.ID, "Border.Width", border.Width, 0, 25, errors);
+            if (!Enum.IsDefined(border.Style))
+                errors.Add(new(container.ID, "Border.Style", "容器描边样式无效。"));
+            ValidateFiniteRange(container.ID, "Border.DashLength", border.DashLength, 0.25, 20, errors);
+            ValidateFiniteRange(container.ID, "Border.GapLength", border.GapLength, 0.25, 20, errors);
+            if (!Enum.IsDefined(border.LineCap))
+                errors.Add(new(container.ID, "Border.LineCap", "容器描边端点样式无效。"));
+        }
+        if (container.BackgroundGradient is { } grad)
+        {
+            if (!Enum.IsDefined(grad.Type))
+                errors.Add(new(container.ID, "BackgroundGradient.Type", "渐变类型无效。"));
+            if (!double.IsFinite(grad.Angle))
+                errors.Add(new(container.ID, "BackgroundGradient.Angle", "渐变角度必须是有限数值。"));
+            if (grad.Stops is not { Count: >= 2 })
+                errors.Add(new(container.ID, "BackgroundGradient.Stops", "渐变填充至少需要两个色标。"));
+            else
+            {
+                foreach (var stop in grad.Stops)
+                    ValidateFiniteRange(container.ID, "BackgroundGradient.Stops.Offset", stop.Offset, 0, 1, errors);
+            }
+        }
+        if (container.BlurMask is { } blurMask)
+        {
+            if (!Enum.IsDefined(blurMask.Type))
+                errors.Add(new(container.ID, "BlurMask.Type", "模糊遮罩类型无效。"));
+            if (!double.IsFinite(blurMask.Angle))
+                errors.Add(new(container.ID, "BlurMask.Angle", "模糊遮罩角度必须是有限数值。"));
+            ValidateFiniteRange(container.ID, "BlurMask.StartOffset", blurMask.StartOffset, 0, 1, errors);
+            ValidateFiniteRange(container.ID, "BlurMask.EndOffset", blurMask.EndOffset, 0, 1, errors);
+        }
+        if (container.GeneratedGraphic is { } graphic)
+            ValidateGeneratedGraphic(container.ID, graphic, errors);
+    }
+
+    private static void ValidateGeneratedGraphic(string controlId, WMGeneratedGraphic g, List<WMTemplateValidationError> errors)
+    {
+        if (!Enum.IsDefined(g.Kind))
+        {
+            errors.Add(new(controlId, "GeneratedGraphic.Kind", "动态图形类型无效。"));
+            return;
+        }
+        if (g.Kind == WMGeneratedGraphicKind.None) return;
+        ValidateFiniteRange(controlId, "GeneratedGraphic.ToothRadius", g.ToothRadius, 0, 15, errors);
+        ValidateFiniteRange(controlId, "GeneratedGraphic.ToothPitch", g.ToothPitch, 0.5, 30, errors);
+        ValidateFiniteRange(controlId, "GeneratedGraphic.NotchYPercent", g.NotchYPercent, 0, 100, errors);
+        ValidateFiniteRange(controlId, "GeneratedGraphic.NotchXPercent", g.NotchXPercent, 0, 100, errors);
+        ValidateFiniteRange(controlId, "GeneratedGraphic.PerforationYPercent", g.PerforationYPercent, 0, 100, errors);
+        ValidateFiniteRange(controlId, "GeneratedGraphic.PerforationXPercent", g.PerforationXPercent, 0, 100, errors);
+        if (g.Kind == WMGeneratedGraphicKind.CalendarGrid)
+        {
+            if (g.Year is < 1970 or > 2100)
+                errors.Add(new(controlId, "GeneratedGraphic.Year", "日历年份必须介于 1970 和 2100 之间。"));
+            if (g.Month is < 1 or > 12)
+                errors.Add(new(controlId, "GeneratedGraphic.Month", "日历月份必须介于 1 和 12 之间。"));
+        }
+        if (g.Kind == WMGeneratedGraphicKind.ColorSwatchBar)
+        {
+            if (g.SwatchCount is < 1 or > 8)
+                errors.Add(new(controlId, "GeneratedGraphic.SwatchCount", "色卡数量必须介于 1 和 8 之间。"));
+            ValidateFiniteRange(controlId, "GeneratedGraphic.SwatchGapPercent", g.SwatchGapPercent, 0, 15, errors);
+            ValidateFiniteRange(controlId, "GeneratedGraphic.SwatchCornerRadiusPercent", g.SwatchCornerRadiusPercent, 0, 25, errors);
+        }
+        if (g.Kind == WMGeneratedGraphicKind.SpiralRings && g.RingCount is < 2 or > 32)
+            errors.Add(new(controlId, "GeneratedGraphic.RingCount", "线圈数量必须介于 2 和 32 之间。"));
+        if (g.Kind == WMGeneratedGraphicKind.WashiTape)
+            ValidateFiniteRange(controlId, "GeneratedGraphic.TapeTiltDegrees", g.TapeTiltDegrees, -45, 45, errors);
+        if (g.Kind == WMGeneratedGraphicKind.Ornament && !Enum.IsDefined(g.OrnamentStyle))
+            errors.Add(new(controlId, "GeneratedGraphic.OrnamentStyle", "手绘装饰样式无效。"));
+    }
+
+    private static void ValidateSheetPresentation(WMCanvas canvas, List<WMTemplateValidationError> errors)
+    {
+        if (canvas.SheetPresentation is not { } sp) return;
+        ValidateFiniteRange(canvas.ID, "SheetPresentation.Rotation", sp.Rotation, -180, 180, errors, maximumInclusive: false);
+        ValidateFiniteRange(canvas.ID, "SheetPresentation.Scale", sp.Scale, 0.5, 1.0, errors);
+        ValidateFiniteRange(canvas.ID, "SheetPresentation.CornerRadius", sp.CornerRadius, 0, 15, errors);
+        ValidateFiniteRange(canvas.ID, "SheetPresentation.ShadowRange", sp.ShadowRange, 0, 80, errors);
+        ValidateFiniteRange(canvas.ID, "SheetPresentation.EdgeWidth", sp.EdgeWidth, 0, 5, errors);
+        if (!Enum.IsDefined(sp.EdgeStyle))
+            errors.Add(new(canvas.ID, "SheetPresentation.EdgeStyle", "画纸边缘样式无效。"));
+        ValidateFiniteRange(canvas.ID, "SheetPresentation.TopTapeWidthPercent", sp.TopTapeWidthPercent, 4, 80, errors);
+        ValidateFiniteRange(canvas.ID, "SheetPresentation.TopTapeHeightPercent", sp.TopTapeHeightPercent, 1, 15, errors);
+        ValidateFiniteRange(canvas.ID, "SheetPresentation.TopTapeTiltDegrees", sp.TopTapeTiltDegrees, -45, 45, errors);
+        ValidateFiniteRange(canvas.ID, "SheetPresentation.BottomTapeWidthPercent", sp.BottomTapeWidthPercent, 4, 80, errors);
+        ValidateFiniteRange(canvas.ID, "SheetPresentation.BottomTapeHeightPercent", sp.BottomTapeHeightPercent, 1, 15, errors);
+        ValidateFiniteRange(canvas.ID, "SheetPresentation.BottomTapeTiltDegrees", sp.BottomTapeTiltDegrees, -45, 45, errors);
     }
 }

@@ -56,13 +56,12 @@ public sealed class MobileTextEditSheet : UserControl
         preview.Bind(TextBlock.ForegroundProperty, new global::Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("TextMutedBrush"));
         var previewCard = new Border { Child = preview, CornerRadius = new(12), Padding = new(12, 10) };
         previewCard.Bind(Border.BackgroundProperty, new global::Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("SurfaceBrush"));
-        var closeBtn = Gallery.MobileGalleryUi.CloseCircleButton("关闭文字编辑", () => Cancelled?.Invoke());
         heading.HorizontalAlignment = HorizontalAlignment.Center;
-        var header = Gallery.MobileGalleryUi.Bar(new Border { Width = 44 }, heading, closeBtn, 44);
+        heading.FontSize = 16.5;
         Content = new StackPanel
         {
-            Margin = new Thickness(16, 2, 16, 18), Spacing = 12,
-            Children = { header, Input, bar, previewCard, buttons }
+            Margin = new Thickness(16, 0, 16, 16), Spacing = 10,
+            Children = { heading, Input, bar, previewCard, buttons }
         };
         RefreshPreview();
     }

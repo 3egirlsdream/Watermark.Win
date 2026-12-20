@@ -39,7 +39,7 @@ public sealed partial class TextContentEditor
         }
     }
 
-    private void PrepareDesktopLayout(Grid header, Button cancel, Button done, StackPanel compose, StackPanel content, WrapPanel actions)
+    private void PrepareDesktopLayout(Grid header, Button? cancel, Button done, StackPanel compose, StackPanel content, WrapPanel actions)
     {
         panes.ColumnDefinitions[1].MinWidth = 300;
         desktopHeader = header;
@@ -90,7 +90,7 @@ public sealed partial class TextContentEditor
             compactDesktop = compact;
             RowDefinitions[0].Height = new GridLength(compact ? 58 : 56);
             desktopHeader!.Margin = new(compact ? 9 : 16, 0);
-            foreach (var button in new[] { desktopCancel!, desktopDone! })
+            foreach (var button in desktopCancel is null ? new[] { desktopDone! } : new[] { desktopCancel, desktopDone! })
             {
                 button.Height = button.MinHeight = compact ? 42 : 34;
                 button.MinWidth = compact ? 46 : 0;

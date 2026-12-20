@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 
 namespace Watermark.Avalonia.Controls;
@@ -28,19 +29,40 @@ internal sealed class NewTemplateNameField : StackPanel, IDisposable
         Text = "模板名称不能为空", FontFamily = StudioTheme.UiFont, FontSize = 11, LineHeight = 14,
         Foreground = StudioTheme.Danger, IsVisible = false
     };
+    private readonly bool touch;
 
     private bool validated, invalid, disposed;
 
-    public NewTemplateNameField()
+    public NewTemplateNameField(bool touch = false)
     {
-        Spacing = 5;
+        this.touch = touch;
+        Spacing = touch ? 4 : 5;
         UseLayoutRounding = false;
         box = new Border
         {
-            Child = Input, Height = 36, CornerRadius = new CornerRadius(8),
-            Background = StudioTheme.ChromeSurface, BorderThickness = new Thickness(1),
-            BorderBrush = StudioTheme.BorderStrong
+            Child = Input,
+            Height = touch ? 42 : 36,
+            CornerRadius = new CornerRadius(touch ? 12 : 8),
+            Background = touch ? Brushes.Transparent : StudioTheme.ChromeSurface,
+            BorderThickness = new Thickness(touch ? 0 : 1),
+            BorderBrush = touch ? Brushes.Transparent : StudioTheme.BorderStrong
         };
+        if (touch)
+        {
+            Input.FontSize = 15;
+            Input.LineHeight = 22;
+            Input.Height = 42;
+            Input.Padding = new Thickness(12, 0);
+            Input.Bind(TextBox.ForegroundProperty, new DynamicResourceExtension("TextPrimaryBrush"));
+            Label.FontSize = 14.5;
+            Label.LineHeight = 20;
+            Label.FontWeight = FontWeight.Medium;
+            Label.VerticalAlignment = VerticalAlignment.Center;
+            Label.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension("TextPrimaryBrush"));
+            error.Margin = new Thickness(4, 0, 0, 0);
+            error.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension("DangerBrush"));
+            VerticalAlignment = VerticalAlignment.Center;
+        }
         Children.Add(box);
         Children.Add(error);
         AutomationProperties.SetAutomationId(this, "new-template-name");
@@ -55,6 +77,7 @@ internal sealed class NewTemplateNameField : StackPanel, IDisposable
                 border.Background = Brushes.Transparent;
                 border.BorderBrush = Brushes.Transparent;
                 border.BorderThickness = default;
+                border.BoxShadow = default;
             }
         };
         Input.TextChanged += (_, _) => { if (Input.IsFocused || validated) Validate(); Present(); };
@@ -67,6 +90,34 @@ internal sealed class NewTemplateNameField : StackPanel, IDisposable
 
     private void Present()
     {
+        if (touch)
+        {
+            if (invalid)
+            {
+                Label.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension("DangerBrush"));
+                box.Bind(Border.BackgroundProperty, new DynamicResourceExtension("SurfaceMutedBrush"));
+                box.Bind(Border.BorderBrushProperty, new DynamicResourceExtension("DangerBrush"));
+                box.BorderThickness = new Thickness(1.2);
+                box.BoxShadow = default;
+            }
+            else if (Input.IsFocused)
+            {
+                Label.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension("AccentTextBrush"));
+                box.Bind(Border.BackgroundProperty, new DynamicResourceExtension("SurfaceBrush"));
+                box.Bind(Border.BorderBrushProperty, new DynamicResourceExtension("AccentBrush"));
+                box.BorderThickness = new Thickness(1.2);
+                box.BoxShadow = BoxShadows.Parse("0 0 0 3 #1F2563EB");
+            }
+            else
+            {
+                Label.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension("TextPrimaryBrush"));
+                box.Bind(Border.BackgroundProperty, new DynamicResourceExtension("WindowBackgroundBrush"));
+                box.BorderBrush = Brushes.Transparent;
+                box.BorderThickness = new Thickness(0);
+                box.BoxShadow = default;
+            }
+            return;
+        }
         Label.Foreground = invalid ? StudioTheme.Danger : Input.IsFocused ? StudioTheme.Accent : StudioTheme.InkSecondary;
         box.BorderBrush = invalid ? StudioTheme.Danger : Input.IsFocused ? StudioTheme.Accent : Input.IsPointerOver ? StudioTheme.InkMuted : StudioTheme.BorderStrong;
         box.BorderThickness = new Thickness(Input.IsFocused || invalid ? 1.5 : 1);

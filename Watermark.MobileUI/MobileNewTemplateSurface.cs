@@ -3,6 +3,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
+using Avalonia.Media;
 
 namespace Watermark.MobileUI;
 
@@ -16,7 +17,9 @@ internal sealed class MobileNewTemplateSurface:ScrollViewer,IDisposable
     public MobileNewTemplateSurface(MobileNewTemplateForm form,MobileOverlayHost owner)
     {
         this.form=form;this.owner=owner;UseLayoutRounding=false;
+        MobileVisuals.BindToken(this,BackgroundProperty,"WindowBackgroundBrush");
         HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled;VerticalScrollBarVisibility=ScrollBarVisibility.Auto;
+        MobileScrollPhysics.Attach(this);
         Content=new Border{Child=form,Margin=new(12),HorizontalAlignment=HorizontalAlignment.Stretch};
         AutomationProperties.SetAutomationId(this,"mobile-new-template-surface");UpdateSafeArea();
     }

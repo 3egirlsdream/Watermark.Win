@@ -32,21 +32,30 @@ public sealed class MobileOverlayHost : Grid, IDisposable
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         var focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control;
+        var grabberPill = new Border
+        {
+            Width = 36, Height = 4, CornerRadius = new(2),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            IsHitTestVisible = false,
+            Opacity = 0.40
+        };
+        grabberPill.Bind(Border.BackgroundProperty, new DynamicResourceExtension("BorderStrongBrush"));
         var grabber = new Border
         {
-            Width = 36, Height = 5, CornerRadius = new(2.5),
-            HorizontalAlignment = HorizontalAlignment.Center,
-            Margin = new Thickness(0, 8, 0, 4),
-            IsHitTestVisible = false,
-            Opacity = 0.42
+            Height = 16,
+            Background = Brushes.Transparent,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            IsHitTestVisible = true,
+            Child = grabberPill
         };
-        grabber.Bind(Border.BackgroundProperty, new DynamicResourceExtension("BorderStrongBrush"));
         var contentHost = new Border { Child = content };
         var frameBody = new Grid { RowDefinitions = new("Auto,*") };
         frameBody.Children.Add(grabber);
         Grid.SetRow(contentHost, 1);
         frameBody.Children.Add(contentHost);
-        var frame = new Border { Child = frameBody, ClipToBounds = true };
+        var frameTransform = new TranslateTransform();
+        var frame = new Border { Child = frameBody, ClipToBounds = true, RenderTransform = frameTransform };
         StyleFrame(frame, grabber, bottomSheet, appearance);
         var willAnimateEnter = appearance?.Fullscreen != true && MobileMotion.ShouldAnimatePages;
         var scrim = new Border { Background = MobileVisuals.Brush("#66000000"), Opacity = willAnimateEnter ? 0 : 1 };
@@ -73,12 +82,12 @@ public sealed class MobileOverlayHost : Grid, IDisposable
             if (entry?.HandleBack?.Invoke() == true) return;
             session.Dismiss();
         };
-        WireSheetDrag(layer, frame, scrim, () => entry is { BottomSheet: true, Fullscreen: false } && session.CanDismiss(), () =>
+        WireSheetDrag(layer, frame, scrim, grabber, frameTransform, () => entry is { BottomSheet: true, Fullscreen: false } && session.CanDismiss(), () =>
         {
             if (entry?.HandleBack?.Invoke() == true) return;
             session.Dismiss();
         });
-        entry = new(layer, scrim, frame, frameBody, contentHost, content, bottomSheet, session.Dismiss, () => session.Finish(default), focused)
+        entry = new(layer, scrim, frame, frameTransform, frameBody, contentHost, content, bottomSheet, session.Dismiss, () => session.Finish(default), focused)
         {
             Fullscreen = appearance?.Fullscreen == true,
             MaximumHeightFraction = appearance?.MaximumHeightFraction ?? 1,
@@ -113,9 +122,15 @@ public sealed class MobileOverlayHost : Grid, IDisposable
 
             if (!target.Fullscreen && MobileMotion.ShouldAnimatePages && TopLevel.GetTopLevel(this) is not null)
             {
-                target.Motion = target.BottomSheet
-                    ? MobileMotion.AnimateSheet(this, target.Frame, target.Scrim, new Vector(0, -1), entering: false, () => CleanupEntry(target))
-                    : MobileMotion.AnimateDialog(this, target.Frame, target.Scrim, entering: false, () => CleanupEntry(target));
+                if (target.BottomSheet)
+                {
+                    var travel = Math.Max(260, target.Frame.Bounds.Height + bottomSafeArea + 24);
+                    target.Motion = MobileMotion.AnimateSheetDismiss(this, target.Frame, target.Scrim, target.FrameTransform, new Vector(0, -1), travel, () => CleanupEntry(target));
+                }
+                else
+                {
+                    target.Motion = MobileMotion.AnimateDialog(this, target.Frame, target.Scrim, entering: false, () => CleanupEntry(target));
+                }
             }
             else
             {
@@ -135,21 +150,28 @@ public sealed class MobileOverlayHost : Grid, IDisposable
         }
     }
 
-    private static void WireSheetDrag(Grid layer, Border frame, Border scrim, Func<bool> canDrag, Action dismiss)
+    private static void WireSheetDrag(Grid layer, Border frame, Border scrim, Border grabber, TranslateTransform translate, Func<bool> canDrag, Action dismiss)
     {
         IPointer? pointer = null;
         Point start = default;
         double dragOriginY = 0;
         var dragging = false;
+        var startedOnGrabber = false;
         var scrollScopeActive = false;
         var snapGeneration = 0;
 
         frame.AddHandler(PointerPressedEvent, (_, e) =>
         {
             if (pointer is not null || !canDrag() || !e.GetCurrentPoint(layer).Properties.IsLeftButtonPressed) return;
-            // Never hijack touches that start inside text inputs/sliders or while any sheet ScrollViewer is scrolled.
-            if (IsInteractiveDragExcluded(e.Source as Visual, frame)) return;
-            if (HasScrolledDescendant(frame)) return;
+            var onGrabber = ReferenceEquals(e.Source, grabber)
+                || (e.Source is Visual v && (grabber.IsVisualAncestorOf(v) || e.GetPosition(frame).Y <= Math.Max(24, grabber.Bounds.Height + 6)));
+            startedOnGrabber = onGrabber;
+            if (!onGrabber)
+            {
+                // Never hijack touches that start inside text inputs/sliders or while any sheet ScrollViewer is scrolled.
+                if (IsInteractiveDragExcluded(e.Source as Visual, frame)) return;
+                if (HasScrolledDescendant(frame)) return;
+            }
             snapGeneration++;
             pointer = e.Pointer;
             start = e.GetPosition(layer);
@@ -163,10 +185,14 @@ public sealed class MobileOverlayHost : Grid, IDisposable
             var delta = current - start;
             if (!dragging)
             {
-                // Abandon sheet drag immediately if the user began scrolling upward/horizontally or if a child ScrollViewer moved.
-                if (delta.Y < -6 || (Math.Abs(delta.X) > 10 && Math.Abs(delta.X) > Math.Abs(delta.Y))) { pointer = null; return; }
-                if (HasScrolledDescendant(frame)) { pointer = null; return; }
-                if (delta.Y < 16 || delta.Y < Math.Abs(delta.X) * 1.35) return;
+                if (!startedOnGrabber)
+                {
+                    // Abandon sheet drag immediately if the user began scrolling upward/horizontally or if a child ScrollViewer moved.
+                    if (delta.Y < -6 || (Math.Abs(delta.X) > 10 && Math.Abs(delta.X) > Math.Abs(delta.Y))) { pointer = null; return; }
+                    if (HasScrolledDescendant(frame)) { pointer = null; return; }
+                }
+                var threshold = startedOnGrabber ? 4 : 16;
+                if (delta.Y < threshold || delta.Y < Math.Abs(delta.X) * 1.15) return;
                 e.Pointer.Capture(frame);
                 dragging = true;
                 dragOriginY = current.Y;
@@ -176,10 +202,8 @@ public sealed class MobileOverlayHost : Grid, IDisposable
             e.Handled = true;
             var travel = Math.Max(260, frame.Bounds.Height);
             var offset = Math.Clamp(current.Y - dragOriginY, 0, travel);
-            var translate = frame.RenderTransform as TranslateTransform ?? new TranslateTransform();
             translate.Transitions = null;
             translate.Y = offset;
-            frame.RenderTransform = translate;
             scrim.Transitions = null;
             scrim.Opacity = Math.Clamp(1 - offset / travel, 0, 1);
         }, global::Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
@@ -193,7 +217,7 @@ public sealed class MobileOverlayHost : Grid, IDisposable
             if (!wasDragging) return;
             e.PreventGestureRecognition();
             e.Handled = true;
-            if (distance > 76) dismiss();
+            if (distance > 68) dismiss();
             else SnapBack();
         }, global::Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
 
@@ -387,11 +411,12 @@ public sealed class MobileOverlayHost : Grid, IDisposable
         if (disposed) return; disposed = true;
         foreach (var entry in entries) { entry.CancelMotion(); entry.ContentHost.Child = null; entry.Body.Children.Clear(); entry.Frame.Child = null; entry.Abort(); } entries.Clear(); Children.Clear(); IsVisible = false; Changed?.Invoke();
     }
-    private sealed class Entry(Grid layer, Border scrim, Border frame, Grid body, Border contentHost, Control content, bool bottomSheet, Func<bool> dismiss, Action abort, Control? previousFocus)
+    private sealed class Entry(Grid layer, Border scrim, Border frame, TranslateTransform frameTransform, Grid body, Border contentHost, Control content, bool bottomSheet, Func<bool> dismiss, Action abort, Control? previousFocus)
     {
         public Grid Layer { get; } = layer;
         public Border Scrim { get; } = scrim;
         public Border Frame { get; } = frame;
+        public TranslateTransform FrameTransform { get; } = frameTransform;
         public Grid Body { get; } = body;
         public Border ContentHost { get; } = contentHost;
         public Control Content { get; } = content;

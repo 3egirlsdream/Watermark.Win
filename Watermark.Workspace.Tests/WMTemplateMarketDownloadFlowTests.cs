@@ -286,6 +286,21 @@ public sealed class WMTemplateMarketDownloadFlowTests
     }
 
     [Fact]
+    public async Task Download_BlocksUnsupportedFeatureLevelBeforeAuthorizationOrArchive()
+    {
+        await using var fixture = new Fixture();
+        await fixture.SeedLocalAsync();
+        fixture.Item.RequiredFeatureLevel = WMTemplateFeatureLevels.Current + 1;
+
+        var result = await fixture.Service.DownloadAsync(fixture.Item);
+
+        Assert.Equal(WMTemplateMarketplaceStatus.UpgradeRequired, result.Status);
+        Assert.Contains("升级", result.Message, StringComparison.Ordinal);
+        Assert.Empty(fixture.Events);
+        fixture.AssertNoTemporaryDirectories();
+    }
+
+    [Fact]
     public async Task FailedTemplateRename_RestoresTheExistingDirectory()
     {
         await using var fixture = new Fixture();

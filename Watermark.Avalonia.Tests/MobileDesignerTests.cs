@@ -11,6 +11,7 @@ using SkiaSharp;
 using Watermark.Avalonia.Controls;
 using Watermark.Editor;
 using Watermark.MobileUI;
+using Watermark.MobileUI.Studios;
 using Watermark.Razor.Workspace;
 using Watermark.Shared.Models;
 using Xunit;
@@ -101,13 +102,11 @@ public sealed class MobileDesignerTests : IDisposable
         await using var fixture = await CreateAsync(width: width); var page = fixture.Page; page.Editor.Select("LOGO"); Assert.True(await page.OpenToolAsync("logo")); fixture.Window.UpdateLayout();
         var inspector = page.GetVisualDescendants().OfType<TemplateInspector>().Single();
         var input = inspector.GetVisualDescendants().OfType<TextBox>().Single(control => AutomationProperties.GetName(control) == "名称");
-        var close = inspector.GetVisualDescendants().OfType<Button>().Single(button => AutomationProperties.GetName(button) == "关闭属性面板");
-        Assert.True(close.IsEffectivelyVisible); var before = page.Metrics!; var history = page.Editor.HistoryCount; var original = Global.CanvasSerialize(page.Editor.Draft);
-        input.Text = "  新图标名称  "; close.RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent)); await page.WaitForRenderAsync();
+        Assert.DoesNotContain(inspector.GetVisualDescendants().OfType<Button>(), button => AutomationProperties.GetName(button) == "关闭属性面板");
+        var before = page.Metrics!; var history = page.Editor.HistoryCount; var original = Global.CanvasSerialize(page.Editor.Draft);
+        input.Text = "  新图标名称  "; page.ClosePanel(); await page.WaitForRenderAsync();
         Assert.Equal(WMPosterMobilePanel.None, page.Panel); Assert.Equal("新图标名称", WMControlTree.Find(page.Editor.Draft, "LOGO")!.Name);
         Assert.Equal(history + 1, page.Editor.HistoryCount); Assert.False(page.Editor.IsTransactionActive); Assert.Equal(before, page.Metrics);
-        Assert.True(await page.OpenToolAsync("layers")); var panel = page.Panel;
-        close.RaiseEvent(new RoutedEventArgs(global::Avalonia.Controls.Button.ClickEvent)); Assert.Equal(panel, page.Panel);
         page.Undo(); await page.WaitForRenderAsync(); Assert.Equal(original, Global.CanvasSerialize(page.Editor.Draft));
     }
 
@@ -453,8 +452,10 @@ public sealed class MobileDesignerTests : IDisposable
         configure?.Invoke(document);
         var library = new WMNativeTemplateLibraryHost(Path.Combine(root, "library")); var assets = new Assets(new("blue", WMPosterAssetSource.Device, "image/png", "蓝色图片", replacement, "asset://blue", 1) { PixelWidth = 120, PixelHeight = 80 });
         var shell = new MobilePageNavigator(new Border()); var haptic = new Haptic();
-        var page = new MobileTemplateDesignerPage(document, library, assets, _ => File.OpenRead(replacement), shell, haptic,
-            fontForNewText: fontForNewText ?? (_ => Task.FromResult("Arial")), resourcePicker: resourcePicker, applyInstance: applyInstance);
+        var page = new MobileWatermarkStudioPage(
+            shell,
+            new MobileTemplateDesignContext(document, library, assets, _ => File.OpenRead(replacement), ApplyInstance: applyInstance, FontForNewText: fontForNewText ?? (_ => Task.FromResult("Arial")), ResourcePicker: resourcePicker),
+            haptic: haptic);
         shell.Push(page, handlesBottomSafeArea: true); var window = new Window { Width = width, Height = height, Content = shell }; window.Show(); shell.ApplySafeArea(new Thickness(0, 24, 0, 20)); window.UpdateLayout(); await page.WaitForRenderAsync(); window.UpdateLayout();
         return new(window, shell, page, library, assets, haptic, original);
     }
@@ -467,7 +468,7 @@ public sealed class MobileDesignerTests : IDisposable
     private sealed class Haptic : IWMHapticFeedback { public int Calls; public void Perform() => Calls++; }
     private sealed class Assets(WMPosterAssetReference item) : IWMPosterAssetLibrary
     { public WMPosterAssetReference Item => item; public int Remembered; public Task<IReadOnlyList<WMPosterAssetReference>> ListAsync(WMPosterAssetSource source, string templateId, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<WMPosterAssetReference>>([item]); public Task<IReadOnlyList<WMPosterAssetReference>> ImportFromDeviceAsync(CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<WMPosterAssetReference>>([item]); public Task RememberUseAsync(WMPosterAssetReference asset, CancellationToken cancellationToken = default) { Remembered++; return Task.CompletedTask; } }
-    private sealed record Fixture(Window Window, MobilePageNavigator Shell, MobileTemplateDesignerPage Page, WMNativeTemplateLibraryHost Library, Assets Assets, Haptic Haptic, string OriginalLogo) : IAsyncDisposable
+    private sealed record Fixture(Window Window, MobilePageNavigator Shell, MobileWatermarkStudioPage Page, WMNativeTemplateLibraryHost Library, Assets Assets, Haptic Haptic, string OriginalLogo) : IAsyncDisposable
     { public async ValueTask DisposeAsync() { Window.Close(); Shell.Dispose(); await Page.PendingDisposal; await Library.DisposeAsync(); } }
     public void Dispose() { if (Directory.Exists(root)) Directory.Delete(root, true); }
 }

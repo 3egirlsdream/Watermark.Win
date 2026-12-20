@@ -13,6 +13,7 @@ using Avalonia.VisualTree;
 using SkiaSharp;
 using Watermark.Avalonia.Controls;
 using Watermark.MobileUI;
+using Watermark.MobileUI.Studios;
 using Watermark.Razor.Workspace;
 using Watermark.Shared.Models;
 using Xunit;
@@ -111,7 +112,7 @@ public sealed partial class MobileTemplatesPageTests
         var item=Assert.Single(f.Library.Library.Templates);
         Assert.Equal(1,f.Shell.NavigationDepth);
         await f.Page.EditLocalAsync(item.ID);
-        var editor=Assert.IsType<MobileTemplateDesignerPage>(f.Shell.CurrentPage);
+        var editor=Assert.IsType<MobileWatermarkStudioPage>(f.Shell.CurrentPage);
         Assert.Equal(item.ID,editor.Editor.Draft.ID);
         Assert.Equal(2,f.Shell.NavigationDepth);
         Assert.Empty(await f.Host.Sessions.ListRecentAsync());
@@ -257,7 +258,7 @@ public sealed partial class MobileTemplatesPageTests
         await using var f=await Fixture.CreateAsync();var creating=f.Page.CreateTemplateAsync();Assert.Equal(1,f.Shell.Dialogs.Count);f.Window.UpdateLayout();
         var form=f.Shell.Dialogs.GetVisualDescendants().OfType<MobileNewTemplateForm>().Single();Assert.Contains(form.GetVisualAncestors().OfType<Border>(),frame=>Math.Abs(frame.Bounds.Height-f.Shell.Bounds.Height)<1&&frame.CornerRadius==new CornerRadius(0));Assert.True(form.Bounds.Width<=400);form.GetVisualDescendants().OfType<ComboBox>().Single(x=>AutomationProperties.GetName(x)=="画布策略").SelectedIndex=1;
         form.GetVisualDescendants().OfType<ToggleSwitch>().Single().IsChecked=false;await form.CreateAsync();await creating;
-        var editor=Assert.IsType<MobileTemplateDesignerPage>(f.Shell.CurrentPage);Assert.Equal(WMCanvasSizingMode.Fixed,editor.Editor.Draft.CanvasSizing.Mode);Assert.Empty(WMPosterAssetSlots.OrderedPhotoSlots(editor.Editor.Draft));Assert.True(File.Exists(f.Library.ConfigPath(editor.Editor.Draft.ID)));
+        var editor=Assert.IsType<MobileWatermarkStudioPage>(f.Shell.CurrentPage);Assert.Equal(WMCanvasSizingMode.Fixed,editor.Editor.Draft.CanvasSizing.Mode);Assert.Empty(WMPosterAssetSlots.OrderedPhotoSlots(editor.Editor.Draft));Assert.True(File.Exists(f.Library.ConfigPath(editor.Editor.Draft.ID)));
         Assert.True(await f.Shell.BackAsync());await editor.PendingDisposal;
     }
     private static void Touch(Control target,IPointer pointer,Window window,Point point,RoutedEvent routedEvent)
@@ -287,9 +288,11 @@ public sealed partial class MobileTemplatesPageTests
         try
         {
             var button = Button(fixture.Shell.Dialogs, "创建并编辑");
+            var cancel = Button(fixture.Shell.Dialogs, "取消新建模板");
             Assert.False(button.IsEnabled);
+            Assert.True(button.Bounds.Width > cancel.Bounds.Width);
             var presenter = Presenter(button);
-            Assert.Equal(Assert.IsAssignableFrom<ISolidColorBrush>(StudioTheme.Accent).Color, Background(presenter));
+            Assert.Equal(global::Avalonia.Media.Color.Parse("#E614161A"), Background(presenter));
             var label = Assert.Single(presenter.GetVisualDescendants().OfType<TextBlock>(),
                 item => item.IsEffectivelyVisible && item.Text == "创建并编辑");
             var labelCenter = new Point(label.Bounds.Width / 2, label.Bounds.Height / 2);
@@ -313,8 +316,8 @@ public sealed partial class MobileTemplatesPageTests
     public async Task RebuiltDetailAfterFavorite_RestoresFocusAndEscapeClosesWithoutAnExtraTap()
     {
         await using var f=await Fixture.CreateAsync();f.Page.OpenCloudDetails(Item("FOCUS"));f.Window.UpdateLayout();var favorite=Button(f.Shell.Dialogs,"收藏模板");favorite.Focus();Assert.True(favorite.IsFocused);
-        Click(f.Shell.Dialogs,"收藏模板");await f.Page.PendingAction;await Until(()=>Button(f.Shell.Dialogs,"关闭模板详情").IsFocused);
-        var close=Button(f.Shell.Dialogs,"关闭模板详情");close.RaiseEvent(new KeyEventArgs{RoutedEvent=InputElement.KeyDownEvent,Key=Key.Escape});Assert.Equal(0,f.Shell.Dialogs.Count);
+        Click(f.Shell.Dialogs,"收藏模板");await f.Page.PendingAction;await Until(()=>Button(f.Shell.Dialogs,"下载到本地").IsFocused);
+        var primary=Button(f.Shell.Dialogs,"下载到本地");primary.RaiseEvent(new KeyEventArgs{RoutedEvent=InputElement.KeyDownEvent,Key=Key.Escape});Assert.Equal(0,f.Shell.Dialogs.Count);
     }
 
     [AvaloniaFact]

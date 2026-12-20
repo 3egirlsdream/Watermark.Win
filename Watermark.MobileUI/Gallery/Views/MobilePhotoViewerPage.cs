@@ -218,16 +218,13 @@ public sealed class MobilePhotoViewerPage : UserControl, IMobileSafeAreaAware, I
         var entry = CurrentEntry;
         var current = shell.GetNote(entry).Rating;
         var stars = new Grid { ColumnDefinitions = new("*,*,*,*,*"), ColumnSpacing = 8 };
-        var closeBtn = CloseCircleButton("关闭评分", () => { });
-        var titleText = Text("为照片评分", 17, true);
+        var titleText = Text("为照片评分", 16.5, true);
         titleText.HorizontalAlignment = HorizontalAlignment.Center;
-        var header = Bar(new Border { Width = 44 }, titleText, closeBtn, 44);
-        var sub = MutedText("轻点星级快速标记精选照片", 12.5);
+        var sub = MutedText("轻点星级快速标记精选照片", 12);
         sub.HorizontalAlignment = HorizontalAlignment.Center;
-        var body = Column(12, header, sub, stars);
-        body.Margin = new Thickness(16, 2, 16, 18);
+        var body = Column(8, titleText, sub, stars);
+        body.Margin = new Thickness(16, 0, 16, 16);
         var session = shell.ShowSheet<bool>(body);
-        closeBtn.Click += (_, _) => session.Close();
         for (var i = 1; i <= 5; i++)
         {
             var value = i;

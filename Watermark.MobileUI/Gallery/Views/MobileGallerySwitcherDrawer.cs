@@ -45,9 +45,10 @@ public sealed class MobileGallerySwitcherDrawer : Grid
         scrim.PointerPressed += (_, _) => owner.CloseSwitcher();
         Surface(drawer, "WindowBackgroundBrush");
         drawer.BorderThickness = new(0);
-        var title = Text("图库与相册", 17, true);
+        var title = Text("图库与相册", 16.5, true);
         title.HorizontalAlignment = HorizontalAlignment.Center;
-        contents.Children.Add(Bar(new Border { Width = 44 }, title, CloseCircleButton("关闭图库切换", owner.CloseSwitcher), 46));
+        title.Margin = new Thickness(0, 0, 0, 4);
+        contents.Children.Add(title);
         contents.Children.Add(SectionLabel("我的图库", new Thickness(8, 6, 0, 2)));
         contents.Children.Add(localGroup.Card);
         contents.Children.Add(SectionLabel("外置存储", new Thickness(8, 12, 0, 4)));
@@ -73,13 +74,16 @@ public sealed class MobileGallerySwitcherDrawer : Grid
     private void WireDragGesture()
     {
         double dragOrigin = 0;
+        var startedOnGrabber = false;
         var scrollScopeActive = false;
         var snapGen = 0;
 
         drawer.AddHandler(PointerPressedEvent, (_, e) =>
         {
             if (!isOpen || dragPointer is not null || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
-            if (Compact && scroll.Offset.Y > 0.5) return;
+            var onGrabber = Compact && e.GetPosition(drawer).Y <= 24;
+            startedOnGrabber = onGrabber;
+            if (!onGrabber && Compact && scroll.Offset.Y > 0.5) return;
             snapGen++;
             dragPointer = e.Pointer;
             dragStart = e.GetPosition(this);
@@ -94,9 +98,12 @@ public sealed class MobileGallerySwitcherDrawer : Grid
             var secondary = compact ? Math.Abs(delta.X) : Math.Abs(delta.Y);
             if (!dragging)
             {
-                if (primary < -6 || (secondary > 10 && secondary > Math.Abs(primary))) { dragPointer = null; return; }
-                if (compact && scroll.Offset.Y > 0.5) { dragPointer = null; return; }
-                if (primary < 14 || primary < secondary * 1.25) return;
+                if (!startedOnGrabber)
+                {
+                    if (primary < -6 || (secondary > 10 && secondary > Math.Abs(primary))) { dragPointer = null; return; }
+                    if (compact && scroll.Offset.Y > 0.5) { dragPointer = null; return; }
+                }
+                if (primary < (startedOnGrabber ? 4 : 14) || primary < secondary * 1.15) return;
                 e.Pointer.Capture(drawer);
                 dragging = true;
                 dragOrigin = compact ? current.Y : -current.X;
@@ -207,16 +214,15 @@ public sealed class MobileGallerySwitcherDrawer : Grid
         motion?.Dispose();
         motion = null;
         slide.Transitions = null;
-        slide.X = 0;
-        slide.Y = 0;
         scrim.Transitions = null;
         var anchor = Compact ? new Vector(0, -1) : new Vector(1, 0);
-        motion = MobileMotion.AnimateSheet(this, drawer, scrim, anchor, entering: false, () =>
+        motion = MobileMotion.AnimateSheetDismiss(this, drawer, scrim, slide, anchor, Travel, () =>
         {
             if (!isOpen)
             {
                 scrim.Opacity = 0;
                 IsVisible = false;
+                drawer.Opacity = 1;
             }
         });
     }

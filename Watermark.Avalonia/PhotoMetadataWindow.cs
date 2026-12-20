@@ -5,6 +5,7 @@ using Avalonia.Controls.Documents;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Watermark.Avalonia.Controls;
+using Watermark.Avalonia.Galleries;
 using Watermark.Razor.Workspace;
 
 namespace Watermark.Avalonia;
@@ -58,16 +59,20 @@ public sealed class PhotoMetadataWindow : Window
         };
         root.Children.Add(metaBar);
 
-        var summaryItems = new (string Label, string? Value)[]
+        var xmpKeys = media.Artifact.Metadata?.XmpKeys ?? [];
+        var xmpSet = xmpKeys.Count > 0
+            ? new HashSet<string>(xmpKeys, StringComparer.OrdinalIgnoreCase)
+            : null;
+        var summaryItems = new (string Label, string? Value, bool FromXmp)[]
         {
-            ("相机", Pick(snapshot, "Model", "CameraModelName", "Make")),
-            ("镜头", Pick(snapshot, "LensModel", "Lens", "LensID")),
-            ("焦距", Pick(snapshot, "FocalLength")),
-            ("光圈", FormatPrefix(Pick(snapshot, "FNumber", "ApertureValue"), "f/")),
-            ("快门", FormatSuffix(Pick(snapshot, "ExposureTime", "ShutterSpeedValue"), "s")),
-            ("ISO", FormatPrefix(Pick(snapshot, "ISO", "ISOSpeedRatings", "PhotographicSensitivity"), "ISO ")),
-            ("拍摄时间", Pick(snapshot, "DateTimeOriginal", "CreateDate", "DateTime")),
-            ("作者", Pick(snapshot, "Artist", "Author", "Creator"))
+            CreateSummaryItem("相机", snapshot, xmpSet, "Model", "CameraModelName", "Make"),
+            CreateSummaryItem("镜头", snapshot, xmpSet, "LensModel", "Lens", "LensID"),
+            CreateSummaryItem("焦距", snapshot, xmpSet, "FocalLength"),
+            CreateSummaryItem("光圈", snapshot, xmpSet, FormatPrefix, "FNumber", "ApertureValue"),
+            CreateSummaryItem("快门", snapshot, xmpSet, FormatSuffix, "ExposureTime", "ShutterSpeedValue"),
+            CreateSummaryItem("ISO", snapshot, xmpSet, FormatPrefixIso, "ISO", "ISOSpeedRatings", "PhotographicSensitivity"),
+            CreateSummaryItem("拍摄时间", snapshot, xmpSet, "DateTimeOriginal", "CreateDate", "DateTime"),
+            CreateSummaryItem("作者", snapshot, xmpSet, "Artist", "Author", "Creator")
         }.Where(x => !string.IsNullOrWhiteSpace(x.Value)).ToArray();
 
         if (summaryItems.Length > 0)
@@ -78,7 +83,18 @@ public sealed class PhotoMetadataWindow : Window
             for (var i = 0; i < summaryItems.Length; i++)
             {
                 var cellStack = new StackPanel { Spacing = 2 };
-                cellStack.Children.Add(new TextBlock { Text = summaryItems[i].Label, FontSize = 11, Foreground = StudioTheme.InkMuted });
+                Control labelControl = new TextBlock { Text = summaryItems[i].Label, FontSize = 11, Foreground = StudioTheme.InkMuted, VerticalAlignment = VerticalAlignment.Center };
+                if (summaryItems[i].FromXmp)
+                {
+                    labelControl = new StackPanel
+                    {
+                        Orientation = Orientation.Horizontal,
+                        Spacing = 5,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Children = { labelControl, PhotoDetailsPanel.CreateXmpBadge() }
+                    };
+                }
+                cellStack.Children.Add(labelControl);
                 cellStack.Children.Add(new TextBlock
                 {
                     Text = summaryItems[i].Value, FontSize = 12, FontWeight = FontWeight.SemiBold,
@@ -102,7 +118,7 @@ public sealed class PhotoMetadataWindow : Window
 
         var searchBox = new TextBox
         {
-            Watermark = "搜索 EXIF 字段名或数值（如 ISO、Lens、Aperture）...",
+            Watermark = "搜索 EXIF 字段名或数值（如 ISO、Lens、Aperture、XMP）...",
             FontSize = 12, Height = 32, MinHeight = 32, Padding = new Thickness(10, 0),
             VerticalContentAlignment = VerticalAlignment.Center
         };
@@ -112,18 +128,19 @@ public sealed class PhotoMetadataWindow : Window
         root.Children.Add(searchWrap);
 
         var tableHost = new Grid();
-        tableHost.Children.Add(new DesktopPhotoExifTable(snapshot));
+        tableHost.Children.Add(new DesktopPhotoExifTable(snapshot, xmpKeys));
         searchBox.TextChanged += (_, _) =>
         {
             var q = (searchBox.Text ?? "").Trim();
             var filtered = string.IsNullOrEmpty(q)
                 ? snapshot
                 : snapshot.Where(kv =>
+                    (xmpSet?.Contains(kv.Key) == true && q.Equals("xmp", StringComparison.OrdinalIgnoreCase)) ||
                     kv.Key.Contains(q, StringComparison.OrdinalIgnoreCase) ||
                     (kv.Value?.Contains(q, StringComparison.OrdinalIgnoreCase) == true))
                     .ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.Ordinal);
             tableHost.Children.Clear();
-            tableHost.Children.Add(new DesktopPhotoExifTable(filtered));
+            tableHost.Children.Add(new DesktopPhotoExifTable(filtered, xmpKeys));
         };
         Grid.SetRow(tableHost, 3);
         root.Children.Add(tableHost);
@@ -131,14 +148,36 @@ public sealed class PhotoMetadataWindow : Window
         return root;
     }
 
-    private static string? Pick(IReadOnlyDictionary<string, string> map, params string[] keys)
+    private static (string Label, string? Value, bool FromXmp) CreateSummaryItem(
+        string label,
+        IReadOnlyDictionary<string, string> map,
+        HashSet<string>? xmpSet,
+        params string[] keys) =>
+        CreateSummaryItem(label, map, xmpSet, static v => v, keys);
+
+    private static (string Label, string? Value, bool FromXmp) CreateSummaryItem(
+        string label,
+        IReadOnlyDictionary<string, string> map,
+        HashSet<string>? xmpSet,
+        Func<string?, string?> format,
+        params string[] keys)
+    {
+        var (matchedKey, rawValue) = PickWithKey(map, keys);
+        return (label, format(rawValue), matchedKey is not null && xmpSet?.Contains(matchedKey) == true);
+    }
+
+    private static (string? Key, string? Value) PickWithKey(IReadOnlyDictionary<string, string> map, params string[] keys)
     {
         foreach (var key in keys)
             foreach (var pair in map)
                 if (string.Equals(pair.Key, key, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(pair.Value))
-                    return pair.Value.Trim();
-        return null;
+                    return (pair.Key, pair.Value.Trim());
+        return (null, null);
     }
+
+    private static string? FormatPrefix(string? v) => FormatPrefix(v, "f/");
+    private static string? FormatPrefixIso(string? v) => FormatPrefix(v, "ISO ");
+    private static string? FormatSuffix(string? v) => FormatSuffix(v, "s");
 
     private static string? FormatPrefix(string? v, string prefix) =>
         string.IsNullOrWhiteSpace(v) ? null : v.StartsWith(prefix.Trim(), StringComparison.OrdinalIgnoreCase) ? v : prefix + v;

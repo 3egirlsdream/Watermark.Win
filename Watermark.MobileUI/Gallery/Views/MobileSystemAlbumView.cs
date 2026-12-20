@@ -61,6 +61,9 @@ public sealed class MobileSystemAlbumView : UserControl
         get => canvas.TopPadding;
         set => canvas.TopPadding = value;
     }
+    internal bool TryGetAlbumRect(string albumId, Control relativeTo, out Rect rect) =>
+        canvas.TryGetAlbumRect(albumId, relativeTo, out rect);
+
     public int AlbumCount => albums.Count;
     public int VisibleCount => albums.Count(album => !hidden.Contains(album.Id, StringComparer.Ordinal));
     public int HiddenCount => hidden.Length;
@@ -71,8 +74,14 @@ public sealed class MobileSystemAlbumView : UserControl
     {
         this.shell = shell; this.library = library; this.store = store; this.cache = cache; this.imaging = imaging;
         canvas = new AlbumGridCanvas(imaging, work, lifetime.Token);
-        canvas.AlbumOpened += album => shell.PushPage(new MobileSystemAlbumPhotosPage(
-            shell, imaging, library, album.Id, album.Name, AlbumFingerprint(album)));
+        canvas.AlbumOpened += album =>
+        {
+            var origin = TryGetAlbumRect(album.Id, shell.PageHost, out var rect) ? rect : (Rect?)null;
+            shell.PushPage(new MobileSystemAlbumPhotosPage(
+                shell, imaging, library, album.Id, album.Name, AlbumFingerprint(album)),
+                origin,
+                () => TryGetAlbumRect(album.Id, shell.PageHost, out var latest) ? latest : origin);
+        };
         canvas.AlbumActionsRequested += album => _ = shell.RunAsync(() => ShowAlbumActionsAsync(album));
         canvas.HiddenSettingsRequested += () => _ = shell.RunAsync(ShowSettingsAsync);
         canvas.ScrollOffsetChanged += y => ScrollOffsetChanged?.Invoke(y);
@@ -346,10 +355,8 @@ public sealed class MobileSystemAlbumView : UserControl
 
     private async Task ShowAlbumActionsAsync(MobileSystemAlbum album)
     {
-        var close = CloseCircleButton("关闭相册操作", () => { });
-        var title = Text(album.Name, 17, true);
+        var title = Text(album.Name, 16.5, true);
         title.HorizontalAlignment = HorizontalAlignment.Center;
-        var header = Bar(new Border { Width = 44 }, title, close, 44);
         MobileDialog<bool>? sheet = null;
         var hide = MobileMotion.RowButton(Button("隐藏此相册", () =>
         {
@@ -373,20 +380,17 @@ public sealed class MobileSystemAlbumView : UserControl
         var row = new Grid { ColumnDefinitions = new("30,*"), ColumnSpacing = 12, Children = { Icon("eye-slash", 20) } };
         Grid.SetColumn(labels, 1); row.Children.Add(labels);
         hide.Content = row;
-        var body = Column(12, header, InsetGroup(0, "SurfaceBrush", hide));
-        body.Margin = new Thickness(16, 2, 16, 18);
+        var body = Column(10, title, InsetGroup(0, "SurfaceBrush", hide));
+        body.Margin = new Thickness(16, 0, 16, 16);
         sheet = shell.ShowSheet<bool>(body);
-        close.Click += (_, _) => sheet.Close();
     }
 
     public async Task ShowSettingsAsync()
     {
         if (albums.Count == 0) await LoadAsync(force: true);
         if (disposed) return;
-        var close = CloseCircleButton("关闭相册显示设置", () => { });
-        var title = Text("相册显示设置", 17, true);
+        var title = Text("相册显示设置", 16.5, true);
         title.HorizontalAlignment = HorizontalAlignment.Center;
-        var header = Bar(new Border { Width = 44 }, title, close, 44);
         var rows = new StackPanel { Spacing = 6 };
         MobileDialog<bool>? sheet = null;
         foreach (var album in albums.OrderBy(album => album.Name, StringComparer.CurrentCultureIgnoreCase))
@@ -413,10 +417,9 @@ public sealed class MobileSystemAlbumView : UserControl
             rows.Children.Add(Card(row, radius: 13, padding: new Thickness(14, 8)));
         }
         if (albums.Count == 0) rows.Children.Add(MutedText("尚未读取到系统相册。"));
-        var body = Column(12, header, Scroll(rows));
-        body.Margin = new Thickness(16, 2, 16, 18);
+        var body = Column(10, title, Scroll(rows));
+        body.Margin = new Thickness(16, 0, 16, 16);
         sheet = shell.ShowSheet<bool>(body);
-        close.Click += (_, _) => sheet.Close();
         await sheet.Result;
     }
 
@@ -1253,6 +1256,23 @@ public sealed class MobileSystemAlbumView : UserControl
                 e.Handled = true;
                 return;
             }
+        }
+
+        public bool TryGetAlbumRect(string albumId, Control relativeTo, out Rect rect)
+        {
+            for (var i = 0; i < items.Length; i++)
+            {
+                if (!string.Equals(items[i].Id, albumId, StringComparison.Ordinal)) continue;
+                var local = CardRect(i);
+                if (this.TranslatePoint(local.TopLeft, relativeTo) is { } topLeft && local.Width > 0 && local.Height > 0)
+                {
+                    rect = new Rect(topLeft, local.Size);
+                    return true;
+                }
+                break;
+            }
+            rect = default;
+            return false;
         }
 
         public void Dispose()

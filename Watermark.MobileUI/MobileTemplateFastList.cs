@@ -89,6 +89,7 @@ public sealed class MobileTemplateFastList : Panel, ILogicalScrollable
     private double featuredHeight, featuredPreviewHeight, sectionTop, gridTop, footerTop;
     private int columns = 2;
     private double layoutViewportWidth = -1;
+    private double bottomPadding;
     private (bool Featured, int First, int End) realizedRange;
     private (bool Featured, int First, int End) imageRange;
     private bool imagesDirty = true;
@@ -98,6 +99,23 @@ public sealed class MobileTemplateFastList : Panel, ILogicalScrollable
     public Func<string, CancellationToken, Task<Bitmap?>>? LoadRemoteBitmap { get; set; }
     public Action<IEnumerable<string>>? VisibleRemoteUrlsChanged { get; set; }
     public Func<bool>? CanLoadImages { get; set; }
+
+    public double BottomPadding
+    {
+        get => bottomPadding;
+        set
+        {
+            var next = Math.Max(0, value);
+            if (Math.Abs(bottomPadding - next) < 0.5) return;
+            bottomPadding = next;
+            ComputeLayout(force: true);
+            offset = Math.Clamp(offset, 0, Math.Max(0, Extent.Height - viewport.Height));
+            scrollTranslation.Y = -offset;
+            InvalidateMeasure();
+            InvalidateCanvas();
+            RaiseScrollInvalidated(EventArgs.Empty);
+        }
+    }
 
     public int Columns => columns;
     public int RealizedTargetCount => realized.Count;
@@ -387,9 +405,11 @@ public sealed class MobileTemplateFastList : Panel, ILogicalScrollable
 
         footerTop = y + (items.Count > 0 || featured is not null ? 14 : 0);
         if (footerControl is { IsVisible: true })
-            y = footerTop + FooterButtonHeight + 12;
+            y = footerTop + FooterButtonHeight + 12 + bottomPadding;
         else if (items.Count > 0 || featured is not null)
-            y += 16;
+            y += 16 + bottomPadding;
+        else
+            y += bottomPadding;
 
         contentHeight = y;
     }

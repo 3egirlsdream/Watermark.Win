@@ -29,7 +29,9 @@ NON_V2_CANVAS_FIELDS = {
     "CustomHeight",
     "LengthWidthRatio",
 }
+NON_V2_IMAGE_FIELDS = {"FixImage", "CoverPhoto", "CoverPhotoAspectRatio"}
 NON_V2_COMMON_NODE_FIELDS = {"Margin", "Transform"}
+INT32_MIN = -2147483648
 NON_V2_CONTAINER_FIELDS = {
     "Angle",
     "ContainerAlignment",
@@ -157,6 +159,12 @@ def validate_style(findings: list[Finding], node: dict[str, Any], node_id: str, 
     if not isinstance(style.get("FlexReverse"), bool):
         findings.append(Finding("error", f"{location}.FlexReverse", "必须是布尔值。"))
     add_range(findings, f"{location}.Gap", style.get("Gap"), 0, 25)
+    if style.get("Opacity") is not None:
+        add_range(findings, f"{location}.Opacity", style.get("Opacity"), 0, 1)
+    if "BlendMode" in style:
+        add_enum(findings, f"{location}.BlendMode", style.get("BlendMode"),
+                 {"normal": 0, "multiply": 1, "screen": 2, "overlay": 3, "darken": 4, "lighten": 5},
+                 {0, 1, 2, 3, 4, 5})
     validate_transform(findings, f"{location}.Transform", style.get("Transform"), static=position == 0)
 
 
@@ -188,6 +196,10 @@ def validate_assets(findings: list[Finding], nodes: Iterable[tuple[str, dict[str
         path = node.get("Path")
         if not isinstance(path, str) or not path:
             if kind == "Logos":
+                gg = node.get("GeneratedGraphic")
+                gg_kind = enum_value(gg.get("Kind"), {"none": 0, "barcode": 1, "qrcode": 2, "stampframe": 3, "postmarkstamp": 4, "calendargrid": 5, "colorswatchbar": 6, "spiralrings": 7, "washitape": 8, "ornament": 9}) if isinstance(gg, dict) else 0
+                if gg_kind and gg_kind > 0:
+                    continue
                 if node.get("AutoSetLogo", False):
                     if strict:
                         findings.append(Finding("error", f"node[{node_id}].Path", "严格资源模式要求自动品牌 Logo 同时提供可打包的固定/回退 Path；当前压缩模板分支不会按 Make 读取品牌资源。"))
@@ -240,23 +252,66 @@ def validate_frame_ratio(findings: list[Finding], data: dict[str, Any]) -> None:
     add_range(findings, "$.FrameProperties.AspectRatio.Height", ratio.get("Height"), 0.001, 1000)
 
 
+def validate_image_properties(findings: list[Finding], location: str, value: Any) -> None:
+    if value is None:
+        return
+    if not isinstance(value, dict):
+        findings.append(Finding("error", location, "必须是 WMImage 对象。"))
+        return
+    for field in sorted(NON_V2_IMAGE_FIELDS):
+        if field in value:
+            findings.append(Finding("error", f"{location}.{field}", "V2 配置不得包含此旧图片字段；请使用主图槽 Fit 与 Crop.Settings。"))
+
+
+def validate_contained_photo_view(
+    findings: list[Finding],
+    location: str,
+    value: Any,
+    *,
+    is_collage_frame: bool,
+    fit: int | None,
+) -> None:
+    if value is None:
+        return
+    if not isinstance(value, dict):
+        findings.append(Finding("error", location, "必须是 WMContainedPhotoView 对象或 null。"))
+        return
+    add_range(findings, f"{location}.Zoom", value.get("Zoom", 1.0), 0.1, 32.0)
+    for key in ("CenterX", "CenterY"):
+        coord = finite_number(value.get(key, 0.5))
+        if coord is None:
+            findings.append(Finding("error", f"{location}.{key}", "必须是有限数值。"))
+        elif coord < 0 or coord > 1:
+            findings.append(Finding("warning", f"{location}.{key}", "通常位于 [0, 1]；渲染时会夹紧至框内边界。"))
+    if not is_collage_frame or fit != 1:
+        findings.append(Finding("warning", location, "ContainedPhotoView 仅在 IsCollageFrame=true 且 Fit=Contain 时参与渲染。"))
+
+
 def validate_poster_manifest(
     findings: list[Finding],
     data: dict[str, Any],
     by_id: dict[str, tuple[str, dict[str, Any]]],
+    root_ids: set[str],
+    children: dict[str, list[tuple[int, str]]],
     canvas_mode: int | None,
     template_dir: Path,
+    package_mode: bool = False,
 ) -> None:
     manifest = data.get("PosterManifest")
     if not isinstance(manifest, dict):
         findings.append(Finding("error", "$.PosterManifest", "必须是海报素材清单对象。"))
         return
+    raw_kind = manifest.get("Kind")
+    manifest_kind: int | None = None
+    if raw_kind is not None:
+        manifest_kind = add_enum(findings, "$.PosterManifest.Kind", raw_kind, {"watermark": 0, "collage": 1}, {0, 1})
     slots = manifest.get("AssetSlots")
     if not isinstance(slots, list):
         findings.append(Finding("error", "$.PosterManifest.AssetSlots", "必须存在且为数组。"))
         return
 
     slots_by_id: dict[str, dict[str, Any]] = {}
+    collage_frame_ids: set[str] = set()
     for index, slot in enumerate(slots):
         location = f"$.PosterManifest.AssetSlots[{index}]"
         if not isinstance(slot, dict):
@@ -277,8 +332,29 @@ def validate_poster_manifest(
             or any(not isinstance(value, str) or not value.lower().startswith("image/") for value in accepted)
         ):
             findings.append(Finding("error", f"{location}.AcceptedMediaTypes", "至少声明一种 image/* 媒体类型。"))
-        add_enum(findings, f"{location}.Fit", slot.get("Fit"), {"cover": 0, "contain": 1, "fill": 2}, {0, 1, 2})
-        add_enum(findings, f"{location}.Purpose", slot.get("Purpose"), {"photo": 0, "graphic": 1}, {0, 1})
+        fit = add_enum(findings, f"{location}.Fit", slot.get("Fit"), {"cover": 0, "contain": 1, "fill": 2}, {0, 1, 2})
+        purpose = add_enum(findings, f"{location}.Purpose", slot.get("Purpose"), {"photo": 0, "graphic": 1}, {0, 1})
+        raw_is_frame = slot.get("IsCollageFrame", False)
+        if not isinstance(raw_is_frame, bool):
+            findings.append(Finding("error", f"{location}.IsCollageFrame", "必须是布尔值。"))
+            is_frame = False
+        else:
+            is_frame = raw_is_frame
+        if is_frame:
+            collage_frame_ids.add(slot_id)
+            if manifest_kind != 1:
+                findings.append(Finding("error", f"{location}.IsCollageFrame", "IsCollageFrame=true 仅用于 PosterManifest.Kind=Collage（1）的模板。"))
+            if purpose != 0:
+                findings.append(Finding("error", f"{location}.Purpose", "拼图照片框槽位必须使用 Photo（0）用途。"))
+            if fit == 2:
+                findings.append(Finding("warning", f"{location}.Fit", "桌面拼图界面仅开放 Cover（0）与 Contain（1），建议使用这两种模式。"))
+        validate_contained_photo_view(
+            findings,
+            f"{location}.ContainedPhotoView",
+            slot.get("ContainedPhotoView"),
+            is_collage_frame=is_frame,
+            fit=fit,
+        )
         crop = slot.get("Crop")
         if crop is not None and not isinstance(crop, dict):
             findings.append(Finding("error", f"{location}.Crop", "必须是共享裁切配置对象。"))
@@ -314,9 +390,25 @@ def validate_poster_manifest(
         elif not (template_dir / "default.jpg").is_file():
             findings.append(Finding("error", "$.PosterManifest.PrimaryAssetSlotId", "跟随主图画布必须提供 default.jpg 默认主图。"))
 
+    if manifest_kind == 1:
+        if canvas_mode != 1:
+            findings.append(Finding("error", "$.CanvasSizing.Mode", "拼图模板（Kind=Collage）必须使用 Fixed（1）固定画布。"))
+        if primary_id is not None:
+            findings.append(Finding("error", "$.PosterManifest.PrimaryAssetSlotId", "拼图模板不应声明主图槽（PrimaryAssetSlotId 应为 null）。"))
+        if not collage_frame_ids:
+            findings.append(Finding("warning", "$.PosterManifest.AssetSlots", "拼图模板建议至少包含一个 IsCollageFrame=true 的照片框。"))
+        border = data.get("BorderThickness")
+        if isinstance(border, dict) and any((finite_number(border.get(edge)) or 0.0) != 0.0 for edge in ("Top", "Right", "Bottom", "Left")):
+            findings.append(Finding("warning", "$.BorderThickness", "拼图编辑界面隐藏了边框厚度，建议将四边设为 0。"))
+        frame_props = data.get("FrameProperties")
+        if isinstance(frame_props, dict) and frame_props.get("Enabled") is True:
+            findings.append(Finding("warning", "$.FrameProperties.Enabled", "拼图编辑界面隐藏了外框设置，建议设为 false。"))
+
     owners: dict[str, str] = {}
     if primary is not None and isinstance(primary_id, str):
         owners[primary_id] = str(data.get("ID") or "canvas")
+        if primary_id in collage_frame_ids:
+            findings.append(Finding("error", f"slot[{primary_id}].IsCollageFrame", "主图槽不能同时标记为拼图照片框。"))
     for node_id, (kind, node) in by_id.items():
         metadata = node.get("PosterMetadata")
         slot_id = metadata.get("AssetSlotId") if isinstance(metadata, dict) else None
@@ -335,17 +427,51 @@ def validate_poster_manifest(
         slot = slots_by_id[slot_id]
         has_default_id = isinstance(slot.get("DefaultAssetId"), str) and bool(slot["DefaultAssetId"].strip())
         has_path = isinstance(node.get("Path"), str) and bool(node["Path"].strip())
-        if has_default_id and not has_path:
-            findings.append(Finding("error", f"node[{node_id}].Path", "素材槽声明了默认资源，但所属节点没有 Path。"))
-        elif has_path and not has_default_id:
-            findings.append(Finding("warning", f"node[{node_id}].PosterMetadata.AssetSlotId", "节点有默认图片，但素材槽未记录 DefaultAssetId。"))
+        if slot_id in collage_frame_ids:
+            if kind != "Containers" or node_id not in root_ids:
+                findings.append(Finding("error", f"node[{node_id}].PosterMetadata.AssetSlotId", "拼图照片框槽位只能绑定到根级 WMContainer。"))
+            if children.get(node_id):
+                findings.append(Finding("error", f"node[{node_id}].PNode", "拼图照片框容器不能包含子节点；请将装饰放在独立根层。"))
+            style = node.get("Style") if isinstance(node.get("Style"), dict) else {}
+            if style.get("ZIndex") != INT32_MIN:
+                findings.append(Finding("error", f"node[{node_id}].Style.ZIndex", f"拼图照片框的 ZIndex 必须为 {INT32_MIN}（int.MinValue）。"))
+            if package_mode:
+                if has_default_id:
+                    findings.append(Finding("error", f"slot[{slot_id}].DefaultAssetId", "拼图模板包保存时必须清空照片框的 DefaultAssetId。"))
+                if has_path:
+                    findings.append(Finding("error", f"node[{node_id}].Path", "拼图模板包保存时必须清空照片框的 Path。"))
+            else:
+                if has_default_id or has_path:
+                    findings.append(Finding("warning", f"node[{node_id}].Path", "拼图模板文件保存/发布时会自动清空照片框的 Path 与 DefaultAssetId。"))
+                if has_default_id and not has_path:
+                    findings.append(Finding("error", f"node[{node_id}].Path", "素材槽声明了默认资源，但所属节点没有 Path。"))
+        else:
+            if has_default_id and not has_path:
+                findings.append(Finding("error", f"node[{node_id}].Path", "素材槽声明了默认资源，但所属节点没有 Path。"))
+            elif has_path and not has_default_id:
+                findings.append(Finding("warning", f"node[{node_id}].PosterMetadata.AssetSlotId", "节点有默认图片，但素材槽未记录 DefaultAssetId。"))
+
+    if manifest_kind == 1:
+        frame_owner_ids = {owners[slot_id] for slot_id in collage_frame_ids if slot_id in owners}
+        for node_id in root_ids:
+            if node_id in frame_owner_ids:
+                continue
+            _, node = by_id[node_id]
+            style = node.get("Style") if isinstance(node.get("Style"), dict) else {}
+            if style.get("ZIndex") == INT32_MIN:
+                findings.append(Finding("error", f"node[{node_id}].Style.ZIndex", f"非照片框根节点的 ZIndex 不能为 {INT32_MIN}（int.MinValue），否则规范化时会被自动 +1。"))
 
     for slot_id, slot in slots_by_id.items():
         if slot_id not in owners:
             findings.append(Finding("warning", f"slot[{slot_id}]", f"素材槽“{slot.get('Name') or slot_id}”没有所有者。"))
 
 
-def validate_config(data: Any, template_dir: Path, strict_assets: bool = False) -> list[Finding]:
+def validate_config(
+    data: Any,
+    template_dir: Path,
+    strict_assets: bool = False,
+    package_mode: bool = False,
+) -> list[Finding]:
     findings: list[Finding] = []
     if not isinstance(data, dict):
         return [Finding("error", "$", "配置根节点必须是 JSON 对象。")]
@@ -356,6 +482,7 @@ def validate_config(data: Any, template_dir: Path, strict_assets: bool = False) 
             findings.append(Finding("error", f"$.{field}", "V2 配置不得包含此画布字段。"))
     canvas_mode = validate_canvas_sizing(findings, data)
     validate_frame_ratio(findings, data)
+    validate_image_properties(findings, "$.ImageProperties", data.get("ImageProperties"))
     validate_color(findings, "$.BackgroundColor", data.get("BackgroundColor"))
     validate_thickness(findings, "$.BorderThickness", data.get("BorderThickness"), 0, 50)
     canvas_id = data.get("ID")
@@ -443,7 +570,41 @@ def validate_config(data: Any, template_dir: Path, strict_assets: bool = False) 
         style = node.get("Style") if isinstance(node.get("Style"), dict) else {}
         if kind == "Containers":
             validate_color(findings, f"node[{node_id}].BackgroundColor", node.get("BackgroundColor"), optional=True)
+            if "LayerRole" in node:
+                role = add_enum(findings, f"node[{node_id}].LayerRole", node.get("LayerRole"), {"normal": 0, "collagebackground": 1}, {0, 1})
+                if role == 1 and node_id not in root_ids:
+                    findings.append(Finding("error", f"node[{node_id}].LayerRole", "CollageBackground 必须是根级容器。"))
+            if isinstance(node.get("Border"), dict):
+                border = node["Border"]
+                add_range(findings, f"node[{node_id}].Border.Width", border.get("Width", 0), 0, 25)
+                if "Color" in border:
+                    validate_color(findings, f"node[{node_id}].Border.Color", border.get("Color"), optional=True)
+                add_enum(findings, f"node[{node_id}].Border.Style", border.get("Style", 0), {"solid": 0, "dashed": 1, "dotted": 2, "dashdot": 3}, {0, 1, 2, 3})
+                add_range(findings, f"node[{node_id}].Border.DashLength", border.get("DashLength", 2), 0.25, 20)
+                add_range(findings, f"node[{node_id}].Border.GapLength", border.get("GapLength", 1), 0.25, 20)
+                if "LineCap" in border:
+                    add_enum(findings, f"node[{node_id}].Border.LineCap", border.get("LineCap"), {"flat": 0, "round": 1, "square": 2}, {0, 1, 2})
+            if isinstance(node.get("BackgroundGradient"), dict):
+                grad = node["BackgroundGradient"]
+                add_enum(findings, f"node[{node_id}].BackgroundGradient.Type", grad.get("Type", 0), {"linear": 0, "radial": 1}, {0, 1})
+                stops = grad.get("Stops")
+                if not isinstance(stops, list) or len(stops) < 2:
+                    findings.append(Finding("error", f"node[{node_id}].BackgroundGradient.Stops", "渐变填充至少需要两个色标。"))
+                else:
+                    for s_idx, stop in enumerate(stops):
+                        if not isinstance(stop, dict):
+                            findings.append(Finding("error", f"node[{node_id}].BackgroundGradient.Stops[{s_idx}]", "色标必须是对象。"))
+                            continue
+                        add_range(findings, f"node[{node_id}].BackgroundGradient.Stops[{s_idx}].Offset", stop.get("Offset"), 0, 1)
+                        validate_color(findings, f"node[{node_id}].BackgroundGradient.Stops[{s_idx}].Color", stop.get("Color"))
+            if isinstance(node.get("BlurMask"), dict):
+                bm = node["BlurMask"]
+                add_enum(findings, f"node[{node_id}].BlurMask.Type", bm.get("Type", 0), {"linear": 0, "radial": 1}, {0, 1})
+                add_range(findings, f"node[{node_id}].BlurMask.StartOffset", bm.get("StartOffset", 0), 0, 1)
+                add_range(findings, f"node[{node_id}].BlurMask.EndOffset", bm.get("EndOffset", 1), 0, 1)
+            validate_generated_graphic(findings, f"node[{node_id}].GeneratedGraphic", node.get("GeneratedGraphic"))
             properties = node.get("ContainerProperties")
+            validate_image_properties(findings, f"node[{node_id}].ContainerProperties", properties)
             if isinstance(properties, dict):
                 blur_enabled = properties.get("EnableGaussianBlur", False)
                 if not isinstance(blur_enabled, bool):
@@ -460,24 +621,76 @@ def validate_config(data: Any, template_dir: Path, strict_assets: bool = False) 
                 findings.append(Finding("warning", f"node[{node_id}].LetterSpacing", "新 V2 文本建议显式写入字距；0 表示字体默认间距。"))
             validate_color(findings, f"node[{node_id}].FontColor", node.get("FontColor"))
             validate_color(findings, f"node[{node_id}].BorderColor", node.get("BorderColor"))
+            if "BorderStyle" in node:
+                add_enum(findings, f"node[{node_id}].BorderStyle", node.get("BorderStyle"), {"solid": 0, "dashed": 1, "dotted": 2, "dashdot": 3}, {0, 1, 2, 3})
+            if "BorderDashLength" in node:
+                add_range(findings, f"node[{node_id}].BorderDashLength", node.get("BorderDashLength"), 0.25, 20)
+            if "BorderGapLength" in node:
+                add_range(findings, f"node[{node_id}].BorderGapLength", node.get("BorderGapLength"), 0.25, 20)
+            if "BorderLineCap" in node:
+                add_enum(findings, f"node[{node_id}].BorderLineCap", node.get("BorderLineCap"), {"flat": 0, "round": 1, "square": 2}, {0, 1, 2})
+            if "TextAlign" in node:
+                add_enum(findings, f"node[{node_id}].TextAlign", node.get("TextAlign"), {"start": 0, "center": 1, "end": 2}, {0, 1, 2})
+            if "VerticalAlign" in node:
+                add_enum(findings, f"node[{node_id}].VerticalAlign", node.get("VerticalAlign"), {"top": 0, "center": 1, "bottom": 2}, {0, 1, 2})
+            if "WritingMode" in node:
+                add_enum(findings, f"node[{node_id}].WritingMode", node.get("WritingMode"), {"horizontal": 0, "vertical": 1}, {0, 1})
+            if "LineHeight" in node:
+                add_range(findings, f"node[{node_id}].LineHeight", node.get("LineHeight"), 0.5, 4)
+            if isinstance(node.get("TextShadow"), dict):
+                sh = node["TextShadow"]
+                add_range(findings, f"node[{node_id}].TextShadow.OffsetX", sh.get("OffsetX", 0), -10, 10)
+                add_range(findings, f"node[{node_id}].TextShadow.OffsetY", sh.get("OffsetY", 0), -10, 10)
+                add_range(findings, f"node[{node_id}].TextShadow.Blur", sh.get("Blur", 0), 0, 10)
+                validate_color(findings, f"node[{node_id}].TextShadow.Color", sh.get("Color"), optional=True)
             exifs = node.get("Exifs")
             if not isinstance(exifs, list) or not exifs:
                 findings.append(Finding("warning", f"node[{node_id}].Exifs", "文本没有 EXIF/固定文字片段，将渲染为空。"))
-            elif any(hint in str(node.get("Name", "")) for hint in PHOTO_METADATA_NAME_HINTS) and all(
-                not isinstance(entry, dict) or not str(entry.get("Key", "")).strip() for entry in exifs
-            ):
-                findings.append(Finding(
-                    "warning",
-                    f"node[{node_id}].Exifs",
-                    "照片信息文字必须绑定相机元数据 Key，示例值不能写成固定文字。",
-                ))
+            else:
+                for entry_index, entry in enumerate(exifs):
+                    if not isinstance(entry, dict):
+                        findings.append(Finding("error", f"node[{node_id}].Exifs[{entry_index}]", "文本片段必须是对象。"))
+                        continue
+                    if "SeparatorAfter" in entry and entry["SeparatorAfter"] is not None and not isinstance(entry["SeparatorAfter"], str):
+                        findings.append(Finding("error", f"node[{node_id}].Exifs[{entry_index}].SeparatorAfter", "必须是字符串或 null。"))
+                    if "EmptyValueFallback" in entry and not isinstance(entry["EmptyValueFallback"], str):
+                        findings.append(Finding("error", f"node[{node_id}].Exifs[{entry_index}].EmptyValueFallback", "必须是字符串。"))
+                if not node.get("IsDecorative", False) and any(hint in str(node.get("Name", "")) for hint in PHOTO_METADATA_NAME_HINTS) and all(
+                    not isinstance(entry, dict) or not str(entry.get("Key", "")).strip() for entry in exifs
+                ):
+                    findings.append(Finding(
+                        "warning",
+                        f"node[{node_id}].Exifs",
+                        "照片信息文字必须绑定相机元数据 Key，示例值不能写成固定文字。",
+                    ))
             if node.get("TextWrap") is True:
                 width = style.get("Width") if isinstance(style.get("Width"), dict) else {}
                 if enum_value(width.get("Unit"), {"auto": 0, "percent": 1}) != 1:
                     findings.append(Finding("warning", f"node[{node_id}].Style.Width", "换行文本建议设置明确百分比宽度。"))
         elif kind == "Logos":
             add_range(findings, f"node[{node_id}].Percent", node.get("Percent"), 0.01, 100)
+            validate_generated_graphic(findings, f"node[{node_id}].GeneratedGraphic", node.get("GeneratedGraphic"))
         elif kind == "Lines":
+            if "DashStyle" in node:
+                add_enum(findings, f"node[{node_id}].DashStyle", node.get("DashStyle"), {"solid": 0, "dashed": 1, "dotted": 2, "dashdot": 3, "wavy": 4, "double": 5}, set(range(6)))
+            if "DashLength" in node:
+                add_range(findings, f"node[{node_id}].DashLength", node.get("DashLength"), 0.25, 20)
+            if "GapLength" in node:
+                add_range(findings, f"node[{node_id}].GapLength", node.get("GapLength"), 0.25, 20)
+            if "StartArrow" in node:
+                add_enum(findings, f"node[{node_id}].StartArrow", node.get("StartArrow"), {"none": 0, "openarrow": 1, "filledarrow": 2, "dot": 3, "diamond": 4}, set(range(5)))
+            if "EndArrow" in node:
+                add_enum(findings, f"node[{node_id}].EndArrow", node.get("EndArrow"), {"none": 0, "openarrow": 1, "filledarrow": 2, "dot": 3, "diamond": 4}, set(range(5)))
+            if "WaveAmplitude" in node:
+                add_range(findings, f"node[{node_id}].WaveAmplitude", node.get("WaveAmplitude"), 0.05, 5)
+            if "WaveFrequency" in node:
+                add_range(findings, f"node[{node_id}].WaveFrequency", node.get("WaveFrequency"), 0.2, 8)
+            if "DoubleLineGap" in node:
+                add_range(findings, f"node[{node_id}].DoubleLineGap", node.get("DoubleLineGap"), 0.1, 4)
+            if "ArcCurvature" in node:
+                add_range(findings, f"node[{node_id}].ArcCurvature", node.get("ArcCurvature"), -1, 1)
+            if "LineCap" in node:
+                add_enum(findings, f"node[{node_id}].LineCap", node.get("LineCap"), {"flat": 0, "round": 1, "square": 2}, {0, 1, 2})
             add_range(findings, f"node[{node_id}].Thickness", node.get("Thickness"), 1, 20)
             orientation = add_enum(findings, f"node[{node_id}].Orientation", node.get("Orientation"), {"horizontal": 0, "vertical": 1}, {0, 1})
             if orientation is not None:
@@ -521,9 +734,101 @@ def validate_config(data: Any, template_dir: Path, strict_assets: bool = False) 
             seen.add(current)
             current = parent_of.get(current, "0")
 
-    validate_poster_manifest(findings, data, by_id, canvas_mode, template_dir)
+    validate_primary_viewport(findings, data, canvas_mode)
+    validate_sheet_presentation(findings, data)
+    validate_poster_manifest(
+        findings,
+        data,
+        by_id,
+        root_ids,
+        children,
+        canvas_mode,
+        template_dir,
+        package_mode=package_mode,
+    )
     validate_assets(findings, nodes, template_dir, strict_assets)
     return findings
+
+
+def validate_primary_viewport(findings: list[Finding], data: dict[str, Any], canvas_mode: int | None) -> None:
+    vp = data.get("PrimaryViewport")
+    if vp is None:
+        return
+    if not isinstance(vp, dict):
+        findings.append(Finding("error", "$.PrimaryViewport", "必须是对象。"))
+        return
+    if canvas_mode != 1:
+        findings.append(Finding("error", "$.PrimaryViewport", "PrimaryViewport 仅适用于 Fixed 画布。"))
+    manifest = data.get("PosterManifest") if isinstance(data.get("PosterManifest"), dict) else {}
+    if not manifest.get("PrimaryAssetSlotId"):
+        findings.append(Finding("error", "$.PrimaryViewport", "使用 PrimaryViewport 时必须声明 PrimaryAssetSlotId。"))
+    add_range(findings, "$.PrimaryViewport.Left", vp.get("Left"), -50, 150)
+    add_range(findings, "$.PrimaryViewport.Top", vp.get("Top"), -50, 150)
+    add_range(findings, "$.PrimaryViewport.Width", vp.get("Width"), 0.1, 100)
+    add_range(findings, "$.PrimaryViewport.Height", vp.get("Height"), 0.1, 100)
+    add_range(findings, "$.PrimaryViewport.CornerRadius", vp.get("CornerRadius", 0), 0, 50)
+    add_range(findings, "$.PrimaryViewport.Rotation", vp.get("Rotation", 0), -180, 180, high_inclusive=False)
+
+
+def validate_sheet_presentation(findings: list[Finding], data: dict[str, Any]) -> None:
+    sp = data.get("SheetPresentation")
+    if sp is None:
+        return
+    if not isinstance(sp, dict):
+        findings.append(Finding("error", "$.SheetPresentation", "必须是对象。"))
+        return
+    validate_color(findings, "$.SheetPresentation.BackdropColor", sp.get("BackdropColor"), optional=True)
+    validate_color(findings, "$.SheetPresentation.ShadowColor", sp.get("ShadowColor"), optional=True)
+    validate_color(findings, "$.SheetPresentation.EdgeColor", sp.get("EdgeColor"), optional=True)
+    add_range(findings, "$.SheetPresentation.EdgeWidth", sp.get("EdgeWidth", 0.08), 0, 5)
+    if "EdgeStyle" in sp:
+        add_enum(findings, "$.SheetPresentation.EdgeStyle", sp.get("EdgeStyle"), {"solid": 0, "dashed": 1, "dotted": 2, "dashdot": 3}, {0, 1, 2, 3})
+    validate_color(findings, "$.SheetPresentation.TopTapeColor", sp.get("TopTapeColor"), optional=True)
+    validate_color(findings, "$.SheetPresentation.BottomTapeColor", sp.get("BottomTapeColor"), optional=True)
+    add_range(findings, "$.SheetPresentation.Rotation", sp.get("Rotation", 0), -180, 180, high_inclusive=False)
+    add_range(findings, "$.SheetPresentation.Scale", sp.get("Scale", 0.88), 0.5, 1.0)
+    add_range(findings, "$.SheetPresentation.CornerRadius", sp.get("CornerRadius", 0), 0, 15)
+    add_range(findings, "$.SheetPresentation.ShadowRange", sp.get("ShadowRange", 22), 0, 80)
+    add_range(findings, "$.SheetPresentation.TopTapeWidthPercent", sp.get("TopTapeWidthPercent", 22), 4, 80)
+    add_range(findings, "$.SheetPresentation.TopTapeHeightPercent", sp.get("TopTapeHeightPercent", 3.2), 1, 15)
+    add_range(findings, "$.SheetPresentation.TopTapeTiltDegrees", sp.get("TopTapeTiltDegrees", 0), -45, 45)
+    add_range(findings, "$.SheetPresentation.BottomTapeWidthPercent", sp.get("BottomTapeWidthPercent", 20), 4, 80)
+    add_range(findings, "$.SheetPresentation.BottomTapeHeightPercent", sp.get("BottomTapeHeightPercent", 2.8), 1, 15)
+    add_range(findings, "$.SheetPresentation.BottomTapeTiltDegrees", sp.get("BottomTapeTiltDegrees", 0), -45, 45)
+
+
+def validate_generated_graphic(findings: list[Finding], location: str, value: Any) -> None:
+    if value is None:
+        return
+    if not isinstance(value, dict):
+        findings.append(Finding("error", location, "必须是 GeneratedGraphic 对象。"))
+        return
+    kind = add_enum(findings, f"{location}.Kind", value.get("Kind", 0),
+                    {"none": 0, "barcode": 1, "qrcode": 2, "stampframe": 3, "postmarkstamp": 4,
+                     "calendargrid": 5, "colorswatchbar": 6, "spiralrings": 7, "washitape": 8, "ornament": 9},
+                    set(range(10)))
+    if not kind:
+        return
+    add_range(findings, f"{location}.ToothRadius", value.get("ToothRadius", 1.1), 0, 15)
+    add_range(findings, f"{location}.ToothPitch", value.get("ToothPitch", 3.2), 0.5, 30)
+    add_range(findings, f"{location}.NotchYPercent", value.get("NotchYPercent", 0), 0, 100)
+    add_range(findings, f"{location}.NotchXPercent", value.get("NotchXPercent", 0), 0, 100)
+    add_range(findings, f"{location}.PerforationYPercent", value.get("PerforationYPercent", 0), 0, 100)
+    add_range(findings, f"{location}.PerforationXPercent", value.get("PerforationXPercent", 0), 0, 100)
+    if kind == 5:
+        add_range(findings, f"{location}.Year", value.get("Year", 2026), 1970, 2100)
+        add_range(findings, f"{location}.Month", value.get("Month", 1), 1, 12)
+    if kind == 6:
+        add_range(findings, f"{location}.SwatchCount", value.get("SwatchCount", 5), 1, 8)
+        add_range(findings, f"{location}.SwatchGapPercent", value.get("SwatchGapPercent", 1.2), 0, 15)
+        add_range(findings, f"{location}.SwatchCornerRadiusPercent", value.get("SwatchCornerRadiusPercent", 0), 0, 25)
+    if kind == 7:
+        add_range(findings, f"{location}.RingCount", value.get("RingCount", 9), 2, 32)
+    if kind == 8:
+        add_range(findings, f"{location}.TapeTiltDegrees", value.get("TapeTiltDegrees", 0), -45, 45)
+    if kind == 9:
+        add_enum(findings, f"{location}.OrnamentStyle", value.get("OrnamentStyle", 0),
+                 {"sparkle": 0, "leafsprig": 1, "heartoutline": 2, "bokehdot": 3, "sealdivider": 4}, set(range(5)))
 
 
 def main() -> int:
@@ -531,6 +836,7 @@ def main() -> int:
     parser.add_argument("config", type=Path, help="config.json 路径")
     parser.add_argument("--template-dir", type=Path, help="模板资源根目录，默认使用 config.json 所在目录")
     parser.add_argument("--strict-assets", action="store_true", help="将缺失的可选 Logo/字体资源也视为错误")
+    parser.add_argument("--package", action="store_true", help="按保存/发布包模式校验（拼图照片框 Path 与 DefaultAssetId 必须为空）")
     args = parser.parse_args()
 
     try:
@@ -543,7 +849,7 @@ def main() -> int:
         return 2
 
     template_dir = (args.template_dir or args.config.parent).resolve()
-    findings = validate_config(data, template_dir, args.strict_assets)
+    findings = validate_config(data, template_dir, args.strict_assets, package_mode=args.package)
     for finding in findings:
         print(f"{finding.severity.upper()} {finding.location}: {finding.message}")
     errors = sum(item.severity == "error" for item in findings)

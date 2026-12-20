@@ -431,7 +431,16 @@ public sealed class MobileSystemAlbumPhotosPage : UserControl, IMobileSafeAreaAw
         if (!byId.TryGetValue(id, out var entry)) return;
         var activeList = visibleEntries.Length > 0 ? visibleEntries : entries;
         var index = Array.FindIndex(activeList, item => item.EntryId == entry.EntryId);
-        if (index >= 0) shell.PushPage(new MobilePhotoViewerPage(shell, imaging, activeList, index));
+        if (index >= 0)
+        {
+            var viewer = new MobilePhotoViewerPage(shell, imaging, activeList, index);
+            Rect? TileRect(string entryId) =>
+                photos.TryGetTileViewportRect(entryId, out var r) && photos.TranslatePoint(r.TopLeft, shell.PageHost) is { } tl
+                    ? new Rect(tl, r.Size)
+                    : null;
+            var origin = TileRect(entry.EntryId);
+            shell.PushPage(viewer, origin, () => TileRect(viewer.CurrentEntry.EntryId) ?? origin);
+        }
     }
 
     private void UpdateThumbnailPixels()

@@ -353,18 +353,25 @@ internal static class MobileGalleryUi
 
     public static Border Grabber()
     {
-        var bar = new Border
+        var pill = new Border
         {
             Width = 36,
-            Height = 4.5,
-            CornerRadius = new(2.25),
+            Height = 4,
+            CornerRadius = new(2),
             HorizontalAlignment = HorizontalAlignment.Center,
-            Margin = new Thickness(0, 8, 0, 4),
-            Opacity = 0.36,
+            VerticalAlignment = VerticalAlignment.Center,
+            Opacity = 0.40,
             IsHitTestVisible = false
         };
-        Token(bar, Border.BackgroundProperty, "BorderStrongBrush");
-        return bar;
+        Token(pill, Border.BackgroundProperty, "BorderStrongBrush");
+        return new Border
+        {
+            Height = 16,
+            Background = Brushes.Transparent,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            IsHitTestVisible = true,
+            Child = pill
+        };
     }
 
     public static Border Hairline(Thickness? margin = null)

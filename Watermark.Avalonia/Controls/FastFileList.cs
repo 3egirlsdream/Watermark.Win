@@ -609,6 +609,17 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
         else groups.Arrange(viewport.Width, Appearance, isListView);
     }
     private Rect TileBounds(int index) => groups.Bounds(index).Translate(new Vector(0, -offset));
+
+    public bool TryGetTileViewportRect(string mediaId, out Rect rect)
+    {
+        if (indices.TryGetValue(mediaId, out var index) && index >= 0 && index < items.Count)
+        {
+            rect = TileBounds(index);
+            return rect.Width > 0 && rect.Height > 0;
+        }
+        rect = default;
+        return false;
+    }
     private (int First, int End) VisibleRange() => groups.Range(offset, offset + viewport.Height);
     private bool ScrollingThumbnailViewportChanged() =>
         viewportIdle.IsEnabled && loadCachedThumbnail is not null && VisibleRange() != thumbnailViewport;

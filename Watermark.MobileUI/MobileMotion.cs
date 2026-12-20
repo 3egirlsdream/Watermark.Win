@@ -20,6 +20,8 @@ public static class MobileMotion
 
     public static readonly TimeSpan PageEnter = TimeSpan.FromMilliseconds(220);
     public static readonly TimeSpan PagePop = TimeSpan.FromMilliseconds(190);
+    public static readonly TimeSpan SharedExpand = TimeSpan.FromMilliseconds(260);
+    public static readonly TimeSpan SharedCollapse = TimeSpan.FromMilliseconds(230);
     public static readonly TimeSpan SheetEnter = TimeSpan.FromMilliseconds(210);
     public static readonly TimeSpan SheetExit = TimeSpan.FromMilliseconds(160);
     public static readonly TimeSpan DialogEnter = TimeSpan.FromMilliseconds(180);
@@ -121,11 +123,79 @@ public static class MobileMotion
             await Task.Delay(duration, token);
             if (token.IsCancellationRequested) return;
 
-            ForceAnchor(sheetVisual, default);
-            scrim.Opacity = targetScrimOpacity;
-            onFinished?.Invoke();
+            if (entering)
+            {
+                ForceAnchor(sheetVisual, default);
+                scrim.Opacity = targetScrimOpacity;
+                onFinished?.Invoke();
+            }
+            else
+            {
+                // Keep the sheet offscreen when finishing exit so it never flashes back for 1 frame before removal.
+                sheet.Opacity = 0;
+                scrim.Opacity = 0;
+                onFinished?.Invoke();
+                ForceAnchor(sheetVisual, default);
+            }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+    }
+
+    /// <summary>
+    /// Smoothly dismisses a bottom/side sheet starting directly from its current drag offset
+    /// (with zero jump-back to 0 and zero snap-back flash before removal).
+    /// </summary>
+    public static CancellationTokenSource? AnimateSheetDismiss(Control host, Control sheet, Control scrim,
+        global::Avalonia.Media.TranslateTransform transform, Vector offscreenAnchor, double travel, Action? onFinished = null)
+    {
+        if (!ShouldAnimatePages || TopLevel.GetTopLevel(host) is not { } topLevel)
+        {
+            sheet.Opacity = 0;
+            scrim.Opacity = 0;
+            onFinished?.Invoke();
+            transform.Transitions = null;
+            transform.X = 0;
+            transform.Y = 0;
+            return null;
+        }
+
+        var vertical = Math.Abs(offscreenAnchor.Y) > Math.Abs(offscreenAnchor.X);
+        var sign = vertical ? (offscreenAnchor.Y < 0 ? 1.0 : -1.0) : (offscreenAnchor.X < 0 ? 1.0 : -1.0);
+        var startOffset = vertical ? transform.Y : transform.X;
+        var targetOffset = sign * Math.Max(120.0, travel);
+        var startOpacity = Math.Clamp(scrim.Opacity, 0.0, 1.0);
+        var remainingRatio = Math.Clamp(Math.Abs(targetOffset - startOffset) / Math.Max(120.0, Math.Abs(targetOffset)), 0.25, 1.0);
+        var durationMs = Math.Max(90.0, SheetExit.TotalMilliseconds * remainingRatio);
+        var ease = new CubicEaseOut();
+        var cts = new CancellationTokenSource();
+        var token = cts.Token;
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+        transform.Transitions = null;
+        scrim.Transitions = null;
+
+        void Step(TimeSpan _)
+        {
+            if (token.IsCancellationRequested) return;
+            var t = Math.Clamp(System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds / durationMs, 0.0, 1.0);
+            var eased = ease.Ease(t);
+            var offset = startOffset + (targetOffset - startOffset) * eased;
+            if (vertical) transform.Y = offset;
+            else transform.X = offset;
+            scrim.Opacity = startOpacity * (1.0 - eased);
+            if (t < 1.0)
+            {
+                topLevel.RequestAnimationFrame(Step);
+                return;
+            }
+            sheet.Opacity = 0;
+            scrim.Opacity = 0;
+            onFinished?.Invoke();
+            transform.X = 0;
+            transform.Y = 0;
+        }
+
+        topLevel.RequestAnimationFrame(Step);
+        return cts;
     }
 
     /// <summary>Animates a centered dialog (fade + crisp scale) purely on Avalonia's Compositor thread.</summary>

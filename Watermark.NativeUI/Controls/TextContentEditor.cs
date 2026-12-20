@@ -71,7 +71,13 @@ public sealed partial class TextContentEditor : Grid, IDisposable
         RowDefinitions = new RowDefinitions("56,*"); Background = Brush("#F7F8FA");
         AutomationProperties.SetName(this, "编辑文字内容");
         var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,*"), Margin = new Thickness(16, 0) };
-        var cancel = Command("取消", null, () => Cancelled?.Invoke()); cancel.HorizontalAlignment = HorizontalAlignment.Left; header.Children.Add(cancel);
+        Button? cancel = null;
+        if (mobileStyle)
+        {
+            cancel = Command("取消", null, () => Cancelled?.Invoke());
+            cancel.HorizontalAlignment = HorizontalAlignment.Left;
+            header.Children.Add(cancel);
+        }
         var title = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
         if (mobileStyle)
         {
@@ -79,7 +85,6 @@ public sealed partial class TextContentEditor : Grid, IDisposable
             title.Children.Add(titleText);
         }
         count = mobileStyle ? Caption("", 9, "#98A2B0") : DesktopCopy("", 11, 16, "#59606B");
-        if(!mobileStyle)DesktopHeaderCommand(cancel,false);
         count.HorizontalAlignment = HorizontalAlignment.Center; title.Children.Add(count); Grid.SetColumn(title, 1); header.Children.Add(title);
         var done = Command("完成", null, Complete);
         if (mobileStyle)

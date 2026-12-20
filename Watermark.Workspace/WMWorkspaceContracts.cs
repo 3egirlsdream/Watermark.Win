@@ -148,7 +148,8 @@ public enum WMTemplateMarketplaceStatus
     Cancelled,
     LoginRequired,
     Denied,
-    Failed
+    Failed,
+    UpgradeRequired
 }
 
 public sealed record WMWorkspaceCreateRequest(

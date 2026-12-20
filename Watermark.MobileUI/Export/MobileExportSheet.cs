@@ -38,7 +38,7 @@ public sealed class MobileExportSheet : UserControl, IDisposable
     private readonly ProgressBar progress = new() { Minimum = 0, Maximum = 100, Height = 5 };
     private readonly Slider quality = new() { Minimum = 60, Maximum = 100, TickFrequency = 1, IsSnapToTickEnabled = true, Height = 40 };
     private readonly MobileNumericField customSize;
-    private readonly Button close, start, cancel, retry, shareButton, done, apply, all, effect, listHeader, album, directory;
+    private readonly Button start, cancel, retry, shareButton, done, apply, all, effect, listHeader, album, directory;
     private readonly Control qualitySection, pendingSection, progressSection;
     private readonly StackPanel resultsSection;
     private readonly ScrollViewer listScroll;
@@ -70,20 +70,19 @@ public sealed class MobileExportSheet : UserControl, IDisposable
         this.toast = toast;
         this.longOperation = longOperation;
 
-        close = CloseCircleButton("关闭导出", Close);
-        close.HorizontalAlignment = HorizontalAlignment.Right;
-        close.VerticalAlignment = VerticalAlignment.Top;
-        var heading = new Grid { ColumnDefinitions = new("*,44"), ColumnSpacing = 10 };
+        var heading = new Grid { ColumnDefinitions = new("Auto,*,Auto"), ColumnSpacing = 8 };
         var tag = new Border
         {
             Background = AmberSoft, CornerRadius = new(999), Padding = new(10, 3),
-            HorizontalAlignment = HorizontalAlignment.Left, Child = badge
+            VerticalAlignment = VerticalAlignment.Center, Child = badge
         };
         badge.Foreground = AmberText;
         Token(count, TextBlock.ForegroundProperty, "TextMutedBrush");
-        heading.Children.Add(Column(4, tag, title, count));
-        Grid.SetColumn(close, 1);
-        heading.Children.Add(close);
+        title.VerticalAlignment = VerticalAlignment.Center;
+        count.VerticalAlignment = VerticalAlignment.Center;
+        heading.Children.Add(tag);
+        Grid.SetColumn(title, 1); heading.Children.Add(title);
+        Grid.SetColumn(count, 2); heading.Children.Add(count);
         pending.TextWrapping = TextWrapping.Wrap;
         apply = MobileMotion.SurfaceButton(Button("立即应用", () => Run(async () =>
         {
@@ -455,8 +454,6 @@ public sealed class MobileExportSheet : UserControl, IDisposable
             count.Text = $"已选 {snapshot.SelectedCount} 张";
             introduction.Text = string.Join(" ", new[] { snapshot.Subtitle, snapshot.ScenarioHint }.Where(value => !string.IsNullOrWhiteSpace(value)));
             introduction.IsVisible = !string.IsNullOrEmpty(introduction.Text);
-            close.IsVisible = !snapshot.IsBusy && !preparing;
-            close.IsEnabled = settingsEnabled;
             options.IsEnabled = settingsEnabled;
             error.IsVisible = !string.IsNullOrEmpty(error.Text);
             pending.Text = snapshot.UnappliedEditsMessage;

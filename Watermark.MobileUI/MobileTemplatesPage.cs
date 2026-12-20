@@ -17,6 +17,47 @@ namespace Watermark.MobileUI;
 
 public enum MobileTemplateTab { Local, Market, Favorites }
 
+internal interface IMobileTemplateHost
+{
+    MobileOverlayHost Dialogs { get; }
+    IMobileStudioHost StudioHost { get; }
+    double ViewportHeight { get; }
+    bool IsCurrentPage(Control page);
+    void ShowToast(string message, bool error = false, string? actionLabel = null, Action? action = null);
+    bool Push(Control page, bool handlesBottomSafeArea = false);
+    Task<bool> BackAsync();
+}
+
+internal sealed class NavigatorTemplateHost(MobilePageNavigator navigator) : IMobileTemplateHost
+{
+    public MobileOverlayHost Dialogs => navigator.Dialogs;
+    public IMobileStudioHost StudioHost { get; } = new NavigatorStudioHost(navigator);
+    public double ViewportHeight => navigator.Bounds.Height;
+    public bool IsCurrentPage(Control page) => ReferenceEquals(navigator.CurrentPage, page);
+    public void ShowToast(string message, bool error = false, string? actionLabel = null, Action? action = null) =>
+        navigator.ShowToast(message, error, actionLabel, action);
+    public bool Push(Control page, bool handlesBottomSafeArea = false) =>
+        navigator.Push(page, handlesBottomSafeArea: handlesBottomSafeArea);
+    public Task<bool> BackAsync() => navigator.BackAsync();
+}
+
+internal sealed class GalleryTemplateHost(Gallery.MobileGalleryShell gallery) : IMobileTemplateHost
+{
+    public MobileOverlayHost Dialogs => gallery.Dialogs;
+    public IMobileStudioHost StudioHost { get; } = new GalleryStudioHost(gallery);
+    public double ViewportHeight => gallery.Bounds.Height;
+    public bool IsCurrentPage(Control page) =>
+        gallery.IsOnHomePage && gallery.IsMarketMode && !gallery.IsLeftDrawerOpen && !gallery.IsRightDrawerOpen;
+    public void ShowToast(string message, bool error = false, string? actionLabel = null, Action? action = null) =>
+        gallery.ShowToast(message, error, actionLabel, action);
+    public bool Push(Control page, bool handlesBottomSafeArea = false)
+    {
+        gallery.PushPage(page);
+        return true;
+    }
+    public Task<bool> BackAsync() => gallery.PopPageAsync();
+}
+
 /// <summary>The retained mobile templates root. Uses single-component virtualized drawing via MobileTemplateFastList while reusing all existing library, market and rendering services.</summary>
 public sealed partial class MobileTemplatesPage : UserControl, IMobileNavigationGuard, IMobileSafeAreaAware, IMobileAsyncPage, IMobileTransitionAware
 {
@@ -25,7 +66,8 @@ public sealed partial class MobileTemplatesPage : UserControl, IMobileNavigation
     private readonly WMNativeWorkspaceHost workspace;
     private readonly IWMPosterAssetLibrary assets;
     private readonly IWMPhotoPicker picker;
-    private readonly MobilePageNavigator shell;
+    private readonly IMobileTemplateHost shell;
+    private readonly bool embedded;
     private readonly Func<WMCanvas, IReadOnlyList<IWMPhotoImportSource>, CancellationToken, Task> useTemplate;
     private readonly Func<string, Stream?> openAssetPreview;
     private readonly IWMHapticFeedback? haptic;
@@ -71,7 +113,8 @@ public sealed partial class MobileTemplatesPage : UserControl, IMobileNavigation
     private Action? closeOwned;
     private string localSearch = "", favoriteSearch = "";
     private string? favoriteError, undoToken;
-    private bool loadingLocal, favoritesLoaded, loadingFavorites, acting, disposed, syncingSearch, resizeQueued, imagesQueued, restoringMarket;
+    private bool loadingLocal, favoritesLoaded, loadingFavorites, acting, disposed, syncingSearch, resizeQueued, imagesQueued, restoringMarket, initialActivationStarted;
+    private double embeddedBottomPadding;
     private long contextVersion, cardVersion, accountVersion;
     private Thickness safeArea;
     private List<string> lastVisibleRemoteUrls = [];
@@ -84,16 +127,26 @@ public sealed partial class MobileTemplatesPage : UserControl, IMobileNavigation
     public event Action? LoginRequested;
     public event Action<string, bool>? Notice;
     internal MobileTemplateFastList CardList => list;
-    private bool IsCurrent => !disposed && ReferenceEquals(shell.CurrentPage, this);
+    private bool IsCurrent => !disposed && shell.IsCurrentPage(this);
     private sealed record ImageSlot(Control Owner, Image Image, string Url, bool Local, string? TemplateId = null) { public bool Requested; public long RequestVersion; }
 
     public MobileTemplatesPage(WMNativeTemplateLibraryHost library, IWMTemplateMarketplaceService market, WMNativeWorkspaceHost workspace,
         IWMPosterAssetLibrary assets, IWMPhotoPicker picker, MobilePageNavigator shell, Func<WMCanvas, IReadOnlyList<IWMPhotoImportSource>, CancellationToken, Task> useTemplate,
         IWMHapticFeedback? haptic = null, IWMSystemBackDispatcher? back = null, Func<string, Stream?>? openAssetPreview = null,
         Func<string, CancellationToken, Task<Bitmap?>>? marketImageLoader = null, WMTemplateMarketFeedStore? feedStore = null)
+        : this(library, market, workspace, assets, picker, new NavigatorTemplateHost(shell), useTemplate, haptic, back, openAssetPreview, marketImageLoader, feedStore, MobileTemplateTab.Local, embedded: false)
     {
-        this.library = library; this.market = market; this.workspace = workspace; this.assets = assets; this.picker = picker; this.shell = shell; this.useTemplate = useTemplate;
+    }
+
+    internal MobileTemplatesPage(WMNativeTemplateLibraryHost library, IWMTemplateMarketplaceService market, WMNativeWorkspaceHost workspace,
+        IWMPosterAssetLibrary assets, IWMPhotoPicker picker, IMobileTemplateHost shell, Func<WMCanvas, IReadOnlyList<IWMPhotoImportSource>, CancellationToken, Task> useTemplate,
+        IWMHapticFeedback? haptic = null, IWMSystemBackDispatcher? back = null, Func<string, Stream?>? openAssetPreview = null,
+        Func<string, CancellationToken, Task<Bitmap?>>? marketImageLoader = null, WMTemplateMarketFeedStore? feedStore = null,
+        MobileTemplateTab initialTab = MobileTemplateTab.Local, bool embedded = false)
+    {
+        this.library = library; this.market = market; this.workspace = workspace; this.assets = assets; this.picker = picker; this.shell = shell; this.embedded = embedded; this.useTemplate = useTemplate;
         this.haptic = haptic; this.back = back; this.openAssetPreview = openAssetPreview ?? workspace.Surfaces.OpenRead; feeds = feedStore ?? new(); remoteImages = new(marketImageLoader);
+        Tab = Enum.IsDefined(initialTab) ? initialTab : MobileTemplateTab.Local;
         TopLevel.SetAutoSafeAreaPadding(this, false);
         MobileVisuals.BindToken(this, BackgroundProperty, "WindowBackgroundBrush");
         MobileVisuals.BindToken(root, Panel.BackgroundProperty, "WindowBackgroundBrush");
@@ -113,7 +166,7 @@ public sealed partial class MobileTemplatesPage : UserControl, IMobileNavigation
         backButton.ClipToBounds = false;
         backButton.VerticalAlignment = VerticalAlignment.Center;
         backButton.Click += async (_, _) => await shell.BackAsync();
-        heading.Children.Add(backButton);
+        if (!embedded) heading.Children.Add(backButton);
 
         var query = new Grid { ColumnDefinitions = new("24,*,32"), ColumnSpacing = 4 };
         query.Children.Add(MobileVisuals.Icon("magnifying-glass", 16, MobileVisuals.Muted));
@@ -122,15 +175,38 @@ public sealed partial class MobileTemplatesPage : UserControl, IMobileNavigation
         clearSearch.Click += (_, _) => search.Text = "";
         Grid.SetColumn(clearSearch, 2); query.Children.Add(clearSearch);
         var searchFrame = new Border { Child = query, BorderThickness = new(0), CornerRadius = new(19), Padding = new(12, 0, 4, 0), MinHeight = 38 };
-        MobileVisuals.BindToken(searchFrame, Border.BackgroundProperty, "SurfaceMutedBrush");
-        Grid.SetColumn(searchFrame, 1); heading.Children.Add(searchFrame);
+        if (embedded)
+        {
+            MobileVisuals.BindToken(searchFrame, Border.BackgroundProperty, "SurfaceBrush");
+            searchFrame.BoxShadow = Gallery.MobileGalleryUi.AppleCardShadow;
+        }
+        else
+        {
+            MobileVisuals.BindToken(searchFrame, Border.BackgroundProperty, "SurfaceMutedBrush");
+        }
 
         headerAction = IconButton("新建模板", "plus", 38);
         headerAction.Classes.Remove("tool"); headerAction.Classes.Add("color-action");
         headerAction.CornerRadius = new(19);
         headerAction.Click += (_, _) => { if (Tab == MobileTemplateTab.Local) PendingAction = CreateTemplateAsync(); else PendingLoad = RefreshAsync(); };
-        Grid.SetColumn(headerAction, 2); heading.Children.Add(headerAction);
-        root.Children.Add(heading);
+
+        if (embedded)
+        {
+            var titleText = MobileVisuals.Text("模板市场", 20, weight: FontWeight.Bold);
+            titleText.VerticalAlignment = VerticalAlignment.Center;
+            var titleRow = new Grid { ColumnDefinitions = new("*,38"), Height = 44, Margin = new(0, 0, 0, 6) };
+            titleRow.Children.Add(titleText);
+            Grid.SetColumn(headerAction, 1);
+            titleRow.Children.Add(headerAction);
+            var embeddedHead = new StackPanel { Spacing = 0, Children = { titleRow, searchFrame } };
+            root.Children.Add(embeddedHead);
+        }
+        else
+        {
+            Grid.SetColumn(searchFrame, 1); heading.Children.Add(searchFrame);
+            Grid.SetColumn(headerAction, 2); heading.Children.Add(headerAction);
+            root.Children.Add(heading);
+        }
 
         foreach (var (tab, label) in new[] { (MobileTemplateTab.Local, "我的"), (MobileTemplateTab.Market, "市场"), (MobileTemplateTab.Favorites, "收藏") })
         {
@@ -206,7 +282,14 @@ public sealed partial class MobileTemplatesPage : UserControl, IMobileNavigation
         };
         library.Library.Changed += LibraryChanged;
         SizeChanged += (_, _) => Resize();
-        AttachedToVisualTree += (_, _) => { Resize(); if (!MobileMotion.ShouldAnimatePages) OnPageTransitionSettled(); };
+        AttachedToVisualTree += (_, _) =>
+        {
+            Resize();
+            if (embedded && shell.IsCurrentPage(this))
+                OnEmbeddedVisibilityChanged(true);
+            else if (!MobileMotion.ShouldAnimatePages)
+                OnPageTransitionSettled();
+        };
         DetachedFromVisualTree += (_, _) => Deactivate();
         RefreshChrome();
         Resize();
@@ -215,7 +298,28 @@ public sealed partial class MobileTemplatesPage : UserControl, IMobileNavigation
     public void OnPageTransitionSettled()
     {
         if (disposed || !this.IsAttachedToVisualTree()) return;
+        initialActivationStarted = true;
         PendingLoad = ActivateCurrentAsync();
+    }
+
+    internal void SetEmbeddedBottomPadding(double padding)
+    {
+        embeddedBottomPadding = Math.Max(0, padding);
+        list.BottomPadding = embeddedBottomPadding;
+        Resize();
+    }
+
+    internal void OnEmbeddedVisibilityChanged(bool visible)
+    {
+        if (disposed || !embedded) return;
+        if (!visible) return;
+        if (!initialActivationStarted)
+        {
+            initialActivationStarted = true;
+            PendingLoad = ActivateCurrentAsync();
+            return;
+        }
+        QueueVisibleImages();
     }
 
     private static Button IconButton(string name, string icon, double size)
@@ -322,8 +426,11 @@ public sealed partial class MobileTemplatesPage : UserControl, IMobileNavigation
             headerAction.Content = refreshIcon;
             MobileVisuals.BindToken(headerAction, TemplatedControl.BackgroundProperty, "SurfaceBrush");
         }
-        heading.ColumnDefinitions = new(Tab == MobileTemplateTab.Favorites ? "Auto,*" : "Auto,*,38");
-        heading.ColumnSpacing = Tab == MobileTemplateTab.Favorites ? 14 : 10;
+        if (!embedded)
+        {
+            heading.ColumnDefinitions = new(Tab == MobileTemplateTab.Favorites ? "Auto,*" : "Auto,*,38");
+            heading.ColumnSpacing = Tab == MobileTemplateTab.Favorites ? 14 : 10;
+        }
         AutomationProperties.SetName(headerAction, Tab == MobileTemplateTab.Local ? "新建模板" : "刷新市场模板");
         ToolTip.SetTip(headerAction, Tab == MobileTemplateTab.Local ? "新建模板" : "刷新市场模板");
         search.IsEnabled = !acting;
@@ -370,8 +477,9 @@ public sealed partial class MobileTemplatesPage : UserControl, IMobileNavigation
             var viewport = MobileViewport.Width(this);
             var wide = viewport >= 720;
             var inset = wide ? Math.Max(28, (viewport - 920) / 2) : 14;
-            var top = Math.Max(wide ? 22 : 12, safeArea.Top + 10);
-            root.Margin = new(Math.Max(inset, safeArea.Left), top, Math.Max(inset, safeArea.Right), Math.Max(16, safeArea.Bottom));
+            var top = embedded ? Math.Max(4, safeArea.Top + 4) : Math.Max(wide ? 22 : 12, safeArea.Top + 10);
+            var bottom = embedded ? 0 : Math.Max(16, safeArea.Bottom);
+            root.Margin = new(Math.Max(inset, safeArea.Left), top, Math.Max(inset, safeArea.Right), bottom);
             list.SetLayoutViewportWidth(viewport);
             QueueVisibleImages();
             ResizeDetails();

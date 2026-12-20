@@ -1036,14 +1036,40 @@ public sealed partial class TemplateCanvas : Control, IDisposable
         {
             if (handle == "rotate")
             {
+                var prevRot = control.Style.Transform.Rotation;
                 var constrained = MacCanvasBoundary.ConstrainTransform(b, interaction with
                 { OffsetXPercent = t.OffsetXPercent, OffsetYPercent = t.OffsetYPercent });
                 MacCanvasTransform.Apply(control, constrained);
+                var dRot = control.Style.Transform.Rotation - prevRot;
+                if (Math.Abs(dRot) > 0.0001 && !string.IsNullOrWhiteSpace(control.FrameGroupId))
+                {
+                    foreach (var sibling in WMControlTree.GetFrameGroupSiblings(owner.Draft, control))
+                    {
+                        if (sibling.IsLocked || sibling.Style.Position != WMPosition.Absolute) continue;
+                        var nextRot = sibling.Style.Transform.Rotation + dRot;
+                        while (nextRot >= 180) nextRot -= 360;
+                        while (nextRot < -180) nextRot += 360;
+                        sibling.Style.Transform.Rotation = nextRot;
+                    }
+                }
                 liveGestureHud = $"旋转 {control.Style.Transform.Rotation:0.0}°";
             }
             else if (handle is null)
             {
+                var prevOx = control.Style.Transform.OffsetXPercent;
+                var prevOy = control.Style.Transform.OffsetYPercent;
                 MacCanvasTransform.Apply(control, translation!);
+                var dxPct = control.Style.Transform.OffsetXPercent - prevOx;
+                var dyPct = control.Style.Transform.OffsetYPercent - prevOy;
+                if ((Math.Abs(dxPct) > 0.0001 || Math.Abs(dyPct) > 0.0001) && !string.IsNullOrWhiteSpace(control.FrameGroupId))
+                {
+                    foreach (var sibling in WMControlTree.GetFrameGroupSiblings(owner.Draft, control))
+                    {
+                        if (sibling.IsLocked || sibling.Style.Position != WMPosition.Absolute) continue;
+                        sibling.Style.Transform.OffsetXPercent = Math.Clamp(sibling.Style.Transform.OffsetXPercent + dxPct, -500, 500);
+                        sibling.Style.Transform.OffsetYPercent = Math.Clamp(sibling.Style.Transform.OffsetYPercent + dyPct, -500, 500);
+                    }
+                }
                 var visualX = (b.X + b.ParentWidth * control.Style.Transform.OffsetXPercent / 100d) / Math.Max(1, b.ParentWidth) * 100d;
                 var visualY = (b.Y + b.ParentHeight * control.Style.Transform.OffsetYPercent / 100d) / Math.Max(1, b.ParentHeight) * 100d;
                 liveGestureHud = $"X {visualX:0.1}%  Y {visualY:0.1}%";

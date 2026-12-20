@@ -30,7 +30,8 @@ public sealed class WMTemplateMarketApiPageSource(APIHelper api) : IWMTemplateMa
             cursor,
             pageSize,
             forceRefresh,
-            cancellationToken);
+            cancellationToken,
+            WMTemplateFeatureLevels.Current);
 }
 
 public sealed class WMTemplateMarketPager(IWMTemplateMarketPageSource source)

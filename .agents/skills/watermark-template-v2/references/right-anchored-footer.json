@@ -5,11 +5,37 @@
   "BackgroundColor": "#FFFFFFFF",
   "ImageProperties": { "Show": true },
   "BorderSameWidth": { "Bottom": false, "Left": true, "Right": true, "Top": true },
-  "CanvasType": 0,
-  "CustomWidth": 0,
-  "CustomHeight": 0,
-  "LengthWidthRatio": "",
   "LayoutSchemaVersion": 2,
+  "CanvasSizing": {
+    "Mode": 1,
+    "ReferenceWidth": 6000,
+    "ReferenceHeight": 4000
+  },
+  "PosterManifest": {
+    "Kind": 0,
+    "PrimaryAssetSlotId": "11111111111111111111111111111111",
+    "AssetSlots": [
+      {
+        "Id": "11111111111111111111111111111111",
+        "Name": "主图",
+        "AcceptedMediaTypes": ["image/*"],
+        "Fit": 0,
+        "Purpose": 0,
+        "Crop": {
+          "Settings": {
+            "CenterX": 0.5,
+            "CenterY": 0.5,
+            "VisibleWidth": 1.0,
+            "VisibleHeight": 1.0
+          }
+        },
+        "IsRequired": false,
+        "DefaultAssetId": null
+      }
+    ],
+    "ThemeTags": [],
+    "SuggestedAssetCategories": []
+  },
   "FrameProperties": { "Enabled": false },
   "Containers": [
     {
@@ -111,9 +137,9 @@
       "FontColor": "#101828FF",
       "FontFamily": "MiSans.ttf",
       "Exifs": [
-        { "Prefix": "F", "Suffix": "", "Value": "", "Key": "FNumber", "ToLower": false, "ToUpper": false, "GanZhi": false, "LocationType": -1, "DateTimeFormat": "yyyy-MM-dd HH:mm:ss", "RemoveString": "" },
-        { "Prefix": "", "Suffix": "mm", "Value": "", "Key": "FocalLengthIn35mmFilm", "ToLower": false, "ToUpper": false, "GanZhi": false, "LocationType": -1, "DateTimeFormat": "yyyy-MM-dd HH:mm:ss", "RemoveString": "" },
-        { "Prefix": "", "Suffix": "S", "Value": "", "Key": "ExposureTime", "ToLower": false, "ToUpper": false, "GanZhi": false, "LocationType": -1, "DateTimeFormat": "yyyy-MM-dd HH:mm:ss", "RemoveString": "" }
+        { "Prefix": "F", "Suffix": "", "Value": "", "Key": "FNumber", "ToLower": false, "ToUpper": false, "GanZhi": false, "LocationType": -1, "DateTimeFormat": "yyyy-MM-dd HH:mm:ss", "RemoveString": "", "SeparatorAfter": null, "EmptyValueFallback": "" },
+        { "Prefix": "", "Suffix": "mm", "Value": "", "Key": "FocalLengthIn35mmFilm", "ToLower": false, "ToUpper": false, "GanZhi": false, "LocationType": -1, "DateTimeFormat": "yyyy-MM-dd HH:mm:ss", "RemoveString": "", "SeparatorAfter": null, "EmptyValueFallback": "" },
+        { "Prefix": "", "Suffix": "S", "Value": "", "Key": "ExposureTime", "ToLower": false, "ToUpper": false, "GanZhi": false, "LocationType": -1, "DateTimeFormat": "yyyy-MM-dd HH:mm:ss", "RemoveString": "", "SeparatorAfter": null, "EmptyValueFallback": "" }
       ],
       "EnableBorder": false,
       "BorderRadius": 5,
@@ -156,7 +182,7 @@
       "FontColor": "#667085FF",
       "FontFamily": "MiSans.ttf",
       "Exifs": [
-        { "Prefix": "", "Suffix": "", "Value": "", "Key": "DateTimeOriginal", "ToLower": false, "ToUpper": false, "GanZhi": false, "LocationType": -1, "DateTimeFormat": "yyyy-MM-dd HH:mm:ss", "RemoveString": "" }
+        { "Prefix": "", "Suffix": "", "Value": "", "Key": "DateTimeOriginal", "ToLower": false, "ToUpper": false, "GanZhi": false, "LocationType": -1, "DateTimeFormat": "yyyy-MM-dd HH:mm:ss", "RemoveString": "", "SeparatorAfter": null, "EmptyValueFallback": "" }
       ],
       "EnableBorder": false,
       "BorderRadius": 5,

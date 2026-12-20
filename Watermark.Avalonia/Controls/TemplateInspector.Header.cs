@@ -17,18 +17,24 @@ public sealed partial class TemplateInspector
 
     private void BuildHeader(IWMControl? node)
     {
-        header.Margin = MobileStyle ? new Thickness(10, 7, 10, 6) : new Thickness(12, 10, 12, 9);
-        header.Spacing = MobileStyle ? 3 : 5;
+        header.Margin = MobileStyle ? new Thickness(10, 4, 10, 6) : new Thickness(12, 10, 12, 9);
+        header.Spacing = MobileStyle ? 2 : 5;
         if (!MobileStyle)
         {
             header.UseLayoutRounding = false;
             TextElement.SetFontFamily(header, DesktopColorTypography.Family);
         }
-        var hasClose = MobileStyle && CloseRequested is not null;
-        var row = new Grid { ColumnDefinitions = new ColumnDefinitions(hasClose ? "*,Auto,Auto" : "*,Auto"), ColumnSpacing = 7 };
+        // Mobile sheets use the unified grabber drag + tap-blank dismissal instead of a standalone X button,
+        // and pack the name, type badge, and layer actions into a single compact row.
+        var compactMobileActions = MobileStyle && node is not null;
+        var row = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions(compactMobileActions ? "*,Auto,Auto" : "*,Auto"),
+            ColumnSpacing = MobileStyle ? 5 : 7
+        };
         var name = new TextBox { Text = node is null ? editor.Draft.Name : HeaderControlName(node), FontSize = 13, FontWeight = (FontWeight)750,
-            Height = MobileStyle ? 38 : 28, MinHeight = 0, MinWidth = 0, Padding = new Thickness(6, 0), BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(5), VerticalContentAlignment = VerticalAlignment.Center, IsEnabled = node?.IsLocked != true,
+            Height = MobileStyle ? 32 : 28, MinHeight = 0, MinWidth = 0, Padding = new Thickness(MobileStyle ? 8 : 6, 0), BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(MobileStyle ? 8 : 5), VerticalContentAlignment = VerticalAlignment.Center, IsEnabled = node?.IsLocked != true,
             Classes = { "inspector-name" } };
         if (!MobileStyle)
         {
@@ -52,7 +58,7 @@ public sealed partial class TemplateInspector
             WMLine => Brush("#F5F3FF"),
             _ => Brush("#F1F5F9")
         };
-        var badge = new Border { Background = badgeBg, CornerRadius = new CornerRadius(5), Padding = new Thickness(7, 3), VerticalAlignment = VerticalAlignment.Center,
+        var badge = new Border { Background = badgeBg, CornerRadius = new CornerRadius(5), Padding = new Thickness(MobileStyle ? 6 : 7, MobileStyle ? 2 : 3), VerticalAlignment = VerticalAlignment.Center,
             Child = new TextBlock { Text = node is null ? "画布" : HeaderTypeName(node), FontSize = 10, FontWeight = FontWeight.SemiBold, Foreground = badgeTint } };
         if (!MobileStyle && badge.Child is TextBlock type)
         {
@@ -77,20 +83,8 @@ public sealed partial class TemplateInspector
         }
         inputCommits.Add(CommitName); name.LostFocus += (_, _) => CommitName();
         name.KeyDown += (_, e) => { if (e.Key == Key.Enter) { CommitName(); e.Handled = true; } };
-        if (hasClose)
-        {
-            var close = new Button { Content = new PhosphorIcon("x") { Width = 24, Height = 24, VerticalAlignment = VerticalAlignment.Center },
-                Width = 36, Height = 36, MinHeight = 36, Padding = new Thickness(0), CornerRadius = new CornerRadius(7),
-                HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, Classes = { "tool", "inspector-close" } };
-            AutomationProperties.SetName(close, "关闭属性面板"); ToolTip.SetTip(close, "关闭属性面板"); Grid.SetColumn(close, 2); row.Children.Add(close);
-            close.Click += (_, _) =>
-            {
-                if (!current() || TopLevel.GetTopLevel(close) is null || !CommitPendingInputs() || !current()) return;
-                CloseEditors(); CloseRequested?.Invoke();
-            };
-        }
         if (node is null) return;
-        var commands = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 3 };
+        var commands = new StackPanel { Orientation = Orientation.Horizontal, Spacing = MobileStyle ? 1 : 3, VerticalAlignment = VerticalAlignment.Center };
         HeaderButton(commands, node.Enabled ? "eye" : "eye-slash", "显示或隐藏", () => Write("切换可见性", () => node.Enabled = !node.Enabled, LayoutPaint, true, true));
         HeaderButton(commands, node.IsLocked ? "lock" : "lock-open", "锁定或解锁", () => Write("锁定图层", () => node.IsLocked = !node.IsLocked, WMTemplateChangeKind.Selection, true, true));
         HeaderButton(commands, "copy", "复制", () => DuplicateRequested?.Invoke(node.ID));
@@ -100,7 +94,8 @@ public sealed partial class TemplateInspector
             if (!current() || node.IsLocked || DeleteRequested is null) return;
             try { await DeleteRequested(node.ID); } catch (Exception ex) { ReportError(ex.Message); }
         };
-        header.Children.Add(commands);
+        if (compactMobileActions) { Grid.SetColumn(commands, 2); row.Children.Add(commands); }
+        else header.Children.Add(commands);
     }
 
     private string HeaderBreadcrumb(IWMControl? node) => node is null ? "模板 / 画布" : $"模板 / {HeaderControlName(node)}";
@@ -119,10 +114,10 @@ public sealed partial class TemplateInspector
 
     private Button CreateHeaderButton(StackPanel panel, string icon, string label)
     {
-        var size = MobileStyle ? 34 : 28;
-        var iconSize = MobileStyle ? 15 : 24;
+        var size = MobileStyle ? 30 : 28;
+        var iconSize = MobileStyle ? 15.5 : 24;
         var button = new Button { Content = new PhosphorIcon(icon) { Width = iconSize, Height = iconSize, VerticalAlignment = VerticalAlignment.Center },
-            Width = size, Height = size, MinHeight = size, Padding = new Thickness(0), CornerRadius = new CornerRadius(MobileStyle ? 5 : 14),
+            Width = size, Height = size, MinHeight = size, Padding = new Thickness(0), CornerRadius = new CornerRadius(MobileStyle ? 7 : 14),
             HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, Classes = { "tool", "inspector-header-action" } };
         if (!MobileStyle) button.Classes.Add("desktop-inspector-action");
         AutomationProperties.SetName(button, label); ToolTip.SetTip(button, label); panel.Children.Add(button); return button;

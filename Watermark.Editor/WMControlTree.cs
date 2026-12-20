@@ -66,6 +66,11 @@ public static class WMControlTree
             error = "图片占位框独立放置在画布底层。";
             return false;
         }
+        if (parent is not null && control is WMContainer { LayerRole: WMLayerRole.CollageBackground })
+        {
+            error = "拼图底图层必须保留在画布根级。";
+            return false;
+        }
         if (control is WMContainer container)
         {
             var targetDepth = 0;
@@ -581,5 +586,18 @@ public static class WMControlTree
         do id = Guid.NewGuid().ToString("N").ToUpperInvariant();
         while (!usedIds.Add(id));
         control.ID = id;
+    }
+
+    public static IReadOnlyList<IWMControl> GetFrameGroupSiblings(WMCanvas canvas, IWMControl control)
+    {
+        ArgumentNullException.ThrowIfNull(canvas);
+        ArgumentNullException.ThrowIfNull(control);
+        var groupId = control.FrameGroupId;
+        if (string.IsNullOrWhiteSpace(groupId))
+            return [];
+        return Flatten(canvas)
+            .Where(item => !ReferenceEquals(item, control)
+                           && string.Equals(item.FrameGroupId, groupId, StringComparison.Ordinal))
+            .ToArray();
     }
 }

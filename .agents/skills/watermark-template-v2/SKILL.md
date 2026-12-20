@@ -1,6 +1,6 @@
 ---
 name: watermark-template-v2
-description: 为「轻影 / Watermark」生成、修改、解释和校验 LayoutSchemaVersion 2 海报模板。用于用户要求根据版式描述、参考图、画布策略、主图或普通素材槽、EXIF 文本、Logo、分割线或背景装饰创建可导入的 config.json，调整 V2 Flex/Absolute 布局，解决动态文字遮挡、左右/上下锚定、双行对齐，或审查现有 V2 模板配置时；涉及模板编辑器的画布直属节点、Resize/Scale、文字、Logo、分割线原生尺寸与拖拽交互时也应使用。
+description: 为「轻影 / Watermark」生成、修改、解释和校验 LayoutSchemaVersion 2 水印海报模板与拼图模板（Kind=Collage）。用于用户要求根据版式描述、参考图、画布策略、主图或普通素材槽、拼图照片框、EXIF 文本、Logo、分割线或背景装饰创建可导入的 config.json，调整 V2 Flex/Absolute 布局，解决动态文字遮挡、左右/上下锚定、双行对齐，或审查现有 V2 模板配置时；涉及模板编辑器的画布直属节点、Resize/Scale、文字、Logo、分割线原生尺寸与拖拽交互时也应使用。
 ---
 
 # Watermark 模板 V2
@@ -11,7 +11,8 @@ description: 为「轻影 / Watermark」生成、修改、解释和校验 Layout
 
 - 创建或修改 `config.json` 前，完整读取 [references/model-reference.md](references/model-reference.md)。
 - 设计连续布局、动态文本或自由装饰时，读取 [references/layout-recipes.md](references/layout-recipes.md)。
-- 需要一个可导入结构作为起点时，读取 [references/right-anchored-footer.json](references/right-anchored-footer.json)，然后替换 ID、内容和资源，禁止原样复制 ID。
+- 需要一个可导入水印模板结构作为起点时，读取 [references/right-anchored-footer.json](references/right-anchored-footer.json)，然后替换 ID、内容和资源，禁止原样复制 ID。该示例默认使用 `Fixed`（`6000×4000`）以通过独立校验；若改为跟随主图模板，将 `CanvasSizing.Mode` 设为 `0`、补齐 `default.jpg` 并将主图槽 `DefaultAssetId` 设为 `"default"`。
+- 需要一个拼图模板（`PosterManifest.Kind=1`）起点时，读取 [references/collage-split-h.json](references/collage-split-h.json)，然后替换 ID、槽位与装饰层。
 
 参考 JSON 中自动品牌 Logo 的 `Path` 故意留空，用于演示普通模板的动态品牌行为，不是可直接打包交付的完整资源；压缩模板必须按下文规则补入回退图片。
 
@@ -19,14 +20,25 @@ description: 为「轻影 / Watermark」生成、修改、解释和校验 Layout
 
 - `Watermark.Shared/Models/WMStyle.cs`
 - `Watermark.Shared/Models/WMText.cs`
+- `Watermark.Shared/Models/WMExifConfigInfo.cs`
+- `Watermark.Shared/Models/WMPhotoMetadata.cs`
 - `Watermark.Shared/Models/WMImage.cs`
 - `Watermark.Shared/Models/WMCanvasSizing.cs`
 - `Watermark.Shared/Models/WMPosterAssets.cs`
+- `Watermark.Shared/Models/WMPosterAssetRendering.cs`
 - `Watermark.Shared/Models/WMPosterTemplateMigration.cs`
+- `Watermark.Shared/Models/WMTemplateJson.cs`
+- `Watermark.Shared/Models/WMTemplateFileSerialization.cs`
 - `Watermark.Shared/Models/WMLayoutEngine.cs`
+- `Watermark.Shared/Models/WMDesignSceneCompositor.cs`
 - `Watermark.Shared/Models/WatermarkHelper.cs`
 - `Watermark.Shared/Models/Global.cs`
+- `Watermark.Editor/WMCollageTemplate.cs`
+- `Watermark.Editor/WMControlTree.cs`
+- `Watermark.Editor/WMTemplateStore.cs`
 - `Watermark.Editor/WMTemplateValidator.cs`
+- `Watermark.Workspace/WMRenderPlan.cs`
+- `Watermark.Workspace/WMTemplateMarketplaceService.cs`
 
 ## 工作流
 
@@ -63,10 +75,11 @@ description: 为「轻影 / Watermark」生成、修改、解释和校验 Layout
 ### 3. 构造可持久化配置
 
 - 固定写入 `LayoutSchemaVersion: 2`。
-- 写入 `CanvasSizing.Mode`。跟随主图使用 `FollowPrimary`，固定画布使用 `Fixed` 并写入正数 `ReferenceWidth/ReferenceHeight`；比例预设以最长边 6000 生成参考尺寸。
-- 主图由 `PosterManifest.PrimaryAssetSlotId` 指向一个 `Purpose=Photo` 的槽位，并始终排在照片槽首位。固定画布允许没有主图；跟随主图必须有主图槽和可用默认主图。
-- 普通可替换照片或贴图使用 `PosterMetadata.AssetSlotId`；`Purpose=Photo` 才参加照片多选和自动填充，`Purpose=Graphic` 不会被批量照片覆盖。`AssetSlots` 数组顺序就是自动填充顺序。
-- 固定图片不声明槽位。可替换且有默认资源的节点同时保留节点资源与 `DefaultAssetId`；可选空槽两者都留空，运行时只跳过图片绘制，不能删除容器和子节点布局。
+- 写入 `CanvasSizing.Mode`。跟随主图使用 `FollowPrimary`（`0`）；固定水印海报使用 `Fixed`（`1`）并写入正数 `ReferenceWidth/ReferenceHeight`（比例预设默认最长边 `6000`）；拼图模板（`PosterManifest.Kind=1`）固定使用 `Fixed`，设计网格最长边默认 `1600`，导出默认长边 `2560`。
+- 按场景写入 `PosterManifest.Kind`：`null`（兼容未分类）、`0`（`Watermark`）或 `1`（`Collage`）。拼图模板无 `PrimaryAssetSlotId`，照片框根容器对应 `Purpose=Photo`、`IsCollageFrame=true` 的槽位，`Style.ZIndex` 固定为 `-2147483648`（`int.MinValue`），且不能包含子节点；完整显示（`Fit=Contain`）使用 `ContainedPhotoView` 保存缩放与取景中心，裁切填满（`Fit=Cover`）使用 `Crop.Settings`。
+- 主图由 `PosterManifest.PrimaryAssetSlotId` 指向一个 `Purpose=Photo` 的槽位，并始终排在照片槽首位。固定水印画布允许没有主图；跟随主图必须有主图槽和可用默认主图。
+- 普通可替换照片或贴图使用 `PosterMetadata.AssetSlotId`；`Purpose=Photo` 才参加照片多选和自动填充，`Purpose=Graphic` 不会被批量照片覆盖。`AssetSlots` 数组顺序就是自动填充顺序（拼图照片框顺序与根级图层树同步）。在已声明 `Kind` 的模板中，编辑替换非照片框素材时默认设为 `Purpose=Graphic`。
+- 固定图片不声明槽位。可替换且有默认资源的节点同时保留节点资源与 `DefaultAssetId`；可选空槽两者都留空，运行时只跳过图片绘制，不能删除容器和子节点布局。拼图模板包保存与发布时必须清空照片框的 `Path` 与 `DefaultAssetId`。
 - 外层画幅比例只写 `FrameProperties.AspectRatio`，不得再用旧 `LengthWidthRatio` 兼任画布比例。
 - 为所有节点写入统一 `Style`，即使叶子节点不会使用容器专属字段。
 - 使用唯一、非空 ID；新 ID 默认采用 32 位大写十六进制字符串。
@@ -74,7 +87,10 @@ description: 为「轻影 / Watermark」生成、修改、解释和校验 Layout
 - 根级允许容器、文字、Logo 和线条混排；根节点统一写 `PID="0"`，并在全部节点类型之间使用连续、唯一的 `SEQ`。
 - 容器仍只可靠支持“根容器 → 可选二级容器 → 叶子节点”。禁止生成第三级容器；根级叶子不计入容器深度。
 - 二级自动宽度内容组设置 `Style.Width=Auto`；高度使用明确的 `Style.Height=Percent`，避免依赖尚未实现的完整 auto-height 测量。
-- 新文本显式写入 `LetterSpacing`。它按画布短边百分比换算，并参与真实测量、换行和 Flex 本征宽度；不要用拉宽图片或字符中手工插空格替代字距。
+- 新文本显式写入 `LetterSpacing`；EXIF 片段支持可选 `SeparatorAfter`（`null` 表示默认单空格，可设为 `""` 或 `"\n"`）、`EmptyValueFallback`（默认 `""` 表示缺失时隐藏整个动态片段）以及 `WMFontStyle.OverrideFontSize`（独立片段字号）。文字支持 `TextAlign`、`VerticalAlign`、`LineHeight`、`WritingMode=Vertical`、`TextShadow` 与 `IsDecorative`。
+- 固定水印画布（`Fixed` + `PrimaryAssetSlotId`）可使用 `PrimaryViewport`（`Left/Top/Width/Height/CornerRadius/Rotation/ZIndex`）将主图放入子视口并允许 `ZIndex < 0` 的票券底卡衬在下方；拼图模板可使用 `WMContainer.LayerRole=CollageBackground` 放在所有照片框下方（渲染顺序 `CollageBackground -> IsCollageFrame -> Foreground`）。
+- 优先使用原生 `Border`（实线/虚线/点线/双线）、`BackgroundGradient`（线性/径向）、`WMLine` 虚线/端点、`Style.Opacity` / `Style.BlendMode`、`FrameGroupId` 联动分组、`AssetSlots[].ToneOverride`（黑白/暗角/暖色/对比度），以及挂载在 `WMContainer`/`WMLogo` 上的 `GeneratedGraphic`（条码、二维码、齿孔票券、弧字邮戳、动态日历、动态色彩色卡、装订线圈、和纸胶带）取代静态 PNG 抠图。
+- 不使用共享字体库：每个模板按需将所用字体单独放在该模板目录 `fonts/` 下并核对授权。
 - 当完整前景 PNG 定义固定照片窗且不同来源比例不能出现黑边时，在主图槽写入 `Fit=Cover` 和共享 `Crop.Settings`。渲染器按同一非破坏裁切矩阵处理主图；不得继续写旧 `CoverPhoto/CoverPhotoAspectRatio`。
 - 新保存配置不得写 `CanvasType`、`CustomWidth/CustomHeight`、`LengthWidthRatio`、`FixImage` 或 `CoverPhoto`。读取器负责迁移旧格式，生成器只输出新字段。
 - 参考图里的机型、镜头、光圈、焦距、快门、ISO、时间、坐标和照片编号都只是预览样本。承担照片信息语义的文字必须配置非空 EXIF `Key`，不得把参考值写进空 Key 的 `Prefix`。空 Key 只用于栏目名、标题等与照片无关的装饰文案。
@@ -87,7 +103,7 @@ description: 为「轻影 / Watermark」生成、修改、解释和校验 Layout
 
 ### 4. 校验
 
-先运行确定性校验器：
+先运行确定性校验器（Windows 环境通常使用 `python` 代替 `python3`）：
 
 ```bash
 python3 .agents/skills/watermark-template-v2/scripts/validate_template_v2.py /absolute/path/to/config.json
@@ -99,6 +115,8 @@ python3 .agents/skills/watermark-template-v2/scripts/validate_template_v2.py /ab
 python3 .agents/skills/watermark-template-v2/scripts/validate_template_v2.py /absolute/path/to/config.json --template-dir /absolute/path/to/template --strict-assets
 ```
 
+校验已保存或待发布的拼图模板包时，额外增加 `--package`（强制要求照片框 `Path` 与 `DefaultAssetId` 为空）。
+
 修复所有 error。逐条判断 warning；不要用忽略 warning 代替资源核对。
 
 ### 5. 使用真实渲染链验证
@@ -109,7 +127,7 @@ python3 .agents/skills/watermark-template-v2/scripts/validate_template_v2.py /ab
 2. 复用 `WatermarkHelper.GenerationDesignPreviewAsync` 或当前模板预览入口，不创建平行渲染器。
 3. 分别使用横图、竖图和至少两组 EXIF 样本渲染。主图槽使用 `Fit=Cover` 时，横图、竖图和方图都必须覆盖完整照片窗；确认没有黑边或透明露底，且源图没有被非等比拉伸。
 4. 两组 EXIF 必须使用明显不同的机型、曝光、时间、坐标或编号，并确认相应文字像素确实随元数据变化；不能只检查配置里存在 Key。
-5. 使用空元数据再渲染一次：V2 动态片段缺少 Key 时，其 Prefix/Value/Suffix 应整体隐藏，不能留下 `F mm S` 一类占位符；装饰性固定文字仍应显示。
+5. 使用空元数据再渲染一次：V2 动态片段缺少 Key 且 `EmptyValueFallback` 为空时，其 Prefix/Value/Suffix 应整体隐藏，不能留下 `F mm S` 一类占位符；若配置了非空 `EmptyValueFallback`，应渲染该替代文本；装饰性固定文字仍应显示。
 6. 对动态文本使用最长样本，验证不重叠、不越界、右/左/上/下锚点不漂移。
 7. 对双行文字验证行间顺序、水平对齐、基线或居中关系。
 8. 有参考图时先裁出水印/边框/卡片所在 ROI，比对文字起点、锚定边、图标中心、分割线和卡片边界；全图平均像素差只能作为背景参考，不能替代局部验收。
@@ -139,7 +157,7 @@ python3 .agents/skills/watermark-template-v2/scripts/validate_template_v2.py /ab
 - 所有根节点必须是 Absolute；Flow 节点必须是 Static。
 - 海报行为只由 `CanvasSizing`、可选主图和有序素材槽三个独立维度决定，不得重新引入互斥的 Normal/Split 执行入口。
 - `FollowPrimary` 必须有主图槽和默认主图；`Fixed` 必须有正数参考尺寸，但可以没有任何图片。
-- 桌面拼图用 `PosterManifest.Kind=Collage` 标记，根容器对应的照片槽设 `IsCollageFrame=true`，全部位于装饰层下方。保存裁切位置、完整显示或裁切模式。用当前照片合成上传封面，模板包只保存空框配置与固定装饰资源。
+- 拼图模板用 `PosterManifest.Kind=Collage`（`1`）标记，使用 `Fixed` 画布（默认 1600 设计网格 / 2560 默认导出长边）且无主图槽。根容器对应的照片槽设 `IsCollageFrame=true`、不能包含子节点、`Style.ZIndex` 固定为 `int.MinValue`（`-2147483648`），装饰层不得使用 `int.MinValue`；桌面拼图仅开放 `Cover`（`Crop.Settings`）和 `Contain`（`ContainedPhotoView`）两种适配模式。本地保存合成 `collage-preview.jpg` 封面，模板包与发布包只保存空框配置（`Path` 与 `DefaultAssetId` 为空）与固定装饰资源。
 - 主图槽必须是照片槽并排在照片槽首位；普通照片槽按数组顺序自动填充，图形槽不得被照片批量选择覆盖。
 - 空槽只跳过图片层，保留容器背景色、布局、裁切和子节点；固定资源不声明槽位。
 - Flow 节点 Transform 必须保持默认值；缩放、旋转和平移只用于 Absolute。

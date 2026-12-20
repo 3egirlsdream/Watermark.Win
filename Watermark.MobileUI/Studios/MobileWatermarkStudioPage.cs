@@ -23,34 +23,63 @@ public sealed class MobileWatermarkStudioPage : MobileStudioPage
     private readonly Dictionary<string, WMTemplateEditorState> edits = new(StringComparer.Ordinal);
     private readonly Dictionary<string, WMWorkspaceTemplateEdit> applied = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Border> filmBorders = new(StringComparer.Ordinal);
+    private readonly NativeImageDimensions imageDimensions = new();
     private readonly MobileCanvasControls canvasControls;
     private readonly Image original = new() { IsVisible = false, IsHitTestVisible = false, Stretch = Stretch.Uniform, Margin = new(18) };
-    private readonly List<WMZipedTemplate> market = [];
-    private readonly NativeMarketImageCache remotePreviews = new(null, decodeWidth: 180);
+    private readonly TextBlock headingTitle = new()
+    {
+        FontWeight = FontWeight.SemiBold, FontSize = 14, VerticalAlignment = VerticalAlignment.Center,
+        HorizontalAlignment = HorizontalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis
+    };
     private Bitmap? originalBitmap;
+    private TextBox? templateNameBox;
     private readonly WMCanvas? initialTemplate;
+    private readonly MobileTemplateDesignContext? designContext;
     private string? currentId;
     private WMTemplateEditorState? observedEditor;
     private bool layerRefreshQueued;
-    private bool marketSelected, marketMore = true;
-    private int marketStart;
+    private bool canvasControlsDirty = true;
 
     public MobileWatermarkStudioPage(MobileApplicationServices services, MobileGalleryShell gallery,
         MobileExportPreferencesStore preferences, string cacheDir, MobileStudioLaunchContext context,
         CancellationToken ct = default) : this(services, gallery, preferences, cacheDir, context, CompareButton(), ct) { }
+
+    public MobileWatermarkStudioPage(MobilePageNavigator navigator, MobileTemplateDesignContext design,
+        IWMTemplateMarketplaceService? marketplace = null, IWMHapticFeedback? haptic = null,
+        IWMSystemBackDispatcher? back = null, IWMResourceLibraryService? resources = null)
+        : this(new NavigatorStudioHost(navigator), design, marketplace, haptic, back, resources) { }
+
+    internal MobileWatermarkStudioPage(IMobileStudioHost host, MobileTemplateDesignContext design,
+        IWMTemplateMarketplaceService? marketplace = null, IWMHapticFeedback? haptic = null,
+        IWMSystemBackDispatcher? back = null, IWMResourceLibraryService? resources = null)
+        : base(null, host, null, "保存模板", extraToolbar: null, mediaStudio: false, showHistory: true,
+            haptic: haptic, back: back, marketplace: marketplace, templateLibrary: design.Library, resources: resources)
+    {
+        designContext = design;
+        headingTitle.Text = string.IsNullOrWhiteSpace(design.Document.Name) ? "未命名模板" : design.Document.Name;
+        Heading.Child = headingTitle;
+        canvasControls = new(() => Editor, () => Ready, Haptic, BackDispatcher, ReadSourceSize);
+        canvasControls.Notice += ShowNotice;
+        canvasControls.ChoosePrimaryRequested += () => _ = PickForInspectorAsync(InspectorResourceKind.Photo, primary: true);
+
+        var layerPanel = PanelContent(Layers);
+        Layers.AttachedToVisualTree += LayerPanelAttached;
+        SetTabs(("模板", "layout", TemplatePanel), ("画布", "frame-corners", CanvasPanel),
+            ("元素", "sliders", () => ElementInspector()), ("图层", "stack", () => layerPanel),
+            ("添加", "plus-circle", () => PanelContent(AddElements(true))));
+
+        design.Library.Library.Changed += LibraryChanged;
+        InitializeDesignHost(design);
+        UpdateDesignHeading();
+    }
 
     private MobileWatermarkStudioPage(MobileApplicationServices services, MobileGalleryShell gallery,
         MobileExportPreferencesStore preferences, string cacheDir, MobileStudioLaunchContext context,
         Button compare, CancellationToken ct) : base(services, gallery, preferences, "导出水印", [compare])
     {
         initialTemplate = context.Template is { IsBatchWatermark: true } selection ? selection.Canvas : null;
-        Heading.Child = new TextBlock
-        {
-            Text = context.PhotoCount > 1 ? $"{context.PhotoCount}张" : "",
-            FontWeight = FontWeight.SemiBold, FontSize = 14, VerticalAlignment = VerticalAlignment.Center,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            TextTrimming = TextTrimming.CharacterEllipsis
-        };
+        headingTitle.Text = context.PhotoCount > 1 ? $"{context.PhotoCount}张" : "";
+        Heading.Child = headingTitle;
         Stage.Children.Insert(1, original);
         compare.AddHandler(PointerPressedEvent, (_, e) =>
         {
@@ -68,8 +97,7 @@ public sealed class MobileWatermarkStudioPage : MobileStudioPage
         }, RoutingStrategies.Tunnel);
         compare.PointerCaptureLost += (_, _) => SetCompareOriginal(false);
 
-        canvasControls = new(() => Editor, () => Ready, services.Haptic, services.Back,
-            () => (Proxy?.SourceWidth ?? 1, Proxy?.SourceHeight ?? 1));
+        canvasControls = new(() => Editor, () => Ready, services.Haptic, services.Back, ReadSourceSize);
         canvasControls.Notice += gallery.ShowToast;
         canvasControls.ChoosePrimaryRequested += () => _ = Run(async () =>
         {
@@ -79,15 +107,34 @@ public sealed class MobileWatermarkStudioPage : MobileStudioPage
         var layerPanel = PanelContent(Layers);
         Layers.AttachedToVisualTree += LayerPanelAttached;
         SetTabs(("模板", "layout", TemplatePanel), ("画布", "frame-corners", CanvasPanel),
-            ("元素", "sliders", () => PanelContent(ElementInspector())), ("图层", "stack", () => layerPanel),
+            ("元素", "sliders", () => ElementInspector()), ("图层", "stack", () => layerPanel),
             ("添加", "plus-circle", () => PanelContent(AddElements(true))));
         services.Templates.Library.Changed += LibraryChanged;
         Start(cacheDir, "watermark", context, true, ct);
     }
 
+    private (int Width, int Height) ReadSourceSize()
+    {
+        if (designContext is not null)
+        {
+            if (designContext.InstancePreview is { } preview) return preview.SourceSize;
+            var draft = Editor?.Draft ?? designContext.Document;
+            return imageDimensions.Read(draft.Path, draft.CanvasSizing.ReferenceWidth, draft.CanvasSizing.ReferenceHeight);
+        }
+        return (Proxy?.SourceWidth ?? 1, Proxy?.SourceHeight ?? 1);
+    }
+
     public bool ApplyToAll { get; private set; }
     public bool IsComparingOriginal => original.IsVisible;
     public string? CurrentMediaId => currentId;
+
+    protected override void UpdateDesignHeading()
+    {
+        if (designContext is null || Editor is null) return;
+        headingTitle.Text = (string.IsNullOrWhiteSpace(Editor.Draft.Name) ? "未命名模板" : Editor.Draft.Name) + (IsDirty ? " •" : "");
+        if (templateNameBox is { IsKeyboardFocusWithin: false } input && input.Text != Editor.Draft.Name)
+            input.Text = Editor.Draft.Name;
+    }
 
     private static Button CompareButton() =>
         MobileGalleryUi.FloatingCircleButton("按住对比原图", "eye", () => { }, circleSize: 34, iconSize: 17);
@@ -210,22 +257,78 @@ public sealed class MobileWatermarkStudioPage : MobileStudioPage
     }
 
     protected override bool ShouldShowSelectionActions => ActiveTab is 2 or 3;
-    protected override void SelectionChanged() { if (Ready && ActiveTab == 2) RefreshPanel(); }
+    protected override void SelectionChanged()
+    {
+        if (Ready && ActiveTab == 2)
+        {
+            Inspector.SectionFilter = null;
+            UpdateElementInspectorHost();
+        }
+    }
     protected override void OnElementAdded() => SelectTab(2);
+    protected override void OnTabSelected(int index)
+    {
+        if (index != 0 && ShowingTemplateMarket)
+            SyncTemplateMarketVisibility(false);
+        if (index == 1 && canvasControlsDirty)
+        {
+            canvasControls.Present();
+            canvasControlsDirty = false;
+        }
+        else if (index == 2)
+        {
+            UpdateElementInspectorHost();
+        }
+        else if (index == 3)
+        {
+            QueueLayerRefresh();
+        }
+    }
 
-    protected override void EditorChanged() => canvasControls.Present();
+    protected override void OnTabActivated(int index)
+    {
+        if (index == 1 && canvasControlsDirty)
+        {
+            canvasControls.Present();
+            canvasControlsDirty = false;
+        }
+        else if (index == 2)
+        {
+            UpdateElementInspectorHost();
+        }
+        else if (index == 3)
+        {
+            QueueLayerRefresh();
+        }
+    }
+
+    protected override bool TryHandleFeatureBack() => canvasControls.TryHandleBack();
+
+    protected override void EditorChanged()
+    {
+        if (ActiveTab == 1)
+        {
+            canvasControls.Present();
+            canvasControlsDirty = false;
+        }
+        else
+        {
+            canvasControlsDirty = true;
+        }
+        if (designContext is not null) UpdateDesignHeading();
+    }
 
     private void LayerPanelAttached(object? sender, VisualTreeAttachmentEventArgs e) => QueueLayerRefresh();
 
     private void QueueLayerRefresh()
     {
-        if (layerRefreshQueued || !Ready || !Layers.IsAttachedToVisualTree()) return;
+        if (layerRefreshQueued || !Ready || ActiveTab != 3 || !Layers.IsAttachedToVisualTree()) return;
         layerRefreshQueued = true;
         // Let a layer command finish its own refresh and selection before presenting the latest draft.
         Dispatcher.UIThread.Post(() =>
         {
             layerRefreshQueued = false;
-            if (Ready && Layers.IsAttachedToVisualTree()) Layers.Present(Editor);
+            if (Ready && ActiveTab == 3 && Layers.IsAttachedToVisualTree()) Layers.Present(Editor);
         });
     }
 
@@ -239,8 +342,16 @@ public sealed class MobileWatermarkStudioPage : MobileStudioPage
         foreach (var id in edits.Keys.ToArray()) edits[id] = editor;
     }
 
+    private void CommitTemplateName()
+    {
+        if (designContext is null || !Ready || Editor is not { } editor || templateNameBox is not { } input) return;
+        if (input.Text != editor.Draft.Name)
+            editor.Mutate("修改模板名称", () => editor.Draft.Name = input.Text ?? "", WMTemplateChangeKind.Selection);
+    }
+
     protected override bool CommitFeatureInputs()
     {
+        CommitTemplateName();
         var valid = canvasControls.CommitPendingInputs();
         canvasControls.CloseEditors();
         return valid;
@@ -249,73 +360,65 @@ public sealed class MobileWatermarkStudioPage : MobileStudioPage
     private Control CanvasPanel()
     {
         canvasControls.Present();
-        return PanelContent(canvasControls.Views.Values.ToArray());
+        canvasControlsDirty = false;
+        var items = new List<Control>();
+        if (designContext is not null && Editor is not null)
+        {
+            if (templateNameBox is null)
+            {
+                templateNameBox = new TextBox
+                {
+                    Text = Editor.Draft.Name,
+                    Watermark = "模板名称",
+                    MinHeight = 40,
+                    FontSize = 13.5,
+                    VerticalContentAlignment = VerticalAlignment.Center
+                };
+                AutomationProperties.SetName(templateNameBox, "模板名称");
+                templateNameBox.LostFocus += (_, _) => CommitTemplateName();
+                templateNameBox.KeyDown += (_, e) => { if (e.Key == Key.Enter) { CommitTemplateName(); e.Handled = true; } };
+            }
+            else if (!templateNameBox.IsKeyboardFocusWithin)
+            {
+                templateNameBox.Text = Editor.Draft.Name;
+            }
+            items.Add(templateNameBox);
+        }
+        items.AddRange(canvasControls.Views.Values);
+        return PanelContent(items.ToArray());
     }
 
     private Control TemplatePanel()
     {
-        var localBtn = MobileGalleryUi.SubTabButton("本地模板", !marketSelected, () => { marketSelected = false; RefreshPanel(); });
-        var marketBtn = MobileGalleryUi.SubTabButton("模板市场", marketSelected, () => _ = Run(async () =>
+        var actions = new List<Control>();
+        var importBtn = MobileGalleryUi.SubTabButton("导入", false, () => _ = ImportTemplateAsync(), pillWhenSelected: false);
+        AutomationProperties.SetName(importBtn, "导入 config.json");
+        actions.Add(importBtn);
+        if (Session is not null)
         {
-            marketSelected = true;
-            RefreshPanel();
-            if (market.Count == 0 && marketMore) await LoadMarketAsync();
-        }));
-        var importBtn = MobileGalleryUi.SubTabButton("导入配置", false, () => _ = ImportTemplateAsync(), pillWhenSelected: false);
-        global::Avalonia.Automation.AutomationProperties.SetName(importBtn, "导入 config.json");
-        var saveBtn = MobileGalleryUi.SubTabButton("另存模板", false, () => _ = SaveNewTemplateAsync(), pillWhenSelected: false);
-        global::Avalonia.Automation.AutomationProperties.SetName(saveBtn, "另存为新模板");
-        var row = Row(4, localBtn, marketBtn, importBtn, saveBtn);
+            var saveBtn = MobileGalleryUi.SubTabButton("另存", false, () => _ = SaveNewTemplateAsync(), pillWhenSelected: false);
+            AutomationProperties.SetName(saveBtn, "另存为新模板");
+            actions.Add(saveBtn);
+        }
+
         var currentTemplateId = Editor?.Draft.ID;
         var isNone = Editor is null || Editor.Draft.Children.Count == 0;
-        if (!marketSelected)
-        {
-            var noneCard = MobileGalleryUi.StudioToolCard("无水印", "无",
-                MobileVisuals.Icon("prohibit", 24, MobileVisuals.Muted), isNone,
-                () => _ = UseTemplateAsync(NewCanvas()), width: 80, height: 96);
-            return PanelContent(Horizontal(row), LocalTemplates(WMTemplateKind.Watermark,
-                item => UseTemplateAsync(item.Canvas, Path.GetDirectoryName(item.Path)),
-                selectedTemplateId: isNone ? null : currentTemplateId,
-                leadingCards: [noneCard]));
-        }
-        var marketRow = Row(8);
-        foreach (var item in market)
-        {
-            var downloaded = Services.Templates.Library.FindPackage(item.WatermarkId, null) is not null;
-            marketRow.Children.Add(TemplateCard(item.Name ?? "未命名模板", item.Src, () => DownloadAsync(item), remotePreviews,
-                selected: !isNone && currentTemplateId == item.WatermarkId, showDownloadBadge: !downloaded));
-        }
-        if (marketMore)
-        {
-            var moreLabel = market.Count == 0 ? "加载模板" : "加载更多";
-            marketRow.Children.Add(MobileGalleryUi.StudioToolCard(moreLabel, moreLabel,
-                MobileVisuals.Icon("cloud-arrow-down", 22, CurrentInk), false,
-                () => _ = Run(LoadMarketAsync), width: 84, height: 96));
-        }
-        Control marketStrip = marketRow.Children.Count == 0
-            ? new TextBlock { Text = "暂无市场模板", Foreground = MobileVisuals.Muted, FontSize = 12.5, Margin = new(6, 12) }
-            : Horizontal(marketRow);
-        return PanelContent(Horizontal(row), marketStrip);
-    }
+        var noneCard = RichActionTemplateCard("无水印", "清除水印图层",
+            MobileVisuals.Icon("prohibit", 24, MobileVisuals.Muted),
+            () => UseTemplateAsync(NewCanvas()), selected: isNone);
 
-    private async Task LoadMarketAsync()
-    {
-        if (!marketMore) return;
-        var page = await Services.Marketplace.SearchAsync(new(WMTemplateMarketCategory.Recommended, "", marketStart), Token);
-        if (!page.IsSuccess) throw new IOException(page.Message ?? "无法读取模板市场。");
-        market.AddRange(page.Items.Where(item => !market.Any(existing => existing.WatermarkId == item.WatermarkId)));
-        marketStart = page.NextStart;
-        marketMore = page.HasMore;
-        if (marketSelected) RefreshPanel();
+        return BuildRichTemplateTab(
+            WMTemplateKind.Watermark,
+            item => UseTemplateCoreAsync(item.Canvas, Path.GetDirectoryName(item.Path)),
+            selectedTemplateId: isNone ? null : currentTemplateId,
+            leadingCards: [noneCard],
+            headerActions: actions);
     }
-
-    private Task DownloadAsync(WMZipedTemplate item) =>
-        DownloadMarketTemplateAsync(item, local => UseTemplateCoreAsync(local.Canvas, Path.GetDirectoryName(local.Path)));
 
     private Task ImportTemplateAsync() => Run(async () =>
     {
         var path = await PickFileAsync("导入 config.json", ["*.json"], useLocalPath: true);
-        if (path is null) return;
+        if (path is null || LibraryHost is not { } lib) return;
         using var json = JsonDocument.Parse(await File.ReadAllTextAsync(path, Token));
         if (!json.RootElement.TryGetProperty("LayoutSchemaVersion", out var version) || !version.TryGetInt32(out var value) || value != 2)
             throw new InvalidDataException("请选择 LayoutSchemaVersion 为 2 的模板配置。");
@@ -324,23 +427,23 @@ public sealed class MobileWatermarkStudioPage : MobileStudioPage
         var errors = WMTemplateValidator.Validate(canvas, Path.GetDirectoryName(path)!);
         if (errors.FirstOrDefault(error => error.Severity == WMValidationSeverity.Error) is { } error)
             throw new InvalidDataException(error.Message);
-        var id = await Services.Templates.ImportWithConfirmationAsync(path,
-            name => Gallery.Dialogs.ConfirmAsync("替换模板", $"替换“{name}”？", "替换", Token), Token);
+        var id = await lib.ImportWithConfirmationAsync(path,
+            name => StudioHost.Dialogs.ConfirmAsync("替换模板", $"替换“{name}”？", "替换", Token), Token);
         if (id is null) return;
-        var saved = Services.Templates.Library.FindPackage(id, null);
+        var saved = lib.Library.FindPackage(id, null);
         if (saved?.Canvas is { } installed) await UseTemplateCoreAsync(installed, Path.GetDirectoryName(saved.Path));
-        Gallery.ShowToast("已导入模板");
+        ShowNotice("已导入模板");
     }, exclusive: true);
 
     private Task SaveNewTemplateAsync() => Run(async () =>
     {
-        if (Editor is not { } editor || !CloseInputs()) return;
+        if (Editor is not { } editor || Session is null || !CloseInputs()) return;
         var name = await ReadTemplateNameAsync("另存为新模板", editor.Draft.Name);
         if (name is null) return;
         await FlushAsync();
-        await Services.Templates.SavePhotoTemplateAsync(editor.Draft, Session!.Host.Controller.State.CurrentMedia!.Artifact,
+        await Services.Templates.SavePhotoTemplateAsync(editor.Draft, Session.Host.Controller.State.CurrentMedia!.Artifact,
             name, token: Token);
-        Gallery.ShowToast("已保存模板");
+        ShowNotice("已保存模板");
     }, exclusive: true);
 
     public Task UseTemplateAsync(WMCanvas canvas, string? packageDirectory = null) =>
@@ -351,6 +454,14 @@ public sealed class MobileWatermarkStudioPage : MobileStudioPage
         if (!CloseInputs() || Editor is not { } editor || canvas.PosterManifest.Kind == WMTemplateKind.Collage) return;
         var document = WMTemplateEditorState.Create(canvas).Draft;
         if (packageDirectory is not null) WMTemplateDocument.ResolveResourcePaths(document, packageDirectory);
+        if (designContext is not null)
+        {
+            editor.ReplaceDocument(document, "套用模板");
+            UpdateDesignHeading();
+            Haptic?.Perform();
+            InvalidateTab(0, refreshIfActive: ActiveTab == 0 && !ShowingTemplateMarket);
+            return;
+        }
         var targets = ApplyToAll ? edits.Keys.ToArray() : [currentId!];
         var edit = WMWorkspaceTemplateEdit.FromCanvas(document) with { LibraryFolder = packageDirectory is null ? null : Path.GetFileName(packageDirectory) };
         await CommitAsync(edit, targets);
@@ -361,8 +472,8 @@ public sealed class MobileWatermarkStudioPage : MobileStudioPage
             edits[id] = editor;
             applied[id] = edit;
         }
-        Services.Haptic?.Perform();
-        if (ActiveTab == 0) RefreshPanel();
+        Haptic?.Perform();
+        InvalidateTab(0, refreshIfActive: ActiveTab == 0 && !ShowingTemplateMarket);
     }
 
     private async Task FlushAsync()
@@ -400,15 +511,19 @@ public sealed class MobileWatermarkStudioPage : MobileStudioPage
         return new WatermarkMobileExportAdapter(Session.Host, Services.ExportSink, Preferences, thumbnail: MediaThumbnail);
     }
 
-    private void LibraryChanged() => Dispatcher.UIThread.Post(() => { if (Ready && !marketSelected && ActiveTab == 0) RefreshPanel(); });
+    private void LibraryChanged() => Dispatcher.UIThread.Post(() =>
+    {
+        if (!Ready) return;
+        RefreshMarketBadges();
+        MarkLocalTemplatesDirty();
+    });
 
     protected override void ReleaseFeatureControls()
     {
-        Services.Templates.Library.Changed -= LibraryChanged;
+        if (LibraryHost is not null) LibraryHost.Library.Changed -= LibraryChanged;
         if (observedEditor is not null) observedEditor.DetailedChanged -= StudioEditorChanged;
         Layers.AttachedToVisualTree -= LayerPanelAttached;
         canvasControls.Dispose();
-        remotePreviews.Dispose();
         original.Source = null;
         originalBitmap?.Dispose();
     }

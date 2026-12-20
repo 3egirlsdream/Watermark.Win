@@ -65,7 +65,7 @@ public sealed class FKPopupGlass : AvaloniaObject
 
         public GlassPanel(Border owner, Control? content)
         {
-            var blur = new DesktopBackdropBlur
+            var blur = new GpuBackdropBlur
             {
                 Sigma = 10,
                 Radius = Math.Max(0, owner.CornerRadius.TopLeft),

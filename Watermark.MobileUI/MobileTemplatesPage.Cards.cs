@@ -23,25 +23,11 @@ public sealed partial class MobileTemplatesPage
 
         if (Tab == MobileTemplateTab.Local)
         {
-            var models = new List<MobileTemplateCardModel>();
-            foreach (var item in library.Library.Templates.Where(x => string.IsNullOrWhiteSpace(localSearch) ||
-                (x.Canvas.Name ?? "").Contains(localSearch.Trim(), StringComparison.OrdinalIgnoreCase)))
-            {
-                var slots = WMPosterAssetSlots.OrderedPhotoSlots(item.Canvas).Count;
-                var sizing = item.Canvas.CanvasSizing.Mode == WMCanvasSizingMode.FollowPrimary ? "跟随主图" : "固定画布";
-                models.Add(new MobileTemplateCardModel(
-                    Id: item.ID,
-                    Title: string.IsNullOrWhiteSpace(item.Canvas.Name) ? "未命名模板" : item.Canvas.Name,
-                    Subtitle: $"{sizing} · {slots} 槽",
-                    ImageUrl: item.Src,
-                    IsLocal: true,
-                    Recommended: false,
-                    Downloaded: false,
-                    Verified: false,
-                    CornerTag: sizing,
-                    MetaRight: $"{slots} 槽",
-                    LocalItem: item));
-            }
+            var models = library.Library.Templates
+                .Where(x => string.IsNullOrWhiteSpace(localSearch) ||
+                    (x.Canvas.Name ?? "").Contains(localSearch.Trim(), StringComparison.OrdinalIgnoreCase))
+                .Select(MobileTemplateCardBuilder.Local)
+                .ToList();
             more.IsVisible = false;
             list.Present(null, null, models);
             if (models.Count == 0)
@@ -83,58 +69,20 @@ public sealed partial class MobileTemplatesPage
                 }
                 if (hero is not null)
                 {
-                    var ribbon = feeds.SelectedCategory switch
-                    {
-                        WMTemplateMarketCategory.Popular => "人气精选",
-                        WMTemplateMarketCategory.Latest => "新作推荐",
-                        WMTemplateMarketCategory.Collage => "拼图精选",
-                        _ => "本周精选"
-                    };
-                    featuredModel = new MobileTemplateCardModel(
-                        Id: hero.WatermarkId,
-                        Title: CloudName(hero),
-                        Subtitle: Creator(hero),
-                        ImageUrl: hero.Src,
-                        IsLocal: false,
-                        Recommended: hero.Recommend,
-                        Downloaded: Downloaded(hero),
-                        Verified: hero.UserDisplayName == "DFM Official",
-                        CornerTag: null,
-                        MetaRight: Downloads(hero.DownloadTimes),
-                        IsFeatured: true,
-                        FeaturedRibbon: ribbon,
-                        CloudItem: hero);
+                    featuredModel = MobileTemplateCardBuilder.Cloud(
+                        hero, Downloaded(hero), hero.Recommend,
+                        isFeatured: true,
+                        featuredRibbon: MobileTemplateCardBuilder.FeaturedRibbon(feeds.SelectedCategory));
                 }
                 if (filtered.Length > 0)
-                {
-                    sectionHeading = string.IsNullOrWhiteSpace(state.Keyword)
-                        ? state.Category switch
-                        {
-                            WMTemplateMarketCategory.Popular => "热门作品",
-                            WMTemplateMarketCategory.Latest => "最新上架",
-                            WMTemplateMarketCategory.Collage => "更多拼图",
-                            _ => "更多灵感"
-                        }
-                        : "搜索结果";
-                }
+                    sectionHeading = MobileTemplateCardBuilder.SectionHeading(state.Category, state.Keyword);
             }
 
-            var models = new List<MobileTemplateCardModel>(filtered.Length);
-            foreach (var item in WMTemplateMarketFeatureSelector.WithoutFeatured(filtered, hero))
-            {
-                models.Add(new MobileTemplateCardModel(
-                    Id: item.WatermarkId,
-                    Title: CloudName(item),
-                    Subtitle: Creator(item),
-                    ImageUrl: item.Src,
-                    IsLocal: false,
-                    Recommended: item.Recommend && (Tab == MobileTemplateTab.Favorites || feeds.SelectedCategory != WMTemplateMarketCategory.Recommended),
-                    Downloaded: Downloaded(item),
-                    Verified: item.UserDisplayName == "DFM Official",
-                    CornerTag: null,
-                    MetaRight: item.DownloadTimes > 0 ? Downloads(item.DownloadTimes) : null,
-                    CloudItem: item));
-            }
+            var models = WMTemplateMarketFeatureSelector.WithoutFeatured(filtered, hero)
+                .Select(item => MobileTemplateCardBuilder.Cloud(
+                    item, Downloaded(item),
+                    item.Recommend && (Tab == MobileTemplateTab.Favorites || feeds.SelectedCategory != WMTemplateMarketCategory.Recommended)))
+                .ToList();
 
             more.IsVisible = Tab == MobileTemplateTab.Market && active is { HasMore: true, Initialized: true, IsLoading: false };
             more.IsEnabled = !acting;
@@ -198,9 +146,9 @@ public sealed partial class MobileTemplatesPage
         return await task.WaitAsync(token);
     }
 
-    private static string Creator(WMZipedTemplate item) => string.IsNullOrWhiteSpace(item.UserDisplayName) ? "轻影创作者" : item.UserDisplayName;
-    private static string CloudName(WMZipedTemplate item) => item.Name ?? item.Desc ?? "未命名模板";
-    private static string Downloads(int value) => value >= 10000 ? $"{value / 10000d:0.#}万" : value >= 1000 ? $"{value / 1000d:0.#}k" : value.ToString();
+    private static string Creator(WMZipedTemplate item) => MobileTemplateCardBuilder.Creator(item);
+    private static string CloudName(WMZipedTemplate item) => MobileTemplateCardBuilder.CloudName(item);
+    private static string Downloads(int value) => MobileTemplateCardBuilder.Downloads(value);
     private bool Downloaded(WMZipedTemplate item) => feeds.IsDownloaded(item.WatermarkId) || library.Library.Templates.Any(x => string.Equals(x.ID, item.WatermarkId, StringComparison.OrdinalIgnoreCase));
 
     private void QueueVisibleImages()

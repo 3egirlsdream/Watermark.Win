@@ -1,0 +1,183 @@
+{
+  "ID": "10000000000000000000000000000001",
+  "Name": "V2 左右双图拼图示例",
+  "BorderThickness": { "Bottom": 0.0, "Left": 0.0, "Right": 0.0, "Top": 0.0 },
+  "BackgroundColor": "#FFFFFFFF",
+  "ImageProperties": { "Show": false },
+  "BorderSameWidth": { "Bottom": false, "Left": false, "Right": false, "Top": false },
+  "LayoutSchemaVersion": 2,
+  "CanvasSizing": {
+    "Mode": 1,
+    "ReferenceWidth": 1600,
+    "ReferenceHeight": 1200
+  },
+  "PosterManifest": {
+    "Kind": 1,
+    "PrimaryAssetSlotId": null,
+    "AssetSlots": [
+      {
+        "Id": "20000000000000000000000000000001",
+        "IsCollageFrame": true,
+        "Name": "照片框 1",
+        "AcceptedMediaTypes": ["image/*"],
+        "Fit": 0,
+        "Purpose": 0,
+        "Crop": {
+          "Settings": {
+            "CenterX": 0.5,
+            "CenterY": 0.5,
+            "VisibleWidth": 1.0,
+            "VisibleHeight": 1.0
+          }
+        },
+        "IsRequired": false,
+        "DefaultAssetId": null
+      },
+      {
+        "Id": "20000000000000000000000000000002",
+        "IsCollageFrame": true,
+        "Name": "照片框 2",
+        "AcceptedMediaTypes": ["image/*"],
+        "Fit": 1,
+        "Purpose": 0,
+        "ContainedPhotoView": {
+          "Zoom": 1.0,
+          "CenterX": 0.5,
+          "CenterY": 0.5
+        },
+        "Crop": {
+          "Settings": {
+            "CenterX": 0.5,
+            "CenterY": 0.5,
+            "VisibleWidth": 1.0,
+            "VisibleHeight": 1.0
+          }
+        },
+        "IsRequired": false,
+        "DefaultAssetId": null
+      }
+    ],
+    "ThemeTags": [],
+    "SuggestedAssetCategories": []
+  },
+  "FrameProperties": { "Enabled": false },
+  "Containers": [
+    {
+      "Enabled": true,
+      "PNode": { "SEQ": 0, "PID": "0" },
+      "Name": "照片框 1",
+      "ID": "30000000000000000000000000000001",
+      "PosterMetadata": {
+        "AssetSlotId": "20000000000000000000000000000001"
+      },
+      "Style": {
+        "Position": 1,
+        "Width": { "Unit": 1, "Value": 44.0 },
+        "Height": { "Unit": 1, "Value": 88.0 },
+        "Margin": { "Bottom": 0.0, "Left": 0.0, "Right": 0.0, "Top": 0.0 },
+        "Padding": { "Bottom": 0.0, "Left": 0.0, "Right": 0.0, "Top": 0.0 },
+        "Overflow": 1,
+        "Top": { "Unit": 1, "Value": 6.0 },
+        "Right": null,
+        "Bottom": null,
+        "Left": { "Unit": 1, "Value": 4.0 },
+        "ZIndex": -2147483648,
+        "Flex": 1,
+        "FlexDirection": 0,
+        "FlexReverse": false,
+        "JustifyContent": 0,
+        "AlignItems": 1,
+        "Gap": 0.0,
+        "Transform": { "OffsetXPercent": 0.0, "OffsetYPercent": 0.0, "ScaleX": 1.0, "ScaleY": 1.0, "Rotation": 0.0 }
+      },
+      "IsLocked": false,
+      "Controls": [],
+      "Path": "",
+      "EnableCrop": false,
+      "ContainerProperties": { "Show": true },
+      "BackgroundColor": "#F2F4F7FF"
+    },
+    {
+      "Enabled": true,
+      "PNode": { "SEQ": 1, "PID": "0" },
+      "Name": "照片框 2",
+      "ID": "30000000000000000000000000000002",
+      "PosterMetadata": {
+        "AssetSlotId": "20000000000000000000000000000002"
+      },
+      "Style": {
+        "Position": 1,
+        "Width": { "Unit": 1, "Value": 44.0 },
+        "Height": { "Unit": 1, "Value": 88.0 },
+        "Margin": { "Bottom": 0.0, "Left": 0.0, "Right": 0.0, "Top": 0.0 },
+        "Padding": { "Bottom": 0.0, "Left": 0.0, "Right": 0.0, "Top": 0.0 },
+        "Overflow": 1,
+        "Top": { "Unit": 1, "Value": 6.0 },
+        "Right": null,
+        "Bottom": null,
+        "Left": { "Unit": 1, "Value": 52.0 },
+        "ZIndex": -2147483648,
+        "Flex": 1,
+        "FlexDirection": 0,
+        "FlexReverse": false,
+        "JustifyContent": 0,
+        "AlignItems": 1,
+        "Gap": 0.0,
+        "Transform": { "OffsetXPercent": 0.0, "OffsetYPercent": 0.0, "ScaleX": 1.0, "ScaleY": 1.0, "Rotation": 0.0 }
+      },
+      "IsLocked": false,
+      "Controls": [],
+      "Path": "",
+      "EnableCrop": false,
+      "ContainerProperties": { "Show": true },
+      "BackgroundColor": "#F2F4F7FF"
+    }
+  ],
+  "Texts": [
+    {
+      "Enabled": true,
+      "PNode": { "SEQ": 2, "PID": "0" },
+      "Name": "装饰标题",
+      "ID": "40000000000000000000000000000001",
+      "Style": {
+        "Position": 1,
+        "Width": { "Unit": 0, "Value": 0.0 },
+        "Height": { "Unit": 0, "Value": 0.0 },
+        "Margin": { "Bottom": 0.0, "Left": 0.0, "Right": 0.0, "Top": 0.0 },
+        "Padding": { "Bottom": 0.0, "Left": 0.0, "Right": 0.0, "Top": 0.0 },
+        "Overflow": 1,
+        "Top": null,
+        "Right": { "Unit": 1, "Value": 4.0 },
+        "Bottom": { "Unit": 1, "Value": 1.5 },
+        "Left": null,
+        "ZIndex": 1,
+        "Flex": 1,
+        "FlexDirection": 0,
+        "FlexReverse": false,
+        "JustifyContent": 0,
+        "AlignItems": 1,
+        "Gap": 0.0,
+        "Transform": { "OffsetXPercent": 0.0, "OffsetYPercent": 0.0, "ScaleX": 1.0, "ScaleY": 1.0, "Rotation": 0.0 }
+      },
+      "IsLocked": false,
+      "FontSize": 1.8,
+      "LetterSpacing": 0.2,
+      "IsBold": false,
+      "IsItalic": false,
+      "FontColor": "#667085FF",
+      "FontFamily": "MiSans.ttf",
+      "Exifs": [
+        { "Prefix": "DIPTYCH", "Suffix": "", "Value": "", "Key": "", "ToLower": false, "ToUpper": false, "GanZhi": false, "LocationType": -1, "DateTimeFormat": "yyyy-MM-dd HH:mm:ss", "RemoveString": "", "SeparatorAfter": null, "EmptyValueFallback": "" }
+      ],
+      "EnableBorder": false,
+      "BorderRadius": 5,
+      "BorderColor": "#E3E3E3FF",
+      "BorderWidth": 1,
+      "BorderPadding": 0,
+      "BindedContainerId": "",
+      "TextWrap": false
+    }
+  ],
+  "Logos": [],
+  "Lines": []
+}

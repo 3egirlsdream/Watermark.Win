@@ -194,6 +194,21 @@ public sealed partial class TemplateLayoutPanel
 
         Options("溢出内容", style.Overflow, [new(WMOverflow.Hidden, "裁切"), new(WMOverflow.Visible, "显示")],
             value => style.Overflow = value);
+        AddHeading("混合与分组");
+        Number("不透明度", (style.Opacity ?? 1d) * 100d, 0, 100, 1,
+            value => style.Opacity = value >= 99.9 ? null : Math.Clamp(value / 100d, 0, 1),
+            WMTemplateChangeKind.Paint, unit: "%");
+        VisualCards("混合模式", style.BlendMode,
+            [(WMBlendMode.Normal, "正常"), (WMBlendMode.Multiply, "正片叠底"),
+                (WMBlendMode.Screen, "滤色"), (WMBlendMode.Overlay, "叠加"),
+                (WMBlendMode.Darken, "变暗"), (WMBlendMode.Lighten, "变亮")],
+            InspectorVisualPreviews.BlendMode, value => style.BlendMode = value, WMTemplateChangeKind.Paint);
+        if (node is WMContainer roleContainer && canvas.PosterManifest.Kind == WMTemplateKind.Collage && canvas.Children.Contains(node))
+        {
+            Options("拼图角色", roleContainer.LayerRole,
+                [new(WMLayerRole.Normal, "前景装饰"), new(WMLayerRole.CollageBackground, "底层底图")],
+                value => roleContainer.LayerRole = value, LayoutPaint | WMTemplateChangeKind.Order);
+        }
     }
 
     private void BuildInset(string label, WMStyleLength? inset, Action<WMStyleLength?> set)

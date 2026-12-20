@@ -39,7 +39,12 @@ public sealed partial class MobileGalleryShell
         if (IsSelectionMode) { _ = RunAsync(() => ToggleSelectionAsync(entry)); return; }
         var entries = VisibleEntries;
         var index = entries.ToList().FindIndex(item => item.EntryId == entry.EntryId);
-        if (index >= 0) PushPage(new MobilePhotoViewerPage(this, imaging, entries, index));
+        if (index >= 0)
+        {
+            var viewer = new MobilePhotoViewerPage(this, imaging, entries, index);
+            var origin = CapturePhotoTileBounds(entry.EntryId);
+            PushPage(viewer, origin, () => CapturePhotoTileBounds(viewer.CurrentEntry.EntryId) ?? origin);
+        }
     }
 
     internal void LongPress(MobilePhotoEntry entry)
@@ -163,10 +168,8 @@ public sealed partial class MobileGalleryShell
     private void ShowImport()
     {
         var local = CurrentGallery is { ExternalVolume: null };
-        var close = CloseCircleButton("关闭导入菜单", () => { });
-        var titleText = Text("导入照片与文件夹", 17, true);
+        var titleText = Text("导入照片与文件夹", 16.5, true);
         titleText.HorizontalAlignment = HorizontalAlignment.Center;
-        var header = Bar(new Border { Width = 44 }, titleText, close, 44);
         var rows = new List<Control>();
         MobileDialog<bool>? dialog = null;
 
@@ -177,11 +180,10 @@ public sealed partial class MobileGalleryShell
 
         var hint = MutedText("原画质直读本地文件夹与外置存储设备，创作过程不上传原片。", 12);
         hint.TextWrapping = TextWrapping.Wrap;
-        hint.Margin = new Thickness(12, 2, 12, 0);
-        var body = Column(10, header, InsetGroup(60, "SurfaceBrush", rows.ToArray()), hint);
-        body.Margin = new Thickness(16, 2, 16, 18);
+        hint.Margin = new Thickness(12, 0, 12, 0);
+        var body = Column(8, titleText, InsetGroup(60, "SurfaceBrush", rows.ToArray()), hint);
+        body.Margin = new Thickness(16, 0, 16, 16);
         dialog = ShowSheet<bool>(Scroll(body));
-        close.Click += (_, _) => dialog.Close();
 
         void Add(string label, string detail, string icon, IBrush fill, Func<Task> action, bool enabled)
         {
@@ -288,10 +290,8 @@ public sealed partial class MobileGalleryShell
 
     internal void ShowGalleryActions(MobileGalleryRecord gallery)
     {
-        var close = CloseCircleButton("关闭图库操作", () => { });
-        var title = Text(gallery.Name, 17, true);
+        var title = Text(gallery.Name, 16.5, true);
         title.HorizontalAlignment = HorizontalAlignment.Center;
-        var header = Bar(new Border { Width = 44 }, title, close, 44);
         MobileDialog<bool>? sheet = null;
 
         var rename = MakeRow("重命名", "pencil-simple", async () =>
@@ -310,10 +310,9 @@ public sealed partial class MobileGalleryShell
             await preferences.SetActiveGalleryAsync(active, lifetime.Token);
         }, danger: true);
 
-        var body = Column(12, header, InsetGroup(52, "SurfaceBrush", rename, folders), InsetGroup(0, "SurfaceBrush", delete));
-        body.Margin = new Thickness(16, 2, 16, 18);
+        var body = Column(10, title, InsetGroup(52, "SurfaceBrush", rename, folders), InsetGroup(0, "SurfaceBrush", delete));
+        body.Margin = new Thickness(16, 0, 16, 16);
         sheet = ShowSheet<bool>(body);
-        close.Click += (_, _) => sheet.Close();
 
         Button MakeRow(string label, string icon, Func<Task> action, bool danger = false)
         {

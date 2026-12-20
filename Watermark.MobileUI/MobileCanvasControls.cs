@@ -49,7 +49,38 @@ public sealed class MobileCanvasControls : IDisposable
         Options(primary, "主图填充", c => WMPosterAssetSlots.FindPrimary(c)?.Fit ?? WMPosterAssetFit.Cover, (c, value) => WMPosterAssetSlots.EnsurePrimary(c).Fit = value,
             [(WMPosterAssetFit.Cover, "覆盖", "crop"), (WMPosterAssetFit.Contain, "包含", "corners-out"), (WMPosterAssetFit.Fill, "拉伸", "resize")]);
         Number(primary, "裁切比例（0 为自由）", ReadPrimaryAspect, SetPrimaryAspect, 0, 10, .01);
-        Number(primary, "微调旋转", c => WMPosterAssetSlots.FindPrimary(c)?.Crop.Settings?.StraightenDegrees ?? WMPosterAssetSlots.FindPrimary(c)?.Crop.RotationDegrees ?? 0, SetPrimaryRotation, -30, 30, .1, "°"); canvas.Children.Add(primary);
+        Number(primary, "微调旋转", c => WMPosterAssetSlots.FindPrimary(c)?.Crop.Settings?.StraightenDegrees ?? WMPosterAssetSlots.FindPrimary(c)?.Crop.RotationDegrees ?? 0, SetPrimaryRotation, -30, 30, .1, "°");
+        var vpWrap = new StackPanel { Spacing = 8 };
+        Toggle(vpWrap, "启用自定义主图视口", c => c.PrimaryViewport is not null, (c, v) => c.PrimaryViewport = v ? (c.PrimaryViewport ?? new WMPrimaryViewport()) : null, c => c.CanvasSizing.Mode == WMCanvasSizingMode.Fixed);
+        var vpFields = new StackPanel { Spacing = 6 };
+        Number(vpFields, "视口左边距", c => c.PrimaryViewport?.Left ?? 8, (c, v) => { if (c.PrimaryViewport is { } vp) vp.Left = v; }, -50, 150, .5, "%");
+        Number(vpFields, "视口顶边距", c => c.PrimaryViewport?.Top ?? 8, (c, v) => { if (c.PrimaryViewport is { } vp) vp.Top = v; }, -50, 150, .5, "%");
+        Number(vpFields, "视口宽度", c => c.PrimaryViewport?.Width ?? 84, (c, v) => { if (c.PrimaryViewport is { } vp) vp.Width = v; }, 1, 100, .5, "%");
+        Number(vpFields, "视口高度", c => c.PrimaryViewport?.Height ?? 56, (c, v) => { if (c.PrimaryViewport is { } vp) vp.Height = v; }, 1, 100, .5, "%");
+        Number(vpFields, "视口圆角", c => c.PrimaryViewport?.CornerRadius ?? 0, (c, v) => { if (c.PrimaryViewport is { } vp) vp.CornerRadius = v; }, 0, 50, .5, "%");
+        Number(vpFields, "视口旋转", c => c.PrimaryViewport?.Rotation ?? 0, (c, v) => { if (c.PrimaryViewport is { } vp) vp.Rotation = v; }, -180, 179.9, .5, "°");
+        Number(vpFields, "视口层叠", c => c.PrimaryViewport?.ZIndex ?? 0, (c, v) => { if (c.PrimaryViewport is { } vp) vp.ZIndex = (int)v; }, -20, 20, 1);
+        vpWrap.Children.Add(vpFields);
+        primary.Children.Add(vpWrap);
+        presenters.Add((c, _, _) => { vpWrap.IsVisible = c.CanvasSizing.Mode == WMCanvasSizingMode.Fixed; vpFields.IsVisible = c.PrimaryViewport is not null; });
+        canvas.Children.Add(primary);
+        var sheetWrap = new StackPanel { Spacing = 8 };
+        Toggle(sheetWrap, "启用画纸偏转与底衬", c => c.SheetPresentation is not null, (c, v) => c.SheetPresentation = v ? (c.SheetPresentation ?? new WMSheetPresentation()) : null);
+        var sheetFields = new StackPanel { Spacing = 6 };
+        Color(sheetFields, "衬底颜色", c => c.SheetPresentation?.BackdropColor ?? "#EFEBE3FF", (c, v) => { if (c.SheetPresentation is { } sp) sp.BackdropColor = v; });
+        Number(sheetFields, "偏转角度", c => c.SheetPresentation?.Rotation ?? 0, (c, v) => { if (c.SheetPresentation is { } sp) sp.Rotation = v; }, -180, 179.9, .5, "°");
+        Number(sheetFields, "画纸缩放", c => c.SheetPresentation?.Scale ?? 0.88, (c, v) => { if (c.SheetPresentation is { } sp) sp.Scale = v; }, 0.5, 1.0, 0.01);
+        Number(sheetFields, "画纸圆角", c => c.SheetPresentation?.CornerRadius ?? 0.6, (c, v) => { if (c.SheetPresentation is { } sp) sp.CornerRadius = v; }, 0, 15, 0.1, "%");
+        Number(sheetFields, "画纸阴影", c => c.SheetPresentation?.ShadowRange ?? 22, (c, v) => { if (c.SheetPresentation is { } sp) sp.ShadowRange = v; }, 0, 80, 1);
+        Color(sheetFields, "阴影颜色", c => c.SheetPresentation?.ShadowColor ?? "#0000002E", (c, v) => { if (c.SheetPresentation is { } sp) sp.ShadowColor = v; });
+        Color(sheetFields, "边缘颜色", c => c.SheetPresentation?.EdgeColor ?? "#00000016", (c, v) => { if (c.SheetPresentation is { } sp) sp.EdgeColor = v; });
+        Number(sheetFields, "边缘线宽", c => c.SheetPresentation?.EdgeWidth ?? 0.08, (c, v) => { if (c.SheetPresentation is { } sp) sp.EdgeWidth = v; }, 0, 5, 0.02, "%");
+        VisualCards(sheetFields, "边缘样式", c => c.SheetPresentation?.EdgeStyle ?? WMBorderStyle.Solid, (c, v) => { if (c.SheetPresentation is { } sp) sp.EdgeStyle = v; },
+            [(WMBorderStyle.Solid, "实线"), (WMBorderStyle.Dashed, "虚线"), (WMBorderStyle.Dotted, "点线"), (WMBorderStyle.DashDot, "点划线")],
+            InspectorVisualPreviews.BorderStyle);
+        sheetWrap.Children.Add(sheetFields);
+        canvas.Children.Add(sheetWrap);
+        presenters.Add((c, _, _) => sheetFields.IsVisible = c.SheetPresentation is not null);
         var fixedSize = new StackPanel { Spacing = 8 }; Number(fixedSize, "宽度（像素）", c => c.CanvasSizing.ReferenceWidth, (c, value) => c.CanvasSizing.ReferenceWidth = (int)value, 1, 30000, 1);
         Number(fixedSize, "高度（像素）", c => c.CanvasSizing.ReferenceHeight, (c, value) => c.CanvasSizing.ReferenceHeight = (int)value, 1, 30000, 1);
         Ratio(fixedSize, "画布比例", c => $"{c.CanvasSizing.ReferenceWidth}:{c.CanvasSizing.ReferenceHeight}", (c, value) => { var ratio = WMAspectRatio.Parse(value) ?? throw new ArgumentException("画布比例请使用正数，例如 3:2。"); c.CanvasSizing.SetRatio(ratio.Width, ratio.Height); WMPosterTemplateMigration.SynchronizeCompatibilityProperties(c); });
@@ -125,6 +156,15 @@ public sealed class MobileCanvasControls : IDisposable
             presenters.Add((c, _, _) => button.Background = EqualityComparer<T>.Default.Equals(read(c), option.Value) ? Brushes.White : Brushes.Transparent);
         }
         parent.Children.Add(panel);
+    }
+    private void VisualCards<T>(StackPanel parent, string label, Func<WMCanvas, T> read, Action<WMCanvas, T> write, (T Value, string Label)[] options, Func<T, Control> previewFactory)
+    {
+        var cards = new InspectorVisualCardGroup<T>(label, default!, options, previewFactory,
+            next => { if (!disposed && !syncing && canEdit() && getEditor() is not null) { Mutate(label, c => write(c, next)); haptic?.Perform(); } },
+            desktopTypography: false);
+        inputs.Add(cards);
+        parent.Children.Add(cards);
+        presenters.Add((c, _, _) => cards.SetValue(read(c)));
     }
     private Button Action(string name, string text, Action action)
     { var button = MobileVisuals.Button(name, MobileVisuals.Text(text, 11)); button.Classes.Add("color-action"); button.MinHeight = 30; button.CornerRadius = new CornerRadius(10); button.Padding = new Thickness(6, 0); button.HorizontalContentAlignment = HorizontalAlignment.Center; button.Click += (_, _) => { if (button.IsEffectivelyEnabled && canEdit()) action(); }; inputs.Add(button); return button; }

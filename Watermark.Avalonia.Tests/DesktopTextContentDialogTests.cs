@@ -38,9 +38,11 @@ public sealed class DesktopTextContentDialogTests
             var frame=scene.Frame;
             Assert.Equal(w,frame.Bounds.Width,5);Assert.Equal(h,frame.Bounds.Height,5);
             Assert.Equal((scene.Window.ClientSize.Width-w)/2,frame.Bounds.X,5);Assert.Equal((scene.Window.ClientSize.Height-h)/2,frame.Bounds.Y,5);
-            foreach(var name in new[]{"取消","完成"})
+            Assert.DoesNotContain(scene.Dialog.Form.GetVisualDescendants().OfType<Button>(), b => AutomationProperties.GetName(b) == "取消");
+            var doneButton = scene.Dialog.Form.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetName(b) == "完成");
+            var closeButton = scene.Dialog.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetName(b) == "关闭");
+            foreach (var button in new[] { doneButton, closeButton })
             {
-                var button=scene.Dialog.Form.GetVisualDescendants().OfType<Button>().Single(b=>AutomationProperties.GetName(b)==name);
                 Assert.True(new Rect(default,frame.Bounds.Size).Contains(new Rect(button.TranslatePoint(default,frame)!.Value,button.Bounds.Size)));
             }
         }
@@ -78,10 +80,10 @@ public sealed class DesktopTextContentDialogTests
         await using var scene = new Scene(width, height);
         Assert.True(scene.Frame.IsFocused);
 
-        var cancel = TabTo(scene, "取消");
+        var close = TabTo(scene, "关闭");
         var last = Tab(RawInputModifiers.Shift);
         Assert.Contains(scene.Frame, last.GetVisualAncestors());
-        Assert.Same(cancel, Tab());
+        Assert.Same(close, Tab());
         var done = TabTo(scene, "完成");
         var literal = Assert.IsType<TextBox>(TabTo(scene, "自定义文字"));
         literal.SelectAll();

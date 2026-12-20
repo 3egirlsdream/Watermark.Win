@@ -255,11 +255,20 @@ public sealed class MobileThumbnailAndMetadataService : IDisposable
             {
                 try
                 {
-                    using var input = await storage.OpenReadAsync(entry, ct).ConfigureAwait(false);
-                    using var prefix = !input.CanSeek && MobilePhotoExtensions.IsRawExtension(entry.Extension) ? ReadPrefix(input, ct) : null;
-                    var result = new WMMetadataExtractorReader().Read(prefix ?? input);
-                    return new PhotoDetails(result.Metadata, result.RawTags.FirstOrDefault(tag => tag.DirectoryName.StartsWith("Exif", StringComparison.Ordinal) && tag.TagId == 0x9204)?.RawValue is { } bias
-                        ? ParseExposureBias(bias) : null);
+                    WMMetadataReadResult result;
+                    if (Path.IsPathFullyQualified(entry.SourceUriOrPath) && File.Exists(entry.SourceUriOrPath))
+                    {
+                        result = new WMMetadataExtractorReader().Read(entry.SourceUriOrPath);
+                    }
+                    else
+                    {
+                        using var input = await storage.OpenReadAsync(entry, ct).ConfigureAwait(false);
+                        using var prefix = !input.CanSeek && MobilePhotoExtensions.IsRawExtension(entry.Extension) ? ReadPrefix(input, ct) : null;
+                        result = new WMMetadataExtractorReader().Read(prefix ?? input);
+                    }
+                    var exifBias = result.RawTags.FirstOrDefault(tag => tag.DirectoryName.StartsWith("Exif", StringComparison.Ordinal) && tag.TagId == 0x9204)?.RawValue is { } bias
+                        ? ParseExposureBias(bias) : null;
+                    return new PhotoDetails(result.Metadata, exifBias ?? result.Metadata.ExposureBiasEv);
                 }
                 catch (Exception ex) when (CacheError(ex)) { return new PhotoDetails(null, null); }
             }, ct).ConfigureAwait(false);

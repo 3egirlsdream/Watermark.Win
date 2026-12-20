@@ -60,7 +60,12 @@ public enum WMTemplateMobileInspectorSection
     // Kept for legacy inspectors. V2 mobile tools expose the four sides separately.
     Spacing,
     Flow,
-    Transform
+    Transform,
+    CanvasPrimaryViewport,
+    ContainerBorder,
+    ContainerGradient,
+    LayerBlend,
+    GeneratedGraphic
 }
 
 public sealed record WMPosterContextToolSpec(

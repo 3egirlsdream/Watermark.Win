@@ -216,6 +216,11 @@ public sealed class WMTemplateMarketplaceService : IWMTemplateMarketplaceService
                 WMTemplateMarketplaceStatus.Failed,
                 "模板标识无效。");
 
+        if (!WMTemplateFeatureLevels.IsSupported(template.RequiredFeatureLevel))
+            return new WMTemplateMarketplaceResult(
+                WMTemplateMarketplaceStatus.UpgradeRequired,
+                "当前版本暂不支持该模板的新视觉效果，请升级到最新版后使用。");
+
         if (!ActiveDownloads.TryAdd(templateId, 0))
             return new WMTemplateMarketplaceResult(WMTemplateMarketplaceStatus.Failed, "这个模板正在下载。");
 
@@ -235,7 +240,8 @@ public sealed class WMTemplateMarketplaceService : IWMTemplateMarketplaceService
             if (!CanFinishDownload()) return ChangedDownloadAccount();
             if (!account.IsVip)
             {
-                var authorization = await downloadApi.AuthorizeMarketDownloadAsync(templateId, userId!, cancellationToken).ConfigureAwait(false);
+                var authorization = await downloadApi.AuthorizeMarketDownloadAsync(
+                    templateId, userId!, WMTemplateFeatureLevels.Current, cancellationToken).ConfigureAwait(false);
                 if (!authorization.success)
                 {
                     await refreshAccount().ConfigureAwait(false);
@@ -258,6 +264,11 @@ public sealed class WMTemplateMarketplaceService : IWMTemplateMarketplaceService
             var document = await WMTemplateDocument.LoadAsync(config, cancellationToken).ConfigureAwait(false);
             if (!string.Equals(document.ID, templateId, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("下载的模板标识与市场记录不一致。");
+            var requiredLevel = WMTemplateFeatureLevels.ResolveRequiredLevel(document);
+            if (!WMTemplateFeatureLevels.IsSupported(requiredLevel))
+                return new WMTemplateMarketplaceResult(
+                    WMTemplateMarketplaceStatus.UpgradeRequired,
+                    "当前版本暂不支持该模板的新视觉效果，请升级到最新版后使用。");
             ValidateDownloadedResourcePaths(document, contents);
             var errors = WMTemplateValidator.Validate(document, contents)
                 .Where(error => error.Severity == WMValidationSeverity.Error).ToArray();
@@ -440,9 +451,10 @@ public sealed class WMTemplateMarketplaceService : IWMTemplateMarketplaceService
             if (!accounts.State.IsAuthenticated || !string.Equals(accounts.State.UserId, userId, StringComparison.Ordinal))
                 return new WMTemplateMarketplaceResult(WMTemplateMarketplaceStatus.LoginRequired, "登录账号已变更，请重新上传。");
 
+            var requiredFeatureLevel = WMTemplateFeatureLevels.ResolveRequiredLevel(document);
             var publication = new WMMarketTemplatePublication(document.ID, userId, document.Name, document.Version,
                 (int)(document.PosterManifest.Kind switch { WMTemplateKind.Collage => Watermark.Shared.Enums.CanvasType.Split, WMTemplateKind.Watermark => Watermark.Shared.Enums.CanvasType.Normal, _ => document.CanvasType }), Math.Max(0, request.Coins), request.Description?.Trim() ?? string.Empty,
-                request.Tags?.Trim() ?? string.Empty, previewPath, archivePath);
+                request.Tags?.Trim() ?? string.Empty, previewPath, archivePath, requiredFeatureLevel);
             var result = await publicationApi.PublishMarketTemplateAsync(publication, cancellationToken).ConfigureAwait(false);
             if (result?.success == true)
             {

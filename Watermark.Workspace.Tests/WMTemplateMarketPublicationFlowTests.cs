@@ -149,6 +149,28 @@ public sealed class WMTemplateMarketPublicationFlowTests
     }
 
     [Fact]
+    public async Task Publish_ReportsRequiredFeatureLevelForVisualStylesTemplate()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var canvas = Global.ReadConfig(await File.ReadAllTextAsync(fixture.ConfigPath));
+        canvas.SheetPresentation = new WMSheetPresentation { Rotation = -1.5 };
+        await File.WriteAllTextAsync(fixture.ConfigPath, Global.CanvasSerializeTemplateFile(canvas));
+
+        WMMarketTemplatePublication? captured = null;
+        fixture.Publisher.OnPublish = (publication, _) =>
+        {
+            captured = publication;
+            return Task.FromResult(new API<bool?> { success = true, data = true });
+        };
+
+        var result = await fixture.CreateService().UploadLocalAsync(fixture.Request, CancellationToken.None, fixture.ConfigPath);
+
+        Assert.True(result.IsSuccess);
+        Assert.NotNull(captured);
+        Assert.Equal(WMTemplateFeatureLevels.VisualStylesV1, captured!.RequiredFeatureLevel);
+    }
+
+    [Fact]
     public async Task PublishCancelled_ReleasesThePackageAndUnblocksAnotherAttempt()
     {
         await using var fixture = await Fixture.CreateAsync();

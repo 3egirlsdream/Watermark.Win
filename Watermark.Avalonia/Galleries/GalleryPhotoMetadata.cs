@@ -380,7 +380,8 @@ internal sealed class GalleryMetadataIndex
             if (Volatile.Read(ref entry.Details) is { } full && (!requireCurrentSchema || full.Photo.SchemaVersion >= WMMetadataExtractorReader.CurrentSchemaVersion))
             {
                 if (!sidecarChanged) return full;
-                var refreshedFull = RefreshSidecarOnly(file.Path, full, currentSidecar);
+                // Re-read full metadata when a sidecar file appeared, changed, or vanished so XMP-merged EXIF stays current.
+                var refreshedFull = ReadFile(file.Path, token);
                 Volatile.Write(ref entry.Details, refreshedFull);
                 Volatile.Write(ref entry.Summary, refreshedFull with { Exif = NoTags });
                 entry.SidecarStamp = currentSidecar;
@@ -418,13 +419,30 @@ internal sealed class GalleryMetadataIndex
         var nextRating = updateRating ? Math.Clamp(rating, 0, 5) : existing.EmbeddedNotes.Rating;
         var nextLabel = updateColorLabel ? colorLabel : existing.EmbeddedNotes.ColorLabel;
         var nextRawLabel = updateColorLabel ? WMXmpMetadata.ToXmpLabel(colorLabel) : existing.Photo.RawColorLabel;
+        var nextXmpKeys = existing.Photo.XmpKeys;
+        if (updateRating || updateColorLabel)
+        {
+            var keys = new HashSet<string>(existing.Photo.XmpKeys, StringComparer.OrdinalIgnoreCase);
+            if (updateRating)
+            {
+                if (nextRating > 0) keys.Add("Rating");
+                else keys.Remove("Rating");
+            }
+            if (updateColorLabel)
+            {
+                if (nextRawLabel is not null) keys.Add("Label");
+                else keys.Remove("Label");
+            }
+            nextXmpKeys = keys.Count == 0 ? [] : keys.OrderBy(k => k, StringComparer.OrdinalIgnoreCase).ToArray();
+        }
         return existing with
         {
             Photo = existing.Photo with
             {
                 Rating = nextRating,
                 ColorLabel = nextLabel,
-                RawColorLabel = nextRawLabel
+                RawColorLabel = nextRawLabel,
+                XmpKeys = nextXmpKeys
             },
             EmbeddedNotes = existing.EmbeddedNotes with
             {
@@ -442,13 +460,19 @@ internal sealed class GalleryMetadataIndex
         var nextRating = xmp.Rating ?? 0;
         var nextLabel = xmp.ColorLabel ?? WMPhotoColorLabel.None;
         var nextRaw = xmp.RawLabel;
+        var keys = new HashSet<string>(existing.Photo.XmpKeys, StringComparer.OrdinalIgnoreCase);
+        if (xmp.Rating is not null) keys.Add("Rating");
+        else keys.Remove("Rating");
+        if (!string.IsNullOrWhiteSpace(nextRaw)) keys.Add("Label");
+        else keys.Remove("Label");
         return existing with
         {
             Photo = existing.Photo with
             {
                 Rating = nextRating,
                 ColorLabel = nextLabel,
-                RawColorLabel = nextRaw
+                RawColorLabel = nextRaw,
+                XmpKeys = keys.Count == 0 ? [] : keys.OrderBy(k => k, StringComparer.OrdinalIgnoreCase).ToArray()
             },
             EmbeddedNotes = existing.EmbeddedNotes with
             {
