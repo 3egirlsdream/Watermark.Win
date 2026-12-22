@@ -1,9 +1,9 @@
 [package]
 name = "watermark_plugin"
-version = "2.0.1"
+version = "3.3.2"
 edition = "2021"
 license = "MIT"
-description = "轻影水印（Litograph Watermark）API v3 Wasm (WASI Preview 1) 插件"
+description = "轻影水印（Litograph Watermark）API v4 / A2UI v2 Wasm (WASI Preview 1) 插件"
 
 [lib]
 crate-type = ["cdylib"]

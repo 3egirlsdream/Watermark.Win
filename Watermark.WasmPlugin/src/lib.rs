@@ -6,6 +6,11 @@ use std::fs;
 use std::path::Path;
 use std::sync::Mutex;
 
+mod collage;
+mod v2_engine;
+mod v2_graphics;
+use collage::*;
+
 export_plugin!(handle);
 
 const API_HOST: &str = "https://thankful.top";
@@ -24,14 +29,33 @@ struct MarketCardItem {
     cover_path: Option<String>,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct SessionState {
+    category: String,
     keyword: String,
     cursor: i32,
     has_more: bool,
+    is_loading_more: bool,
     market_items: Vec<MarketCardItem>,
     market_loaded: bool,
     status: String,
+    collage: CollageState,
+}
+
+impl Default for SessionState {
+    fn default() -> Self {
+        Self {
+            category: "recommended".to_string(),
+            keyword: String::new(),
+            cursor: 0,
+            has_more: false,
+            is_loading_more: false,
+            market_items: Vec::new(),
+            market_loaded: false,
+            status: String::new(),
+            collage: CollageState::default(),
+        }
+    }
 }
 
 static STATE: Mutex<Option<SessionState>> = Mutex::new(None);
@@ -59,11 +83,11 @@ fn handle(action: &str, req_bytes: &[u8]) -> Result<Vec<u8>, String> {
             let prep = prepare(&inv)?;
             serde_json::to_vec(&prep).map_err(|e| e.to_string())
         }
-        "ui_action" => {
-            let req: PluginPanelActionRequest =
-                serde_json::from_slice(req_bytes).map_err(|e| format!("Invalid ui_action: {e}"))?;
-            let panel = handle_ui_action(&req)?;
-            serde_json::to_vec(&panel).map_err(|e| e.to_string())
+        "surface_event" => {
+            let req: PluginSurfaceV2EventRequest =
+                serde_json::from_slice(req_bytes).map_err(|e| format!("Invalid surface_event: {e}"))?;
+            let upd = handle_surface_event_safe(&req);
+            serde_json::to_vec(&upd).map_err(|e| e.to_string())
         }
         "execute" => {
             let inv: PluginInvocation =
@@ -76,7 +100,7 @@ fn handle(action: &str, req_bytes: &[u8]) -> Result<Vec<u8>, String> {
 }
 
 fn validate_invocation(inv: &PluginInvocation) -> Result<(), String> {
-    if inv.command_id != "market" && inv.command_id != "generate" {
+    if !matches!(inv.command_id.as_str(), "market" | "generate" | "collage") {
         return Err("不支持的命令。".to_string());
     }
     let files: Vec<&PluginFile> = inv.files.iter().filter(|f| !f.is_directory).collect();
@@ -99,13 +123,22 @@ fn validate_invocation(inv: &PluginInvocation) -> Result<(), String> {
     Ok(())
 }
 
+fn display_path_name(path: &str) -> String {
+    path.rsplit(['/', '\\']).next().unwrap_or(path).to_string()
+}
+
+fn is_supported_image_path(path: &str) -> bool {
+    let ext = ext_lower(&display_path_name(path));
+    matches!(ext.as_str(), ".jpg" | ".jpeg" | ".png" | ".webp")
+}
+
 fn display_file_name(file: &PluginFile) -> String {
     if let Some(ref n) = file.file_name {
         if !n.is_empty() {
             return n.clone();
         }
     }
-    file.path.rsplit('/').next().unwrap_or(&file.path).to_string()
+    display_path_name(&file.path)
 }
 
 fn ext_lower(name: &str) -> String {
@@ -400,7 +433,7 @@ fn ensure_default_preset() {
     }
     let cover = format!("{dir}/cover.jpg");
     if !Path::new(&cover).is_file() {
-        let _ = host::canvas_render(&json!({
+        let _ = host::canvas_render_typed(&json!({
             "width": 256,
             "height": 192,
             "backgroundColor": "#FFFAF9F6",
@@ -478,26 +511,36 @@ fn list_local_templates() -> Vec<LocalTemplate> {
 }
 
 fn find_local_cover(template_id: &str) -> Option<String> {
-    for candidate in ["default.jpg", "default.jpeg", "default.png", "cover.jpg"] {
+    if template_id == BUILTIN_PRESET_ID {
+        let p = format!("/data/templates/{template_id}/cover.jpg");
+        return Path::new(&p).is_file().then_some(p);
+    }
+    // 优先使用市场/CDN 渲染好的水印预览图，避免 zip 内自带的 default.jpg（原始空白样片）遮挡真实水印效果。
+    let cached = format!("/data/covers/{template_id}.jpg");
+    if Path::new(&cached).is_file() {
+        return Some(cached);
+    }
+    for candidate in ["cover.jpg", "default.jpg", "default.jpeg", "default.png"] {
         let p = format!("/data/templates/{template_id}/{candidate}");
         if Path::new(&p).is_file() {
             return Some(p);
         }
     }
-    let cached = format!("/data/covers/{template_id}.jpg");
-    if Path::new(&cached).is_file() {
-        return Some(cached);
-    }
     None
 }
 
 fn ensure_cover_cached(template_id: &str) -> Option<String> {
-    if let Some(existing) = find_local_cover(template_id) {
-        return Some(existing);
+    if template_id == BUILTIN_PRESET_ID {
+        let p = format!("/data/templates/{template_id}/cover.jpg");
+        return Path::new(&p).is_file().then_some(p);
     }
     let target = format!("/data/covers/{template_id}.jpg");
+    if Path::new(&target).is_file() {
+        return Some(target);
+    }
+    let _ = fs::create_dir_all("/data/covers");
     let url = format!("{CDN_HOST}/{template_id}.jpg");
-    if call_host("http.download", &json!({ "url": url, "output": target, "timeoutSeconds": 5 })).is_ok()
+    if host::http_download_with_timeout(&url, &target, None, Some(5)).is_ok()
         && Path::new(&target).is_file()
     {
         return Some(target);
@@ -505,14 +548,32 @@ fn ensure_cover_cached(template_id: &str) -> Option<String> {
     None
 }
 
-fn fetch_market_page(keyword: &str, cursor: i32) -> Result<(Vec<MarketCardItem>, i32, bool), String> {
-    let url = format!(
-        "{API_HOST}/api/v2/watermarks?category=recommended&keyword={}&cursor={}&pageSize={PAGE_SIZE}",
+fn normalize_market_category(raw: &str) -> &'static str {
+    match raw.trim() {
+        "popular" => "popular",
+        "latest" => "latest",
+        _ => "recommended",
+    }
+}
+
+fn market_category_label(cat: &str) -> &'static str {
+    match cat {
+        "popular" => "热门",
+        "latest" => "最新",
+        _ => "推荐",
+    }
+}
+
+fn build_market_url(category: &str, keyword: &str, cursor: i32) -> String {
+    format!(
+        "{API_HOST}/api/v2/watermarks?category={}&keyword={}&cursor={}&pageSize={PAGE_SIZE}",
+        url_encode(normalize_market_category(category)),
         url_encode(keyword.trim()),
         cursor.max(0)
-    );
-    let resp = host::http_request(&json!({ "url": url, "method": "GET", "timeoutSeconds": 15 }))?;
-    let body = resp.get("body").and_then(|v| v.as_str()).unwrap_or("");
+    )
+}
+
+fn parse_market_response_page(body: &str) -> Result<(Vec<MarketCardItem>, i32, bool, usize), String> {
     let parsed: Value = serde_json::from_str(body).map_err(|_| "模板市场返回了无效数据。".to_string())?;
     if !parsed.get("success").and_then(|v| v.as_bool()).unwrap_or(false) {
         let msg = parsed
@@ -534,12 +595,23 @@ fn fetch_market_page(keyword: &str, cursor: i32) -> Result<(Vec<MarketCardItem>,
         .unwrap_or(false);
 
     let mut out = Vec::new();
+    let mut raw_count = 0usize;
     if let Some(arr) = data
         .get("items")
         .or_else(|| data.get("Items"))
         .and_then(|v| v.as_array())
     {
+        raw_count = arr.len();
         for item in arr {
+            // 水印市场只展示单图水印模板（CanvasType == 0）；拼图功能在独立菜单子项中直接应用内置布局。
+            let canvas_type = item
+                .get("canvasType")
+                .or_else(|| item.get("CanvasType"))
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0);
+            if canvas_type == 1 {
+                continue;
+            }
             let id = json_str(item, &["watermarkId", "WatermarkId"]).unwrap_or_default();
             if id.is_empty() {
                 continue;
@@ -569,7 +641,55 @@ fn fetch_market_page(keyword: &str, cursor: i32) -> Result<(Vec<MarketCardItem>,
             });
         }
     }
-    Ok((out, next_cursor, has_more))
+    Ok((out, next_cursor, has_more, raw_count))
+}
+
+fn fetch_market_page(
+    category: &str,
+    keyword: &str,
+    start_cursor: i32,
+) -> Result<(Vec<MarketCardItem>, i32, bool, usize), String> {
+    let mut cursor = start_cursor.max(0);
+    let mut total_raw = 0usize;
+    for _ in 0..3 {
+        let url = build_market_url(category, keyword, cursor);
+        let resp = host::http_request(&json!({ "url": url, "method": "GET", "timeoutSeconds": 15 }))?;
+        let body = resp.get("body").and_then(|v| v.as_str()).unwrap_or("");
+        let (items, next_cursor, has_more, raw_count) = parse_market_response_page(body)?;
+        total_raw += raw_count;
+        if !items.is_empty() || !has_more || raw_count == 0 || next_cursor <= cursor {
+            let safe_more = has_more && raw_count > 0 && next_cursor > cursor;
+            return Ok((items, next_cursor, safe_more, total_raw));
+        }
+        cursor = next_cursor;
+    }
+    Ok((Vec::new(), cursor, false, total_raw))
+}
+
+fn apply_market_append(
+    st: &mut SessionState,
+    items: Vec<MarketCardItem>,
+    next_cursor: i32,
+    has_more: bool,
+    raw_count: usize,
+) -> usize {
+    let mut existing: std::collections::HashSet<String> =
+        st.market_items.iter().map(|m| m.id.clone()).collect();
+    let mut added = 0usize;
+    for item in items {
+        if existing.insert(item.id.clone()) {
+            st.market_items.push(item);
+            added += 1;
+        }
+    }
+    if raw_count == 0 || !has_more || next_cursor <= st.cursor {
+        st.has_more = false;
+    } else {
+        st.cursor = next_cursor;
+        st.has_more = true;
+    }
+    st.is_loading_more = false;
+    added
 }
 
 fn download_market_template(template_id: &str) -> Result<String, String> {
@@ -596,7 +716,7 @@ fn download_market_template(template_id: &str) -> Result<String, String> {
     let zip_path = format!("/data/downloads/{template_id}.zip");
     let dest_dir = format!("/data/templates/{template_id}");
     let url = format!("{CDN_HOST}/{template_id}.zip");
-    host::http_download(&url, &zip_path, None)?;
+    host::http_download_with_timeout(&url, &zip_path, None, Some(60))?;
     host::zip_extract(&zip_path, &dest_dir)?;
     let _ = fs::remove_file(&zip_path);
 
@@ -620,11 +740,16 @@ fn download_market_template(template_id: &str) -> Result<String, String> {
 }
 
 // ============================================================================
-// Interactive Declarative Panel (prepare & ui_action)
+// Interactive Declarative SurfaceV2 Workspace (prepare & surface_event)
 // ============================================================================
 
 fn prepare(inv: &PluginInvocation) -> Result<PluginPreparation, String> {
     validate_invocation(inv)?;
+
+    if inv.command_id == "collage" {
+        with_state(|st| init_collage_state(&mut st.collage, inv));
+        return Ok(PluginPreparation::with_surface_v2(build_collage_surface_v2(inv)));
+    }
 
     // Headless / direct batch execution if templateId is explicitly provided in parameters.
     if let Some(ref params) = inv.parameters {
@@ -636,26 +761,137 @@ fn prepare(inv: &PluginInvocation) -> Result<PluginPreparation, String> {
     with_state(|st| {
         if !st.market_loaded {
             st.market_loaded = true;
+            st.category = "recommended".to_string();
+            st.cursor = 0;
+            st.is_loading_more = false;
             st.status = if inv.command_id == "market" {
-                "在右侧搜索并下载模板，下载后点击左侧模板生成新照片。".to_string()
+                "在右侧切换分类或搜索模板，下载后点击左侧模板生成新照片。".to_string()
             } else {
-                String::new()
+                "点击左侧模板立即生成水印照片，或从右侧市场下载新模板。".to_string()
             };
-            if let Ok((items, next, more)) = fetch_market_page("", 0) {
-                st.market_items = items;
-                st.cursor = next;
-                st.has_more = more;
+            if let Ok((items, next, more, raw_count)) = fetch_market_page(&st.category, "", 0) {
+                st.market_items.clear();
+                let _ = apply_market_append(st, items, next, more, raw_count);
             }
         }
     });
 
-    Ok(PluginPreparation {
-        panel: Some(build_panel(inv, None, None, None)),
-        ..Default::default()
-    })
+    Ok(PluginPreparation::with_surface_v2(build_surface_v2(inv)))
 }
 
-fn handle_ui_action(req: &PluginPanelActionRequest) -> Result<PluginPanelSchema, String> {
+fn handle_surface_event_safe(req: &PluginSurfaceV2EventRequest) -> PluginSurfaceV2Update {
+    match handle_surface_event(req) {
+        Ok(upd) => upd,
+        Err(err) => SurfaceV2Patch::new()
+            .set("isBusy", json!(false))
+            .set("statusText", json!(format!("操作失败：{err}")))
+            .toast(err, "error")
+            .build(),
+    }
+}
+
+fn build_account_header_actions() -> Vec<PluginUiAction> {
+    let acct = load_cached_account();
+    let mut actions = vec![PluginUiAction::secondary(
+        "open_account",
+        match &acct {
+            Some(a) if a.is_vip => format!("{} · VIP", a.display_name),
+            Some(a) => a.display_name.clone(),
+            None => "账号 / 会员".to_string(),
+        },
+    )];
+    if acct.is_some() {
+        actions.push(PluginUiAction::ghost("sign_out", "退出"));
+    }
+    actions
+}
+
+fn build_template_data_model() -> BTreeMap<String, Value> {
+    let local_templates = list_local_templates();
+    let local_ids: std::collections::HashSet<String> =
+        local_templates.iter().map(|t| t.id.clone()).collect();
+    let local_count = local_templates.len();
+
+    let local_items: Vec<Value> = local_templates
+        .into_iter()
+        .map(|t| {
+            json!({
+                "id": t.id,
+                "name": t.name,
+                "subtitle": format!("ID: {}", t.id),
+                "badge": if t.id == BUILTIN_PRESET_ID { "内置" } else { "" },
+                "hasBadge": t.id == BUILTIN_PRESET_ID,
+                "cover": t.cover_path.unwrap_or_default(),
+            })
+        })
+        .collect();
+
+    let (cat, kw, market_items, has_more, is_loading_more, status) = with_state(|st| {
+        (
+            st.category.clone(),
+            st.keyword.clone(),
+            st.market_items.clone(),
+            st.has_more,
+            st.is_loading_more,
+            st.status.clone(),
+        )
+    });
+
+    let market_count = market_items.len();
+    let market_footer = if is_loading_more {
+        "正在加载更多模板…"
+    } else if has_more {
+        "继续下滑自动加载更多"
+    } else if market_count > 0 {
+        "已加载全部模板"
+    } else {
+        ""
+    };
+
+    let market_json: Vec<Value> = market_items
+        .into_iter()
+        .map(|m| {
+            let downloaded = local_ids.contains(&m.id);
+            let subtitle = if m.desc.is_empty() {
+                format!("下载 {} 次", m.download_times)
+            } else {
+                format!("{} · 下载 {} 次", m.desc, m.download_times)
+            };
+            json!({
+                "id": m.id,
+                "name": m.name,
+                "subtitle": subtitle,
+                "badge": if m.recommend { "推荐" } else { "" },
+                "hasBadge": m.recommend,
+                "cover": m.cover_path.unwrap_or_default(),
+                "downloaded": downloaded,
+            })
+        })
+        .collect();
+
+    let mut dm = BTreeMap::new();
+    dm.insert("marketCategory".into(), json!(cat));
+    dm.insert("keyword".into(), json!(kw));
+    dm.insert("localTemplates".into(), Value::Array(local_items));
+    dm.insert("localCount".into(), json!(local_count));
+    dm.insert("marketTemplates".into(), Value::Array(market_json));
+    dm.insert("marketCount".into(), json!(market_count));
+    dm.insert("hasMore".into(), json!(has_more));
+    dm.insert("marketFooterText".into(), json!(market_footer));
+    dm.insert("showMarketFooter".into(), json!(!market_footer.is_empty()));
+    dm.insert("isBusy".into(), json!(false));
+    dm.insert("statusText".into(), json!(status));
+    dm
+}
+
+fn patch_template_state() -> SurfaceV2Patch {
+    SurfaceV2Patch::new()
+        .merge_map(build_template_data_model())
+        .header_actions(build_account_header_actions())
+        .set("isBusy", json!(false))
+}
+
+fn handle_surface_event(req: &PluginSurfaceV2EventRequest) -> Result<PluginSurfaceV2Update, String> {
     validate_invocation(&req.invocation)?;
     match req.action_id.as_str() {
         "open_account" => {
@@ -691,245 +927,618 @@ fn handle_ui_action(req: &PluginPanelActionRequest) -> Result<PluginPanelSchema,
                 ],
                 ..Default::default()
             };
-            Ok(build_panel(&req.invocation, None, Some(form), Some("submit_login".to_string())))
+            Ok(SurfaceV2Patch::new()
+                .form_modal(form, "submit_login")
+                .build())
         }
         "submit_login" => {
-            let vals = req.form_values.as_ref();
-            let email = vals
-                .and_then(|m| m.get("email"))
-                .and_then(|v| v.as_str())
-                .unwrap_or("");
-            let password = vals
-                .and_then(|m| m.get("password"))
-                .and_then(|v| v.as_str())
-                .unwrap_or("");
-            let status_msg = match sign_in(email, password) {
+            let email = req.form_str("email").unwrap_or("");
+            let password = req.form_str("password").unwrap_or("");
+            let (status_msg, tone) = match sign_in(email, password) {
                 Ok(acct) => {
-                    if acct.is_vip {
+                    let msg = if acct.is_vip {
                         format!("登录成功：{}（会员已生效）。", acct.display_name)
                     } else {
                         format!("登录成功：{}。", acct.display_name)
-                    }
+                    };
+                    (msg, "success")
                 }
-                Err(err) => err,
+                Err(err) => (err, "error"),
             };
-            with_state(|st| st.status = status_msg);
-            Ok(build_panel(&req.invocation, None, None, None))
+            with_state(|st| st.status = status_msg.clone());
+            Ok(patch_template_state().toast(status_msg, tone).build())
         }
         "sign_out" => {
             clear_cached_account();
             with_state(|st| st.status = "已退出轻影账号。".to_string());
-            Ok(build_panel(&req.invocation, None, None, None))
+            Ok(patch_template_state().toast("已退出轻影账号", "success").build())
+        }
+        "switch_category" => {
+            let next_cat = req
+                .payload_str("value")
+                .or_else(|| req.data_str("marketCategory"))
+                .map(normalize_market_category)
+                .unwrap_or("recommended")
+                .to_string();
+            let kw = req
+                .data_str("keyword")
+                .map(|s| s.to_string())
+                .unwrap_or_else(|| with_state(|st| st.keyword.clone()));
+            let res = fetch_market_page(&next_cat, &kw, 0);
+            with_state(|st| {
+                st.category = next_cat.clone();
+                st.keyword = kw;
+                st.cursor = 0;
+                st.is_loading_more = false;
+                st.market_items.clear();
+                match res {
+                    Ok((items, next, more, raw_count)) => {
+                        let _ = apply_market_append(st, items, next, more, raw_count);
+                        st.status = format!(
+                            "已切换到「{}」，当前展示 {} 个水印模板。",
+                            market_category_label(&next_cat),
+                            st.market_items.len()
+                        );
+                    }
+                    Err(e) => {
+                        st.has_more = false;
+                        st.status = e;
+                    }
+                }
+            });
+            Ok(patch_template_state().build())
         }
         "search_market" => {
-            let kw = req.search_query.clone().unwrap_or_default();
-            let res = fetch_market_page(&kw, 0);
+            let kw = req
+                .payload_str("value")
+                .or_else(|| req.data_str("keyword"))
+                .unwrap_or("")
+                .to_string();
+            let cat = req
+                .data_str("marketCategory")
+                .map(normalize_market_category)
+                .unwrap_or_else(|| with_state(|st| normalize_market_category(&st.category)))
+                .to_string();
+            let res = fetch_market_page(&cat, &kw, 0);
             with_state(|st| {
+                st.category = cat.clone();
                 st.keyword = kw;
+                st.cursor = 0;
+                st.is_loading_more = false;
+                st.market_items.clear();
                 match res {
-                    Ok((items, next, more)) => {
-                        st.market_items = items;
-                        st.cursor = next;
-                        st.has_more = more;
-                        st.status = format!("已加载 {} 个市场模板。", st.market_items.len());
+                    Ok((items, next, more, raw_count)) => {
+                        let _ = apply_market_append(st, items, next, more, raw_count);
+                        st.status = format!(
+                            "「{}」已加载 {} 个水印模板。",
+                            market_category_label(&cat),
+                            st.market_items.len()
+                        );
+                    }
+                    Err(e) => {
+                        st.has_more = false;
+                        st.status = e;
+                    }
+                }
+            });
+            Ok(patch_template_state().build())
+        }
+        "load_more_market" => {
+            let maybe_req = with_state(|st| {
+                if !st.has_more || st.is_loading_more {
+                    return None;
+                }
+                st.is_loading_more = true;
+                Some((st.category.clone(), st.keyword.clone(), st.cursor))
+            });
+            let Some((cat, kw, cur)) = maybe_req else {
+                return Ok(PluginSurfaceV2Update::default());
+            };
+            let res = fetch_market_page(&cat, &kw, cur);
+            with_state(|st| {
+                st.is_loading_more = false;
+                match res {
+                    Ok((items, next, more, raw_count)) => {
+                        let added = apply_market_append(st, items, next, more, raw_count);
+                        st.status = if added > 0 {
+                            format!("已加载 {} 个水印模板。", st.market_items.len())
+                        } else if !st.has_more {
+                            format!("已加载全部 {} 个水印模板。", st.market_items.len())
+                        } else {
+                            st.status.clone()
+                        };
                     }
                     Err(e) => st.status = e,
                 }
             });
-            Ok(build_panel(&req.invocation, None, None, None))
+            Ok(patch_template_state().build())
         }
-        "load_more_market" => {
-            let (kw, cur) = with_state(|st| (st.keyword.clone(), st.cursor));
-            let res = fetch_market_page(&kw, cur);
-            with_state(|st| match res {
-                Ok((items, next, more)) => {
-                    st.market_items.extend(items);
-                    st.cursor = next;
-                    st.has_more = more;
-                    st.status = format!("已加载 {} 个市场模板。", st.market_items.len());
+        "collage_select_template" => {
+            let id = req
+                .payload_str("itemId")
+                .or_else(|| req.payload_str("templateId"))
+                .ok_or_else(|| "缺少拼图模板 ID".to_string())?
+                .to_string();
+            with_state(|st| {
+                if !st.collage.initialized {
+                    init_collage_state(&mut st.collage, &req.invocation);
                 }
-                Err(e) => st.status = e,
+                st.collage.active_template_id = id.clone();
+                st.collage.right_tab = "photos".to_string();
+                st.collage.status = format!("已应用拼图模板「{id}」。");
             });
-            Ok(build_panel(&req.invocation, None, None, None))
+            Ok(patch_collage_state().build())
+        }
+        "collage_switch_right_tab" => {
+            let tab = req
+                .payload_str("value")
+                .or_else(|| req.data_str("collageRightTab"))
+                .unwrap_or("photos");
+            let next_tab = if tab == "market" { "market" } else { "photos" };
+            let need_fetch = with_state(|st| {
+                if !st.collage.initialized {
+                    init_collage_state(&mut st.collage, &req.invocation);
+                }
+                st.collage.right_tab = next_tab.to_string();
+                next_tab == "market" && !st.collage.market_loaded
+            });
+            if need_fetch {
+                let res = fetch_collage_market_page("", 0);
+                with_state(|st| {
+                    st.collage.market_loaded = true;
+                    st.collage.market_cursor = 0;
+                    st.collage.market_loading_more = false;
+                    match res {
+                        Ok((items, next, more, raw)) => {
+                            st.collage.market_items.clear();
+                            let _ = apply_collage_market_append(&mut st.collage, items, next, more, raw);
+                        }
+                        Err(e) => st.collage.status = e,
+                    }
+                });
+            }
+            Ok(patch_collage_state().build())
+        }
+        "search_collage_market" => {
+            let kw = req
+                .payload_str("value")
+                .or_else(|| req.data_str("collageMarketKeyword"))
+                .unwrap_or("")
+                .to_string();
+            let res = fetch_collage_market_page(&kw, 0);
+            with_state(|st| {
+                st.collage.market_loaded = true;
+                st.collage.market_keyword = kw;
+                st.collage.market_cursor = 0;
+                st.collage.market_loading_more = false;
+                st.collage.market_items.clear();
+                match res {
+                    Ok((items, next, more, raw)) => {
+                        let _ = apply_collage_market_append(&mut st.collage, items, next, more, raw);
+                        st.collage.status = format!("已加载 {} 个在线拼图模板。", st.collage.market_items.len());
+                    }
+                    Err(e) => {
+                        st.collage.market_has_more = false;
+                        st.collage.status = e;
+                    }
+                }
+            });
+            Ok(patch_collage_state().build())
+        }
+        "load_more_collage_market" => {
+            let maybe_req = with_state(|st| {
+                if !st.collage.market_has_more || st.collage.market_loading_more {
+                    return None;
+                }
+                st.collage.market_loading_more = true;
+                Some((st.collage.market_keyword.clone(), st.collage.market_cursor))
+            });
+            let Some((kw, cur)) = maybe_req else {
+                return Ok(PluginSurfaceV2Update::default());
+            };
+            let res = fetch_collage_market_page(&kw, cur);
+            with_state(|st| {
+                st.collage.market_loading_more = false;
+                match res {
+                    Ok((items, next, more, raw)) => {
+                        let added = apply_collage_market_append(&mut st.collage, items, next, more, raw);
+                        if added > 0 {
+                            st.collage.status = format!("已加载 {} 个在线拼图模板。", st.collage.market_items.len());
+                        } else if !st.collage.market_has_more {
+                            st.collage.status = format!("已加载全部 {} 个在线拼图模板。", st.collage.market_items.len());
+                        }
+                    }
+                    Err(e) => st.collage.status = e,
+                }
+            });
+            Ok(patch_collage_state().build())
+        }
+        "collage_market_action" => {
+            let id = req
+                .payload_str("itemId")
+                .or_else(|| req.payload_str("templateId"))
+                .ok_or_else(|| "缺少拼图模板 ID".to_string())?
+                .to_string();
+            let cfg_exists = Path::new(&format!("{COLLAGE_DIR}/{id}/config.json")).is_file();
+            if cfg_exists {
+                with_state(|st| {
+                    if !st.collage.initialized {
+                        init_collage_state(&mut st.collage, &req.invocation);
+                    }
+                    st.collage.active_template_id = id.clone();
+                    st.collage.right_tab = "photos".to_string();
+                    st.collage.status = "已应用所选拼图模板。".to_string();
+                });
+                return Ok(patch_collage_state().build());
+            }
+            let (msg, tone, downloaded_ok) = match download_collage_template(&id) {
+                Ok(ok) => (ok, "success", true),
+                Err(err) => (err, "error", false),
+            };
+            with_state(|st| {
+                if downloaded_ok {
+                    st.collage.active_template_id = id.clone();
+                    st.collage.right_tab = "photos".to_string();
+                }
+                st.collage.status = msg.clone();
+            });
+            Ok(patch_collage_state().toast(msg, tone).build())
+        }
+        "collage_update_config" => {
+            with_state(|st| {
+                if !st.collage.initialized {
+                    init_collage_state(&mut st.collage, &req.invocation);
+                }
+                if let Some(fmt) = req
+                    .payload_str("value")
+                    .or_else(|| req.data_str("collageFormat"))
+                {
+                    if matches!(fmt, "jpg" | "png") {
+                        st.collage.format = fmt.to_string();
+                    }
+                }
+            });
+            Ok(patch_collage_state().build())
+        }
+        "collage_add_files" => {
+            let mut paths = Vec::new();
+            if let Some(val) = req.payload.as_ref().and_then(|p| p.get("value")) {
+                if let Some(arr) = val.as_array() {
+                    for v in arr {
+                        if let Some(s) = v.as_str() {
+                            paths.push(s.to_string());
+                        }
+                    }
+                } else if let Some(s) = val.as_str() {
+                    paths.push(s.to_string());
+                }
+            }
+            let added = with_state(|st| {
+                if !st.collage.initialized {
+                    init_collage_state(&mut st.collage, &req.invocation);
+                }
+                let n = append_collage_paths(&mut st.collage, paths);
+                st.collage.status = if n > 0 {
+                    format!("已补充 {n} 张图片，共 {} 张。", st.collage.photos.len())
+                } else {
+                    "未添加新图片（仅支持 JPG/PNG/WebP，最多 100 张）。".to_string()
+                };
+                n
+            });
+            let patch = patch_collage_state();
+            if added > 0 {
+                Ok(patch.toast(format!("已添加 {added} 张图片"), "success").build())
+            } else {
+                Ok(patch.build())
+            }
+        }
+        "collage_drop_files" => {
+            let mut paths = Vec::new();
+            if let Some(arr) = req
+                .payload
+                .as_ref()
+                .and_then(|p| p.get("files").or_else(|| p.get("value")))
+                .and_then(|v| v.as_array())
+            {
+                for item in arr {
+                    let is_dir = item.get("isDirectory").and_then(|v| v.as_bool()).unwrap_or(false);
+                    if is_dir {
+                        continue;
+                    }
+                    if let Some(p) = item.get("path").and_then(|v| v.as_str()) {
+                        paths.push(p.to_string());
+                    }
+                }
+            }
+            let added = with_state(|st| {
+                if !st.collage.initialized {
+                    init_collage_state(&mut st.collage, &req.invocation);
+                }
+                let n = append_collage_paths(&mut st.collage, paths);
+                st.collage.status = if n > 0 {
+                    format!("已拖入补充 {n} 张图片，共 {} 张。", st.collage.photos.len())
+                } else {
+                    "拖入的文件中没有可用的 JPG/PNG/WebP 图片。".to_string()
+                };
+                n
+            });
+            let patch = patch_collage_state();
+            if added > 0 {
+                Ok(patch.toast(format!("已拖入补充 {added} 张图片"), "success").build())
+            } else {
+                Ok(patch.build())
+            }
+        }
+        "collage_move_up" => {
+            let id = req.payload_str("itemId").unwrap_or("").to_string();
+            with_state(|st| {
+                if let Some(i) = st.collage.photos.iter().position(|p| p.id == id) {
+                    if i > 0 {
+                        st.collage.photos.swap(i - 1, i);
+                        st.collage.status = "已调整照片顺序。".to_string();
+                    }
+                }
+            });
+            Ok(patch_collage_state().build())
+        }
+        "collage_move_down" => {
+            let id = req.payload_str("itemId").unwrap_or("").to_string();
+            with_state(|st| {
+                if let Some(i) = st.collage.photos.iter().position(|p| p.id == id) {
+                    if i + 1 < st.collage.photos.len() {
+                        st.collage.photos.swap(i, i + 1);
+                        st.collage.status = "已调整照片顺序。".to_string();
+                    }
+                }
+            });
+            Ok(patch_collage_state().build())
+        }
+        "collage_remove_photo" => {
+            let id = req.payload_str("itemId").unwrap_or("").to_string();
+            with_state(|st| {
+                if let Some(i) = st.collage.photos.iter().position(|p| p.id == id) {
+                    let removed = st.collage.photos.remove(i);
+                    st.collage.status = format!("已移除「{}」，剩余 {} 张。", removed.name, st.collage.photos.len());
+                }
+            });
+            Ok(patch_collage_state().build())
+        }
+        "collage_export" => {
+            let snapshot = with_state(|st| {
+                if !st.collage.initialized {
+                    init_collage_state(&mut st.collage, &req.invocation);
+                }
+                st.collage.clone()
+            });
+            let result = export_collage_image(&snapshot)?;
+            Ok(SurfaceV2Patch::new()
+                .set("isBusy", json!(false))
+                .set("statusText", json!("拼图导出完成！"))
+                .result(result, true)
+                .build())
+        }
+        "market_item_action" => {
+            let id = req
+                .payload_str("itemId")
+                .or_else(|| req.payload_str("templateId"))
+                .ok_or_else(|| "缺少 templateId".to_string())?;
+            let cfg_exists = Path::new(&format!("/data/templates/{id}/config.json")).is_file();
+            if cfg_exists {
+                let result = render_batch(&req.invocation, id)?;
+                return Ok(SurfaceV2Patch::new()
+                    .set("isBusy", json!(false))
+                    .set("statusText", json!(format!("已生成 {} 张照片", result.outputs.len())))
+                    .result(result, true)
+                    .build());
+            }
+            let (msg, tone) = match download_market_template(id) {
+                Ok(ok) => (ok, "success"),
+                Err(err) => (err, "error"),
+            };
+            with_state(|st| st.status = msg.clone());
+            Ok(patch_template_state().toast(msg, tone).build())
         }
         "download_template" => {
             let id = req
-                .payload
-                .as_ref()
-                .and_then(|p| p.get("templateId"))
-                .and_then(|v| v.as_str())
+                .payload_str("itemId")
+                .or_else(|| req.payload_str("templateId"))
                 .ok_or_else(|| "缺少 templateId".to_string())?;
-            let msg = match download_market_template(id) {
-                Ok(ok) => ok,
-                Err(err) => err,
+            let (msg, tone) = match download_market_template(id) {
+                Ok(ok) => (ok, "success"),
+                Err(err) => (err, "error"),
             };
-            with_state(|st| st.status = msg);
-            Ok(build_panel(&req.invocation, None, None, None))
+            with_state(|st| st.status = msg.clone());
+            Ok(patch_template_state().toast(msg, tone).build())
         }
         "render_template" => {
             let id = req
-                .payload
-                .as_ref()
-                .and_then(|p| p.get("templateId"))
-                .and_then(|v| v.as_str())
+                .payload_str("itemId")
+                .or_else(|| req.payload_str("templateId"))
                 .ok_or_else(|| "缺少 templateId".to_string())?;
             let result = render_batch(&req.invocation, id)?;
-            Ok(build_panel(&req.invocation, Some(result), None, None))
+            Ok(SurfaceV2Patch::new()
+                .set("isBusy", json!(false))
+                .set("statusText", json!(format!("已生成 {} 张照片", result.outputs.len())))
+                .result(result, true)
+                .build())
         }
-        other => Err(format!("未知的面板操作：{other}")),
+        other => Err(format!("未知的操作：{other}")),
     }
 }
 
-fn build_panel(
-    inv: &PluginInvocation,
-    completed_result: Option<PluginResult>,
-    form_modal: Option<PluginFormSchema>,
-    form_submit_action: Option<String>,
-) -> PluginPanelSchema {
-    let local_templates = list_local_templates();
-    let local_ids: std::collections::HashSet<String> = local_templates.iter().map(|t| t.id.clone()).collect();
+fn build_surface_v2(inv: &PluginInvocation) -> PluginSurfaceV2Schema {
+    let local_card = ui_v2::card(
+        "10",
+        vec![ui_v2::flex_col(
+            8.0,
+            vec![
+                ui_v2::image("contain")
+                    .height(156.0)
+                    .radius(6.0)
+                    .bind("path", PluginUiV2Binding::path("$item.cover")),
+                ui_v2::flex_row(
+                    6.0,
+                    vec![
+                        ui_v2::text("")
+                            .font_weight("semibold")
+                            .grow(1.0)
+                            .max_lines(1)
+                            .bind("text", PluginUiV2Binding::path("$item.name")),
+                        ui_v2::badge("", "accent")
+                            .shrink(0.0)
+                            .visible(PluginUiV2Binding::path("$item.hasBadge"))
+                            .bind("text", PluginUiV2Binding::path("$item.badge")),
+                    ],
+                ),
+                ui_v2::text_variant("", "caption")
+                    .max_lines(1)
+                    .bind("text", PluginUiV2Binding::path("$item.subtitle")),
+                ui_v2::button("立即生成", "primary", "render_template")
+                    .align_h("stretch")
+                    .enabled(PluginUiV2Binding::path("isBusy").not())
+                    .local_on(
+                        "click",
+                        vec![
+                            PluginLocalAction::set("isBusy", json!(true)),
+                            PluginLocalAction::set("statusText", json!("正在使用所选模板生成水印照片…")),
+                        ],
+                    ),
+            ],
+        )],
+    )
+    .radius(8.0)
+    .bg("SurfaceMutedBrush");
 
-    let left_cards: Vec<PluginPanelCard> = local_templates
-        .into_iter()
-        .map(|t| {
-            let mut payload = BTreeMap::new();
-            payload.insert("templateId".to_string(), Value::String(t.id.clone()));
-            PluginPanelCard {
-                id: t.id.clone(),
-                title: t.name,
-                subtitle: Some(format!("ID: {}", t.id)),
-                badge: if t.id == BUILTIN_PRESET_ID {
-                    Some("内置".to_string())
-                } else {
-                    None
-                },
-                image_path: t.cover_path,
-                primary_action: Some(PluginUiAction {
-                    id: "render_template".to_string(),
-                    label: "立即生成".to_string(),
-                    style: "primary".to_string(),
-                    enabled: true,
-                    payload: Some(payload),
-                }),
-                secondary_action: None,
-            }
-        })
-        .collect();
+    let left_pane = ui_v2::pane(vec![ui_v2::flex_col(
+        8.0,
+        vec![
+            ui_v2::pane_header(vec![ui_v2::flex_row(
+                8.0,
+                vec![
+                    ui_v2::text_variant("已下载模板", "section").grow(1.0),
+                    ui_v2::badge("", "neutral")
+                        .shrink(0.0)
+                        .bind("text", PluginUiV2Binding::expr("string(localCount)")),
+                ],
+            )])
+            .padding("12,8"),
+            ui_v2::scroll(vec![ui_v2::repeat("localTemplates", "column", local_card)
+                .key_field("id")
+                .gap(10.0)
+                .empty_text("还没有下载模板，可在右侧市场下载后使用。")])
+            .padding("10,0,10,10")
+            .grow(1.0),
+        ],
+    )]);
 
-    let (kw, market_items, has_more, status) = with_state(|st| {
-        (
-            st.keyword.clone(),
-            st.market_items.clone(),
-            st.has_more,
-            st.status.clone(),
-        )
-    });
+    let market_card = ui_v2::card(
+        "10",
+        vec![ui_v2::flex_col(
+            6.0,
+            vec![
+                ui_v2::image("contain")
+                    .height(148.0)
+                    .radius(6.0)
+                    .bind("path", PluginUiV2Binding::path("$item.cover")),
+                ui_v2::flex_row(
+                    6.0,
+                    vec![
+                        ui_v2::text("")
+                            .font_weight("semibold")
+                            .grow(1.0)
+                            .max_lines(1)
+                            .bind("text", PluginUiV2Binding::path("$item.name")),
+                        ui_v2::badge("", "warning")
+                            .shrink(0.0)
+                            .visible(PluginUiV2Binding::path("$item.hasBadge"))
+                            .bind("text", PluginUiV2Binding::path("$item.badge")),
+                    ],
+                ),
+                ui_v2::text_variant("", "caption")
+                    .max_lines(2)
+                    .bind("text", PluginUiV2Binding::path("$item.subtitle")),
+                ui_v2::button("下载模板", "secondary", "market_item_action")
+                    .align_h("stretch")
+                    .enabled(PluginUiV2Binding::path("isBusy").not())
+                    .bind(
+                        "label",
+                        PluginUiV2Binding::expr("$item.downloaded ? '立即使用' : '下载模板'"),
+                    )
+                    .local_on(
+                        "click",
+                        vec![
+                            PluginLocalAction::set("isBusy", json!(true)),
+                            PluginLocalAction::set("statusText", json!("正在处理模板请求…")),
+                        ],
+                    ),
+            ],
+        )],
+    )
+    .radius(8.0)
+    .bg("SurfaceMutedBrush");
 
-    let right_cards: Vec<PluginPanelCard> = market_items
-        .into_iter()
-        .map(|m| {
-            let downloaded = local_ids.contains(&m.id);
-            let mut payload = BTreeMap::new();
-            payload.insert("templateId".to_string(), Value::String(m.id.clone()));
-            PluginPanelCard {
-                id: m.id.clone(),
-                title: m.name,
-                subtitle: Some(if m.desc.is_empty() {
-                    format!("下载 {} 次", m.download_times)
-                } else {
-                    format!("{} · 下载 {} 次", m.desc, m.download_times)
-                }),
-                badge: if m.recommend {
-                    Some("推荐".to_string())
-                } else {
-                    None
-                },
-                image_path: m.cover_path,
-                primary_action: Some(PluginUiAction {
-                    id: if downloaded {
-                        "render_template".to_string()
-                    } else {
-                        "download_template".to_string()
-                    },
-                    label: if downloaded {
-                        "立即使用".to_string()
-                    } else {
-                        "下载模板".to_string()
-                    },
-                    style: if downloaded {
-                        "primary".to_string()
-                    } else {
-                        "secondary".to_string()
-                    },
-                    enabled: true,
-                    payload: Some(payload),
-                }),
-                secondary_action: None,
-            }
-        })
-        .collect();
+    let category_options = vec![
+        json!({ "value": "recommended", "label": "推荐" }),
+        json!({ "value": "popular", "label": "热门" }),
+        json!({ "value": "latest", "label": "最新" }),
+    ];
 
-    let acct = load_cached_account();
-    let mut header_actions = vec![PluginUiAction {
-        id: "open_account".to_string(),
-        label: match &acct {
-            Some(a) if a.is_vip => format!("{} · VIP", a.display_name),
-            Some(a) => a.display_name.clone(),
-            None => "账号 / 会员".to_string(),
-        },
-        style: "secondary".to_string(),
-        enabled: true,
-        payload: None,
-    }];
-    if acct.is_some() {
-        header_actions.push(PluginUiAction {
-            id: "sign_out".to_string(),
-            label: "退出".to_string(),
-            style: "ghost".to_string(),
-            enabled: true,
-            payload: None,
-        });
-    }
+    let right_pane = ui_v2::pane(vec![ui_v2::flex_col(
+        8.0,
+        vec![
+            ui_v2::pane_header(vec![ui_v2::flex_col(
+                8.0,
+                vec![
+                    ui_v2::flex_row(
+                        8.0,
+                        vec![
+                            ui_v2::text_variant("轻影模板市场", "section").shrink(0.0),
+                            ui_v2::search_input("搜索水印模板…", "keyword")
+                                .id("market_search")
+                                .debounce_ms(260)
+                                .grow(1.0)
+                                .on("change", "search_market")
+                                .on("submit", "search_market"),
+                        ],
+                    ),
+                    ui_v2::segmented_stretch(category_options, "marketCategory")
+                        .id("market_category")
+                        .on("change", "switch_category"),
+                ],
+            )])
+            .padding("12,8"),
+            ui_v2::scroll(vec![ui_v2::repeat("marketTemplates", "responsive_grid", market_card)
+                .key_field("id")
+                .min_item_width(208.0)
+                .gap(10.0)
+                .padding("10,0,10,8")
+                .empty_text("当前分类暂无可用水印模板，可切换分类或使用左侧内置模板。")])
+            .id("market_scroll")
+            .prop("loadMoreThreshold", json!(140))
+            .on("load_more", "load_more_market")
+            .grow(1.0),
+            ui_v2::pane_footer(vec![ui_v2::text_variant("", "caption")
+                .align_h("center")
+                .bind("text", PluginUiV2Binding::path("marketFooterText"))])
+            .padding("10,6")
+            .visible(PluginUiV2Binding::path("showMarketFooter")),
+        ],
+    )]);
 
     let photo_count = inv.files.iter().filter(|f| !f.is_directory).count();
-    PluginPanelSchema {
-        title: "轻影水印".to_string(),
-        subtitle: Some(format!("已选择 {photo_count} 张照片")),
-        width: 920,
-        height: 620,
-        header_actions,
-        left_pane: Some(PluginPanelPane {
-            title: "已下载模板".to_string(),
-            empty_text: Some("还没有下载模板，可在右侧市场下载后使用。".to_string()),
-            items: left_cards,
-            ..Default::default()
-        }),
-        right_pane: Some(PluginPanelPane {
-            title: "轻影模板市场".to_string(),
-            search_placeholder: Some("搜索模板，留空查看推荐".to_string()),
-            search_query: Some(kw),
-            search_action_id: Some("search_market".to_string()),
-            empty_text: Some("未能加载在线模板，可直接使用左侧已下载或内置模板。".to_string()),
-            items: right_cards,
-            footer_action: if has_more {
-                Some(PluginUiAction {
-                    id: "load_more_market".to_string(),
-                    label: "加载更多".to_string(),
-                    style: "secondary".to_string(),
-                    enabled: true,
-                    payload: None,
-                })
-            } else {
-                None
-            },
-        }),
-        status_text: if status.is_empty() { None } else { Some(status) },
-        footer_hint: None,
-        completed: completed_result.is_some(),
-        result: completed_result,
-        form_modal,
-        form_modal_submit_action_id: form_submit_action,
-    }
+    PluginSurfaceV2Schema::new("litograph-studio", "轻影水印")
+        .subtitle(format!("已选择 {photo_count} 张照片"))
+        .icon("image")
+        .presentation("dialog")
+        .size(980, 660)
+        .min_size(740, 500)
+        .resizable(true)
+        .header_actions(build_account_header_actions())
+        .footer_keys(Some("statusText"), None, None)
+        .data_map(build_template_data_model())
+        .send_data_keys(&["keyword", "marketCategory", "isBusy"])
+        .shortcut(PluginSurfaceShortcut::action("r", "search_market"))
+        .root(ui_v2::workspace_split(&["324", "*"], &[260.0, 380.0], vec![left_pane, right_pane]))
 }
 
 // ============================================================================
@@ -938,6 +1547,11 @@ fn build_panel(
 
 fn execute(inv: &PluginInvocation) -> Result<PluginResult, String> {
     validate_invocation(inv)?;
+    if inv.command_id == "collage" {
+        let mut st = CollageState::default();
+        init_collage_state(&mut st, inv);
+        return export_collage_image(&st);
+    }
     let template_id = inv
         .parameters
         .as_ref()
@@ -1124,6 +1738,15 @@ fn prepare_template_fonts(cfg: &Value, tpl_dir: &str) {
             }
         }
     }
+    for arr_key in ["Containers", "Logos"] {
+        if let Some(nodes) = cfg.get(arr_key).and_then(|v| v.as_array()) {
+            for node in nodes {
+                if let Some(gg) = node.get("GeneratedGraphic").filter(|v| v.is_object()) {
+                    push_font(json_str(gg, &["FontFamily"]));
+                }
+            }
+        }
+    }
 
     if font_names.is_empty() {
         return;
@@ -1131,8 +1754,9 @@ fn prepare_template_fonts(cfg: &Value, tpl_dir: &str) {
     let _ = fs::create_dir_all("/data/fonts");
     for fname in font_names {
         let in_tpl = format!("{tpl_dir}/{fname}");
+        let in_tpl_fonts = format!("{tpl_dir}/fonts/{fname}");
         let in_fonts = format!("/data/fonts/{fname}");
-        if Path::new(&in_tpl).is_file() {
+        if Path::new(&in_tpl).is_file() || Path::new(&in_tpl_fonts).is_file() {
             continue;
         }
         if let Ok(meta) = fs::metadata(&in_fonts) {
@@ -1141,7 +1765,7 @@ fn prepare_template_fonts(cfg: &Value, tpl_dir: &str) {
             }
         }
         let url = format!("{CDN_HOST}/{}", url_encode(&fname));
-        if host::http_download(&url, &in_fonts, None).is_ok() {
+        if host::http_download_with_timeout(&url, &in_fonts, None, Some(30)).is_ok() {
             if let Ok(meta) = fs::metadata(&in_fonts) {
                 if meta.len() <= 1024 {
                     let _ = fs::remove_file(&in_fonts);
@@ -1159,6 +1783,9 @@ fn render_single(
     index: usize,
     quality: i32,
 ) -> Result<(), String> {
+    if v2_engine::is_v2_config(cfg) {
+        return v2_engine::render_v2_watermark(cfg, tpl_dir, source_virtual, output_virtual, index, quality);
+    }
     let raw_exif = host::exif_read(source_virtual)?;
     let img_w = raw_exif.get("width").and_then(|v| v.as_f64()).unwrap_or(0.0);
     let img_h = raw_exif.get("height").and_then(|v| v.as_f64()).unwrap_or(0.0);
@@ -1365,9 +1992,8 @@ fn render_single(
                 }));
             }
 
-            let root_clip = (ox, oy, cw, ch);
             for mut layer in rel_layers {
-                translate_layer(&mut layer, ox, oy, Some(root_clip));
+                translate_layer(&mut layer, ox, oy, None);
                 layers.push(layer);
             }
         }
@@ -1429,13 +2055,13 @@ fn render_single(
         if let Some(crop) = crop_json {
             pass1["crop"] = crop;
         }
-        host::canvas_render(&pass1)?;
+        host::canvas_render_typed(&pass1)?;
 
         let img_aspect = final_w / final_h;
         let target_aspect = ratio_w / ratio_h;
         let padding_pct = num_field(frame_props, "BorderPadding", 0.0);
         let padding_xs = 1.0 + padding_pct / 100.0;
-        let (ar_w, ar_h, start_x, start_y) = if img_aspect > target_aspect {
+        let (raw_ar_w, raw_ar_h, raw_start_x, raw_start_y) = if img_aspect > target_aspect {
             let aw = final_w * padding_xs;
             let ah = aw * ratio_h / ratio_w;
             let sx = (final_w * padding_pct / 200.0).floor();
@@ -1448,6 +2074,15 @@ fn render_single(
             let sy = (final_h * padding_pct / 200.0).floor();
             (aw.floor().max(1.0), ah.floor().max(1.0), sx, sy)
         };
+        let fit_scale = ((56_000_000.0 / (raw_ar_w * raw_ar_h)).sqrt())
+            .min(12_000.0 / raw_ar_w.max(raw_ar_h))
+            .min(1.0);
+        let ar_w = (raw_ar_w * fit_scale).floor().max(1.0);
+        let ar_h = (raw_ar_h * fit_scale).floor().max(1.0);
+        let start_x = (raw_start_x * fit_scale).floor();
+        let start_y = (raw_start_y * fit_scale).floor();
+        let draw_inner_w = (final_w * fit_scale).floor().max(1.0);
+        let draw_inner_h = (final_h * fit_scale).floor().max(1.0);
 
         let outer_bg = parse_wm_color(
             json_str(cfg, &["BackgroundColor", "backgroundColor"])
@@ -1456,8 +2091,8 @@ fn render_single(
         );
         let mut outer_layers = Vec::new();
         if bool_field(frame_props, "EnableGaussianBlur", false) {
-            let sigma = num_field(frame_props, "GaussianDeep", 50.0) * xs;
-            let over = 100.0 * xs;
+            let sigma = num_field(frame_props, "GaussianDeep", 50.0) * xs * fit_scale;
+            let over = 100.0 * xs * fit_scale;
             outer_layers.push(json!({
                 "type": "image",
                 "path": source_virtual,
@@ -1470,7 +2105,7 @@ fn render_single(
             }));
         }
         if bool_field(frame_props, "EnableShadow", false) {
-            let blur = (num_field(frame_props, "ShadowRange", 30.0) * xs).floor().max(1.0);
+            let blur = (num_field(frame_props, "ShadowRange", 30.0) * xs * fit_scale).floor().max(1.0);
             let scol = parse_wm_color(
                 frame_props
                     .and_then(|p| json_str(p, &["ShadowColor"]))
@@ -1481,15 +2116,15 @@ fn render_single(
                 "type": "rect",
                 "x": start_x,
                 "y": start_y,
-                "width": final_w,
-                "height": final_h,
+                "width": draw_inner_w,
+                "height": draw_inner_h,
                 "color": "#FFFFFFFF",
-                "cornerRadius": num_field(frame_props, "CornerRadius", 0.0),
+                "cornerRadius": num_field(frame_props, "CornerRadius", 0.0) * fit_scale,
                 "shadow": { "dx": 0.0, "dy": 0.0, "blur": blur, "color": scol, "only": true }
             }));
         }
         let frame_radius = if bool_field(frame_props, "EnableRadius", false) {
-            (num_field(frame_props, "CornerRadius", 0.0) * xs).floor().max(0.0)
+            (num_field(frame_props, "CornerRadius", 0.0) * xs * fit_scale).floor().max(0.0)
         } else {
             0.0
         };
@@ -1498,13 +2133,13 @@ fn render_single(
             "path": inner_path,
             "x": start_x,
             "y": start_y,
-            "width": final_w,
-            "height": final_h,
+            "width": draw_inner_w,
+            "height": draw_inner_h,
             "fit": "fill",
             "cornerRadius": frame_radius
         }));
 
-        host::canvas_render(&json!({
+        host::canvas_render_typed(&json!({
             "width": ar_w as i32,
             "height": ar_h as i32,
             "backgroundColor": outer_bg,
@@ -1527,7 +2162,7 @@ fn render_single(
         if let Some(crop) = crop_json {
             req["crop"] = crop;
         }
-        host::canvas_render(&req)?;
+        host::canvas_render_typed(&req)?;
     }
 
     Ok(())
@@ -1984,20 +2619,24 @@ fn resolve_font_spec(raw_family: Option<&str>, tpl_dir: &str) -> (Option<String>
     let Some(raw) = raw_family.map(str::trim).filter(|s| !s.is_empty()) else {
         return (None, None);
     };
-    let in_tpl = format!("{tpl_dir}/{raw}");
-    if Path::new(&in_tpl).is_file() {
-        return (Some(in_tpl), None);
+    let clean = raw.rsplit(['/', '\\']).next().unwrap_or(raw).trim();
+    if !clean.is_empty() && !clean.contains("..") {
+        for candidate in [
+            format!("{tpl_dir}/fonts/{clean}"),
+            format!("{tpl_dir}/{clean}"),
+            format!("/data/fonts/{clean}"),
+        ] {
+            if Path::new(&candidate).is_file() {
+                return (Some(candidate), None);
+            }
+        }
     }
-    let in_fonts = format!("/data/fonts/{raw}");
-    if Path::new(&in_fonts).is_file() {
-        return (Some(in_fonts), None);
-    }
-    let lower = raw.to_ascii_lowercase();
-    if lower.ends_with(".ttf") || lower.ends_with(".otf") {
-        let stem_name = raw.rsplit_once('.').map(|(a, _)| a).unwrap_or(raw);
+    let lower = clean.to_ascii_lowercase();
+    if lower.ends_with(".ttf") || lower.ends_with(".otf") || lower.ends_with(".ttc") {
+        let stem_name = clean.rsplit_once('.').map(|(a, _)| a).unwrap_or(clean);
         return (None, Some(stem_name.to_string()));
     }
-    (None, Some(raw.to_string()))
+    (None, Some(clean.to_string()))
 }
 
 fn measure_text_node(
@@ -2105,11 +2744,8 @@ fn measure_text_node(
         } else if let Some(ref fam) = default_font_family {
             measure_req["fontFamily"] = Value::String(fam.clone());
         }
-        match host::canvas_measure_text(&measure_req) {
-            Ok(res) => (
-                res.get("width").and_then(|v| v.as_f64()).unwrap_or(0.0),
-                res.get("height").and_then(|v| v.as_f64()).unwrap_or(font_px),
-            ),
+        match host::canvas_measure_text_typed(&measure_req) {
+            Ok(res) => (res.width, if res.height > 0.0 { res.height } else { font_px }),
             Err(_) => (0.0, font_px),
         }
     };
@@ -2258,11 +2894,16 @@ fn build_exif_map(raw: &Value) -> BTreeMap<String, String> {
         }
     }
     if let Some(fn_val) = json_str(raw, &["fNumber"]) {
-        let clean = fn_val
+        let raw_clean = fn_val
             .trim_start_matches("f/")
             .trim_start_matches("F/")
-            .trim()
-            .to_string();
+            .trim();
+        let clean = match raw_clean.parse::<f64>() {
+            Ok(v) if v.is_finite() && ((v * 10.0) - (v * 10.0).round()).abs() < 0.001 => {
+                format!("{v:.1}")
+            }
+            _ => raw_clean.to_string(),
+        };
         put(&mut map, "FNumber", Some(clean));
     }
     if let Some(et) = json_str(raw, &["exposureTime"]) {
@@ -2433,4 +3074,499 @@ fn url_encode(input: &str) -> String {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_inv(command_id: &str) -> PluginInvocation {
+        PluginInvocation {
+            invocation_id: "1".into(),
+            command_id: command_id.into(),
+            files: vec![PluginFile {
+                path: "/in/0/photo.jpg".into(),
+                source: "local".into(),
+                is_directory: false,
+                virtual_path: Some("/in/0/photo.jpg".into()),
+                file_name: Some("photo.jpg".into()),
+            }],
+            work_directory: "/work".into(),
+            parameters: None,
+            culture: "zh-CN".into(),
+        }
+    }
+
+    #[test]
+    fn surface_v2_schema_is_valid_and_open_account_returns_form_modal() {
+        let inv = sample_inv("generate");
+        let s = build_surface_v2(&inv);
+        let issues = validate_surface_v2(&s);
+        assert!(issues.is_empty(), "issues: {issues:?}");
+        assert_eq!(s.a2_ui_version, 2);
+
+        let login_upd = handle_surface_event_safe(&PluginSurfaceV2EventRequest {
+            surface_version: 2,
+            invocation: inv.clone(),
+            surface_id: s.surface_id.clone(),
+            action_id: "open_account".into(),
+            node_id: None,
+            event_type: Some("click".into()),
+            payload: None,
+            data_model: None,
+            form_values: None,
+        });
+        assert!(login_upd.form_modal.is_some());
+        assert_eq!(login_upd.form_modal_submit_action_id.as_deref(), Some("submit_login"));
+
+        let err_upd = handle_surface_event_safe(&PluginSurfaceV2EventRequest {
+            surface_version: 2,
+            invocation: inv,
+            surface_id: s.surface_id,
+            action_id: "render_template".into(),
+            node_id: None,
+            event_type: Some("click".into()),
+            payload: None,
+            data_model: Some(BTreeMap::from([("isBusy".into(), json!(true))])),
+            form_values: None,
+        });
+        assert_eq!(err_upd.patch_data.unwrap()["isBusy"], json!(false));
+    }
+
+    #[test]
+    fn supports_windows_paths_color_conversion_and_validation() {
+        let win_file = PluginFile {
+            path: r"C:\Photos\sunset.JPG".into(),
+            source: "local".into(),
+            is_directory: false,
+            virtual_path: None,
+            file_name: None,
+        };
+        assert_eq!(display_file_name(&win_file), "sunset.JPG");
+        assert_eq!(parse_wm_color("#FAF9F6CC"), "#CCFAF9F6");
+        assert_eq!(parse_wm_color("#18181B"), "#FF18181B");
+        assert_eq!(suggested_output_name("a/b:c.jpg", "极简画廊"), "a_b_c_极简画廊.jpg");
+
+        let mut bad = sample_inv("generate");
+        bad.files[0].file_name = Some("note.txt".into());
+        assert!(validate_invocation(&bad).is_err());
+    }
+
+    #[test]
+    fn market_categories_filter_collage_and_guard_load_more() {
+        assert!(build_market_url("popular", "徕卡", 10).contains("category=popular"));
+        assert!(build_market_url("latest", "", 0).contains("category=latest"));
+        assert!(build_market_url("unknown", "", 0).contains("category=recommended"));
+
+        let body = r#"{
+            "success": true,
+            "data": {
+                "Items": [
+                    { "WatermarkId": "wm-1", "Name": "单图框", "CanvasType": 0, "DownloadTimes": 12, "Recommend": true },
+                    { "WatermarkId": "cl-1", "Name": "拼图卡", "CanvasType": 1, "DownloadTimes": 99, "Recommend": true }
+                ],
+                "NextCursor": 10,
+                "HasMore": true
+            }
+        }"#;
+        let (items, next, more, raw_count) = parse_market_response_page(body).unwrap();
+        assert_eq!(raw_count, 2);
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].id, "wm-1");
+        assert_eq!(next, 10);
+        assert!(more);
+
+        let mut st = SessionState::default();
+        st.is_loading_more = true;
+        let added1 = apply_market_append(&mut st, items.clone(), 10, true, 2);
+        assert_eq!(added1, 1);
+        assert!(!st.is_loading_more);
+        assert!(st.has_more);
+        assert_eq!(st.cursor, 10);
+
+        // Duplicate item & stuck cursor must stop further load_more calls.
+        let added2 = apply_market_append(&mut st, items, 10, true, 1);
+        assert_eq!(added2, 0);
+        assert!(!st.has_more);
+    }
+
+    #[test]
+    fn collage_v1_v2_templates_market_guard_and_surface_v2() {
+        // 1. Online collage market URL & anti-duplicate load_more guard.
+        assert!(build_collage_market_url("横", 10).contains("category=collage"));
+        let market_body = r#"{
+            "success": true,
+            "data": {
+                "Items": [
+                    { "WatermarkId": "col-1", "Name": "大横图", "CanvasType": 1, "DownloadTimes": 215 }
+                ],
+                "NextCursor": 10,
+                "HasMore": true
+            }
+        }"#;
+        let (items, next, more, raw) = parse_collage_market_page(market_body).unwrap();
+        assert_eq!(raw, 1);
+        assert_eq!(items.len(), 1);
+        let mut cst = CollageState::default();
+        cst.market_loading_more = true;
+        assert_eq!(apply_collage_market_append(&mut cst, items.clone(), next, more, raw), 1);
+        assert!(!cst.market_loading_more);
+        assert!(cst.market_has_more);
+        assert_eq!(apply_collage_market_append(&mut cst, items, next, more, raw), 0);
+        assert!(!cst.market_has_more);
+
+        // 2. Real V1 online collage template ("大横图"): 3 photo containers + 1 footer container.
+        let v1_cfg = json!({
+            "ID": "4E817DC1F7D8441EA1664B90B90DE4CF",
+            "Name": "大横图",
+            "CustomWidth": 6000,
+            "CustomHeight": 9000,
+            "BackgroundColor": "#FFFFFFFF",
+            "ImageProperties": { "Show": false },
+            "Containers": [
+                { "ID": "c1", "Name": "图片容器1", "Path": "a.jpg", "PNode": { "PID": "0", "SEQ": 0 }, "WidthPercent": 94, "HeightPercent": 31, "ContainerAlignment": 3, "Margin": { "Left": 3.0, "Bottom": 3.0 } },
+                { "ID": "c2", "Name": "图片容器2", "Path": "b.jpg", "PNode": { "PID": "0", "SEQ": 1 }, "WidthPercent": 94, "HeightPercent": 31, "ContainerAlignment": 3, "Margin": { "Left": 3.0, "Bottom": 35.0 } },
+                { "ID": "c3", "Name": "图片容器3", "Path": "c.jpg", "PNode": { "PID": "0", "SEQ": 2 }, "WidthPercent": 94, "HeightPercent": 31, "ContainerAlignment": 3, "Margin": { "Left": 3.0, "Bottom": 67.0 } },
+                { "ID": "footer", "Name": "底部", "Path": null, "PNode": { "PID": "0", "SEQ": 3 }, "WidthPercent": 100, "HeightPercent": 8, "ContainerAlignment": 3 }
+            ],
+            "Texts": [
+                { "ID": "t1", "PNode": { "PID": "footer", "SEQ": 0 }, "FontSize": 32, "FontColor": "#000000", "Exifs": [{ "Value": "Taken in 2024" }] }
+            ],
+            "Logos": [],
+            "Lines": []
+        });
+        let g1 = parse_collage_geometry(&v1_cfg);
+        assert!(!g1.is_v2);
+        assert_eq!(g1.frames.len(), 3);
+        assert!(!g1.frame_node_ids.contains("footer"));
+
+        // 3. V2 collage template ("left-focus", PosterManifest.Kind=1) with 2 photos -> 1 missing placeholder.
+        let mut inv = sample_inv("collage");
+        inv.files.push(PluginFile {
+            path: r"C:\Photos\second.png".into(),
+            source: "local".into(),
+            is_directory: false,
+            virtual_path: None,
+            file_name: None,
+        });
+        assert!(validate_invocation(&inv).is_ok());
+
+        let mut c = CollageState::default();
+        init_collage_state(&mut c, &inv);
+        assert_eq!(c.photos.len(), 2);
+        assert_eq!(c.active_template_id, "split-h");
+        assert_eq!(c.photos[1].name, "second.png");
+
+        let v2_left_focus = json!({
+            "ID": "left-focus",
+            "Name": "左一右二",
+            "LayoutSchemaVersion": 2,
+            "BackgroundColor": "#FFFFFFFF",
+            "CanvasSizing": { "Mode": 1, "ReferenceWidth": 1600, "ReferenceHeight": 1200 },
+            "PosterManifest": {
+                "Kind": 1,
+                "AssetSlots": [
+                    { "Id": "s1", "IsCollageFrame": true, "Fit": 0 },
+                    { "Id": "s2", "IsCollageFrame": true, "Fit": 0 },
+                    { "Id": "s3", "IsCollageFrame": true, "Fit": 1 }
+                ]
+            },
+            "Containers": [
+                { "ID": "f1", "PosterMetadata": { "AssetSlotId": "s1" }, "Style": { "Left": {"Unit":1,"Value":4}, "Top": {"Unit":1,"Value":5}, "Width": {"Unit":1,"Value":44}, "Height": {"Unit":1,"Value":90} } },
+                { "ID": "f2", "PosterMetadata": { "AssetSlotId": "s2" }, "Style": { "Left": {"Unit":1,"Value":52}, "Top": {"Unit":1,"Value":5}, "Width": {"Unit":1,"Value":44}, "Height": {"Unit":1,"Value":43} } },
+                { "ID": "f3", "PosterMetadata": { "AssetSlotId": "s3" }, "Style": { "Left": {"Unit":1,"Value":52}, "Top": {"Unit":1,"Value":52}, "Width": {"Unit":1,"Value":44}, "Height": {"Unit":1,"Value":43} } }
+            ]
+        });
+        let (ew, eh, slots, preview_layers) =
+            render_collage_layers(&v2_left_focus, "/data/collage_templates/left-focus", &c.photos, 960.0, 960.0, false);
+        assert_eq!(ew, 2560);
+        assert_eq!(eh, 1920);
+        assert_eq!(slots, 3);
+        let placeholder_count = preview_layers
+            .iter()
+            .filter(|l| l.get("type").and_then(|v| v.as_str()) == Some("text"))
+            .count();
+        assert_eq!(placeholder_count, 1);
+
+        let added = append_collage_paths(
+            &mut c,
+            vec!["/tmp/a.jpg".into(), "/tmp/b.txt".into(), "/tmp/c.webp".into()],
+        );
+        assert_eq!(added, 2);
+        assert_eq!(c.photos.len(), 4);
+
+        with_state(|st| init_collage_state(&mut st.collage, &inv));
+        let schema = build_collage_surface_v2(&inv);
+        let issues = validate_surface_v2(&schema);
+        assert!(issues.is_empty(), "collage schema issues: {issues:?}");
+        assert_eq!(schema.surface_id, "litograph-collage");
+
+        let move_upd = handle_surface_event_safe(&PluginSurfaceV2EventRequest {
+            surface_version: 2,
+            invocation: inv.clone(),
+            surface_id: schema.surface_id.clone(),
+            action_id: "collage_move_up".into(),
+            node_id: None,
+            event_type: Some("click".into()),
+            payload: Some(BTreeMap::from([("itemId".into(), json!("p2"))])),
+            data_model: None,
+            form_values: None,
+        });
+        assert_eq!(move_upd.patch_data.unwrap()["collageImages"][0]["name"], json!("second.png"));
+
+        let rm_upd = handle_surface_event_safe(&PluginSurfaceV2EventRequest {
+            surface_version: 2,
+            invocation: inv,
+            surface_id: schema.surface_id,
+            action_id: "collage_remove_photo".into(),
+            node_id: None,
+            event_type: Some("click".into()),
+            payload: Some(BTreeMap::from([("itemId".into(), json!("p2"))])),
+            data_model: None,
+            form_values: None,
+        });
+        assert_eq!(rm_upd.patch_data.unwrap()["collagePhotoCount"], json!(1));
+    }
+
+    #[test]
+    fn v2_graphics_and_engine_cover_new_framework_features() {
+        // 1. Hex color conversion (#RRGGBBAA -> CSS hex + alpha)
+        let (hex, a) = v2_graphics::svg_color_alpha("#C94A38FF");
+        assert_eq!(hex, "#C94A38");
+        assert!((a - 1.0).abs() < 0.001);
+        let (hex2, a2) = v2_graphics::svg_color_alpha("#11223380");
+        assert_eq!(hex2, "#112233");
+        assert!((a2 - 0.502).abs() < 0.01);
+
+        // 2. Procedural graphics (Code128, StampFrame, Postmark, Calendar, Swatch, Spiral, Tape, Ornament)
+        let exif = BTreeMap::from([("DateTimeOriginal".to_string(), "2026-05-20 14:30:00".to_string())]);
+        for (kind, extra) in [
+            (1, json!({ "Data": "X-T5", "ShowCodeText": true })),
+            (3, json!({ "ToothRadius": 1.2, "DrawGrid": true, "NotchYPercent": 50, "PerforationYPercent": 50 })),
+            (4, json!({ "ArcTopText": "TOKYO", "ShowWaves": true })),
+            (5, json!({ "ShowCardTiles": true })),
+            (6, json!({ "ShowSwatchLabels": true, "SwatchNames": ["青", "绿", "黄", "橙", "红"] })),
+            (7, json!({ "RingCount": 6 })),
+            (8, json!({ "FlatTape": true })),
+            (9, json!({ "OrnamentStyle": 4 })),
+        ] {
+            let mut g = extra;
+            g["Kind"] = json!(kind);
+            let svg = v2_graphics::svg_generated_graphic(240.0, 120.0, &g, &exif, 10.0, None)
+                .expect("expected SVG for graphic kind");
+            assert!(svg.starts_with("<svg ") && svg.ends_with("</svg>"));
+        }
+        // Kind=2 QrCode intentionally returns None rather than rendering a fake unscannable code.
+        assert!(v2_graphics::svg_generated_graphic(100.0, 100.0, &json!({ "Kind": 2 }), &exif, 10.0, None).is_none());
+
+        // 3. Wavy / curved / arrow / faded line SVG & multi-stop gradient & dashed double border
+        let line_svg = v2_graphics::svg_line(
+            300.0,
+            40.0,
+            &json!({ "DashStyle": 4, "ArcCurvature": 0.3, "StartArrow": 3, "EndArrow": 2, "FadeEnds": true, "Thickness": 3 }),
+            1.0,
+            10.0,
+        );
+        assert!(line_svg.contains("url(#fade)") && line_svg.contains("<polygon"));
+        let grad_svg = v2_graphics::svg_gradient_rect(
+            200.0,
+            100.0,
+            8.0,
+            &json!({ "Type": 1, "Stops": [{ "Offset": 0.0, "Color": "#FFFFFFFF" }, { "Offset": 1.0, "Color": "#00000080" }] }),
+        )
+        .unwrap();
+        assert!(grad_svg.contains("radialGradient"));
+        let border_svg = v2_graphics::svg_border_rect(200.0, 100.0, 8.0, 2.0, "#18181BFF", 1, 2.0, 1.0, true, 1);
+        assert!(border_svg.contains("stroke-dasharray") && border_svg.matches("<rect ").count() == 3);
+
+        // 4. Unified V2 Collage layering (CollageBackground -> IsCollageFrame -> Foreground) + SheetPresentation + Vignette + Vertical Text + EmptyValueFallback
+        let cfg = json!({
+            "ID": "v2-test",
+            "Name": "V2 全特性测试",
+            "LayoutSchemaVersion": 2,
+            "BackgroundColor": "#FFFFFFFF",
+            "CanvasSizing": { "Mode": 1, "ReferenceWidth": 1600, "ReferenceHeight": 1200 },
+            "SheetPresentation": {
+                "BackdropColor": "#EFEBE3FF",
+                "Scale": 0.88,
+                "Rotation": -2.5,
+                "CornerRadius": 0.8,
+                "TopTapeColor": "#FFFFFFAA"
+            },
+            "PosterManifest": {
+                "Kind": 1,
+                "AssetSlots": [
+                    { "Id": "s1", "IsCollageFrame": true, "Fit": 1, "ToneOverride": { "Vignette": 0.5 } }
+                ]
+            },
+            "Containers": [
+                {
+                    "ID": "fg-card", "PNode": { "PID": "0", "SEQ": 2 },
+                    "Style": { "Position": 1, "Left": {"Unit":1,"Value":60}, "Top": {"Unit":1,"Value":10}, "Width": {"Unit":1,"Value":32}, "Height": {"Unit":1,"Value":80}, "BlendMode": 1, "Opacity": 0.9, "ZIndex": 5 },
+                    "BackgroundGradient": { "Type": 0, "Angle": 45, "Stops": [{"Offset":0,"Color":"#FFEEEE80"},{"Offset":1,"Color":"#EEEEFFFF"}] },
+                    "Border": { "Width": 0.3, "Color": "#18181BFF", "Style": 1, "DoubleLine": true },
+                    "GeneratedGraphic": { "Kind": 6, "ShowSwatchHex": true }
+                },
+                {
+                    "ID": "frame-1", "PNode": { "PID": "0", "SEQ": 1 },
+                    "PosterMetadata": { "AssetSlotId": "s1" },
+                    "Style": { "Position": 1, "Left": {"Unit":1,"Value":5}, "Top": {"Unit":1,"Value":10}, "Width": {"Unit":1,"Value":50}, "Height": {"Unit":1,"Value":80}, "ZIndex": -2147483648_i64 }
+                },
+                {
+                    "ID": "bg-layer", "PNode": { "PID": "0", "SEQ": 0 }, "LayerRole": 1,
+                    "Style": { "Position": 1, "Left": {"Unit":1,"Value":0}, "Top": {"Unit":1,"Value":0}, "Width": {"Unit":1,"Value":100}, "Height": {"Unit":1,"Value":100}, "ZIndex": 10 },
+                    "BackgroundColor": "#F8FAFCFF"
+                }
+            ],
+            "Texts": [
+                {
+                    "ID": "t-vert", "PNode": { "PID": "0", "SEQ": 3 },
+                    "WritingMode": 1, "FontSize": 2.5, "FontColor": "#18181BFF",
+                    "Style": { "Position": 1, "Left": {"Unit":1,"Value":94}, "Top": {"Unit":1,"Value":10}, "ZIndex": 8 },
+                    "Exifs": [
+                        { "Key": "FNumber", "Prefix": "F", "EmptyValueFallback": "" },
+                        { "Key": "", "Value": "秋游", "SeparatorAfter": "\n" }
+                    ]
+                }
+            ],
+            "Logos": [],
+            "Lines": []
+        });
+        assert!(v2_engine::is_v2_config(&cfg));
+        let photos = vec![CollagePhoto { id: "p1".into(), path: "/in/0/a.jpg".into(), name: "a.jpg".into() }];
+        let (ew, eh, slots, layers) = v2_engine::build_v2_collage_layers(&cfg, "/data/collage_templates/v2-test", &photos, 960.0, 960.0, false);
+        assert_eq!((ew, eh, slots), (2560, 1920, 1));
+
+        // Verify CollageBackground rect (#FFF8FAFC) appears BEFORE photo image, and photo appears BEFORE multiply fg-card gradient.
+        let bg_idx = layers.iter().position(|l| l.get("color").and_then(|v| v.as_str()) == Some("#FFF8FAFC")).unwrap();
+        let img_idx = layers.iter().position(|l| l.get("type").and_then(|v| v.as_str()) == Some("image")).unwrap();
+        let fg_idx = layers.iter().position(|l| l.get("blendMode").and_then(|v| v.as_str()) == Some("multiply")).unwrap();
+        assert!(bg_idx < img_idx && img_idx < fg_idx, "expected bg({bg_idx}) < img({img_idx}) < fg({fg_idx})");
+        // Verify vertical text skipped missing EXIF key "FNumber" (no leftover 'F') and emitted '秋' & '游'.
+        let emitted_texts: Vec<&str> = layers
+            .iter()
+            .filter_map(|l| (l.get("type").and_then(|v| v.as_str()) == Some("text")).then(|| l.get("text").and_then(|v| v.as_str())).flatten())
+            .collect();
+        assert_eq!(emitted_texts, vec!["秋", "游"]);
+    }
+
+    #[test]
+    fn v2_extended_host_features_emit_expected_layers() {
+        let cfg = json!({
+            "LayoutSchemaVersion": 2,
+            "CanvasSizing": { "Mode": 1, "ReferenceWidth": 1600, "ReferenceHeight": 1200 },
+            "BackgroundColor": "#FFFFFFFF",
+            "PosterManifest": {
+                "Kind": 1,
+                "AssetSlots": [
+                    {
+                        "Id": "s1",
+                        "IsCollageFrame": true,
+                        "Fit": 1,
+                        "ContainedPhotoView": { "Zoom": 2.0, "CenterX": 0.5, "CenterY": 0.5 },
+                        "Crop": {
+                            "Settings": {
+                                "FlipHorizontal": true,
+                                "QuarterTurns": 1,
+                                "StraightenDegrees": 5.0
+                            }
+                        },
+                        "ToneOverride": { "Grayscale": true, "Warmth": 0.4, "Contrast": 0.25, "Vignette": 0.6 }
+                    }
+                ]
+            },
+            "Containers": [
+                {
+                    "ID": "frame-1", "PNode": { "PID": "0", "SEQ": 1 },
+                    "PosterMetadata": { "AssetSlotId": "s1" },
+                    "Style": { "Position": 1, "Left": {"Unit":1,"Value":5}, "Top": {"Unit":1,"Value":10}, "Width": {"Unit":1,"Value":50}, "Height": {"Unit":1,"Value":80} }
+                },
+                {
+                    "ID": "blur-bar", "PNode": { "PID": "0", "SEQ": 2 },
+                    "ContainerProperties": { "EnableGaussianBlur": true, "GaussianDeep": 14.0 },
+                    "BlurMask": { "Type": 0, "Angle": 90.0, "StartOffset": 0.1, "EndOffset": 0.9, "Invert": true },
+                    "Style": { "Position": 1, "Left": {"Unit":1,"Value":0}, "Top": {"Unit":1,"Value":70}, "Width": {"Unit":1,"Value":100}, "Height": {"Unit":1,"Value":30} }
+                },
+                {
+                    "ID": "qr-node", "PNode": { "PID": "0", "SEQ": 3 },
+                    "GeneratedGraphic": { "Kind": 2, "Data": "https://thankful.top/demo", "Color": "#112233FF", "BackgroundColor": "#FFFFFFFF" },
+                    "Style": { "Position": 1, "Left": {"Unit":1,"Value":65}, "Top": {"Unit":1,"Value":12}, "Width": {"Unit":1,"Value":20}, "Height": {"Unit":1,"Value":25} }
+                },
+                {
+                    "ID": "swatch-node", "PNode": { "PID": "0", "SEQ": 4 },
+                    "GeneratedGraphic": { "Kind": 6, "SwatchCount": 3, "ShowSwatchHex": true },
+                    "Style": { "Position": 1, "Left": {"Unit":1,"Value":65}, "Top": {"Unit":1,"Value":50}, "Width": {"Unit":1,"Value":25}, "Height": {"Unit":1,"Value":12} }
+                }
+            ],
+            "Texts": [],
+            "Logos": [],
+            "Lines": []
+        });
+        let photos = vec![CollagePhoto { id: "p1".into(), path: "/in/0/a.jpg".into(), name: "a.jpg".into() }];
+        let ((_ew, _eh, _slots, layers), calls) = mock_host::with_recording_mock(
+            |op, _req| match op {
+                "exif.read" => Ok(json!({ "width": 1600, "height": 1200 })),
+                "image.palette" => Ok(json!({ "colors": ["#AA1122", "#33BB44", "#5566CC"] })),
+                _ => Err(format!("unexpected op: {op}")),
+            },
+            || v2_engine::build_v2_collage_layers(&cfg, "/data/collage_templates/v2-ext", &photos, 800.0, 600.0, true),
+        );
+        assert!(calls.iter().any(|(op, _)| op == "image.palette"));
+
+        let photo_ly = layers.iter().find(|l| l.get("type").and_then(|v| v.as_str()) == Some("image") && l.get("tone").is_some()).unwrap();
+        assert_eq!(photo_ly["flipX"], json!(true));
+        assert_eq!(photo_ly["rotation"], json!(95.0));
+        assert_eq!(photo_ly["fit"], json!("fill"));
+        assert!(photo_ly["clipRect"].is_object());
+        assert_eq!(photo_ly["width"], json!(2560.0));
+        assert_eq!(photo_ly["tone"]["grayscale"], json!(true));
+        assert_eq!(photo_ly["tone"]["vignette"], json!(0.6));
+
+        let blur_ly = layers.iter().find(|l| l.get("blurMask").is_some()).unwrap();
+        assert_eq!(blur_ly["blurMask"]["type"], json!("linear"));
+        assert_eq!(blur_ly["blurMask"]["invert"], json!(true));
+
+        let qr_ly = layers.iter().find(|l| l.get("type").and_then(|v| v.as_str()) == Some("qr")).unwrap();
+        assert_eq!(qr_ly["data"], json!("https://thankful.top/demo"));
+        assert_eq!(qr_ly["color"], json!("#FF112233"));
+
+        let swatch_svg = layers
+            .iter()
+            .filter_map(|l| l.get("svgText").and_then(|v| v.as_str()))
+            .find(|s| s.contains("#AA1122"))
+            .expect("dynamic palette color #AA1122 should appear in swatch SVG");
+        assert!(swatch_svg.contains("#33BB44") && swatch_svg.contains("#5566CC"));
+
+        // Verify FNumber formats integer apertures to 1 decimal place and light swatches get a hairline border.
+        let exif_norm = build_exif_map(&json!({ "fNumber": "8" }));
+        assert_eq!(exif_norm.get("FNumber").map(|s| s.as_str()), Some("8.0"));
+        let light_svg = v2_graphics::svg_generated_graphic(
+            200.0,
+            60.0,
+            &json!({ "Kind": 6, "SwatchColors": ["#F6F6F6FF", "#264653FF"] }),
+            &exif_norm,
+            10.0,
+            None,
+        )
+        .unwrap();
+        assert!(light_svg.contains("stroke-opacity=\"0.14\""));
+
+        // Verify V1 & V2 font resolution check fonts/ subfolder and strip .ttf/.otf/.ttc on fallback.
+        let tmp_dir = std::env::temp_dir().join("wm_font_test_332");
+        let fonts_sub = tmp_dir.join("fonts");
+        let _ = fs::create_dir_all(&fonts_sub);
+        let bundled = fonts_sub.join("CustomFont.ttf");
+        fs::write(&bundled, b"font-bytes").unwrap();
+        let tpl_str = tmp_dir.to_string_lossy();
+        let (v1_path, v1_fam) = resolve_font_spec(Some("CustomFont.ttf"), &tpl_str);
+        assert_eq!(v1_path.as_deref(), Some(bundled.to_string_lossy().as_ref()));
+        assert!(v1_fam.is_none());
+        let (v1_miss_path, v1_miss_fam) = resolve_font_spec(Some("MissingFace.ttc"), &tpl_str);
+        assert!(v1_miss_path.is_none());
+        assert_eq!(v1_miss_fam.as_deref(), Some("MissingFace"));
+        let (v2_miss_path, v2_miss_fam) = v2_engine::resolve_v2_font(&json!({ "FontFamily": "MiSans-Bold.ttf" }), &tpl_str);
+        assert!(v2_miss_path.is_none());
+        assert_eq!(v2_miss_fam.as_deref(), Some("MiSans-Bold"));
+        let _ = fs::remove_dir_all(&tmp_dir);
+    }
 }
