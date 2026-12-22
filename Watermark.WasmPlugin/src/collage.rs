@@ -360,7 +360,7 @@ fn load_collage_config(template_id: &str) -> Result<(String, Value), String> {
 
 pub(crate) fn build_collage_market_url(keyword: &str, cursor: i32) -> String {
     format!(
-        "{API_HOST}/api/v2/watermarks?category=collage&keyword={}&cursor={}&pageSize={PAGE_SIZE}",
+        "{API_HOST}/api/v2/watermarks?category=collage&keyword={}&cursor={}&pageSize={PAGE_SIZE}&featureLevel={TEMPLATE_FEATURE_LEVEL}",
         url_encode(keyword.trim()),
         cursor.max(0)
     )
@@ -401,6 +401,9 @@ pub(crate) fn parse_collage_market_page(
     {
         raw_count = arr.len();
         for item in arr {
+            if !is_supported_feature_level(item) {
+                continue;
+            }
             let id = json_str(item, &["watermarkId", "WatermarkId"]).unwrap_or_default();
             if id.is_empty() {
                 continue;
@@ -474,11 +477,7 @@ pub(crate) fn download_collage_template(template_id: &str) -> Result<String, Str
     let acct = load_cached_account()
         .ok_or_else(|| "请先点击右上角「账号 / 会员」登录后再下载拼图模板。".to_string())?;
     if !acct.is_vip && !acct.user_id.is_empty() {
-        let auth_url = format!(
-            "{API_HOST}/api/Watermark/DownloadTemplate?userId={}&watermarkId={}",
-            url_encode(&acct.user_id),
-            url_encode(template_id)
-        );
+        let auth_url = build_download_auth_url(&acct.user_id, template_id);
         let auth_resp =
             host::http_request(&json!({ "url": auth_url, "method": "GET", "timeoutSeconds": 15 }))?;
         let auth_body = auth_resp.get("body").and_then(|v| v.as_str()).unwrap_or("");

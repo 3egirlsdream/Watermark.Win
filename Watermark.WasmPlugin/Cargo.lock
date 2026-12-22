@@ -10,7 +10,7 @@ checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 
 [[package]]
 name = "macexplorer_plugin_sdk"
-version = "4.1.0"
+version = "4.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -102,7 +102,7 @@ checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 
 [[package]]
 name = "watermark_plugin"
-version = "3.3.2"
+version = "3.3.3"
 dependencies = [
  "macexplorer_plugin_sdk",
  "serde",

@@ -1,6 +1,6 @@
 [package]
 name = "watermark_plugin"
-version = "3.3.2"
+version = "3.3.3"
 edition = "2021"
 license = "MIT"
 description = "轻影水印（Litograph Watermark）API v4 / A2UI v2 Wasm (WASI Preview 1) 插件"

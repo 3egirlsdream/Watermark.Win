@@ -17,6 +17,7 @@ const API_HOST: &str = "https://thankful.top";
 const CDN_HOST: &str = "https://cdn.thankful.top";
 const MAX_SELECTION: usize = 100;
 const PAGE_SIZE: i32 = 10;
+const TEMPLATE_FEATURE_LEVEL: i32 = 1;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct MarketCardItem {
@@ -566,11 +567,28 @@ fn market_category_label(cat: &str) -> &'static str {
 
 fn build_market_url(category: &str, keyword: &str, cursor: i32) -> String {
     format!(
-        "{API_HOST}/api/v2/watermarks?category={}&keyword={}&cursor={}&pageSize={PAGE_SIZE}",
+        "{API_HOST}/api/v2/watermarks?category={}&keyword={}&cursor={}&pageSize={PAGE_SIZE}&featureLevel={TEMPLATE_FEATURE_LEVEL}",
         url_encode(normalize_market_category(category)),
         url_encode(keyword.trim()),
         cursor.max(0)
     )
+}
+
+fn build_download_auth_url(user_id: &str, template_id: &str) -> String {
+    format!(
+        "{API_HOST}/api/Watermark/DownloadTemplate?userId={}&watermarkId={}&featureLevel={TEMPLATE_FEATURE_LEVEL}",
+        url_encode(user_id),
+        url_encode(template_id)
+    )
+}
+
+fn is_supported_feature_level(item: &Value) -> bool {
+    let required_level = item
+        .get("requiredFeatureLevel")
+        .or_else(|| item.get("RequiredFeatureLevel"))
+        .and_then(|v| v.as_i64())
+        .unwrap_or(0);
+    required_level <= TEMPLATE_FEATURE_LEVEL as i64
 }
 
 fn parse_market_response_page(body: &str) -> Result<(Vec<MarketCardItem>, i32, bool, usize), String> {
@@ -609,7 +627,7 @@ fn parse_market_response_page(body: &str) -> Result<(Vec<MarketCardItem>, i32, b
                 .or_else(|| item.get("CanvasType"))
                 .and_then(|v| v.as_i64())
                 .unwrap_or(0);
-            if canvas_type == 1 {
+            if canvas_type == 1 || !is_supported_feature_level(item) {
                 continue;
             }
             let id = json_str(item, &["watermarkId", "WatermarkId"]).unwrap_or_default();
@@ -695,11 +713,7 @@ fn apply_market_append(
 fn download_market_template(template_id: &str) -> Result<String, String> {
     let acct = load_cached_account().ok_or_else(|| "请先点击右上角「账号 / 会员」登录后再下载模板。".to_string())?;
     if !acct.is_vip && !acct.user_id.is_empty() {
-        let auth_url = format!(
-            "{API_HOST}/api/Watermark/DownloadTemplate?userId={}&watermarkId={}",
-            url_encode(&acct.user_id),
-            url_encode(template_id)
-        );
+        let auth_url = build_download_auth_url(&acct.user_id, template_id);
         let auth_resp = host::http_request(&json!({ "url": auth_url, "method": "GET", "timeoutSeconds": 15 }))?;
         let auth_body = auth_resp.get("body").and_then(|v| v.as_str()).unwrap_or("");
         if let Ok(parsed) = serde_json::from_str::<Value>(auth_body) {
@@ -3155,14 +3169,19 @@ mod tests {
     #[test]
     fn market_categories_filter_collage_and_guard_load_more() {
         assert!(build_market_url("popular", "徕卡", 10).contains("category=popular"));
+        assert!(build_market_url("popular", "徕卡", 10).contains("featureLevel=1"));
         assert!(build_market_url("latest", "", 0).contains("category=latest"));
+        assert!(build_market_url("latest", "", 0).contains("featureLevel=1"));
         assert!(build_market_url("unknown", "", 0).contains("category=recommended"));
+        assert!(build_market_url("unknown", "", 0).contains("featureLevel=1"));
 
         let body = r#"{
             "success": true,
             "data": {
                 "Items": [
-                    { "WatermarkId": "wm-1", "Name": "单图框", "CanvasType": 0, "DownloadTimes": 12, "Recommend": true },
+                    { "WatermarkId": "wm-0", "Name": "经典框", "CanvasType": 0, "DownloadTimes": 12, "Recommend": true },
+                    { "WatermarkId": "wm-1", "Name": "新版框", "CanvasType": 0, "RequiredFeatureLevel": 1, "DownloadTimes": 20, "Recommend": true },
+                    { "WatermarkId": "wm-2", "Name": "超前框", "CanvasType": 0, "RequiredFeatureLevel": 2, "DownloadTimes": 30, "Recommend": true },
                     { "WatermarkId": "cl-1", "Name": "拼图卡", "CanvasType": 1, "DownloadTimes": 99, "Recommend": true }
                 ],
                 "NextCursor": 10,
@@ -3170,16 +3189,15 @@ mod tests {
             }
         }"#;
         let (items, next, more, raw_count) = parse_market_response_page(body).unwrap();
-        assert_eq!(raw_count, 2);
-        assert_eq!(items.len(), 1);
-        assert_eq!(items[0].id, "wm-1");
+        assert_eq!(raw_count, 4);
+        assert_eq!(items.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(), vec!["wm-0", "wm-1"]);
         assert_eq!(next, 10);
         assert!(more);
 
         let mut st = SessionState::default();
         st.is_loading_more = true;
-        let added1 = apply_market_append(&mut st, items.clone(), 10, true, 2);
-        assert_eq!(added1, 1);
+        let added1 = apply_market_append(&mut st, items.clone(), 10, true, 4);
+        assert_eq!(added1, 2);
         assert!(!st.is_loading_more);
         assert!(st.has_more);
         assert_eq!(st.cursor, 10);
@@ -3188,32 +3206,118 @@ mod tests {
         let added2 = apply_market_append(&mut st, items, 10, true, 1);
         assert_eq!(added2, 0);
         assert!(!st.has_more);
+
+        let (fetched, fetch_calls) = mock_host::with_recording_mock(
+            move |op, req| match op {
+                "http.request" => {
+                    let url = req.get("url").and_then(|v| v.as_str()).unwrap_or("");
+                    if url.contains("/api/v2/watermarks") {
+                        Ok(json!({ "body": body }))
+                    } else {
+                        Err(format!("unexpected url: {url}"))
+                    }
+                }
+                _ => Err(format!("skip {op}")),
+            },
+            || fetch_market_page("latest", "", 0),
+        );
+        let (fetched_items, _, _, _) = fetched.unwrap();
+        assert_eq!(fetched_items.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(), vec!["wm-0", "wm-1"]);
+        let market_req_url = fetch_calls
+            .iter()
+            .find_map(|(op, req)| (op == "http.request").then(|| req.get("url").and_then(|v| v.as_str())).flatten())
+            .unwrap();
+        assert!(market_req_url.contains("category=latest"));
+        assert!(market_req_url.contains("featureLevel=1"));
+
+        let (dl_res, dl_calls) = mock_host::with_recording_mock(
+            |op, req| match op {
+                "storage.get" => Ok(json!({
+                    "value": r#"{"user_id":"u1","user_name":"tester","display_name":"测试","is_vip":false,"expire_date":""}"#
+                })),
+                "http.request" => Ok(json!({
+                    "body": r#"{"success":false,"message":{"content":"stop-after-auth-check"}}"#
+                })),
+                _ => Err(format!("unexpected op: {op} {req}")),
+            },
+            || download_market_template("wm-1"),
+        );
+        assert_eq!(dl_res.unwrap_err(), "stop-after-auth-check");
+        let auth_req_url = dl_calls
+            .iter()
+            .find_map(|(op, req)| (op == "http.request").then(|| req.get("url").and_then(|v| v.as_str())).flatten())
+            .unwrap();
+        assert!(auth_req_url.contains("/api/Watermark/DownloadTemplate?"));
+        assert!(auth_req_url.contains("userId=u1"));
+        assert!(auth_req_url.contains("watermarkId=wm-1"));
+        assert!(auth_req_url.contains("featureLevel=1"));
     }
 
     #[test]
     fn collage_v1_v2_templates_market_guard_and_surface_v2() {
-        // 1. Online collage market URL & anti-duplicate load_more guard.
+        // 1. Online collage market URL, featureLevel filtering & anti-duplicate load_more guard.
         assert!(build_collage_market_url("横", 10).contains("category=collage"));
+        assert!(build_collage_market_url("横", 10).contains("featureLevel=1"));
         let market_body = r#"{
             "success": true,
             "data": {
                 "Items": [
-                    { "WatermarkId": "col-1", "Name": "大横图", "CanvasType": 1, "DownloadTimes": 215 }
+                    { "WatermarkId": "col-1", "Name": "大横图", "CanvasType": 1, "DownloadTimes": 215 },
+                    { "WatermarkId": "col-v2", "Name": "影调图谱拼图", "CanvasType": 1, "RequiredFeatureLevel": 1, "DownloadTimes": 50 },
+                    { "WatermarkId": "col-future", "Name": "未来拼图", "CanvasType": 1, "RequiredFeatureLevel": 2, "DownloadTimes": 10 }
                 ],
                 "NextCursor": 10,
                 "HasMore": true
             }
         }"#;
         let (items, next, more, raw) = parse_collage_market_page(market_body).unwrap();
-        assert_eq!(raw, 1);
-        assert_eq!(items.len(), 1);
+        assert_eq!(raw, 3);
+        assert_eq!(items.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(), vec!["col-1", "col-v2"]);
         let mut cst = CollageState::default();
         cst.market_loading_more = true;
-        assert_eq!(apply_collage_market_append(&mut cst, items.clone(), next, more, raw), 1);
+        assert_eq!(apply_collage_market_append(&mut cst, items.clone(), next, more, raw), 2);
         assert!(!cst.market_loading_more);
         assert!(cst.market_has_more);
         assert_eq!(apply_collage_market_append(&mut cst, items, next, more, raw), 0);
         assert!(!cst.market_has_more);
+
+        let (collage_fetched, collage_fetch_calls) = mock_host::with_recording_mock(
+            move |op, req| match op {
+                "http.request" => Ok(json!({ "body": market_body })),
+                _ => Err(format!("skip {op} {req}")),
+            },
+            || fetch_collage_market_page("", 0),
+        );
+        let (collage_items, _, _, _) = collage_fetched.unwrap();
+        assert_eq!(collage_items.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(), vec!["col-1", "col-v2"]);
+        let collage_req_url = collage_fetch_calls
+            .iter()
+            .find_map(|(op, req)| (op == "http.request").then(|| req.get("url").and_then(|v| v.as_str())).flatten())
+            .unwrap();
+        assert!(collage_req_url.contains("category=collage"));
+        assert!(collage_req_url.contains("featureLevel=1"));
+
+        let (collage_dl_res, collage_dl_calls) = mock_host::with_recording_mock(
+            |op, req| match op {
+                "storage.get" => Ok(json!({
+                    "value": r#"{"user_id":"u1","user_name":"tester","display_name":"测试","is_vip":false,"expire_date":""}"#
+                })),
+                "http.request" => Ok(json!({
+                    "body": r#"{"success":false,"message":{"content":"stop-after-collage-auth"}}"#
+                })),
+                _ => Err(format!("unexpected op: {op} {req}")),
+            },
+            || download_collage_template("col-v2"),
+        );
+        assert_eq!(collage_dl_res.unwrap_err(), "stop-after-collage-auth");
+        let collage_auth_url = collage_dl_calls
+            .iter()
+            .find_map(|(op, req)| (op == "http.request").then(|| req.get("url").and_then(|v| v.as_str())).flatten())
+            .unwrap();
+        assert!(collage_auth_url.contains("/api/Watermark/DownloadTemplate?"));
+        assert!(collage_auth_url.contains("userId=u1"));
+        assert!(collage_auth_url.contains("watermarkId=col-v2"));
+        assert!(collage_auth_url.contains("featureLevel=1"));
 
         // 2. Real V1 online collage template ("大横图"): 3 photo containers + 1 footer container.
         let v1_cfg = json!({

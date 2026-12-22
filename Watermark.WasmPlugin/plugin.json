@@ -1,7 +1,7 @@
 {
   "id": "com.thankful.litograph",
   "name": "轻影水印",
-  "version": "3.3.2",
+  "version": "3.3.3",
   "apiVersion": 4,
   "runtime": "wasm-wasip1",
   "entry": "watermark_plugin.wasm",
@@ -10,7 +10,7 @@
   "iconFile": "icon.png",
   "category": "media",
   "description": "使用轻影（Watermark）V1/V2 模板批量生成水印照片，并支持下载与应用轻影拼图模板。",
-  "changelog": "3.3.2 完善字体加载细节：V1 补查模板 fonts/ 子目录，prepare_template_fonts 跳过已内置于 fonts/ 的字体并补充扫描 GeneratedGraphic.FontFamily，V1/V2 字体文件回退系统字体时统一去除 .ttf/.otf/.ttc 后缀。",
+  "changelog": "3.3.3 修复模板市场未传 featureLevel 参数导致仅返回旧模板的问题：水印与拼图市场请求及下载鉴权统一传 featureLevel=1（对齐桌面端 VisualStylesV1），并过滤超出插件能力等级的模板。",
   "developer": "轻影",
   "paid": true,
   "trialDays": 7,
