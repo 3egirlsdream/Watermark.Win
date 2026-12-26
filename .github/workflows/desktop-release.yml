@@ -20,7 +20,7 @@ concurrency:
 jobs:
   windows:
     needs: version
-    if: github.ref == 'refs/heads/master' && (needs.version.outputs.app == 'true' || needs.version.outputs.publish_installer != 'true')
+    if: github.ref == 'refs/heads/master' && needs.version.outputs.publish_android != 'true' && (needs.version.outputs.app == 'true' || needs.version.outputs.publish_installer != 'true')
     uses: ./.github/workflows/avalonia-windows.yml
     secrets: inherit
     with:
@@ -32,8 +32,10 @@ jobs:
       version: ${{ steps.detect.outputs.version }}
       installer_version: ${{ steps.detect.outputs.installer_version }}
       app: ${{ steps.detect.outputs.app }}
+      android: ${{ steps.detect.outputs.android }}
       installer: ${{ steps.detect.outputs.installer }}
       publish_app: ${{ steps.detect.outputs.publish_app }}
+      publish_android: ${{ steps.detect.outputs.publish_android }}
       publish_installer: ${{ steps.detect.outputs.publish_installer }}
     steps:
       - uses: actions/checkout@v6
@@ -79,7 +81,7 @@ jobs:
 
   android:
     needs: version
-    if: github.ref == 'refs/heads/master' && needs.version.outputs.app == 'true'
+    if: github.ref == 'refs/heads/master' && (needs.version.outputs.app == 'true' || needs.version.outputs.android == 'true')
     uses: ./.github/workflows/avalonia-android.yml
     secrets: inherit
     with:
@@ -88,10 +90,11 @@ jobs:
   publish:
     if: >-
       ${{ !cancelled() && needs.version.result == 'success' &&
-      (needs.version.outputs.publish_installer == 'true' || needs.version.outputs.publish_app == 'true') &&
+      (needs.version.outputs.publish_installer == 'true' || needs.version.outputs.publish_app == 'true' || needs.version.outputs.publish_android == 'true') &&
       (needs.version.outputs.publish_app != 'true' ||
       (needs.windows.result == 'success' && needs.macos.result == 'success' &&
       needs.android.result == 'success')) &&
+      (needs.version.outputs.publish_android != 'true' || needs.android.result == 'success') &&
       (needs.version.outputs.publish_installer != 'true' || needs.installer.result == 'success') }}
     needs: [version, windows, installer, macos, android]
     runs-on: ubuntu-latest
@@ -117,7 +120,7 @@ jobs:
           name: macos-sideload-${{ github.sha }}
           path: packages
       - uses: actions/download-artifact@v4
-        if: needs.version.outputs.publish_app == 'true'
+        if: needs.version.outputs.publish_app == 'true' || needs.version.outputs.publish_android == 'true'
         with:
           name: android-release-${{ github.sha }}
           path: packages
@@ -133,6 +136,7 @@ jobs:
       - name: Verify release publishing contracts
         run: python -m unittest discover -s scripts/release -v
       - name: Publish desktop packages and synchronize the official update channels
+        if: needs.version.outputs.publish_app == 'true' || needs.version.outputs.publish_installer == 'true'
         env:
           VERSION: ${{ needs.version.outputs.version }}
           INSTALLER_VERSION: ${{ needs.version.outputs.installer_version }}
@@ -164,7 +168,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           APP_VERSION: ${{ needs.version.outputs.publish_app == 'true' && needs.version.outputs.version || '' }}
+          ANDROID_VERSION: ${{ needs.version.outputs.publish_android == 'true' && needs.version.outputs.version || '' }}
           INSTALLER_VERSION: ${{ needs.version.outputs.publish_installer == 'true' && needs.version.outputs.installer_version || '' }}
         run: |
           python scripts/release/publish_github.py --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --app-version "$APP_VERSION" --installer-version "$INSTALLER_VERSION" packages
+            --app-version "$APP_VERSION" --android-version "$ANDROID_VERSION" --installer-version "$INSTALLER_VERSION" packages

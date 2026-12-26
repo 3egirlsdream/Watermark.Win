@@ -150,17 +150,22 @@ public sealed class MobileColorStudioPage : MobileMediaStudioPage
             ("曲线", "chart-line-up", () => BuildPanel(5, CurvePanel)),
             ("参考图", "image", () => BuildPanel(6, ReferencePanel)),
             ("预设", "grid-nine", () => BuildPanel(7, PresetPanel)));
+        if (context.Entries.Count > 1) ReserveFilmstrip(52);
         Start(cacheDir, "color", context, watermarkOnly: false, ct, WMWorkspaceMode.ColorGrade);
     }
 
-    // Adapt compact panel height per tab so sparse tabs (Camera Profile, Film, Light, Color) stay snug
-    // without empty whitespace while Curve gets a generous unobstructed editor height.
+    // Adapt compact panel height per tab so sparse tabs stay snug while Curve gets generous height.
+    // Tab 0 (initial tab) uses a consistent height before and after Ready so Stage never jumps on load.
     protected override bool AdaptiveCompactPanelHeight => true;
 
+    protected override double InitialCompactPanelHeight(double viewportHeight, double filmstripHeight) => 152;
+
     protected override double PreferredCompactPanelHeight(double viewportHeight, double filmstripHeight) =>
-        ActiveTab == 5
-            ? Math.Clamp(viewportHeight * 0.30 - filmstripHeight * 0.35, 198, 232)
-            : double.NaN;
+        ActiveTab == 0
+            ? 152
+            : ActiveTab == 5
+                ? Math.Clamp(viewportHeight * 0.30 - filmstripHeight * 0.35, 198, 232)
+                : double.NaN;
 
     protected override double MaxCompactPanelHeight(double viewportHeight, double filmstripHeight) =>
         Math.Clamp(viewportHeight * 0.42 - filmstripHeight * 0.4, 224, 300);

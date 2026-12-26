@@ -7,7 +7,7 @@ namespace Watermark.MobileUI.Gallery;
 public enum MobileStudioFeature { Watermark, Collage, ColorGrade, StarTrail }
 
 public sealed record MobileStudioLaunchContext(IReadOnlyList<MobilePhotoEntry> Entries, string? ActiveGalleryId,
-    bool IsExternalGallery, bool IsExternalOffline)
+    bool IsExternalGallery, bool IsExternalOffline, bool IsSystemAlbum = false)
 {
     internal MobileTemplateSelection? Template { get; init; }
     internal int PhotoCount => Template?.Sources.Count ?? Entries.Count;

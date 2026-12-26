@@ -25,6 +25,7 @@ public abstract partial class MobileStudioPage : UserControl, IMobileSafeAreaAwa
     private readonly Border header = new();
     private readonly Border inspectorPanel = new();
     private readonly Grid panel = new();
+    private readonly Border filmstripHost = new() { IsVisible = false };
     private readonly Border inset = new();
     private readonly Border tools = new();
     private readonly ContentControl panelBody = new();
@@ -57,7 +58,7 @@ public abstract partial class MobileStudioPage : UserControl, IMobileSafeAreaAwa
     };
     private NativePreviewBitmapCache.Lease? placeholderLease;
     private bool placeholderActive, firstScenePresented;
-    private readonly ProgressBar loading = new() { Height = 4, VerticalAlignment = VerticalAlignment.Top, IsIndeterminate = true };
+    private readonly ProgressBar loading = new() { Height = 4, VerticalAlignment = VerticalAlignment.Top, IsIndeterminate = true, IsVisible = false };
     private readonly ComponentDesignHost design = new();
     private DesignerLayerTree? layers;
     private TemplateInspector? inspector;
@@ -76,10 +77,10 @@ public abstract partial class MobileStudioPage : UserControl, IMobileSafeAreaAwa
     private Thickness safeArea;
     private bool darkStage;
     private bool wide, collapsed, nudging, disposing, ready, busy, transitionSettled = !MobileMotion.ShouldAnimatePages;
+    private readonly TaskCompletionSource transitionSettledSignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private bool wideInitialized;
-    private Action? pendingStart;
     private int tab;
-    private Control? appliedFilmstrip;
+    private double reservedFilmstripHeight;
     private string? selectedId;
     private WMPreTemplateProxy? proxy;
 
@@ -240,7 +241,6 @@ public abstract partial class MobileStudioPage : UserControl, IMobileSafeAreaAwa
         canvasActions.Margin = new(16, 12, 16, 14);
         Stage.Children.Add(canvasActions);
         Stage.Children.Add(message);
-        Stage.Children.Add(loading);
         WireStageBlankDismiss();
         workspace.Children.Add(Stage);
 
@@ -314,9 +314,12 @@ public abstract partial class MobileStudioPage : UserControl, IMobileSafeAreaAwa
         workspace.Children.Add(inspectorPanel);
         Grid.SetRow(workspace, 1);
         root.Children.Add(workspace);
+        Grid.SetRow(filmstripHost, 2);
+        root.Children.Add(filmstripHost);
         Grid.SetRow(inset, 3);
         root.Children.Add(inset);
         Content = root;
+        if (transitionSettled) transitionSettledSignal.TrySetResult();
 
         if (!mediaStudio) EnsureDesignerControls();
         SizeChanged += (_, _) => ArrangeStudio();
@@ -422,18 +425,31 @@ public abstract partial class MobileStudioPage : UserControl, IMobileSafeAreaAwa
         : DesignMode ? Math.Clamp(viewportHeight * .39 - filmstripHeight * .35, 240, 290)
         : Math.Min(282, Math.Max(0, viewportHeight * .38 + 72));
 
+    protected virtual double InitialCompactPanelHeight(double viewportHeight, double filmstripHeight) =>
+        PreferredCompactPanelHeight(viewportHeight, filmstripHeight);
+
     protected virtual bool AdaptiveCompactPanelHeight => false;
 
     protected virtual double MaxCompactPanelHeight(double viewportHeight, double filmstripHeight) =>
         Math.Clamp(viewportHeight * .44 - filmstripHeight * .4, 220, 320);
 
+    private double FilmstripHeight =>
+        filmstripHost.IsVisible && !double.IsNaN(filmstripHost.Height) ? filmstripHost.Height : reservedFilmstripHeight;
+
+    protected void ReserveFilmstrip(double height)
+    {
+        if (height <= 0) return;
+        reservedFilmstripHeight = height;
+        filmstripHost.Height = height;
+        filmstripHost.IsVisible = true;
+        ArrangePanel();
+    }
+
     public void OnPageTransitionSettled()
     {
         if (disposing || transitionSettled) return;
         transitionSettled = true;
-        var launch = pendingStart;
-        pendingStart = null;
-        launch?.Invoke();
+        transitionSettledSignal.TrySetResult();
     }
 
     protected global::Avalonia.Media.Imaging.Bitmap? PlaceholderBitmap => placeholderLease?.Bitmap;
@@ -453,83 +469,116 @@ public abstract partial class MobileStudioPage : UserControl, IMobileSafeAreaAwa
     {
         if (disposing || firstScenePresented) return;
         firstScenePresented = true;
-        global::Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-        {
-            if (disposing) return;
-            Canvas.Opacity = 1;
+        Canvas.Opacity = 1;
+        if (TopLevel.GetTopLevel(this) is { } top)
+            top.RequestAnimationFrame(_ => { if (!disposing) ReleasePlaceholder(); });
+        else
             ReleasePlaceholder();
-        });
+    }
+
+    private void ApplyPlaceholderLease(NativePreviewBitmapCache.Lease lease)
+    {
+        if (disposing || firstScenePresented || ready)
+        {
+            lease.Dispose();
+            return;
+        }
+        placeholderLease?.Dispose();
+        placeholderLease = lease;
+        placeholderActive = true;
+        placeholderPreview.Source = lease.Bitmap;
+        placeholderPreview.IsVisible = true;
+        if (!mediaStudio) Canvas.Opacity = 0;
     }
 
     protected void Start(string cacheDir, string featureTag, MobileStudioLaunchContext context, bool watermarkOnly,
         CancellationToken launchCancellation, WMWorkspaceMode mode = WMWorkspaceMode.Template)
     {
-        // Reuse the cached gallery thumbnail on frame 0 so shared-element expand and background import
-        // show the actual photo immediately without blank frames or layout jump.
+        // Reuse the cached gallery thumbnail on frame 0 so entering the editor shows the photo
+        // immediately at matching aspect ratio with zero blank frames, zero progress bar, and zero layout jump.
         // Skip single-photo placeholder for multi-photo collage grids to avoid jumping from 1 photo to a grid.
         var usePlaceholder = featureTag != "collage" || context.Entries.Count == 1;
-        if (usePlaceholder && context.Entries.FirstOrDefault() is { } firstEntry
-            && galleryRef?.TryAcquireCachedThumbnail(firstEntry) is { } lease)
+        var firstEntry = usePlaceholder ? context.Entries.FirstOrDefault() : null;
+        if (firstEntry is not null && galleryRef?.TryAcquireCachedThumbnail(firstEntry) is { } lease)
+            ApplyPlaceholderLease(lease);
+        SetLoading(null, animate: false);
+
+        if (disposing) return;
+        Initialization = work.Run(async () =>
         {
-            placeholderLease?.Dispose();
-            placeholderLease = lease;
-            placeholderActive = true;
-            placeholderPreview.Source = lease.Bitmap;
-            placeholderPreview.IsVisible = true;
-            if (!mediaStudio) Canvas.Opacity = 0;
-        }
-        SetLoading(placeholderActive ? null : "正在准备照片…");
-        if (placeholderActive) loading.IsVisible = true;
-        void Begin()
-        {
-            if (disposing) return;
-            Initialization = work.Run(async () =>
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(Token, launchCancellation);
+            var ct = linked.Token;
+            if (!placeholderActive && firstEntry is not null && galleryRef is { } galleryForThumb)
             {
-                using var linked = CancellationTokenSource.CreateLinkedTokenSource(Token, launchCancellation);
-                try
+                _ = Task.Run(async () =>
                 {
-                    Session = await MobileEphemeralWorkspace.CreateAsync(cacheDir, featureTag, context.Entries,
-                        Services.Storage!, Services.ExportSink, watermarkOnly, new Progress<(int, int)>(value =>
-                        {
-                            if (!disposing && !ready && !placeholderActive)
-                                message.Text = value.Item1 < value.Item2 ? $"读取照片 {value.Item1 + 1} / {value.Item2}" : "正在导入照片…";
-                        }), linked.Token, externalTemplatePreview: !mediaStudio, mode, context.Template);
-                    linked.Token.ThrowIfCancellationRequested();
-                    await InitializeEditorAsync(linked.Token);
-                    linked.Token.ThrowIfCancellationRequested();
-                    ready = true;
-                    PresentSelection();
-                    if (placeholderActive)
+                    try
                     {
-                        loading.IsVisible = false;
-                        // For non-media studios without a presented scene yet, wait for OnDesignScenePresented
-                        // before dropping the cached thumbnail so there is zero blank gap.
-                        if (!mediaStudio && design.HasPresentedScene)
+                        var fast = await galleryForThumb.GetFastCachedThumbnailAsync(firstEntry, ct).ConfigureAwait(false);
+                        if (fast is null) return;
+                        if (disposing || ct.IsCancellationRequested || firstScenePresented || ready)
+                        {
+                            fast.Dispose();
+                            return;
+                        }
+                        global::Avalonia.Threading.Dispatcher.UIThread.Post(() => ApplyPlaceholderLease(fast));
+                    }
+                    catch (OperationCanceledException) { }
+                    catch (Exception) { }
+                }, ct);
+            }
+
+            try
+            {
+                // Stage files and open the workspace in the background immediately (even while the page
+                // transition is running), then wait for transition settle before committing UI tree updates.
+                var session = await MobileEphemeralWorkspace.CreateAsync(cacheDir, featureTag, context.Entries,
+                    Services.Storage!, Services.ExportSink, watermarkOnly, progress: null, ct,
+                    externalTemplatePreview: !mediaStudio, mode, context.Template);
+                if (!transitionSettled)
+                {
+                    try { await transitionSettledSignal.Task.WaitAsync(ct); }
+                    catch
+                    {
+                        await session.DisposeAsync();
+                        throw;
+                    }
+                }
+                ct.ThrowIfCancellationRequested();
+                Session = session;
+                await InitializeEditorAsync(ct);
+                ct.ThrowIfCancellationRequested();
+                ready = true;
+                PresentSelection();
+                if (placeholderActive)
+                {
+                    // For non-media studios without a presented scene yet, wait for OnDesignScenePresented
+                    // before dropping the cached thumbnail so there is zero blank gap.
+                    if (!mediaStudio && design.HasPresentedScene)
+                    {
+                        Canvas.Opacity = 1;
+                        if (TopLevel.GetTopLevel(this) is { } top)
+                            top.RequestAnimationFrame(_ => { if (!disposing) ReleasePlaceholder(); });
+                        else
                             ReleasePlaceholder();
                     }
-                    else
-                    {
-                        SetLoading(null);
-                    }
-                    RefreshPanel();
                 }
-                catch (OperationCanceledException)
-                {
-                    ReleasePlaceholder();
-                    SetLoading("照片导入已取消", false);
-                }
-                catch (Exception ex)
-                {
-                    ReleasePlaceholder();
-                    SetLoading("照片导入失败", false);
-                    if (!disposing) Gallery.ShowToast(ex.Message, true);
-                }
-                finally { if (!disposing) RefreshCommands(); }
-            });
-        }
-
-        if (transitionSettled) Begin();
-        else pendingStart = Begin;
+                SetLoading(null, animate: false);
+                RefreshPanel();
+            }
+            catch (OperationCanceledException)
+            {
+                ReleasePlaceholder();
+                SetLoading("照片导入已取消", false);
+            }
+            catch (Exception ex)
+            {
+                ReleasePlaceholder();
+                SetLoading("照片导入失败", false);
+                if (!disposing) Gallery.ShowToast(ex.Message, true);
+            }
+            finally { if (!disposing) RefreshCommands(); }
+        });
     }
 
     protected abstract Task InitializeEditorAsync(CancellationToken ct);
@@ -684,16 +733,19 @@ public abstract partial class MobileStudioPage : UserControl, IMobileSafeAreaAwa
 
     protected void ShowFilmstrip(Control filmstrip)
     {
-        appliedFilmstrip = filmstrip;
-        Grid.SetRow(filmstrip, 2);
-        root.Children.Add(filmstrip);
+        if (!double.IsNaN(filmstrip.Height) && filmstrip.Height > 0)
+            reservedFilmstripHeight = filmstrip.Height;
+        filmstripHost.Child = filmstrip;
+        filmstripHost.Height = reservedFilmstripHeight > 0 ? reservedFilmstripHeight : filmstrip.Height;
+        filmstripHost.IsVisible = true;
+        ArrangePanel();
     }
 
     protected void SetLoading(string? label, bool animate = true)
     {
         message.Text = label;
         message.IsVisible = label is not null;
-        loading.IsVisible = message.IsVisible && animate;
+        loading.IsVisible = false;
     }
 
     protected void SetDesignMode(bool enabled)
@@ -778,14 +830,31 @@ public abstract partial class MobileStudioPage : UserControl, IMobileSafeAreaAwa
             panelBody.MinHeight = expanded;
             panelBody.MaxHeight = expanded;
         }
+        else if (!Ready)
+        {
+            var initial = InitialCompactPanelHeight(Bounds.Height, FilmstripHeight);
+            if (double.IsNaN(initial))
+            {
+                var fallback = Math.Clamp(Bounds.Height * .22, 148, 180);
+                panelBody.Height = fallback;
+                panelBody.MinHeight = fallback;
+                panelBody.MaxHeight = fallback;
+            }
+            else
+            {
+                panelBody.Height = initial;
+                panelBody.MinHeight = initial;
+                panelBody.MaxHeight = initial;
+            }
+        }
         else if (AdaptiveCompactPanelHeight)
         {
-            var preferred = PreferredCompactPanelHeight(Bounds.Height, appliedFilmstrip?.Height ?? 0);
+            var preferred = PreferredCompactPanelHeight(Bounds.Height, FilmstripHeight);
             if (double.IsNaN(preferred))
             {
                 panelBody.Height = double.NaN;
                 panelBody.MinHeight = 0;
-                panelBody.MaxHeight = MaxCompactPanelHeight(Bounds.Height, appliedFilmstrip?.Height ?? 0);
+                panelBody.MaxHeight = MaxCompactPanelHeight(Bounds.Height, FilmstripHeight);
             }
             else
             {
@@ -796,7 +865,7 @@ public abstract partial class MobileStudioPage : UserControl, IMobileSafeAreaAwa
         }
         else
         {
-            var targetBodyHeight = PreferredCompactPanelHeight(Bounds.Height, appliedFilmstrip?.Height ?? 0);
+            var targetBodyHeight = PreferredCompactPanelHeight(Bounds.Height, FilmstripHeight);
             panelBody.Height = targetBodyHeight;
             panelBody.MinHeight = double.IsNaN(targetBodyHeight) ? 0 : targetBodyHeight;
             panelBody.MaxHeight = double.IsNaN(targetBodyHeight) ? double.PositiveInfinity : targetBodyHeight;
@@ -1948,6 +2017,7 @@ public abstract partial class MobileStudioPage : UserControl, IMobileSafeAreaAwa
     {
         if (disposing) return;
         disposing = true;
+        transitionSettledSignal.TrySetCanceled();
         CancelSheetMotion();
         lifetime.Cancel();
         if (Editor is not null) Editor.Changed -= OnEditorChanged;

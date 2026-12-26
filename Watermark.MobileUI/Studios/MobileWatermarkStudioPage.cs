@@ -110,6 +110,7 @@ public sealed class MobileWatermarkStudioPage : MobileStudioPage
             ("元素", "sliders", () => ElementInspector()), ("图层", "stack", () => layerPanel),
             ("添加", "plus-circle", () => PanelContent(AddElements(true))));
         services.Templates.Library.Changed += LibraryChanged;
+        if (context.PhotoCount > 1) ReserveFilmstrip(52);
         Start(cacheDir, "watermark", context, true, ct);
     }
 

@@ -55,8 +55,8 @@ def requested_scope():
     scope = subprocess.check_output(
         ["git", "log", "-1", "--format=%(trailers:key=Desktop-Release,valueonly,unfold)"], text=True
     ).strip()
-    if scope not in ("", "app", "installer", "full"):
-        raise ValueError("Desktop-Release must be app, installer, or full")
+    if scope not in ("", "app", "installer", "full", "android"):
+        raise ValueError("Desktop-Release must be app, installer, full, or android")
     return scope
 
 
@@ -65,16 +65,21 @@ if __name__ == "__main__":
     installer_version, installer_release = detect(sys.argv[1], INSTALLER_MANIFEST)
     validate = sys.argv[2] == "workflow_dispatch"
     scope = "" if validate else requested_scope()
-    publish_app = os.environ.get("PUBLISH_REQUESTED") == "true" if validate else release or scope in ("app", "full")
-    publish_installer = not validate and (installer_release or scope in ("installer", "full"))
-    if publish_app:
+    publish_android = not validate and scope == "android"
+    publish_app = os.environ.get("PUBLISH_REQUESTED") == "true" if validate else (
+        False if publish_android else release or scope in ("app", "full")
+    )
+    publish_installer = not validate and not publish_android and (installer_release or scope in ("installer", "full"))
+    if publish_app or publish_android:
         release_notes(version)
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
         print(f"version={version}\ninstaller_version={installer_version}", file=output)
         for key, value in {
             "app": publish_app or validate,
+            "android": publish_android or publish_app or validate,
             "installer": publish_installer or validate,
             "publish_app": publish_app,
+            "publish_android": publish_android,
             "publish_installer": publish_installer,
         }.items():
             print(f"{key}={str(value).lower()}", file=output)

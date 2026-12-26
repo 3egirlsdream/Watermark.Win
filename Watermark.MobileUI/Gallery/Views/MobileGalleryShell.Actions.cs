@@ -18,18 +18,23 @@ public sealed partial class MobileGalleryShell
     public int SelectionIndex(MobilePhotoEntry entry) => selectionRanks.GetValueOrDefault(entry.EntryId);
     public MobilePhotoNoteRecord GetNote(MobilePhotoEntry entry) => MobilePhotoBrowserStateStore.GetNote(state, entry);
 
-    internal MobileTileBadges GetTileBadgesForEntry(MobilePhotoEntry entry, bool includeSelection = false)
+    internal MobileTileBadges GetTileBadgesForEntry(MobilePhotoEntry entry, bool includeSelection = false) =>
+        GetTileBadgesForEntry(entry, includeSelection ? selectionRanks.GetValueOrDefault(entry.EntryId) : 0);
+
+    internal MobileTileBadges GetTileBadgesForEntry(MobilePhotoEntry entry, int selectionIndex)
     {
         var note = GetNote(entry);
         var label = MobilePhotoExtensions.GetFormatBadge(entry.DisplayName);
         var showFormat = MobilePhotoExtensions.IsRawExtension(entry.Extension) || label is "TIFF" or "HEIC";
         return new MobileTileBadges(
-            SelectionIndex: includeSelection ? selectionRanks.GetValueOrDefault(entry.EntryId) : 0,
+            SelectionIndex: selectionIndex,
             Favorite: note.Favorite,
             Rating: note.Rating,
             HasColorRecipe: !string.IsNullOrEmpty(note.ColorRecipeJson),
             FormatBadge: showFormat ? label : null);
     }
+
+    internal void PerformHaptic() => haptic?.Perform();
 
     private MobileTileBadges GetTileBadges(string entryId) =>
         visibleById.TryGetValue(entryId, out var entry) ? GetTileBadgesForEntry(entry, includeSelection: true) : default;
@@ -128,7 +133,7 @@ public sealed partial class MobileGalleryShell
 
     private void RefreshSelection()
     {
-        if (SelectedCount == 0 && viewerDrawerEntry is null) CloseRightDrawer();
+        if (SelectedCount == 0 && viewerDrawerEntry is null && albumDrawerContext is null) CloseRightDrawer();
         photos.IsMobileSelectionMode = IsSelectionMode;
         photos.MobileSelectedCount = SelectedCount;
         RenderToolbar();
@@ -148,6 +153,8 @@ public sealed partial class MobileGalleryShell
             state = await update();
             if (disposed) return;
             RenderTabs(); ApplyVisibleEntries(); RefreshSelection();
+            foreach (var albumPage in pages.OfType<MobileSystemAlbumPhotosPage>())
+                albumPage.RefreshVisuals();
         }
         finally { selectionWrites.Release(); }
     }

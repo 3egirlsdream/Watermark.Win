@@ -25,6 +25,7 @@ public sealed class MainActivity : AvaloniaMainActivity
     private readonly MobileActivityRequests<global::Android.Net.Uri?> documents = new();
     private readonly MobileActivityRequests<AndroidUri?> trees = new();
     private readonly MobileActivityRequests<bool> permissions = new();
+    private readonly MobileActivityRequests<bool> mediaDeletes = new();
     private readonly MobileNativeOperationScope pickerRequests = new();
     private readonly MediaReceiver mediaReceiver = new();
     private HighRefreshSurfaceCallback? surfaceRefreshCallback;
@@ -97,6 +98,14 @@ public sealed class MainActivity : AvaloniaMainActivity
             var missing = required.Where(permission => CheckSelfPermission(permission) != Permission.Granted).ToArray();
             if (missing.Length == 0) { permissions.Complete(id, true); return; }
             RequestPermissions(missing, id);
+        }, token), ct);
+
+    [System.Runtime.Versioning.SupportedOSPlatform("android30.0")]
+    public Task<bool> RequestMediaDeleteAsync(IReadOnlyList<AndroidUri> uris, CancellationToken ct = default)
+        => RunPickerAsync(token => mediaDeletes.RequestAsync(id =>
+        {
+            using var pendingIntent = MediaStore.CreateDeleteRequest(ContentResolver!, uris.ToArray());
+            StartIntentSenderForResult(pendingIntent.IntentSender, id, null, 0, 0, 0);
         }, token), ct);
 
     private static string[] RequiredMediaPermissions()
@@ -180,6 +189,10 @@ public sealed class MainActivity : AvaloniaMainActivity
             void Add(global::Android.Net.Uri? uri) { if (uri is not null && seen.Add(uri.ToString()!)) selected.Add(uri); }
             if (resultCode == Result.Ok) { if (data?.ClipData is { } clip) for (var i = 0; i < clip.ItemCount; i++) Add(clip.GetItemAt(i)?.Uri); Add(data?.Data); }
             photos.Complete(requestCode, selected);
+        }
+        else if (mediaDeletes.IsPending(requestCode))
+        {
+            mediaDeletes.Complete(requestCode, resultCode == Result.Ok);
         }
         else documents.Complete(requestCode, resultCode == Result.Ok ? data?.Data : null);
     }
@@ -388,6 +401,7 @@ public sealed class MainActivity : AvaloniaMainActivity
         documents.Dispose();
         trees.Dispose();
         permissions.Dispose();
+        mediaDeletes.Dispose();
         if (ReferenceEquals(Instance, this))
         {
             if (!IsChangingConfigurations) MobileApp.ReleaseActivity(pending);

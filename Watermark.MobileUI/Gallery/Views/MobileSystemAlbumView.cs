@@ -116,6 +116,39 @@ public sealed class MobileSystemAlbumView : UserControl
 
     public Task RefreshAsync(bool force = false) => work.Run(() => LoadAsync(force));
 
+    internal void ApplyRemovedEntriesInPlace(IReadOnlySet<string> removedIds, string? albumId = null, MobilePhotoEntry[]? remainingEntries = null)
+    {
+        if (disposed || removedIds.Count == 0 || albums.Count == 0) return;
+        var changed = false;
+        var next = new List<MobileSystemAlbum>(albums.Count);
+        foreach (var album in albums)
+        {
+            if (albumId is not null && album.Id == albumId && remainingEntries is not null)
+            {
+                changed = true;
+                if (remainingEntries.Length > 0)
+                    next.Add(album with { PhotoCount = remainingEntries.Length, PreviewEntries = remainingEntries.Take(3).ToArray() });
+                continue;
+            }
+            var removedPreviewCount = album.PreviewEntries.Count(entry => removedIds.Contains(entry.EntryId));
+            if (removedPreviewCount > 0)
+            {
+                changed = true;
+                var nextCount = Math.Max(0, album.PhotoCount - removedPreviewCount);
+                var nextPreviews = album.PreviewEntries.Where(entry => !removedIds.Contains(entry.EntryId)).ToArray();
+                if (nextCount > 0)
+                    next.Add(album with { PhotoCount = nextCount, PreviewEntries = nextPreviews });
+                continue;
+            }
+            next.Add(album);
+        }
+        if (!changed) return;
+        albums = next.ToArray();
+        RenderAlbums();
+        var stamp = cachedScannedAtUnixMs > 0 ? cachedScannedAtUnixMs : DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        _ = work.Run(() => SaveAsync(stamp, lifetime.Token));
+    }
+
     private void OnProgress(MobilePhotoLibraryProgress value)
     {
         if (disposed) return;

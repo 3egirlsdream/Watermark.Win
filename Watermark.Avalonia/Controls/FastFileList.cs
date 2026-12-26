@@ -373,7 +373,8 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
         Func<DesktopAssetRow, NativePreviewBitmapCache.Lease?>? getThumbnailLease = null,
         Func<DesktopAssetRow, CancellationToken, Task<NativePreviewBitmapCache.Lease?>>? load = null, Func<string, bool>? selection = null,
         Func<DesktopAssetRow, int, CancellationToken, Task<NativePreviewBitmapCache.Lease?>>? loadCached = null,
-        PhotoListSnapshot? snapshot = null)
+        PhotoListSnapshot? snapshot = null,
+        bool animateMobileReflow = false)
     {
         var optionsChanged = snapshot is not null && Options != snapshot.Options;
         if (optionsChanged)
@@ -395,7 +396,7 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
             RealizeTiles(refresh: true);
             InvalidateRows();
         }
-        else UpdateItems(keepAnchor: !optionsChanged, snapshot: snapshot);
+        else UpdateItems(keepAnchor: !optionsChanged, snapshot: snapshot, animateMobileReflow: animateMobileReflow && !optionsChanged);
     }
 
     private void ClearRealizedTiles()
@@ -412,14 +413,37 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
         spareTiles.Clear();
     }
 
-    private void UpdateItems(bool keepAnchor = true, PhotoListSnapshot? snapshot = null)
+    private void UpdateItems(bool keepAnchor = true, PhotoListSnapshot? snapshot = null, bool animateMobileReflow = false)
     {
         EndBoxSelection();
+        Dictionary<string, Rect>? reflowStarts = null;
+        if (mobileMode && animateMobileReflow && keepAnchor && items.Count > 0
+            && ReduceMotion?.Invoke() != true && viewport.Width > 1 && viewport.Height > 1)
+        {
+            reflowStarts = new Dictionary<string, Rect>(mobileSlots.Count, StringComparer.Ordinal);
+            foreach (var (id, slot) in mobileSlots)
+            {
+                if (slot.Index >= 0 && slot.Index < items.Count)
+                    reflowStarts[id] = MovingBounds(id, TileBounds(slot.Index));
+            }
+        }
         StopMorph();
         CancelWaterfallRead();
         waterfallHeaderMisses.Clear();
         var (anchorIndex, anchorY) = Anchor();
         var anchor = keepAnchor && anchorIndex >= 0 ? items[anchorIndex].Id : null;
+        List<(string Id, double Y)>? fallbackAnchors = null;
+        if (keepAnchor && items.Count > 0 && offset > 0)
+        {
+            var (visFirst, visEnd) = VisibleRange();
+            var limit = Math.Min(visEnd, visFirst + 16);
+            if (limit > visFirst + 1)
+            {
+                fallbackAnchors = new List<(string Id, double Y)>(limit - visFirst - 1);
+                for (var i = visFirst + 1; i < limit; i++)
+                    fallbackAnchors.Add((items[i].Id, TileBounds(i).Y));
+            }
+        }
         if (snapshot is null || snapshot.Options != Options || snapshot.Filter != Filter
             || snapshot.MergePhotos != MergePhotos || !ReferenceEquals(snapshot.Rows, original))
             snapshot = new PhotoListSnapshot(original, Options, Filter, MergePhotos);
@@ -454,13 +478,60 @@ internal sealed partial class FastFileList : Panel, ILogicalScrollable
         }
         if (!isListView && Appearance.Compact) groups.SetRatios(items, thumbnailRatios);
         ArrangeRows();
-        var anchored = anchor is not null && indices.TryGetValue(anchor, out var newIndex)
-            ? groups.Bounds(newIndex).Y - anchorY : keepAnchor ? offset : 0;
+        double anchored;
+        if (anchor is not null && indices.TryGetValue(anchor, out var newIndex))
+        {
+            anchored = groups.Bounds(newIndex).Y - anchorY;
+        }
+        else if (fallbackAnchors is not null && TryResolveFallbackAnchor(fallbackAnchors, out var fallbackOffset))
+        {
+            anchored = fallbackOffset;
+        }
+        else
+        {
+            anchored = keepAnchor ? offset : 0;
+        }
         SetOffset(anchored, trackInput: false);
         RealizeTiles(refresh: true);
+        if (reflowStarts is { Count: > 0 } && items.Count > 0)
+        {
+            var moved = false;
+            foreach (var (id, startRect) in reflowStarts)
+            {
+                if (indices.TryGetValue(id, out var idx))
+                {
+                    var targetRect = TileBounds(idx);
+                    if (Math.Abs(targetRect.X - startRect.X) > 0.5 || Math.Abs(targetRect.Y - startRect.Y) > 0.5)
+                    {
+                        moved = true;
+                        break;
+                    }
+                }
+            }
+            if (moved)
+            {
+                morphAnchorIndex = null;
+                morphFocalOrigin = new Point(viewport.Width / 2, viewport.Height + Math.Max(80, groups.Stride));
+                StartMorph(reflowStarts);
+            }
+        }
         InvalidateMeasure();
         InvalidateRows();
         RaiseScrollInvalidated(EventArgs.Empty);
+    }
+
+    private bool TryResolveFallbackAnchor(List<(string Id, double Y)> candidates, out double resolvedOffset)
+    {
+        foreach (var (id, y) in candidates)
+        {
+            if (indices.TryGetValue(id, out var idx))
+            {
+                resolvedOffset = groups.Bounds(idx).Y - y;
+                return true;
+            }
+        }
+        resolvedOffset = 0;
+        return false;
     }
 
     public void ClearThumbnails()

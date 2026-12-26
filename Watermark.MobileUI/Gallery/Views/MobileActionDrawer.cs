@@ -35,6 +35,8 @@ public sealed class MobileActionDrawer : UserControl, IDisposable
     private readonly Button copy;
     private readonly Control compareDivider;
     private readonly Control copyDivider;
+    private readonly Button removeFromGallery;
+    private readonly Control manageDivider;
     private readonly Border manageGroup;
     private readonly List<StudioCard> studioCards = [];
 
@@ -99,11 +101,13 @@ public sealed class MobileActionDrawer : UserControl, IDisposable
         compareDivider = quickStack.Children[1];
         copyDivider = quickStack.Children[3];
 
+        removeFromGallery = GroupActionRow("移出图库（不删原片）", "x-circle", MobileVisuals.Brush("#14000000"), MobileVisuals.Secondary,
+            context => router.RemoveFromGalleryAsync(context.Entries, actionToken));
         manageGroup = InsetGroup(58, "SurfaceBrush",
-            GroupActionRow("移出图库（不删原片）", "x-circle", MobileVisuals.Brush("#14000000"), MobileVisuals.Secondary,
-                context => router.RemoveFromGalleryAsync(context.Entries, actionToken)),
+            removeFromGallery,
             GroupActionRow("删除原片…", "trash", AppleRedSoft, AppleRed,
                 context => router.DeleteOriginalsAsync(context.Entries, actionToken), ink: AppleRed));
+        manageDivider = ((StackPanel)manageGroup.Child!).Children[1];
 
         var content = Column(10, header, SectionLabel("影像创作", new Thickness(6, 4, 0, 2)), studioGrid, exportWrap,
             SectionLabel("信息与整理", new Thickness(6, 6, 0, 2)), quickGroup, manageGroup);
@@ -116,6 +120,7 @@ public sealed class MobileActionDrawer : UserControl, IDisposable
     {
         if (shown is { } previous && previous.ActiveGalleryId == context.ActiveGalleryId &&
             previous.IsExternalGallery == context.IsExternalGallery && previous.IsExternalOffline == context.IsExternalOffline &&
+            previous.IsSystemAlbum == context.IsSystemAlbum &&
             previous.Entries.SequenceEqual(context.Entries)) return;
 
         Dismiss();
@@ -140,6 +145,7 @@ public sealed class MobileActionDrawer : UserControl, IDisposable
         copy.IsVisible = copyDivider.IsVisible = context.IsExternalGallery;
         copy.IsEnabled = online;
         copy.Opacity = online ? 1 : 0.42;
+        removeFromGallery.IsVisible = manageDivider.IsVisible = !context.IsSystemAlbum;
         manageGroup.IsVisible = !context.IsExternalGallery && !entries.Any(entry => entry.IsExternal);
         foreach (var card in studioCards)
         {

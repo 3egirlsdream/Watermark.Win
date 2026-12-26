@@ -59,6 +59,28 @@ public sealed class MobileThumbnailAndMetadataService : IDisposable
             ?? memory.TryAcquireCachedPhoto(key, 480);
     }
 
+    public NativePreviewBitmapCache.Lease? TryAcquireBestCachedThumbnail(MobilePhotoEntry entry)
+    {
+        if (disposed) return null;
+        var key = Fingerprint(entry);
+        return memory.TryAcquireCachedPhoto(key, 1600)
+            ?? memory.TryAcquireCachedPhoto(key, 480)
+            ?? memory.TryAcquireCachedPhoto(key, 320)
+            ?? memory.TryAcquireCachedPhoto(key, 160);
+    }
+
+    public async Task<NativePreviewBitmapCache.Lease?> GetFastCachedThumbnailAsync(MobilePhotoEntry entry, CancellationToken ct = default)
+    {
+        if (disposed) return null;
+        if (TryAcquireBestCachedThumbnail(entry) is { } warm) return warm;
+        foreach (var edge in new[] { 1600, 480, 320, 160 })
+        {
+            if (await GetDiskCachedThumbnailAsync(entry, edge, ct).ConfigureAwait(false) is { } disk)
+                return disk;
+        }
+        return await GetThumbnailAsync(entry, 480, ct).ConfigureAwait(false);
+    }
+
     public Task<NativePreviewBitmapCache.Lease?> GetDiskCachedThumbnailAsync(MobilePhotoEntry entry, int edge, CancellationToken ct = default)
     {
         if (disposed || edge <= 0) return Task.FromResult<NativePreviewBitmapCache.Lease?>(null);

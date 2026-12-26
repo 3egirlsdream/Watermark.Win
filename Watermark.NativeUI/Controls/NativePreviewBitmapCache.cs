@@ -237,8 +237,8 @@ public sealed class NativePreviewBitmapCache : IDisposable
         var longest = Math.Max(info.Width, info.Height);
         if (longest <= 0 || maximumEdge <= 0) return null;
         var edge = Math.Min(maximumEdge, longest);
-        var width = Math.Max(1, (int)((long)info.Width * edge / longest));
-        var height = Math.Max(1, (int)((long)info.Height * edge / longest));
+        var width = Math.Max(1, (int)Math.Round(info.Width * (double)edge / longest));
+        var height = Math.Max(1, (int)Math.Round(info.Height * (double)edge / longest));
         var supported = codec.GetScaledDimensions((float)edge / longest);
         var target = new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul);
         using var decoded = new SKBitmap(target.WithSize(supported));

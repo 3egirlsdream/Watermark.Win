@@ -99,6 +99,7 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
     private Point drawerStart;
     private bool draggingDrawer;
     private MobilePhotoEntry? viewerDrawerEntry;
+    private (MobileSystemAlbumPhotosPage Page, MobilePhotoEntry[] Entries)? albumDrawerContext;
     private MobileGalleryRecord[] galleries = [];
     private IReadOnlyList<MobileStorageVolume> volumes = [];
     private MobilePhotoBrowserStateRecord state = new(null, 3, nameof(PhotoSort.Modified), true, nameof(PhotoGroup.None), [], []);
@@ -241,6 +242,17 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
         while (albumPhotosCache.Count > 6) albumPhotosCache.RemoveLast();
     }
 
+    internal void RemoveEntriesFromSystemAlbumCache(IReadOnlySet<string> ids)
+    {
+        for (var node = albumPhotosCache.First; node is not null; node = node.Next)
+        {
+            var current = node.Value;
+            if (!current.Entries.Any(entry => ids.Contains(entry.EntryId))) continue;
+            var remaining = current.Entries.Where(entry => !ids.Contains(entry.EntryId)).ToArray();
+            node.Value = new CachedSystemAlbum(current.AlbumId, null, remaining, null, null, null);
+        }
+    }
+
     internal void InvalidateSystemAlbumPhotosCache(string? albumId = null)
     {
         if (albumId is null)
@@ -337,6 +349,12 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
         {
             CaptureLaunchOrigin = (source, context) =>
             {
+                if (CurrentPage is MobilePhotoViewerPage)
+                {
+                    PendingLaunchOrigin = null;
+                    PendingReturnOrigin = null;
+                    return;
+                }
                 var fallback = CaptureControlBounds(source) ?? CaptureControlBounds(rightDrawer);
                 var singleId = context.Entries.Count == 1 ? context.Entries[0].EntryId : null;
                 var tile = singleId is not null ? CapturePhotoTileBounds(singleId) : null;
@@ -1224,13 +1242,19 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
     }
 
     internal NativePreviewBitmapCache.Lease? TryAcquireCachedThumbnail(MobilePhotoEntry entry) =>
-        imaging.TryAcquireAnyCachedThumbnail(entry);
+        imaging.TryAcquireBestCachedThumbnail(entry);
+
+    internal Task<NativePreviewBitmapCache.Lease?> GetFastCachedThumbnailAsync(MobilePhotoEntry entry, CancellationToken ct) =>
+        imaging.GetFastCachedThumbnailAsync(entry, ct);
 
     internal Rect? CapturePhotoTileBounds(string entryId)
     {
         if (pages.Count == 0 && !albumMode && photos.TryGetTileViewportRect(entryId, out var tile)
             && photos.TranslatePoint(tile.TopLeft, pageHost) is { } topLeft)
             return new Rect(topLeft, tile.Size);
+        if (CurrentPage is MobileSystemAlbumPhotosPage albumPage
+            && albumPage.CaptureTileBounds(entryId) is { } albumTile)
+            return albumTile;
         return null;
     }
 
@@ -1279,6 +1303,11 @@ public sealed partial class MobileGalleryShell : UserControl, IMobileSafeAreaAwa
         if (drawerOpen) { CloseRightDrawer(); return true; }
         if (leftDrawer.IsOpen) { leftDrawer.Close(); RefreshInteraction(); return true; }
         if (pages.LastOrDefault() is MobileSettingsPage settingsPage && settingsPage.TryHandleNestedBack()) return true;
+        if (pages.LastOrDefault() is MobileSystemAlbumPhotosPage albumPage && albumPage.IsSelectionMode)
+        {
+            albumPage.ClearSelection();
+            return true;
+        }
         if (SelectionBelongsToCurrentView && IsSelectionMode) { _ = RunAsync(ClearSelectionAsync); return true; }
         if (pages.Count == 0)
         {

@@ -88,6 +88,8 @@ class VersionTriggerTests(unittest.TestCase):
             self.assertEqual(version.requested_scope(), "")
             git("commit", "-qm", "Publish the current version", "-m", "Desktop-Release: full", "--allow-empty")
             self.assertEqual(version.requested_scope(), "full")
+            git("commit", "-qm", "Publish Android only", "-m", "Desktop-Release: android", "--allow-empty")
+            self.assertEqual(version.requested_scope(), "android")
 
 
 class PublicationTests(unittest.TestCase):
@@ -337,6 +339,30 @@ class GitHubPublicationTests(unittest.TestCase):
                                              "更新说明")
                 self.assertEqual({path.name for path in publish_release.call_args.args[5]},
                                  {*files, android, checksum})
+
+    def test_android_only_release_publishes_apk_without_desktop_packages(self):
+        with tempfile.TemporaryDirectory() as directory, chdir(directory):
+            release = "2.0.31"
+            Path("CHANGELOG.md").write_text(f"## [{release}]\n仅安卓更新\n", encoding="utf-8")
+            android = f"Litograph-Android-{release}.apk"
+            Path(android).write_bytes(b"apk-bytes")
+            args = ["publish_github.py", "--repo", "owner/repo", "--target", "b" * 40,
+                    "--android-version", release, "."]
+            with patch.object(sys, "argv", args), patch.object(publish_github, "publish") as publish_release, \
+                    patch.object(publish_github, "sync_update_channel") as sync:
+                publish_github.main()
+                publish_release.assert_called_once()
+                call_args = publish_release.call_args
+                self.assertEqual(call_args.args[2], f"android-v{release}")
+                self.assertEqual(call_args.args[3], f"Litograph Android {release}")
+                self.assertFalse(call_args.kwargs["latest"])
+                self.assertEqual([path.name for path in call_args.args[5]], [android])
+                sync.assert_called_once_with(
+                    "WatermarkAndroidArm64",
+                    release,
+                    f"https://github.com/owner/repo/releases/download/android-v{release}/{android}",
+                    "仅安卓更新",
+                )
 
 
 if __name__ == "__main__":

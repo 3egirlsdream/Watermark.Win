@@ -263,10 +263,12 @@ internal sealed class IOSGalleryStorageService : IMobileGalleryStorageService, I
         IProgress<long> progress, CancellationToken ct = default) =>
         MobileFileTransfers.CopyAtomicallyAsync(token => OpenReadAsync(entry, token), localTargetDir, fileName, entry.FileSize, ct, progress);
 
-    public Task<bool> DeleteOriginalAsync(MobilePhotoEntry entry, CancellationToken ct = default)
+    public async Task<bool> DeleteOriginalAsync(MobilePhotoEntry entry, CancellationToken ct = default)
     {
         if (entry.IsExternal) throw new InvalidOperationException("外置存储为只读模式，禁止删除原片。");
-        return Task.Run(() =>
+        if (IOSSystemPhotoLibrary.IsPhotoLibraryUri(entry.SourceUriOrPath))
+            return await IOSSystemPhotoLibrary.DeleteAssetsAsync([entry.SourceUriOrPath], ct).ConfigureAwait(false);
+        return await Task.Run(() =>
         {
             ct.ThrowIfCancellationRequested();
             if (entry.SourceUriOrPath.StartsWith(GalleryPrefix, StringComparison.Ordinal))
@@ -277,7 +279,23 @@ internal sealed class IOSGalleryStorageService : IMobileGalleryStorageService, I
                     return DeletePrivateFile(file.Path ?? throw new IOException("原片暂时不可访问。"));
             }
             return DeletePrivateFile(entry.SourceUriOrPath);
-        }, ct);
+        }, ct).ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyList<MobilePhotoEntry>> DeleteOriginalsAsync(IReadOnlyList<MobilePhotoEntry> entries, CancellationToken ct = default)
+    {
+        var photosEntries = entries.Where(entry => !entry.IsExternal && IOSSystemPhotoLibrary.IsPhotoLibraryUri(entry.SourceUriOrPath)).ToArray();
+        var otherEntries = entries.Where(entry => !entry.IsExternal && !IOSSystemPhotoLibrary.IsPhotoLibraryUri(entry.SourceUriOrPath)).ToArray();
+        var deleted = new List<MobilePhotoEntry>(entries.Count);
+        if (photosEntries.Length > 0 && await IOSSystemPhotoLibrary.DeleteAssetsAsync(photosEntries.Select(e => e.SourceUriOrPath).ToArray(), ct).ConfigureAwait(false))
+            deleted.AddRange(photosEntries);
+        foreach (var entry in otherEntries)
+        {
+            try { if (await DeleteOriginalAsync(entry, ct).ConfigureAwait(false)) deleted.Add(entry); }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            { Console.Error.WriteLine($"删除原片失败 {ex.GetType().Name}"); }
+        }
+        return deleted;
     }
 
     private static bool DeletePrivateFile(string path)

@@ -14,22 +14,63 @@ namespace Watermark.MobileUI.Gallery;
 
 public sealed partial class MobileGalleryShell
 {
-    private MobileStudioLaunchContext LaunchContext(IReadOnlyList<MobilePhotoEntry> entries) =>
-        new(entries, active, CurrentGallery?.ExternalVolume is not null,
-            CurrentGallery?.ExternalVolume is not null && !online ||
-            entries.Any(entry => entry.IsExternal && string.IsNullOrEmpty(entry.SourceUriOrPath)));
+    private MobileStudioLaunchContext LaunchContext(IReadOnlyList<MobilePhotoEntry> entries,
+        string? overrideGalleryId = null, bool isSystemAlbum = false) =>
+        isSystemAlbum
+            ? new(entries, overrideGalleryId, IsExternalGallery: false, IsExternalOffline: false, IsSystemAlbum: true)
+            : new(entries, overrideGalleryId ?? active, CurrentGallery?.ExternalVolume is not null,
+                CurrentGallery?.ExternalVolume is not null && !online ||
+                entries.Any(entry => entry.IsExternal && string.IsNullOrEmpty(entry.SourceUriOrPath)),
+                IsSystemAlbum: false);
 
     public void OpenActionDrawer() => OpenDrawer(null);
 
     internal void OpenViewerActionDrawer(MobilePhotoEntry entry) => OpenDrawer(entry);
 
+    internal void OpenAlbumActionDrawer(MobileSystemAlbumPhotosPage albumPage, IReadOnlyList<MobilePhotoEntry> entries)
+    {
+        if (disposed || Dialogs.Count != 0 || entries.Count == 0) return;
+        albumDrawerContext = (albumPage, entries.ToArray());
+        OpenDrawer(null, keepAlbumContext: true);
+    }
+
+    internal void RefreshAlbumDrawerIfOpen(MobileSystemAlbumPhotosPage albumPage, IReadOnlyList<MobilePhotoEntry> entries)
+    {
+        if (!drawerOpen || albumDrawerContext is not { } ctx || !ReferenceEquals(ctx.Page, albumPage)) return;
+        if (entries.Count == 0)
+        {
+            CloseRightDrawer();
+            return;
+        }
+        albumDrawerContext = (albumPage, entries.ToArray());
+        RefreshDrawerActions();
+    }
+
+    internal void LaunchAlbumFeature(MobileSystemAlbumPhotosPage albumPage, MobileStudioFeature feature,
+        IReadOnlyList<MobilePhotoEntry> entries, Control? source)
+    {
+        if (disposed || entries.Count == 0) return;
+        var items = entries.ToArray();
+        var fallback = CaptureControlBounds(source);
+        PendingLaunchOrigin = items.Length == 1 && albumPage.CaptureTileBounds(items[0].EntryId) is { } tile ? tile : fallback;
+        PendingReturnOrigin = items.Length == 1
+            ? () => albumPage.CaptureTileBounds(items[0].EntryId) ?? fallback
+            : () => CaptureControlBounds(source) ?? fallback;
+        var context = LaunchContext(items, "system-album:" + albumPage.AlbumId, isSystemAlbum: true);
+        _ = RunAsync(() => router.LaunchFeatureAsync(feature, context, lifetime.Token));
+    }
+
+    internal Task DeleteAlbumEntriesAsync(IReadOnlyList<MobilePhotoEntry> entries) =>
+        RunAsync(() => DeleteEntriesAsync(entries, lifetime.Token));
+
     private CancellationTokenSource? rightDrawerMotion;
 
-    private void OpenDrawer(MobilePhotoEntry? entry)
+    private void OpenDrawer(MobilePhotoEntry? entry, bool keepAlbumContext = false)
     {
-        if (disposed || Dialogs.Count != 0 || entry is null && SelectedCount == 0) return;
+        if (disposed || Dialogs.Count != 0 || (!keepAlbumContext && entry is null && SelectedCount == 0)) return;
         leftDrawer.Close();
         viewerDrawerEntry = entry;
+        if (!keepAlbumContext) albumDrawerContext = null;
         ArrangeActionDrawerChrome();
         RefreshDrawerActions();
         if (drawerOpen) return;
@@ -62,6 +103,7 @@ public sealed partial class MobileGalleryShell
         if (!drawerOpen) return;
         drawerOpen = false;
         viewerDrawerEntry = null;
+        albumDrawerContext = null;
         EndDrawerGesture();
         rightDrawerMotion?.Cancel();
         rightDrawerMotion?.Dispose();
@@ -85,6 +127,11 @@ public sealed partial class MobileGalleryShell
 
     private void RefreshDrawerActions()
     {
+        if (albumDrawerContext is { } albumCtx)
+        {
+            actionDrawer.Present(LaunchContext(albumCtx.Entries, "system-album:" + albumCtx.Page.AlbumId, isSystemAlbum: true));
+            return;
+        }
         IReadOnlyList<MobilePhotoEntry> entries = viewerDrawerEntry is { } current
             ? [inventory.FirstOrDefault(entry => entry.EntryId == current.EntryId) ?? current]
             : selection.ToArray();
@@ -316,41 +363,82 @@ public sealed partial class MobileGalleryShell
         var view = active;
         if (!await Dialogs.ConfirmAsync("移出图库", $"将 {entries.Count} 张照片移出当前图库。原片会保留。", "移出图库", ct)) return;
         if (gallery is not null)
-            await catalog.RemoveEntriesFromGalleryAsync(gallery.Id, entries, ct, preserveOriginals: true);
+            galleries = await catalog.RemoveEntriesFromGalleryAsync(gallery.Id, entries, ct, preserveOriginals: true);
         else if (view == Favorites)
             await ChangeNoteAsync(() => preferences.UpdateNotesAsync(entries, note => note with { Favorite = false }, ct));
         else if (view.StartsWith(TagPrefix, StringComparison.Ordinal))
             await ChangeNoteAsync(() => preferences.UpdateNotesAsync(entries, note =>
                 note with { Tags = note.Tags.Except([view[TagPrefix.Length..]], StringComparer.OrdinalIgnoreCase).ToArray() }, ct));
-        await RefreshAfterRemovalAsync(entries);
+        await RefreshAfterRemovalAsync(entries, deletedOriginals: false);
         ShowToast($"已移出 {entries.Count} 张照片");
     }
 
     internal async Task DeleteEntriesAsync(IReadOnlyList<MobilePhotoEntry> entries, CancellationToken ct)
     {
-        if (CurrentGallery?.ExternalVolume is not null || entries.Count == 0 || entries.Any(entry => entry.IsExternal)) return;
+        if (entries.Count == 0 || entries.Any(entry => entry.IsExternal)) return;
         if (!await Dialogs.ConfirmAsync("删除原片", $"永久删除 {entries.Count} 张原片？删除后无法撤销。", "删除原片", ct)) return;
-        var deleted = new List<MobilePhotoEntry>();
-        foreach (var entry in entries)
-        {
-            try { if (await storage.DeleteOriginalAsync(entry, ct)) deleted.Add(entry); }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            { Console.Error.WriteLine($"删除原片失败 {ex.GetType().Name}"); }
-        }
+        var deleted = await storage.DeleteOriginalsAsync(entries, ct);
         if (deleted.Count > 0)
         {
-            await catalog.ForgetDeletedEntriesAsync(deleted, ct);
-            await RefreshAfterRemovalAsync(deleted);
+            galleries = await catalog.ForgetDeletedEntriesAsync(deleted, ct);
+            await RefreshAfterRemovalAsync(deleted, deletedOriginals: true);
         }
         var failed = entries.Count - deleted.Count;
         ShowToast(failed == 0 ? $"已删除 {deleted.Count} 张原片" : $"已删除 {deleted.Count} 张，{failed} 张未能删除", failed > 0);
     }
 
-    private async Task RefreshAfterRemovalAsync(IReadOnlyList<MobilePhotoEntry> removed)
+    private async Task RefreshAfterRemovalAsync(IReadOnlyList<MobilePhotoEntry> removed, bool deletedOriginals)
     {
+        if (disposed || removed.Count == 0) return;
         var ids = removed.Select(entry => entry.EntryId).ToHashSet(StringComparer.Ordinal);
-        await ChangeSelectionAsync(() => selection.RemoveAll(entry => ids.Contains(entry.EntryId)));
-        if (CurrentPage is MobilePhotoViewerPage viewer && ids.Contains(viewer.CurrentEntry.EntryId)) await PopPageAsync();
-        await ReloadAsync();
+        var sourcePaths = removed
+            .Select(entry => entry.SourceUriOrPath)
+            .Where(path => !string.IsNullOrEmpty(path))
+            .ToHashSet(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+
+        bool Matches(MobilePhotoEntry entry) =>
+            ids.Contains(entry.EntryId) || (!string.IsNullOrEmpty(entry.SourceUriOrPath) && sourcePaths.Contains(entry.SourceUriOrPath));
+
+        var hadInInventory = inventory.Any(Matches);
+        if (hadInInventory)
+        {
+            var removedInventoryIds = inventory.Where(Matches).Select(entry => entry.EntryId).ToArray();
+            inventory = inventory.Where(entry => !Matches(entry)).ToArray();
+            foreach (var id in removedInventoryIds)
+            {
+                metadata.Remove(id);
+                metadataRead.Remove(id);
+            }
+        }
+
+        var hadInSelection = selection.Any(Matches);
+        if (hadInSelection)
+            await ChangeSelectionAsync(() => selection.RemoveAll(Matches), openDrawerOnFirstSelection: false);
+
+        if (CurrentPage is MobilePhotoViewerPage viewer && Matches(viewer.CurrentEntry))
+            await PopPageAsync();
+
+        if (hadInInventory)
+        {
+            ApplyVisibleEntries(animateRemoval: true);
+            RenderToolbar();
+            RenderBanner();
+        }
+
+        if (deletedOriginals)
+        {
+            string? updatedAlbumId = null;
+            MobilePhotoEntry[]? remainingAlbumEntries = null;
+            foreach (var albumPage in pages.OfType<MobileSystemAlbumPhotosPage>())
+            {
+                if (albumPage.RemoveEntriesInPlace(ids, sourcePaths, out var remaining))
+                {
+                    updatedAlbumId = albumPage.AlbumId;
+                    remainingAlbumEntries = remaining;
+                }
+            }
+            RemoveEntriesFromSystemAlbumCache(ids);
+            albumView?.ApplyRemovedEntriesInPlace(ids, updatedAlbumId, remainingAlbumEntries);
+        }
     }
 }

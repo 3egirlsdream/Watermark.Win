@@ -136,6 +136,23 @@ internal sealed class IOSSystemPhotoLibrary : IMobileSystemPhotoLibrary
         _ => MobilePhotoLibraryAccess.Denied
     };
 
+    /// <summary>Deletes system photo library assets in a single OS confirmation prompt.</summary>
+    internal static async Task<bool> DeleteAssetsAsync(IReadOnlyList<string> locations, CancellationToken ct)
+    {
+        var ids = locations.Where(IsPhotoLibraryUri).Select(AssetIdentifier).Distinct(StringComparer.Ordinal).ToArray();
+        if (ids.Length == 0) return false;
+        ct.ThrowIfCancellationRequested();
+        using var fetched = PHAsset.FetchAssetsUsingLocalIdentifiers(ids, null);
+        if (fetched.Count == 0) return false;
+        var assets = new NSObject[fetched.Count];
+        for (nuint i = 0; i < fetched.Count; i++) assets[i] = fetched[i];
+        var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var cancel = ct.Register(() => completion.TrySetCanceled(ct));
+        PHPhotoLibrary.SharedPhotoLibrary.PerformChanges(() => PHAssetChangeRequest.DeleteAssets(assets),
+            (success, error) => completion.TrySetResult(success && error is null));
+        return await completion.Task.ConfigureAwait(false);
+    }
+
     /// <summary>Loads the original asset bytes for the shared thumbnail and metadata services.</summary>
     internal static Task<Stream> OpenAssetAsync(string location, CancellationToken ct) => Task.Run(() =>
     {

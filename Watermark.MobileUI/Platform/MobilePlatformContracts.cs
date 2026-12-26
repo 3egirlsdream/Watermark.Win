@@ -32,6 +32,23 @@ public interface IMobileGalleryStorageService
     Task<string> CopyToLocalDirectoryAsync(MobilePhotoEntry entry, string localTargetDir, string fileName,
         IProgress<long> progress, CancellationToken ct = default) => CopyToLocalDirectoryAsync(entry, localTargetDir, fileName, ct);
     Task<bool> DeleteOriginalAsync(MobilePhotoEntry entry, CancellationToken ct = default);
+    async Task<IReadOnlyList<MobilePhotoEntry>> DeleteOriginalsAsync(IReadOnlyList<MobilePhotoEntry> entries, CancellationToken ct = default)
+    {
+        var deleted = new List<MobilePhotoEntry>(entries.Count);
+        foreach (var entry in entries)
+        {
+            try
+            {
+                if (await DeleteOriginalAsync(entry, ct).ConfigureAwait(false))
+                    deleted.Add(entry);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                Console.Error.WriteLine($"删除原片失败 {ex.GetType().Name}");
+            }
+        }
+        return deleted;
+    }
     Task ReleaseFolderAccessAsync(string rootUriOrPath, CancellationToken ct = default);
 }
 

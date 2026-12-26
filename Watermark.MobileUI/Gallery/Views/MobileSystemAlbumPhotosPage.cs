@@ -1,5 +1,7 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -24,6 +26,14 @@ public sealed class MobileSystemAlbumPhotosPage : UserControl, IMobileSafeAreaAw
     private readonly FastFileList photos = new() { MobileMode = true, BottomPadding = 24 };
     private readonly ScrollViewer scroll;
     private readonly Border top = new();
+    private readonly Grid normalBar;
+    private readonly Grid selectionBar;
+    private readonly TextBlock selectionCountText;
+    private readonly Button selectAllBtn;
+    private readonly TextBlock selectAllLabel;
+    private readonly Border selectionBottomBar;
+    private readonly Button selWatermarkBtn, selCollageBtn, selColorBtn, selDeleteBtn, selMoreBtn;
+    private readonly TextBlock selMoreLabel;
     private readonly Border titlePill;
     private readonly TextBlock titleText;
     private readonly Border? backCircle;
@@ -41,6 +51,8 @@ public sealed class MobileSystemAlbumPhotosPage : UserControl, IMobileSafeAreaAw
     private readonly CancellationTokenSource lifetime = new();
     private readonly Dictionary<string, WMPhotoMetadata> metadata = new(StringComparer.Ordinal);
     private readonly HashSet<string> metadataRead = new(StringComparer.Ordinal);
+    private readonly List<MobilePhotoEntry> selection = [];
+    private readonly Dictionary<string, int> selectionRanks = new(StringComparer.Ordinal);
     private CancellationTokenSource? indexing;
     private MobilePhotoEntry[] entries = [];
     private MobilePhotoEntry[] visibleEntries = [];
@@ -58,8 +70,12 @@ public sealed class MobileSystemAlbumPhotosPage : UserControl, IMobileSafeAreaAw
 
     public Task PendingLoad { get; private set; } = Task.CompletedTask;
     public Task PendingDisposal { get; private set; } = Task.CompletedTask;
+    public string AlbumId => albumId;
     public PhotoListOptions CurrentOrdering => ordering;
     public IReadOnlyList<MobilePhotoEntry> VisibleEntries => visibleEntries;
+    public bool IsSelectionMode => selection.Count > 0;
+    public int SelectedCount => selection.Count;
+    public int SelectionIndex(MobilePhotoEntry entry) => selectionRanks.GetValueOrDefault(entry.EntryId);
     internal FastFileList PhotoList => photos;
 
     public MobileSystemAlbumPhotosPage(MobileGalleryShell shell, MobileThumbnailAndMetadataService imaging,
@@ -75,9 +91,13 @@ public sealed class MobileSystemAlbumPhotosPage : UserControl, IMobileSafeAreaAw
         photos.MobileColumns = lastThumbnailColumns;
         photos.SetThumbnailPixels(320);
         photos.SetOptions(ordering);
-        photos.Selected += OpenPhoto;
+        photos.Selected += OnPhotoSelected;
+        photos.Toggled += ToggleSelectionById;
+        photos.LongPressed += OnPhotoLongPressed;
+        photos.SweepSelected += AddSweptPhotos;
+        photos.MobileHapticRequested += () => shell.PerformHaptic();
         photos.GetMobileTileBadges = id => byId.TryGetValue(id, out var entry)
-            ? shell.GetTileBadgesForEntry(entry, includeSelection: false) : default;
+            ? shell.GetTileBadgesForEntry(entry, selectionRanks.GetValueOrDefault(id)) : default;
         photos.AcquireMovingThumbnail = row => byId.TryGetValue(row.Id, out var entry)
             ? imaging.TryAcquireAnyCachedThumbnail(entry) : null;
         photos.MobileColumnsChanged += cols =>
@@ -118,7 +138,7 @@ public sealed class MobileSystemAlbumPhotosPage : UserControl, IMobileSafeAreaAw
         titlePill.HorizontalAlignment = HorizontalAlignment.Left;
         var leftGroup = Row(6, back, titlePill);
         leftGroup.VerticalAlignment = VerticalAlignment.Center;
-        var bar = new Grid
+        normalBar = new Grid
         {
             Height = 54,
             ColumnDefinitions = new("*,Auto"),
@@ -127,17 +147,86 @@ public sealed class MobileSystemAlbumPhotosPage : UserControl, IMobileSafeAreaAw
             Children = { leftGroup }
         };
         Grid.SetColumn(toolsHost, 1);
-        bar.Children.Add(toolsHost);
+        normalBar.Children.Add(toolsHost);
         RenderHeaderTools();
 
-        top.Child = bar;
+        // Persistent selection top bar (same 54px height, toggled via IsVisible so zero tree rebuild or layout jump).
+        var cancelSel = PillButton("取消多选", ClearSelection, text: "取消", surfaceKey: "MobileTitlebarPillBrush", capsuleHeight: 34);
+        selectionCountText = Text("选择照片", 16.5, true);
+        selectionCountText.HorizontalAlignment = HorizontalAlignment.Center;
+        selectAllLabel = Text("全选", 14, true, AmberText);
+        var selectAllCapsule = FrostedSurface(
+            selectAllLabel,
+            new CornerRadius(17),
+            tone: FrostedGlassTone.Button,
+            shadow: FrostedShadowLevel.Button,
+            liveBlur: false,
+            padding: new Thickness(14, 0));
+        selectAllCapsule.Height = 34;
+        selectAllBtn = MobileMotion.CapsuleButton(Button("全选", ToggleSelectAll));
+        selectAllBtn.MinHeight = 34;
+        selectAllBtn.Height = 34;
+        selectAllBtn.Padding = new(0);
+        selectAllBtn.ClipToBounds = false;
+        selectAllBtn.Content = selectAllCapsule;
+        selectionBar = Bar(cancelSel, selectionCountText, selectAllBtn, 54);
+        selectionBar.Margin = new Thickness(14, 0, 14, 0);
+        selectionBar.IsVisible = false;
+
+        var topBars = new Grid { Children = { normalBar, selectionBar } };
+        top.Child = topBars;
         top.VerticalAlignment = VerticalAlignment.Top;
         top.ZIndex = 2;
         ApplyScrollGlassBar(top, scrolled: false);
         top.SizeChanged += (_, _) => UpdateScrollTopPadding();
         photos.ScrollOffsetChanged += UpdateHeaderGlass;
 
-        var layout = new Grid { Children = { scroll, loading, top } };
+        // Persistent floating selection dock for batch edit & batch delete (zero rebuild on enter/exit).
+        var dock = new Grid { ColumnDefinitions = new("*,*,*,*,Auto"), ColumnSpacing = 2, Height = 56, Margin = new(6, 0, 6, 0) };
+        selWatermarkBtn = CreateDockAction("加水印", "水印", "frame-corners", () => LaunchSelectionFeature(MobileStudioFeature.Watermark, selWatermarkBtn!));
+        selCollageBtn = CreateDockAction("拼图", "拼图", "squares-four", () => LaunchSelectionFeature(MobileStudioFeature.Collage, selCollageBtn!));
+        selColorBtn = CreateDockAction("调色", "调色", "sliders-horizontal", () => LaunchSelectionFeature(MobileStudioFeature.ColorGrade, selColorBtn!));
+        selDeleteBtn = CreateDockAction("删除原片", "删除", "trash", () => { if (selection.Count > 0) _ = shell.DeleteAlbumEntriesAsync(selection.ToArray()); }, ink: AppleRed);
+        selMoreLabel = Text("更多", 12, true);
+        Token(selMoreLabel, TextBlock.ForegroundProperty, "MobilePrimaryCtaFgBrush");
+        var moreIcon = Icon("dots-three", 15);
+        Token(moreIcon, TextElement.ForegroundProperty, "MobilePrimaryCtaFgBrush");
+        var moreContent = Row(4, moreIcon, selMoreLabel);
+        moreContent.HorizontalAlignment = HorizontalAlignment.Center;
+        var morePill = new Border
+        {
+            Height = 38, MinWidth = 74, CornerRadius = new(19),
+            Padding = new(12, 0),
+            Child = moreContent
+        };
+        Surface(morePill, "MobilePrimaryCtaBgBrush");
+        selMoreBtn = MobileMotion.CapsuleButton(Button("功能抽屉拉手", () =>
+        {
+            if (selection.Count > 0) shell.OpenAlbumActionDrawer(this, selection.ToArray());
+        }));
+        selMoreBtn.Padding = new(0);
+        selMoreBtn.HorizontalAlignment = HorizontalAlignment.Stretch;
+        selMoreBtn.Content = morePill;
+
+        var dockItems = new Control[] { selWatermarkBtn, selCollageBtn, selColorBtn, selDeleteBtn, selMoreBtn };
+        for (var i = 0; i < dockItems.Length; i++)
+        {
+            Grid.SetColumn(dockItems[i], i);
+            dock.Children.Add(dockItems[i]);
+        }
+        selectionBottomBar = new Border
+        {
+            Background = Brushes.Transparent,
+            BorderThickness = new(0),
+            ClipToBounds = false,
+            VerticalAlignment = VerticalAlignment.Bottom,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            ZIndex = 3,
+            IsVisible = false,
+            Child = FloatingDock(dock, radius: 28, margin: new Thickness(16, 0, 16, 0), maxWidth: 460)
+        };
+
+        var layout = new Grid { Children = { scroll, loading, top, selectionBottomBar } };
         Content = layout;
         loadingRevealTimer.Tick += (_, _) =>
         {
@@ -340,29 +429,195 @@ public sealed class MobileSystemAlbumPhotosPage : UserControl, IMobileSafeAreaAw
         }
     }
 
-    private void ApplyVisibleEntries()
+    private void ApplyVisibleEntries(bool animateRemoval = false)
     {
         var stateSnapshot = shell.CurrentState;
         var built = MobileGalleryOrdering.BuildAlbumSnapshot(entries, albumName, stateSnapshot, metadata, ordering);
         if (entries.Length > 0 && metadata.Count == 0)
             shell.CacheSystemAlbumPhotos(albumId, albumFingerprint, entries, ordering, stateSnapshot, built);
-        ApplyBuiltResult(built);
+        ApplyBuiltResult(built, animateRemoval);
     }
 
-    private void ApplyBuiltResult(MobilePhotoListResult built)
+    private void ApplyBuiltResult(MobilePhotoListResult built, bool animateRemoval = false)
     {
         byId = built.ById;
         visibleEntries = built.VisibleEntries;
-        photos.IsMobileSelectionMode = false;
+        photos.IsMobileSelectionMode = IsSelectionMode;
+        photos.MobileSelectedCount = SelectedCount;
         photos.Present(built.Rows, null, _ => null, null,
             row => byId.TryGetValue(row.Id, out var entry) ? imaging.TryAcquireCachedThumbnail(entry, photos.ThumbnailPixels) : null,
             (row, ct) => byId.TryGetValue(row.Id, out var entry)
                 ? imaging.GetThumbnailAsync(entry, photos.ThumbnailPixels, ct) : Task.FromResult<NativePreviewBitmapCache.Lease?>(null),
-            null,
+            id => selectionRanks.GetValueOrDefault(id) > 0,
             (row, pixels, ct) => byId.TryGetValue(row.Id, out var entry)
                 ? imaging.GetDiskCachedThumbnailAsync(entry, pixels, ct) : Task.FromResult<NativePreviewBitmapCache.Lease?>(null),
-            built.Snapshot);
+            built.Snapshot,
+            animateMobileReflow: animateRemoval);
     }
+
+    private static Button CreateDockAction(string automationName, string label, string icon, Action click, IBrush? ink = null)
+    {
+        var glyph = Icon(icon, 20, ink);
+        var caption = Text(label, 10.5, ink is not null, ink);
+        caption.HorizontalAlignment = HorizontalAlignment.Center;
+        var stack = Column(2.5, glyph, caption);
+        stack.HorizontalAlignment = HorizontalAlignment.Center;
+        stack.VerticalAlignment = VerticalAlignment.Center;
+        var button = MobileMotion.CapsuleButton(Button(automationName, click));
+        button.MinHeight = 50;
+        button.Padding = new(2, 2);
+        button.HorizontalAlignment = HorizontalAlignment.Stretch;
+        button.Content = stack;
+        return button;
+    }
+
+    private void LaunchSelectionFeature(MobileStudioFeature feature, Control source)
+    {
+        if (disposed || selection.Count == 0) return;
+        shell.LaunchAlbumFeature(this, feature, selection.ToArray(), source);
+    }
+
+    private void OnPhotoSelected(string id)
+    {
+        if (IsSelectionMode)
+        {
+            ToggleSelectionById(id);
+            return;
+        }
+        OpenPhoto(id);
+    }
+
+    private void OnPhotoLongPressed(string id)
+    {
+        if (disposed || !byId.TryGetValue(id, out var entry)) return;
+        shell.PerformHaptic();
+        if (SelectionIndex(entry) == 0)
+        {
+            selection.Add(entry);
+            RebuildSelectionRanks();
+            RefreshSelectionVisuals();
+        }
+    }
+
+    private void ToggleSelectionById(string id)
+    {
+        if (disposed || !byId.TryGetValue(id, out var entry)) return;
+        ToggleSelection(entry);
+    }
+
+    public void ToggleSelection(MobilePhotoEntry entry)
+    {
+        if (disposed) return;
+        if (SelectionIndex(entry) is var idx && idx > 0) selection.RemoveAt(idx - 1);
+        else selection.Add(entry);
+        RebuildSelectionRanks();
+        RefreshSelectionVisuals();
+    }
+
+    private void AddSweptPhotos(string[] ids)
+    {
+        if (disposed || ids.Length == 0) return;
+        var added = false;
+        foreach (var id in ids)
+        {
+            if (byId.TryGetValue(id, out var entry) && SelectionIndex(entry) == 0)
+            {
+                selection.Add(entry);
+                added = true;
+            }
+        }
+        if (!added) return;
+        RebuildSelectionRanks();
+        RefreshSelectionVisuals();
+    }
+
+    private void ToggleSelectAll()
+    {
+        if (disposed || visibleEntries.Length == 0) return;
+        if (visibleEntries.All(entry => SelectionIndex(entry) > 0))
+        {
+            var visible = visibleEntries.Select(entry => entry.EntryId).ToHashSet(StringComparer.Ordinal);
+            selection.RemoveAll(entry => visible.Contains(entry.EntryId));
+        }
+        else
+        {
+            selection.AddRange(visibleEntries.Where(entry => SelectionIndex(entry) == 0));
+        }
+        RebuildSelectionRanks();
+        RefreshSelectionVisuals();
+    }
+
+    public void ClearSelection()
+    {
+        if (disposed || selection.Count == 0) return;
+        selection.Clear();
+        RebuildSelectionRanks();
+        RefreshSelectionVisuals();
+    }
+
+    private void RebuildSelectionRanks()
+    {
+        selectionRanks.Clear();
+        for (var i = 0; i < selection.Count; i++)
+            selectionRanks[selection[i].EntryId] = i + 1;
+    }
+
+    private void RefreshSelectionVisuals()
+    {
+        var selecting = IsSelectionMode;
+        normalBar.IsVisible = !selecting;
+        selectionBar.IsVisible = selecting;
+        selectionBottomBar.IsVisible = selecting;
+        UpdateBottomPadding();
+        if (selecting)
+        {
+            selectionCountText.Text = $"已选 {SelectedCount} 张";
+            var allSelected = visibleEntries.Length > 0 && visibleEntries.All(entry => SelectionIndex(entry) > 0);
+            selectAllLabel.Text = allSelected ? "取消全选" : "全选";
+            AutomationProperties.SetName(selectAllBtn, selectAllLabel.Text);
+            selMoreLabel.Text = $"更多 {SelectedCount}";
+            AutomationProperties.SetName(selMoreBtn, $"功能抽屉拉手，已选 {SelectedCount} 张");
+        }
+        photos.IsMobileSelectionMode = selecting;
+        photos.MobileSelectedCount = SelectedCount;
+        photos.RefreshMobileVisuals();
+        shell.RefreshAlbumDrawerIfOpen(this, selection);
+    }
+
+    internal void RefreshVisuals()
+    {
+        if (!disposed) photos.RefreshMobileVisuals();
+    }
+
+    internal bool RemoveEntriesInPlace(IReadOnlySet<string> ids, IReadOnlySet<string> sourcePaths, out MobilePhotoEntry[] remainingEntries)
+    {
+        remainingEntries = entries;
+        if (disposed || (ids.Count == 0 && sourcePaths.Count == 0)) return false;
+
+        bool Matches(MobilePhotoEntry entry) =>
+            ids.Contains(entry.EntryId) || (!string.IsNullOrEmpty(entry.SourceUriOrPath) && sourcePaths.Contains(entry.SourceUriOrPath));
+
+        if (!entries.Any(Matches)) return false;
+        var removedIds = entries.Where(Matches).Select(entry => entry.EntryId).ToArray();
+        entries = entries.Where(entry => !Matches(entry)).ToArray();
+        remainingEntries = entries;
+        foreach (var id in removedIds)
+        {
+            metadata.Remove(id);
+            metadataRead.Remove(id);
+        }
+        if (selection.RemoveAll(Matches) > 0)
+            RebuildSelectionRanks();
+        count.Text = $"{entries.Length} 张照片";
+        ApplyVisibleEntries(animateRemoval: true);
+        RefreshSelectionVisuals();
+        return true;
+    }
+
+    internal Rect? CaptureTileBounds(string entryId) =>
+        photos.TryGetTileViewportRect(entryId, out var r) && photos.TranslatePoint(r.TopLeft, shell.PageHost) is { } tl
+            ? new Rect(tl, r.Size)
+            : null;
 
     private void QueueIndexIfNeeded()
     {
@@ -433,13 +688,9 @@ public sealed class MobileSystemAlbumPhotosPage : UserControl, IMobileSafeAreaAw
         var index = Array.FindIndex(activeList, item => item.EntryId == entry.EntryId);
         if (index >= 0)
         {
-            var viewer = new MobilePhotoViewerPage(shell, imaging, activeList, index);
-            Rect? TileRect(string entryId) =>
-                photos.TryGetTileViewportRect(entryId, out var r) && photos.TranslatePoint(r.TopLeft, shell.PageHost) is { } tl
-                    ? new Rect(tl, r.Size)
-                    : null;
-            var origin = TileRect(entry.EntryId);
-            shell.PushPage(viewer, origin, () => TileRect(viewer.CurrentEntry.EntryId) ?? origin);
+            var viewer = new MobilePhotoViewerPage(shell, imaging, activeList, index, albumPage: this);
+            var origin = CaptureTileBounds(entry.EntryId);
+            shell.PushPage(viewer, origin, () => CaptureTileBounds(viewer.CurrentEntry.EntryId) ?? origin);
         }
     }
 
@@ -450,11 +701,20 @@ public sealed class MobileSystemAlbumPhotosPage : UserControl, IMobileSafeAreaAw
         photos.SetThumbnailPixels(isListView || edgePx <= 170 ? 160 : edgePx <= 340 ? 320 : 480);
     }
 
+    private void UpdateBottomPadding()
+    {
+        photos.BottomPadding = IsSelectionMode
+            ? 110 + Math.Max(0, safe.Bottom - 18)
+            : 24;
+    }
+
     public void ApplySafeArea(Thickness padding)
     {
         safe = MobileSafeArea.Normalize(padding);
         top.Padding = new Thickness(safe.Left, safe.Top, safe.Right, 0);
         scroll.Padding = new Thickness(0, 0, 0, Math.Max(safe.Bottom, 12));
+        selectionBottomBar.Padding = new Thickness(safe.Left, 0, safe.Right, Math.Max(safe.Bottom, 18));
+        UpdateBottomPadding();
         UpdateScrollTopPadding();
     }
 

@@ -27,6 +27,8 @@ public sealed class MobileWorkspacePreview : UserControl, IDisposable
     private readonly CancellationTokenSource lifetime = new();
     private readonly NativeColorPreview gpu;
     private readonly MobilePhotoGestureCanvas? viewport;
+    private readonly bool studioMode;
+    private bool placeholderHiding;
     internal Bitmap? DisplayedBitmap => image.Source as Bitmap;
     private string? sourceId, originalUrl, stableUrl, presentedSession;
     private long presentedGeneration;
@@ -47,11 +49,12 @@ public sealed class MobileWorkspacePreview : UserControl, IDisposable
     internal event Action<PhotoHistogramData?>? GpuHistogramUpdated;
     internal event Action? DisplayedFrameChanged;
 
-    public MobileWorkspacePreview(WMNativeWorkspaceHost host) : this(host, studio: false) { }
+    public MobileWorkspacePreview(WMNativeWorkspaceHost host) : this(host, studio: false, initialPlaceholder: null) { }
 
-    internal MobileWorkspacePreview(WMNativeWorkspaceHost host, bool studio)
+    internal MobileWorkspacePreview(WMNativeWorkspaceHost host, bool studio, Bitmap? initialPlaceholder = null)
     {
         this.host = host;
+        studioMode = studio;
         var surface = new Grid { ClipToBounds = true, Background = new RadialGradientBrush
         {
             Center = new RelativePoint(.5, .5, RelativeUnit.Relative), GradientOrigin = new RelativePoint(.5, .5, RelativeUnit.Relative),
@@ -94,6 +97,11 @@ public sealed class MobileWorkspacePreview : UserControl, IDisposable
             PointerPressed += BeginPress; PointerMoved += MovePress; PointerReleased += EndPress;
             PointerCaptureLost += (_, _) => CancelPress(); PointerExited += (_, _) => CancelPress();
         }
+        if (initialPlaceholder is not null)
+        {
+            placeholderImage.Source = initialPlaceholder;
+            placeholderImage.IsVisible = true;
+        }
         Present(host.Controller.State);
     }
 
@@ -120,7 +128,7 @@ public sealed class MobileWorkspacePreview : UserControl, IDisposable
         foreach (var url in bitmaps.Keys.Where(url => !wanted.Contains(url)).ToArray()) { bitmaps[url].Dispose(); bitmaps.Remove(url); }
         failed.RemoveWhere(url => !wanted.Contains(url));
         original.IsVisible = state.IsComparingOriginal;
-        updating.IsVisible = !pause && state.Activity == WMWorkspaceActivity.Previewing && !(coloring && gpu.HasFrame);
+        updating.IsVisible = !studioMode && !pause && state.Activity == WMWorkspaceActivity.Previewing && !(coloring && gpu.HasFrame);
         empty.Text = state.Media.Count == 0 ? "导入照片后开始创作" : "正在准备预览…";
         if (state.PreviewUrl is { } current && failed.Contains(current)) empty.Text = "无法显示当前预览";
         if (coloring && capabilityGeneration != state.SessionGeneration && gpu.Capability is { } capability) CapabilityChanged(capability);
@@ -152,14 +160,25 @@ public sealed class MobileWorkspacePreview : UserControl, IDisposable
     {
         if (disposed) return;
         var hasFrame = HasDisplayedFrame;
-        if (hasFrame && placeholderImage.IsVisible)
-        {
-            placeholderImage.IsVisible = false;
-            placeholderImage.Source = null;
-            DisplayedFrameChanged?.Invoke();
-        }
         image.IsVisible = !gpu.IsVisible || !gpu.HasFrame;
         ((Control)empty.Tag!).IsVisible = !hasFrame && !placeholderImage.IsVisible;
+        if (hasFrame && placeholderImage.IsVisible && !placeholderHiding)
+        {
+            placeholderHiding = true;
+            void ClearPlaceholder()
+            {
+                if (disposed) return;
+                placeholderHiding = false;
+                if (!HasDisplayedFrame) return;
+                placeholderImage.IsVisible = false;
+                placeholderImage.Source = null;
+                DisplayedFrameChanged?.Invoke();
+            }
+            if (TopLevel.GetTopLevel(this) is { } top)
+                top.RequestAnimationFrame(_ => ClearPlaceholder());
+            else
+                ClearPlaceholder();
+        }
     }
     private void OnGpuHistogramUpdated(PhotoHistogramData? data) => GpuHistogramUpdated?.Invoke(data);
 

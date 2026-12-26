@@ -63,12 +63,12 @@ public abstract partial class MobileStudioPage
     }
 
     private double CompactBodyHeight(double viewportHeight) =>
-        PreferredCompactPanelHeight(viewportHeight, appliedFilmstrip?.Height ?? 0);
+        PreferredCompactPanelHeight(viewportHeight, FilmstripHeight);
 
     private double ExpandedBodyHeight(double viewportHeight)
     {
         var h = viewportHeight > 0 ? viewportHeight : 780;
-        var film = appliedFilmstrip?.Height ?? 0;
+        var film = FilmstripHeight;
         var maxAllowed = Math.Max(300, h - safeArea.Top - film - 170);
         return Math.Clamp(h * 0.63, Math.Min(360, maxAllowed), maxAllowed);
     }

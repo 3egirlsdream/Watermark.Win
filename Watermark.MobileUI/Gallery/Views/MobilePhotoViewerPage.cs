@@ -16,6 +16,7 @@ public sealed class MobilePhotoViewerPage : UserControl, IMobileSafeAreaAware, I
 {
     private readonly MobileGalleryShell shell;
     private readonly MobileThumbnailAndMetadataService imaging;
+    private readonly MobileSystemAlbumPhotosPage? albumPage;
     private readonly IReadOnlyList<MobilePhotoEntry> entries;
     private readonly MobilePhotoGestureCanvas canvas = new();
     private readonly Image image = new() { Stretch = Stretch.Uniform, IsHitTestVisible = false };
@@ -39,10 +40,10 @@ public sealed class MobilePhotoViewerPage : UserControl, IMobileSafeAreaAware, I
     public Task PendingDisposal { get; private set; } = Task.CompletedTask;
 
     public MobilePhotoViewerPage(MobileGalleryShell shell, MobileThumbnailAndMetadataService imaging,
-        IReadOnlyList<MobilePhotoEntry> entries, int index)
+        IReadOnlyList<MobilePhotoEntry> entries, int index, MobileSystemAlbumPhotosPage? albumPage = null)
     {
         if (entries.Count == 0) throw new ArgumentException("看图器需要至少一张照片。", nameof(entries));
-        this.shell = shell; this.imaging = imaging; this.entries = entries.ToArray();
+        this.shell = shell; this.imaging = imaging; this.albumPage = albumPage; this.entries = entries.ToArray();
         CurrentIndex = Math.Clamp(index, 0, entries.Count - 1);
         Token(this, BackgroundProperty, "ViewerCanvasBrush");
         TopLevel.SetAutoSafeAreaPadding(this, false);
@@ -57,7 +58,18 @@ public sealed class MobilePhotoViewerPage : UserControl, IMobileSafeAreaAware, I
         titleBlock.VerticalAlignment = VerticalAlignment.Center;
         titleBlock.Margin = new Thickness(6, 0, 8, 0);
 
-        select = MobileMotion.CapsuleButton(Button("勾选当前照片", () => _ = shell.RunAsync(() => shell.ToggleSelectionAsync(CurrentEntry))));
+        select = MobileMotion.CapsuleButton(Button("勾选当前照片", () =>
+        {
+            if (albumPage is not null)
+            {
+                albumPage.ToggleSelection(CurrentEntry);
+                RefreshNotes();
+            }
+            else
+            {
+                _ = shell.RunAsync(() => shell.ToggleSelectionAsync(CurrentEntry));
+            }
+        }));
         select.Padding = new(0);
         var info = ChromeCircleButton("信息", "info", () => _ = shell.RunAsync(OpenInfoAsync), scrolled: false);
 
@@ -72,7 +84,11 @@ public sealed class MobilePhotoViewerPage : UserControl, IMobileSafeAreaAware, I
         rating = MobileMotion.CapsuleButton(Button("评分", ShowRatings, "star"));
         rating.Width = rating.Height = double.NaN;
         var exif = ViewerAction("EXIF 与直方图", "chart-bar", () => _ = shell.RunAsync(OpenInfoAsync), displayLabel: "信息");
-        var function = ViewerAction("功能菜单", "sliders-horizontal", () => shell.OpenViewerActionDrawer(CurrentEntry), displayLabel: "编辑");
+        var function = ViewerAction("功能菜单", "sliders-horizontal", () =>
+        {
+            if (albumPage is not null) shell.OpenAlbumActionDrawer(albumPage, [CurrentEntry]);
+            else shell.OpenViewerActionDrawer(CurrentEntry);
+        }, displayLabel: "编辑");
         var actions = new Grid { ColumnDefinitions = new("*,*,*,*"), Height = 56, Margin = new(4, 0) };
         var buttons = new[] { function, favorite, rating, exif };
         for (var i = 0; i < buttons.Length; i++)
@@ -205,7 +221,7 @@ public sealed class MobilePhotoViewerPage : UserControl, IMobileSafeAreaAware, I
     internal void RefreshNotes()
     {
         var note = shell.GetNote(CurrentEntry);
-        var checkedIndex = shell.SelectionIndex(CurrentEntry);
+        var checkedIndex = albumPage is not null ? albumPage.SelectionIndex(CurrentEntry) : shell.SelectionIndex(CurrentEntry);
         select.Content = CheckMark(checkedIndex, lightSurface: true);
         AutomationProperties.SetName(select, checkedIndex > 0 ? "取消勾选当前照片" : "勾选当前照片");
         favorite.Content = ActionLabel("heart", note.Favorite ? "已收藏" : "收藏", note.Favorite ? AppleRed : null);

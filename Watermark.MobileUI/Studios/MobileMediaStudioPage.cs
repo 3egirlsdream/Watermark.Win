@@ -41,16 +41,24 @@ public abstract class MobileMediaStudioPage : MobileStudioPage
 
     protected void AttachPreview()
     {
-        Preview = new MobileWorkspacePreview(Session!.Host, studio: true);
+        var cached = PlaceholderBitmap;
+        Preview = new MobileWorkspacePreview(Session!.Host, studio: true, initialPlaceholder: cached);
         Preview.Notice += Gallery.ShowToast;
         Preview.DisplayedFrameChanged += OnPreviewDisplayedFrame;
-        if (PlaceholderBitmap is { } cached)
-        {
-            Preview.SetPlaceholder(cached);
-            if (Preview.HasDisplayedFrame) ReleasePlaceholder();
-            else SetOuterPlaceholderVisible(false);
-        }
         Stage.Children.Insert(1, Preview);
+        if (cached is not null)
+        {
+            void HandoffOuter()
+            {
+                if (Disposing) return;
+                if (Preview.HasDisplayedFrame) ReleasePlaceholder();
+                else SetOuterPlaceholderVisible(false);
+            }
+            if (TopLevel.GetTopLevel(this) is { } top)
+                top.RequestAnimationFrame(_ => HandoffOuter());
+            else
+                HandoffOuter();
+        }
         Controller.Changed += QueueState;
         PresentState();
     }

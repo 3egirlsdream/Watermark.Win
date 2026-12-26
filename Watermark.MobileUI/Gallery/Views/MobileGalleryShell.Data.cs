@@ -305,14 +305,14 @@ public sealed partial class MobileGalleryShell
         !galleries.Any(gallery => gallery.ExternalVolume?.Id == volume.Id ||
             gallery.Folders.Any(folder => folder.RootUriOrPath == volume.RootUriOrPath)));
 
-    private void ApplyVisibleEntries()
+    private void ApplyVisibleEntries(bool animateRemoval = false)
     {
         var tag = active.StartsWith(TagPrefix, StringComparison.Ordinal) ? active[TagPrefix.Length..] : null;
         var built = MobileGalleryOrdering.BuildSnapshot(inventory, state, metadata, filter, ordering, active == Favorites, tag);
-        ApplyBuiltResult(built);
+        ApplyBuiltResult(built, animateRemoval);
     }
 
-    private void ApplyBuiltResult(MobilePhotoListResult built)
+    private void ApplyBuiltResult(MobilePhotoListResult built, bool animateRemoval = false)
     {
         var byId = built.ById;
         visibleById = byId;
@@ -333,7 +333,8 @@ public sealed partial class MobileGalleryShell
             loadCached: (row, pixels, ct) => byId.TryGetValue(row.Id, out var entry)
                 ? imaging.GetDiskCachedThumbnailAsync(entry, pixels, ct)
                 : Task.FromResult<NativePreviewBitmapCache.Lease?>(null),
-            snapshot: built.Snapshot);
+            snapshot: built.Snapshot,
+            animateMobileReflow: animateRemoval);
         RenderEmpty();
     }
 

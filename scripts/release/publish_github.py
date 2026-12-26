@@ -96,11 +96,12 @@ def main():
     parser.add_argument("--repo", required=True)
     parser.add_argument("--target", required=True)
     parser.add_argument("--app-version")
+    parser.add_argument("--android-version")
     parser.add_argument("--installer-version")
     parser.add_argument("directory", type=Path)
     args = parser.parse_args()
-    if not (args.app_version or args.installer_version):
-        parser.error("Select an app or Windows installer version to publish")
+    if not (args.app_version or args.android_version or args.installer_version):
+        parser.error("Select an app, Android, or Windows installer version to publish")
     if not re.fullmatch(r"[0-9a-f]{40}", args.target):
         parser.error("Provide the full build commit SHA")
 
@@ -127,6 +128,18 @@ def main():
         # Only advertise the APK once its digest and public release have been verified.
         # The old feed is shared with devices that cannot run this ARM64 APK.
         apk_url = f"https://github.com/{args.repo}/releases/download/{tag}/Litograph-Android-{version}.apk"
+        sync_update_channel(ANDROID_CHANNEL, version, apk_url, notes)
+
+    if args.android_version and not args.app_version:
+        version = args.android_version
+        numbers(version)
+        apk_name = f"Litograph-Android-{version}.apk"
+        files = [args.directory / apk_name]
+        digests = asset_digests(files)
+        notes = release_notes(version)
+        tag = f"android-v{version}"
+        publish(args.repo, args.target, tag, f"Litograph Android {version}", notes, files, digests, latest=False)
+        apk_url = f"https://github.com/{args.repo}/releases/download/{tag}/{apk_name}"
         sync_update_channel(ANDROID_CHANNEL, version, apk_url, notes)
 
     if args.installer_version:

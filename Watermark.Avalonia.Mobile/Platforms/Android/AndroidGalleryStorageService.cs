@@ -218,21 +218,27 @@ internal sealed class AndroidGalleryStorageService(MobileStagingCache cache) : I
         IProgress<long> progress, CancellationToken ct = default) =>
         MobileFileTransfers.CopyAtomicallyAsync(token => OpenReadAsync(entry, token), localTargetDir, fileName, entry.FileSize, ct, progress);
 
-    public Task<bool> DeleteOriginalAsync(MobilePhotoEntry entry, CancellationToken ct = default)
+    public async Task<bool> DeleteOriginalAsync(MobilePhotoEntry entry, CancellationToken ct = default)
     {
         if (entry.IsExternal) throw new InvalidOperationException("外置存储为只读模式，禁止删除原片。");
-        return Task.Run(() =>
+        if (IsContent(entry.SourceUriOrPath))
         {
-            ct.ThrowIfCancellationRequested();
-            if (IsContent(entry.SourceUriOrPath))
+            using var uri = AndroidUri.Parse(entry.SourceUriOrPath);
+            if (uri is null) return false;
+            if (IsMediaStoreUri(uri))
+                return (await DeleteMediaStoreBatchAsync([entry], ct).ConfigureAwait(false)).Count > 0;
+            return await Task.Run(() =>
             {
-                using var uri = AndroidUri.Parse(entry.SourceUriOrPath);
-                if (uri is null) return false;
+                ct.ThrowIfCancellationRequested();
                 if (GetVolumeId(uri) is { } id && !id.Equals("primary", StringComparison.OrdinalIgnoreCase))
                     throw new InvalidOperationException("外置存储为只读模式，禁止删除原片。");
                 return DocumentsContract.DeleteDocument(Resolver, uri);
-            }
+            }, ct).ConfigureAwait(false);
+        }
 
+        return await Task.Run(() =>
+        {
+            ct.ThrowIfCancellationRequested();
             var path = Path.GetFullPath(entry.SourceUriOrPath);
             var privateRoot = Path.GetFullPath(Context.ApplicationInfo!.DataDir!) + Path.DirectorySeparatorChar;
             if (!path.StartsWith(privateRoot, StringComparison.Ordinal))
@@ -240,8 +246,102 @@ internal sealed class AndroidGalleryStorageService(MobileStagingCache cache) : I
             if (!File.Exists(path)) return false;
             File.Delete(path);
             return true;
-        }, ct);
+        }, ct).ConfigureAwait(false);
     }
+
+    public async Task<IReadOnlyList<MobilePhotoEntry>> DeleteOriginalsAsync(IReadOnlyList<MobilePhotoEntry> entries, CancellationToken ct = default)
+    {
+        if (entries.Count == 0) return [];
+        var mediaStore = new List<MobilePhotoEntry>();
+        var others = new List<MobilePhotoEntry>();
+        foreach (var entry in entries)
+        {
+            if (entry.IsExternal) continue;
+            if (IsContent(entry.SourceUriOrPath))
+            {
+                using var uri = AndroidUri.Parse(entry.SourceUriOrPath);
+                if (uri is not null && IsMediaStoreUri(uri))
+                {
+                    mediaStore.Add(entry);
+                    continue;
+                }
+            }
+            others.Add(entry);
+        }
+
+        var deleted = new List<MobilePhotoEntry>(entries.Count);
+        if (mediaStore.Count > 0)
+            deleted.AddRange(await DeleteMediaStoreBatchAsync(mediaStore, ct).ConfigureAwait(false));
+        foreach (var entry in others)
+        {
+            try
+            {
+                if (await DeleteOriginalAsync(entry, ct).ConfigureAwait(false))
+                    deleted.Add(entry);
+            }
+            catch (Exception ex) when (ex is not System.OperationCanceledException)
+            {
+                Console.Error.WriteLine($"删除原片失败 {ex.GetType().Name}");
+            }
+        }
+        return deleted;
+    }
+
+    private static async Task<List<MobilePhotoEntry>> DeleteMediaStoreBatchAsync(IReadOnlyList<MobilePhotoEntry> entries, CancellationToken ct)
+    {
+        if (entries.Count == 0) return [];
+        if (OperatingSystem.IsAndroidVersionAtLeast(30))
+        {
+            var uris = new List<AndroidUri>(entries.Count);
+            var validEntries = new List<MobilePhotoEntry>(entries.Count);
+            try
+            {
+                foreach (var entry in entries)
+                {
+                    var parsed = AndroidUri.Parse(entry.SourceUriOrPath);
+                    if (parsed is null) continue;
+                    uris.Add(parsed);
+                    validEntries.Add(entry);
+                }
+                if (uris.Count == 0) return [];
+                var approved = await MainActivity.Require().RequestMediaDeleteAsync(uris, ct).ConfigureAwait(false);
+                return approved ? validEntries : [];
+            }
+            catch (System.OperationCanceledException) { throw; }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"批量删除系统相册原片失败 {ex.GetType().Name}");
+                return [];
+            }
+            finally
+            {
+                foreach (var uri in uris) uri.Dispose();
+            }
+        }
+
+        return await Task.Run(() =>
+        {
+            var deleted = new List<MobilePhotoEntry>(entries.Count);
+            foreach (var entry in entries)
+            {
+                ct.ThrowIfCancellationRequested();
+                try
+                {
+                    using var uri = AndroidUri.Parse(entry.SourceUriOrPath);
+                    if (uri is not null && Resolver.Delete(uri, null, null) > 0)
+                        deleted.Add(entry);
+                }
+                catch (Exception ex) when (ex is not System.OperationCanceledException)
+                {
+                    Console.Error.WriteLine($"删除系统相册原片失败 {ex.GetType().Name}");
+                }
+            }
+            return deleted;
+        }, ct).ConfigureAwait(false);
+    }
+
+    private static bool IsMediaStoreUri(AndroidUri uri) =>
+        string.Equals(uri.Authority, MediaStore.Authority, StringComparison.OrdinalIgnoreCase);
 
     public Task ReleaseFolderAccessAsync(string rootUriOrPath, CancellationToken ct = default) => Task.Run(() =>
     {
